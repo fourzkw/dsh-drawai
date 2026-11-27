@@ -20,7 +20,7 @@ function AudioPanel(props) {
     React.createElement('input',{type:'number',min,max,step,'aria-label':label,value:data[key]||'0',onChange:e=>change({[key]:e.target.value}),style:{width:90,float:'right'}}))
   return React.createElement('div',{className:'drawai-audio-panel','aria-label':'音频节点设置',onPointerDown:e=>e.stopPropagation(),onKeyDown:e=>e.stopPropagation(),style:{padding:14,maxHeight:props.maxHeight||560,overflow:'auto',minWidth:300}},
     React.createElement('strong',null,data.audioName||'音频节点'),
-    React.createElement('p',null,data.audioDuration?Number(data.audioDuration).toFixed(2)+' 秒':'上传音效、音乐或旁白，再用箭头连接视频。'),
+    React.createElement('p',null,(data.audioDuration?Number(data.audioDuration).toFixed(2)+' 秒 · ':'')+'音频节点用于保存和试听；在工作台从画布添加，或让 AI 用 motion_audio 上时间轴，不需要连线。'),
     preview?React.createElement('audio',{controls:true,src:preview,style:{width:'100%'},'aria-label':'音频试听'}):null,
     React.createElement('button',{className:'drawai-btn',disabled:busy,onClick:props.onUpload},data.audioClip?'更换音频':'上传音频'),
     React.createElement('label',null,'用途 ',React.createElement('select',{'aria-label':'音频用途',value:data.audioRole||'sfx',onChange:e=>{const defaults=motionCore.audioNodeData(e.target.value);change({audioRole:e.target.value,audioGainDb:defaults.audioGainDb,audioFadeIn:defaults.audioFadeIn,audioFadeOut:defaults.audioFadeOut})}},

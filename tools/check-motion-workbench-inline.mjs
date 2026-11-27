@@ -22,6 +22,43 @@ function functionSource(source, name) {
   throw new Error('函数没有闭合：' + name)
 }
 
+const mergePlanOf = new Function(
+  functionSource(runtime, 'stableJson') + '\n' +
+  functionSource(runtime, 'timelineSignatureWithoutImports') + '\n' +
+  functionSource(runtime, 'sameValue') + '\n' +
+  functionSource(runtime, 'projectImportMergePlan') + '\n' +
+  'return projectImportMergePlan',
+)()
+const mergeBase = { tracks: [{ clips: [] }], shots: [], audio: [{ id: 'base' }] }
+const mergeCurrent = { tracks: [{ clips: [{ id: 'local' }] }], shots: [], audio: [{ id: 'base' }] }
+assert.deepEqual(
+  mergePlanOf(mergeCurrent, mergeBase, { tracks: mergeBase.tracks, shots: [{ id: 'new' }], audio: mergeBase.audio }),
+  { importsOnly: true, includeAudio: false, canAdvanceBase: true },
+  '只有素材导入时保留本地轨道，音频未变化时不要用旧磁盘值覆盖本地草稿',
+)
+assert.deepEqual(
+  mergePlanOf(mergeCurrent, mergeBase, { tracks: mergeBase.tracks, shots: [], audio: [{ id: 'disk-audio' }] }),
+  { importsOnly: true, includeAudio: true, canAdvanceBase: true },
+  '画布导入新音频且本地音轨未改时可自动合并',
+)
+assert.deepEqual(
+  mergePlanOf({ ...mergeCurrent, audio: [{ id: 'local-audio' }] }, mergeBase,
+    { tracks: mergeBase.tracks, shots: [], audio: [{ id: 'disk-audio' }] }),
+  { importsOnly: true, includeAudio: false, canAdvanceBase: false },
+  '画布音频与本地未保存音频同时变化时保留本地草稿并暂停推进基线',
+)
+assert.deepEqual(
+  mergePlanOf({ ...mergeCurrent, audio: [{ id: 'local-audio' }] }, mergeBase,
+    { tracks: mergeBase.tracks, shots: [], audio: mergeBase.audio }),
+  { importsOnly: true, includeAudio: false, canAdvanceBase: true },
+  '磁盘音频没变时可以推进素材基线，但仍不能覆盖本地音频草稿',
+)
+assert.equal(
+  mergePlanOf(mergeCurrent, mergeBase, { tracks: [{ clips: [{ id: 'other' }] }], shots: [], audio: mergeBase.audio }).importsOnly,
+  false,
+  '轨道被另一个窗口修改时不能当作单纯素材导入',
+)
+
 const sessionKey = new Function(functionSource(client, 'motionWorkbenchSessionKey') + '\nreturn motionWorkbenchSessionKey')()
 const documentA = sessionKey('s', 'a.drawai', 'doc-a')
 const documentB = sessionKey('s', 'b.drawai', 'doc-b')
@@ -116,6 +153,22 @@ assert.match(runtime, /OPS\.removeSourceLinks\(mergeProjectSources\(item, next\)
   '删除素材后要同步清掉撤销/重做快照里的断引用')
 assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材')
 assert.match(host, /removeSource\(timeline, sourceId\)/, '宿主删除前要检查素材引用')
+assert.match(client, /function motionImportItemForNode\(/, '画布工作台选择器要复用同一套素材分类')
+assert.match(client, /sourceNodeId: node\.id/, '每个导入项要带上真正的根节点，不能依赖数组顺序')
+assert.match(client, /type: 'audio'[\s\S]{0,120}mediaClip: node\.data\.audioClip/, '音频节点要作为音轨素材导入')
+assert.match(runtime, /drawai-workbench-pick-canvas/, '工作台素材区要能请求当前画布元素')
+assert.match(client, /drawai-workbench-canvas-nodes/, '画布要返回当前页元素清单')
+assert.match(panel, /drawai-workbench-import-canvas/, 'iframe 外壳要转发工作台导入请求')
+assert.match(runtime, /＋ 从画布添加/, '素材区必须有画布元素入口')
+assert.match(runtime, /CanvasNodePicker/, '画布元素选择要支持多选')
+assert.match(runtime, /atFrame: playhead/, '从工作台添加音频要落在当前播放头')
+assert.match(runtime, /overlayTracksOf/, '时间轴必须渲染全部叠加轨')
+assert.match(runtime, /overlays\.slice\(\)\.reverse\(\)\.map/, '叠加轨按上层在前显示')
+assert.match(runtime, /已阻止预览：\{previewError\}/, '无效时间轴不能把整个工作台 React 树打崩')
+assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset\)/, '属性面板要用统一时长上限')
+assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
+assert.match(host, /item\.settings = audioNodeSettings\(node\.data\)/, '音频导入参数必须由宿主重新读取，不信任客户端')
+assert.match(host, /items, atFrame: importAtFrame/, '工作台播放头帧要传给导入事务')
 
 // 视频节点回到普通媒体职责：播放/预览/导入可以保留，编辑和绘制视频入口不再挂在这里。
 const videoBranchStart = client.indexOf("if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data))")

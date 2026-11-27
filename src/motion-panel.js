@@ -155,11 +155,19 @@ function MotionWorkbenchInline(props) {
       if (data.type === 'drawai-workbench-back') props.onBack?.()
       else if (data.type === 'drawai-workbench-close') props.onClose?.()
       else if (data.type === 'drawai-workbench-dirty') props.onDirtyChange?.(data.dirty === true)
+      else if (data.type === 'drawai-workbench-pick-canvas') props.onPickCanvas?.()
+      else if (data.type === 'drawai-workbench-import-canvas') {
+        Promise.resolve()
+          .then(() => props.onImportCanvas?.(Array.isArray(data.nodeIds) ? data.nodeIds : [], data.atFrame))
+          .then((result) => post({ type: 'drawai-workbench-import-result', ok: result?.ok === true,
+            message: result?.message || (result?.ok ? '已加入剪辑工程' : '加入剪辑工程失败') }))
+          .catch((error) => post({ type: 'drawai-workbench-import-result', ok: false, message: error?.message || String(error) }))
+      }
       else if (data.type === 'drawai-workbench-ready') post({ type: 'drawai-workbench-theme', theme })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [frameRef, props.onBack, props.onClose, props.onDirtyChange, post, theme])
+  }, [frameRef, props.onBack, props.onClose, props.onDirtyChange, props.onImportCanvas, props.onPickCanvas, post, theme])
   return React.createElement('div', { className: 'drawai-workbench-inline', 'data-visible': visible ? 'true' : 'false',
     style: { display: visible ? 'flex' : 'none' }, 'aria-hidden': visible ? undefined : 'true' },
   React.createElement('iframe', { ref: frameRef, src: props.url, title: 'DrawAI 剪辑工作台', allow: 'autoplay; fullscreen',
@@ -307,7 +315,7 @@ function MotionPanel(props) {
         running ? labels[running.status] + (running.stageDetail?.tool ? ' · ' + running.stageDetail.tool : '') : '在对话中描述想制作的视频')),
     React.createElement('details',{className:'drawai-video-project'},
       React.createElement('summary',null,'声音'),
-      React.createElement('p',{className:'drawai-export-info'},'添加音频节点并连接到视频，然后在对话中安排音乐、音效或旁白。'),
+      React.createElement('p',{className:'drawai-export-info'},'音频节点保存/试听；在剪辑工作台从画布添加，或用 motion_audio 上时间轴，不需要连线。'),
       React.createElement('button',{type:'button',className:'drawai-btn',onClick:()=>{try{props.onAddAudio?.()}catch(e){setError(e.message)}}},'添加音频节点')),
     error ? React.createElement('div', { role: 'alert', className: 'drawai-imagegen-status err' }, error) : null,
     React.createElement('div', { className: 'drawai-motion-task-heading' }, '任务情况',

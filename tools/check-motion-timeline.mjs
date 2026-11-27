@@ -9,7 +9,8 @@ import { join, resolve } from 'node:path'
 import {
   normalizeTimeline, splitClipAt, trimClipAt, reorderMainClip, addOverlayClip,
   addClipAtPlayhead, replaceClipSource, removeClip, removeSource, removeSourceLinks, moveClipAt, updateClipAt, editShotsOf, timelineRevision, serializeTimeline,
-  mainClipsOf, overlayTracksOf, cueBindingsOf, workbenchPlanOf,
+  mainClipsOf, overlayTracksOf, cueBindingsOf, workbenchPlanOf, validateTimeline,
+  maxClipDurationFor, moveOverlayTrackLayer, recipeOfSource,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition } from '../src/motion/project.js'
 import { resolveSync } from '../src/motion/sync.js'
@@ -115,6 +116,77 @@ try {
     assert.equal(overlay.clips[0].opacity, 0.5)
     assert.equal(moveClipAt(withOverlay, overlay.clips[0].id, 60).tracks[1].clips[0].startFrame, 60)
     assert.equal(updateClipAt(withOverlay, overlay.clips[0].id, { opacity: 0.25 }).tracks[1].clips[0].opacity, 0.25)
+  })
+  const extendedMain = updateClipAt(normalized, 'clip-shot-1', { durationFrames: 120 })
+  check('属性面板拉长主轨片段会顺延后段，不再制造同轨重叠', () => {
+    const clips = mainClipsOf(extendedMain)
+    assert.deepEqual(clips.map((clip) => [clip.startFrame, clip.durationFrames]), [[0, 120], [120, 90]])
+    assert.equal(extendedMain.durationInFrames, 210)
+    assert.deepEqual(validateTimeline(extendedMain), [])
+  })
+
+  const staticTimeline = normalizeTimeline({
+    ...legacy,
+    durationInFrames: 30,
+    shots: [{ id: 'still', recipeId: 'image', kind: 'static', file: 'still.svg', sourceDurationFrames: 30 }],
+    tracks: [{
+      id: 'main', name: '主镜头', kind: 'video', role: 'main',
+      clips: [{ id: 'still-clip', shotId: 'still', startFrame: 0, durationFrames: 30, inOffset: 0 }],
+    }],
+    audio: [],
+  })
+  const stretchedStill = updateClipAt(staticTimeline, 'still-clip', { durationFrames: 150 })
+  const trimmedStill = trimClipAt(stretchedStill, 'still-clip', 'right', 180)
+  const splitStill = splitClipAt(trimmedStill, 'still-clip', 150)
+  check('静态图片和 SVG 不受源时长限制，仍可连续拉长、右裁和分割', () => {
+    assert.equal(recipeOfSource({ kind: 'static' }), 'image')
+    assert.equal(maxClipDurationFor(staticTimeline.shots[0]), Infinity)
+    assert.equal(mainClipsOf(stretchedStill)[0].durationFrames, 150)
+    assert.equal(mainClipsOf(trimmedStill)[0].durationFrames, 180)
+    assert.deepEqual(mainClipsOf(splitStill).map((clip) => [clip.startFrame, clip.durationFrames, clip.inOffset]), [
+      [0, 150, 0], [150, 30, 0],
+    ])
+  })
+
+  let stacked = normalized
+  for (const [startFrame, durationFrames] of [[0, 30], [10, 30], [20, 30]]) {
+    stacked = addOverlayClip(stacked, { shotId: 'shot-2', startFrame, durationFrames })
+  }
+  check('同位置叠加素材会自动分轨，轨道 ID/名称唯一且有空位时复用', () => {
+    const overlays = overlayTracksOf(stacked)
+    assert.equal(overlays.length, 3)
+    assert.equal(new Set(overlays.map((track) => track.id)).size, 3)
+    assert.equal(new Set(overlays.map((track) => track.name)).size, 3)
+    assert.deepEqual(overlays.map((track) => track.clips.map((clip) => clip.startFrame)), [[0], [10], [20]])
+    const reused = addOverlayClip(stacked, { shotId: 'shot-1', startFrame: 50, durationFrames: 10 })
+    assert.equal(overlayTracksOf(reused).length, 3)
+    assert.equal(overlayTracksOf(reused)[0].clips.length, 2)
+  })
+
+  const movingCollision = addOverlayClip(
+    addOverlayClip(normalized, { shotId: 'shot-1', startFrame: 0, durationFrames: 30 }),
+    { shotId: 'shot-2', startFrame: 50, durationFrames: 30 },
+  )
+  const movingClip = overlayTracksOf(movingCollision)[0].clips.find((clip) => clip.startFrame === 50)
+  const movedCollision = moveClipAt(movingCollision, movingClip.id, 10)
+  check('叠加片段拖到冲突位置时自动换到空轨，必要时新建一条', () => {
+    const overlays = overlayTracksOf(movedCollision)
+    assert.equal(overlays.length, 2)
+    assert.deepEqual(overlays.map((track) => track.clips.length), [1, 1])
+    assert.equal(overlays[1].clips[0].id, movingClip.id)
+    assert.equal(overlays[1].clips[0].startFrame, 10)
+  })
+
+  const layered = moveOverlayTrackLayer(stacked, overlayTracksOf(stacked)[0].id, 1)
+  check('叠加轨上移/下移按整轨交换层级，片段本身不变', () => {
+    const before = overlayTracksOf(stacked)
+    const after = overlayTracksOf(layered)
+    assert.deepEqual(after.map((track) => track.id), [before[1].id, before[0].id, before[2].id])
+    assert.deepEqual(after.map((track) => track.name), ['画面叠加', '画面叠加 2', '画面叠加 3'])
+    assert.equal(after[1].clips[0].id, before[0].clips[0].id)
+    assert.deepEqual(workbenchPlanOf(layered).shots
+      .filter((shot) => shot.trackRole === 'overlay')
+      .map((shot) => [shot.layer, shot.trackId]), [[1, before[1].id], [2, before[0].id], [3, before[2].id]])
   })
   const inserted = addClipAtPlayhead(normalized, {
     shotId: 'shot-2', role: 'main', startFrame: 30, durationFrames: 30, inOffset: 7,

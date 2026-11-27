@@ -49,7 +49,7 @@ React 侧只管"每条音轨在每一帧该多响"，它**不做限幅**——�
 
 画面用 `-c:v copy` 直接搬，不重编；只有 AAC 音频流被重编一遍。
 
-目标默认 **−16 LUFS / 真峰值 −1.5 dBFS**，可以在 `timeline.json` 里改：
+目标默认 **−14 LUFS / 真峰值 ≤ −1 dBTP**，可以在 `timeline.json` 里改：
 
 ```json
 {"audioMix": {"lufs": -18, "truePeak": -2}}
@@ -60,7 +60,7 @@ React 侧只管"每条音轨在每一帧该多响"，它**不做限幅**——�
 渲染任务的 `status` 会带上这次的结论：
 
 ```
-渲染任务：done · 响度：-24.6 LUFS → -16.2 LUFS，真峰值 -1.9 dBFS → -1.7 dBFS
+渲染任务：done · 响度：-24.6 LUFS → -14.3 LUFS，真峰值 -1.9 dBFS → -2.4 dBTP
 ```
 
 ## 加音轨时的增益从哪来

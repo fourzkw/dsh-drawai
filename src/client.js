@@ -10916,6 +10916,155 @@ function CanvasView(props) {
    * 选区 → 剪辑工程素材。图片/视频走原字节，其余元素合并成选区边界的透明 SVG。
    * 不改画布；导入失败只影响工程素材区。
    */
+  function motionNodeKind(node) {
+    if (motionCore.isAudioNode(node)) return '音频'
+    if (motionCore.isShotCardNode(node)) return '镜头卡'
+    if (motionCore.isMgStyleNode(node)) return '风格卡'
+    if (videoMetaOf(node)) return '视频'
+    const image = imageValueFromStyle(node?.style || '')
+    if (node?.data?.mediaClip || /^data:image\//i.test(String(image || '')) || shapeOf(node) === 'image') return '图片'
+    const shape = shapeOf(node)
+    if (shape === 'text') return '文字'
+    if (shape === 'group' || shape === 'container') return '分组'
+    if (shape === 'section') return '分区'
+    return '图形'
+  }
+
+  function motionLabelOfNode(node, fallback = '画布元素') {
+    return String(node?.label || '').trim().split(/\r?\n/)[0].slice(0, 80) || fallback
+  }
+
+  function motionImportItemForNode(currentDoc, node) {
+    const groupIds = expandSelectionIds(currentDoc, [node.id])
+    const groupSet = new Set(groupIds)
+    const nodes = currentDoc.nodes.filter((item) => groupSet.has(item.id))
+    const edges = currentDoc.edges.filter((edge) => groupSet.has(edge.from) && groupSet.has(edge.to))
+    const common = {
+      page: pageIndex,
+      revision: revisionRef.current,
+      projectId: projectIdRef.current,
+      sourceNodeId: node.id,
+      nodeIds: nodes.map((item) => item.id),
+    }
+    const label = motionLabelOfNode(node, motionNodeKind(node))
+    if (motionCore.isAudioNode(node)) {
+      if (!node.data?.audioClip) throw new Error('音频节点还没有上传音频：' + label)
+      const settings = motionCore.audioNodeSettings(node.data)
+      return { ...common, type: 'audio', label, mediaClip: node.data.audioClip, settings }
+    }
+    const only = nodes.length === 1 ? nodes[0] : null
+    const videoMeta = only ? videoMetaOf(only) : null
+    if (videoMeta?.kind === 'raster') {
+      return { ...common, type: 'video', label, mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip,
+        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+    }
+    const imageMedia = only && !isVideoNodeData(only.data) ? only.data?.mediaClip || '' : ''
+    if (imageMedia) {
+      return { ...common, type: 'image', label, mediaClip: imageMedia, originKey: 'media:' + imageMedia,
+        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+    }
+    const imageData = only && !isVideoNodeData(only.data) ? imageValueFromStyle(only.style || '') : ''
+    if (/^data:image\//i.test(String(imageData || ''))) {
+      return { ...common, type: 'image', label, dataUri: imageData, originKey: 'image:' + only.id,
+        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+    }
+    const ids = nodes.map((item) => item.id).concat(edges.map((item) => item.id))
+    const built = buildExportSvg({ ids, transparent: true, grid: false, padding: 0 })
+    if (!built) throw new Error('画布元素没有可导出的内容：' + label)
+    const snapshot = new XMLSerializer().serializeToString(built.node)
+    const bounds = { width: built.width, height: built.height }
+    if (only && motionCore.isShotCardNode(only)) {
+      return { ...common, ...bounds, type: 'shotcard', label, snapshot,
+        cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }
+    }
+    if (only && motionCore.isMgStyleNode(only)) {
+      return { ...common, ...bounds, type: 'mgstyle', label, snapshot, slug: only.data.mgStyleSlug }
+    }
+    return { ...common, ...bounds, type: 'static', label, snapshot, originKey: 'node:' + node.id }
+  }
+
+  async function addCanvasNodesToMotion(nodeIds, atFrame) {
+    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
+    const requested = Array.isArray(nodeIds) ? nodeIds.filter((id) => typeof id === 'string' && id) : []
+    if (!requested.length) throw new Error('请先选择要加入剪辑的画布元素')
+    if (requested.length > 32) throw new Error('一次最多加入 32 个元素')
+    await saveNow()
+    if (dirtyRef.current || saveInFlightRef.current) throw new Error('请等待画布保存完成后再加入剪辑素材')
+    const currentDoc = docRef.current
+    if (!currentDoc) throw new Error('画布还没有载入')
+    const editable = new Set(filterEditableIds(currentDoc, requested))
+    const missing = requested.filter((id) => !editable.has(id))
+    if (missing.length) throw new Error('有元素已删除或在锁定图层上：' + missing.join('、'))
+    const chosen = new Set(requested)
+    const roots = currentDoc.nodes.filter((node) => {
+      if (!chosen.has(node.id)) return false
+      let parent = node.parent
+      while (parent) {
+        if (chosen.has(parent)) return false
+        parent = currentDoc.nodes.find((item) => item.id === parent)?.parent
+      }
+      return true
+    })
+    const items = roots.map((node) => motionImportItemForNode(currentDoc, node))
+    const frame = Number.isFinite(Number(atFrame)) ? Math.max(0, Math.round(Number(atFrame))) : undefined
+    const result = await mediaAction('workbench-import', {
+      items,
+      ...(frame === undefined ? {} : { atFrame: frame }),
+    }, { throwOnError: true })
+    const sourceCount = Array.isArray(result.sources) ? result.sources.length : 0
+    const cueCount = Array.isArray(result.cues) ? result.cues.length : 0
+    const names = (result.sources || []).map((source) => source.name || source.label || source.id)
+    const summary = [
+      sourceCount ? sourceCount + ' 个画面素材' : '',
+      cueCount ? cueCount + ' 条音轨' : '',
+    ].filter(Boolean).join('、') || items.length + ' 个元素'
+    const message = '已加入剪辑工程：' + summary + (names.length ? '（' + names.join('、') + '）' : '')
+    try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-sources' }, window.location.origin) } catch { /* 工作台未打开 */ }
+    setSaveNote(message + '。顶栏「剪辑工作台」可继续编辑。')
+    return { ok: true, message, result }
+  }
+
+  function showWorkbenchCanvasNodes() {
+    const current = docRef.current
+    const post = (payload) => {
+      try {
+        motionWorkbenchFrameRef.current?.contentWindow?.postMessage(payload, window.location.origin)
+        return true
+      } catch { return false }
+    }
+    if (!current) {
+      post({ type: 'drawai-workbench-canvas-nodes', nodes: [], error: '画布还没有载入' })
+      return
+    }
+    const hidden = hiddenLayerIds(current)
+    const editable = new Set(filterEditableIds(current, current.nodes.map((node) => node.id)))
+    const nodes = current.nodes
+      .filter((node) => !isHiddenCell(hidden, node))
+      .map((node) => ({
+        id: node.id,
+        label: motionLabelOfNode(node, '未命名' + motionNodeKind(node)),
+        kind: motionNodeKind(node),
+        audio: motionCore.isAudioNode(node),
+        width: Math.max(0, Number(node.w) || 0),
+        height: Math.max(0, Number(node.h) || 0),
+        locked: !editable.has(node.id),
+      }))
+    const selected = selectedIds.filter((id) => nodes.some((node) => node.id === id && !node.locked))
+    if (!post({ type: 'drawai-workbench-canvas-nodes', nodes, selectedIds: selected })) {
+      setSaveNote('无法把画布元素清单发送到剪辑工作台，请重新打开工作台')
+    }
+  }
+
+  async function importWorkbenchCanvasNodes(nodeIds, atFrame) {
+    try {
+      return await addCanvasNodesToMotion(nodeIds, atFrame)
+    } catch (error) {
+      const message = '加入剪辑工程失败：' + (error?.message || String(error))
+      setSaveNote(message)
+      return { ok: false, message }
+    }
+  }
+
   async function addSelectionToMotion(selectedNodes, selectedEdges) {
     if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
     if (selectedNodes.length + selectedEdges.length === 0) throw new Error('请先选择要加入剪辑的素材')
@@ -13710,7 +13859,12 @@ function CanvasView(props) {
     }
     if(nodes.length===1&&edges.length===0&&motionCore.isAudioNode(nodes[0])){
       const node=nodes[0]
-      return React.createElement(NodeToolCard,{canvasRef,className:'drawai-selection-toolbar',role:'toolbar','aria-label':'音频节点操作',fallbackTop:bottom+12,style:{left:center-36+'px',top:top-72+'px',width:'72px'}},React.createElement(ToolbarPopover,{label:'音频设置',group:'drawai-audio-'+uid,icon:React.createElement('span',{'aria-hidden':true},'♫'),renderPanel:()=>React.createElement(AudioPanel,{key:node.id,node,maxHeight:Math.max(180,Math.min(560,size.h-100)),
+      return React.createElement(NodeToolCard,{canvasRef,className:'drawai-selection-toolbar',role:'toolbar','aria-label':'音频节点操作',fallbackTop:bottom+12,style:{left:center-88+'px',top:top-72+'px',width:'176px'}},
+        React.createElement('button',{type:'button',className:'drawai-toolbar-button',title:'把这条音频按节点设置加入当前画布对应的剪辑时间轴，不需要连接视频',
+          'aria-label':'加入剪辑时间轴',disabled:!node.data?.audioClip,
+          onClick:()=>addCanvasNodesToMotion([node.id]).catch(error=>setSaveNote('加入剪辑时间轴失败：'+(error?.message||String(error))))},
+        React.createElement('span',{'aria-hidden':true},'＋'),React.createElement('span',{className:'drawai-color-label'},'加入时间轴')),
+        React.createElement(ToolbarPopover,{label:'音频设置',group:'drawai-audio-'+uid,icon:React.createElement('span',{'aria-hidden':true},'♫'),renderPanel:()=>React.createElement(AudioPanel,{key:node.id,node,maxHeight:Math.max(180,Math.min(560,size.h-100)),
         onRead:clip=>mediaAction('audio-read',{clip},{throwOnError:true}),onSearch:query=>mediaAction('audio-search',{query},{throwOnError:true}),
         onGet:async id=>{const control=new AbortController();if(!videoImportsRef.current)videoImportsRef.current=new Set();videoImportsRef.current.add(control);try{const result=await mediaAction('audio-get',{id},{throwOnError:true,signal:control.signal});if(control.signal.aborted)throw new Error('画布已切换');applyAudioResult(node.id,result)}finally{videoImportsRef.current.delete(control)}},
         onUpload:()=>openAudioFilePicker(node.id),
@@ -15686,6 +15840,8 @@ function CanvasView(props) {
   const motionWorkbenchLayer = motionWorkbench ? React.createElement(MotionWorkbenchInline, { ...motionWorkbench,
     frameRef: motionWorkbenchFrameRef, visible: motionWorkbenchVisible,
     onBack: backToCanvasFromWorkbench,
+    onPickCanvas: showWorkbenchCanvasNodes,
+    onImportCanvas: importWorkbenchCanvasNodes,
     onDirtyChange: (dirty) => { motionWorkbenchDirtyRef.current = dirty === true },
     onClose: () => { closeMotionWorkbench(); setNonce((value) => value + 1) } }) : null
   const discardTheme = motionDiscard ? hostWorkbenchTheme() : null

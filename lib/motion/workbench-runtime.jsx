@@ -86,8 +86,8 @@ async function request(action, payload = {}) {
 function mainTrackOf(timeline) {
   return (timeline.tracks || []).find((track) => track.role === 'main') || timeline.tracks[0]
 }
-function overlayTrackOf(timeline) {
-  return (timeline.tracks || []).find((track) => track.role === 'overlay')
+function overlayTracksOf(timeline) {
+  return (timeline.tracks || []).filter((track) => track.role === 'overlay')
 }
 function sourceMapOf(timeline) {
   return new Map((timeline.shots || []).map((shot) => [shot.id, shot]))
@@ -120,6 +120,7 @@ function sourceLabel(source) {
 }
 
 function sourceDurationLabel(source, fps) {
+  if (OPS.isStaticSource(source)) return '可自由拉长'
   const seconds = Number(source?.seconds)
   if (Number.isFinite(seconds) && seconds > 0) return seconds.toFixed(seconds >= 10 ? 1 : 2) + 's'
   const frames = Number(source?.sourceDurationFrames) || Number(source?.durationFrames)
@@ -149,16 +150,38 @@ function stableJson(value) {
   return value
 }
 
-function timelineSignatureWithoutSources(timeline) {
+function timelineSignatureWithoutImports(timeline) {
   if (!timeline || typeof timeline !== 'object') return ''
   const rest = { ...timeline }
   delete rest.shots
+  delete rest.audio
   return JSON.stringify(stableJson(rest))
 }
 
 function mergeProjectSources(timeline, diskTimeline) {
   if (!timeline || !Array.isArray(diskTimeline?.shots)) return timeline
   return { ...timeline, shots: clone(diskTimeline.shots) }
+}
+
+function mergeProjectImports(timeline, diskTimeline, includeAudio) {
+  if (!timeline || !diskTimeline || typeof diskTimeline !== 'object') return timeline
+  const next = mergeProjectSources(timeline, diskTimeline)
+  return includeAudio && Array.isArray(diskTimeline.audio) ? { ...next, audio: clone(diskTimeline.audio) } : next
+}
+
+function sameValue(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function projectImportMergePlan(current, base, disk) {
+  const importsOnly = timelineSignatureWithoutImports(base) === timelineSignatureWithoutImports(disk)
+  const localAudioChanged = !sameValue(current?.audio || [], base?.audio || [])
+  const diskAudioChanged = !sameValue(disk?.audio || [], base?.audio || [])
+  return {
+    importsOnly,
+    includeAudio: importsOnly && diskAudioChanged && !localAudioChanged,
+    canAdvanceBase: importsOnly && (!diskAudioChanged || !localAudioChanged),
+  }
 }
 
 function timecode(frame, fps) {
@@ -243,6 +266,23 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 .wb-stage .player{width:100%;height:100%}
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
+.wb-picker-backdrop{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:center;justify-content:center;padding:24px}
+.wb-picker{width:min(720px,94vw);max-height:min(720px,88vh);display:flex;flex-direction:column;background:var(--wb-bg-panel);border:1px solid var(--wb-border-strong);border-radius:12px;box-shadow:var(--wb-shadow);overflow:hidden}
+.wb-picker-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--wb-border)}
+.wb-picker-head h3{margin:0;font-size:14px}
+.wb-picker-head .wb-mini{color:var(--wb-muted)}
+.wb-picker-body{flex:1;min-height:140px;overflow:auto;padding:8px 10px}
+.wb-picker-row{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 8px;border-bottom:1px solid var(--wb-border);cursor:pointer}
+.wb-picker-row:hover{background:var(--wb-bg-control-hover)}
+.wb-picker-row.selected{background:color-mix(in srgb,var(--wb-accent) 16%,transparent)}
+.wb-picker-row.disabled{opacity:.48;cursor:default}
+.wb-picker-row input{flex:0 0 auto;accent-color:var(--wb-accent);width:15px;height:15px}
+.wb-picker-row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.wb-picker-row .kind{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 6px;color:var(--wb-muted);font-size:10px}
+.wb-picker-row .size{flex:0 0 auto;color:var(--wb-faint);font-size:10.5px;font-variant-numeric:tabular-nums}
+.wb-picker-empty{min-height:140px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--wb-faint);font-size:12px;line-height:1.7;padding:24px}
+.wb-picker-error{padding:8px 14px;color:var(--wb-danger);border-top:1px solid var(--wb-danger-border);background:var(--wb-danger-bg);font-size:11.5px}
+.wb-picker-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap}
 .wb-transport{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wb-muted);flex-wrap:wrap}
 .wb-transport .tc{font-variant-numeric:tabular-nums;color:var(--wb-text-strong);letter-spacing:.2px}
 .wb-inspector{width:292px;flex-shrink:0;overflow:auto;padding:14px;background:var(--wb-bg-panel);border-left:1px solid var(--wb-border)}
@@ -398,6 +438,7 @@ function App({ scenes }) {
   const [styleBusy, setStyleBusy] = React.useState(false)
   const [sourceDeleting, setSourceDeleting] = React.useState('')
   const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
+  const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
   const [fontsReady, setFontsReady] = React.useState(!(BOOT.fontFaces || []).length)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
@@ -660,19 +701,20 @@ function App({ scenes }) {
       let currentTimeline = timelineRef.current
       let past = state.past || []
       let future = state.future || []
+      let mergeIncludeAudio = false
       const diskTimeline = latest.timeline
       if (Array.isArray(diskTimeline?.shots)) {
-        const sourcesOnly = timelineSignatureWithoutSources(baseTimelineRef.current) ===
-          timelineSignatureWithoutSources(diskTimeline)
-        if (!sourcesOnly) {
+        const mergePlan = projectImportMergePlan(currentTimeline, baseTimelineRef.current, diskTimeline)
+        if (!mergePlan.importsOnly || !mergePlan.canAdvanceBase) {
           previewRefreshLock.current = false
           setPreviewRefresh({ status: 'idle', error: '' })
           setConflict({ revision: latest.revision, error: '工程在另一个窗口被修改，自动预览刷新已暂停' })
           return
         }
-        currentTimeline = mergeProjectSources(timelineRef.current, diskTimeline)
-        past = past.map((item) => mergeProjectSources(item, diskTimeline))
-        future = future.map((item) => mergeProjectSources(item, diskTimeline))
+        mergeIncludeAudio = mergePlan.includeAudio
+        currentTimeline = mergeProjectImports(currentTimeline, diskTimeline, mergePlan.includeAudio)
+        past = past.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio))
+        future = future.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio))
         timelineRef.current = currentTimeline
         LIVE_TIMELINE = currentTimeline
         setTimeline(currentTimeline)
@@ -687,11 +729,11 @@ function App({ scenes }) {
       if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
       // 打包可能持续数十秒；恢复快照必须取打包结束时的最新编辑，而不是发起打包时的那一份。
       const finalState = uiStateRef.current || state
-      const finalTimeline = mergeProjectSources(timelineRef.current, diskTimeline)
+      const finalTimeline = mergeProjectImports(timelineRef.current, diskTimeline, mergeIncludeAudio)
       if (!storeUiState({
         timeline: finalTimeline,
-        past: (finalState.past || []).map((item) => mergeProjectSources(item, diskTimeline)),
-        future: (finalState.future || []).map((item) => mergeProjectSources(item, diskTimeline)),
+        past: (finalState.past || []).map((item) => mergeProjectImports(item, diskTimeline, mergeIncludeAudio)),
+        future: (finalState.future || []).map((item) => mergeProjectImports(item, diskTimeline, mergeIncludeAudio)),
         dirty: finalState.dirty === true,
         selected: finalState.selected || null,
         playhead: finalState.playhead || 0,
@@ -835,32 +877,57 @@ function App({ scenes }) {
       setBundleStale(result.bundleStale === true)
       const diskTimeline = result.timeline
       if (Array.isArray(diskTimeline?.shots)) {
-        // 画布导入已经写盘，但工作台里的 tracks 可能还没保存。只有磁盘的
-        // 非 shots 部分仍等于上次基线时，才能推进 revision；否则那是并发编辑，
-        // 保留本地草稿并让下一次保存正常报冲突。
-        const sourcesOnly = timelineSignatureWithoutSources(baseTimelineRef.current) ===
-          timelineSignatureWithoutSources(diskTimeline)
-        if (sourcesOnly && typeof result.revision === 'string' && result.revision) {
+        // 画布导入只允许改 shots/audio。工作台里的 tracks 可能还没保存；
+        // 本地音频也有未保存改动时不能拿磁盘音频覆盖它。
+        const mergePlan = projectImportMergePlan(timelineRef.current, baseTimelineRef.current, diskTimeline)
+        if (!mergePlan.importsOnly) {
+          setMessage('素材区已刷新；工程其它部分被其他窗口修改，本地草稿仍保留')
+          return
+        }
+        if (mergePlan.canAdvanceBase && typeof result.revision === 'string' && result.revision) {
           baseTimelineRef.current = clone(diskTimeline)
           setRevision(result.revision)
           revisionRef.current = result.revision
         }
         setTimeline((current) => {
-          const next = mergeProjectSources(current, diskTimeline)
+          const next = mergeProjectImports(current, diskTimeline, mergePlan.includeAudio)
           timelineRef.current = next
           LIVE_TIMELINE = next
           return next
         })
-        // 导入素材不是一次剪辑动作；撤销轨道修改时，素材不能从工程里消失。
-        setPast((list) => list.map((item) => mergeProjectSources(item, diskTimeline)))
-        setFuture((list) => list.map((item) => mergeProjectSources(item, diskTimeline)))
+        // 导入素材/音频不是一次剪辑动作；撤销轨道修改时，它们不能从工程里消失。
+        setPast((list) => list.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio)))
+        setFuture((list) => list.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio)))
       } else if (!dirtyRef.current && typeof result.revision === 'string' && result.revision) {
         setRevision(result.revision)
         revisionRef.current = result.revision
       }
-      setMessage('剪辑素材已更新；时间轴草稿、播放头与历史保持不变')
+      setMessage('剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变')
     } catch (error) { setMessage('刷新剪辑素材失败：' + error.message) }
   }, [])
+
+  const openCanvasPicker = React.useCallback(() => {
+    if (readOnly) {
+      setMessage('当前画布是只读的，不能从画布添加素材')
+      return
+    }
+    setCanvasPicker({ loading: true, busy: false, error: '', nodes: [], selectedIds: [] })
+    if (!postToParent({ type: 'drawai-workbench-pick-canvas' })) {
+      setCanvasPicker({ loading: false, busy: false, error: '画布窗口没有响应，请重新打开剪辑工作台', nodes: [], selectedIds: [] })
+    }
+  }, [readOnly])
+
+  const importPickedCanvasNodes = React.useCallback(() => {
+    const selectedIds = Array.isArray(canvasPicker?.selectedIds) ? canvasPicker.selectedIds.slice(0, 32) : []
+    if (!selectedIds.length) {
+      setCanvasPicker((current) => current ? { ...current, error: '请至少选择一个画布元素' } : current)
+      return
+    }
+    setCanvasPicker((current) => current ? { ...current, busy: true, error: '' } : current)
+    if (!postToParent({ type: 'drawai-workbench-import-canvas', nodeIds: selectedIds, atFrame: playhead })) {
+      setCanvasPicker((current) => current ? { ...current, busy: false, error: '无法连接到画布，请重新打开剪辑工作台' } : current)
+    }
+  }, [canvasPicker?.selectedIds, playhead])
 
   const setSourceAsReference = React.useCallback((source, clipId) => {
     if (!clipId) {
@@ -953,6 +1020,22 @@ function App({ scenes }) {
       if (type === 'drawai-workbench-request-close') close()
       else if (type === 'drawai-workbench-reload') reload()
       else if (type === 'drawai-workbench-sources') refreshSources()
+      else if (type === 'drawai-workbench-canvas-nodes') {
+        const nodes = Array.isArray(event.data?.nodes) ? event.data.nodes : []
+        const selectedIds = Array.isArray(event.data?.selectedIds) ? event.data.selectedIds.filter((id) => nodes.some((node) => node.id === id && !node.locked)) : []
+        const error = typeof event.data?.error === 'string' ? event.data.error : ''
+        setCanvasPicker({ loading: false, busy: false, error, nodes, selectedIds })
+      } else if (type === 'drawai-workbench-import-result') {
+        const message = typeof event.data?.message === 'string' && event.data.message
+          ? event.data.message : event.data?.ok === true ? '已加入剪辑工程' : '加入剪辑失败'
+        setMessage(message)
+        if (event.data?.ok === true) {
+          setCanvasPicker(null)
+          void refreshSources()
+        } else {
+          setCanvasPicker((current) => current ? { ...current, busy: false, error: message } : current)
+        }
+      }
       else if (type === 'drawai-workbench-context') {
         const page = Number(event.data?.page)
         const canvas = typeof event.data?.canvas === 'string' ? event.data.canvas : ''
@@ -1022,7 +1105,15 @@ function App({ scenes }) {
     try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 老浏览器 */ }
   }, [])
 
-  const plan = React.useMemo(() => OPS.workbenchPlanOf(timeline, BOOT.fontFaces || []), [timeline])
+  const planState = React.useMemo(() => {
+    try {
+      return { plan: OPS.workbenchPlanOf(timeline, BOOT.fontFaces || []), error: '' }
+    } catch (error) {
+      return { plan: null, error: error?.message || String(error) }
+    }
+  }, [timeline])
+  const plan = planState.plan
+  const previewError = planState.error
   const inputProps = React.useMemo(() => ({ plan }), [plan])
   const Movie = React.useMemo(() => function MovieView(props) {
     return <MotionMovie plan={props.plan} scenes={scenes} />
@@ -1037,8 +1128,9 @@ function App({ scenes }) {
     return null
   }, [selected, timeline])
   const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
-  const overlay = overlayTrackOf(timeline)
+  const overlays = overlayTracksOf(timeline)
   const main = mainTrackOf(timeline)
+  const overlayClipCount = overlays.reduce((count, track) => count + track.clips.length, 0)
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
 
   return (
@@ -1049,7 +1141,7 @@ function App({ scenes }) {
           <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
           {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
         </div>
-        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{overlay.clips.length ? ' · 叠加 ' + overlay.clips.length : ''}</div>
+        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
         <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
@@ -1070,12 +1162,13 @@ function App({ scenes }) {
       {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
       {previewRefresh.status === 'refreshing' ? <div className="wb-banner"><span>素材或场景已变化，正在自动更新预览…</span></div> : null}
       {previewRefresh.status === 'error' ? <div className="wb-banner error"><span>{previewRefresh.error} 稍后会自动重试。</span></div> : null}
+      {previewError ? <div className="wb-banner error"><span>时间轴数据无效，已阻止预览：{previewError}</span></div> : null}
       {!bundleUrl ? <div className="wb-banner error"><span>预览场景没有打包成功。{BOOT.bundleError ? ' ' + BOOT.bundleError : ' 预览环境恢复后会自动重试。'}</span></div> : null}
 
       <div className="wb-main">
         <div className="wb-preview-col">
           <div className="wb-stage">
-            {bundleUrl && fontsReady ? (
+            {bundleUrl && fontsReady && plan ? (
               <ErrorBoundary>
                 <Player
                   ref={playerRef}
@@ -1093,7 +1186,7 @@ function App({ scenes }) {
                   style={{ width: '100%', height: '100%' }}
                 />
               </ErrorBoundary>
-            ) : <div className="wb-stage-empty">{bundleUrl ? '正在加载字体…' : '预览不可用。时间轴仍可编辑和保存；预览环境恢复后会自动重试。'}</div>}
+            ) : <div className="wb-stage-empty">{previewError ? '预览已阻止：时间轴数据无效。' : bundleUrl ? '正在加载字体…' : '预览不可用。时间轴仍可编辑和保存；预览环境恢复后会自动重试。'}</div>}
           </div>
           <div className="wb-transport">
             <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
@@ -1150,25 +1243,94 @@ function App({ scenes }) {
         sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
         readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
         onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
+        onPickCanvas={openCanvasPicker}
       />
 
       <TimelinePanel
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
         selected={selected} setSelected={setSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
-        main={main} overlay={overlay} drag={drag} setDrag={setDrag}
+        main={main} overlays={overlays} drag={drag} setDrag={setDrag}
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
       />
       {message ? <div className="wb-toast" role="status">{message}</div> : null}
+      {canvasPicker ? (
+        <CanvasNodePicker
+          state={canvasPicker}
+          readOnly={readOnly}
+          onClose={() => setCanvasPicker(null)}
+          onToggle={(id) => setCanvasPicker((current) => {
+            if (!current) return current
+            const selectedIds = current.selectedIds.includes(id)
+              ? current.selectedIds.filter((item) => item !== id)
+              : current.selectedIds.concat(id).slice(0, 32)
+            return { ...current, selectedIds, error: '' }
+          })}
+          onSelectAll={() => setCanvasPicker((current) => current ? {
+            ...current,
+            selectedIds: current.nodes.filter((node) => !node.locked).slice(0, 32).map((node) => node.id),
+            error: '',
+          } : current)}
+          onImport={importPickedCanvasNodes}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onImport }) {
+  const selected = new Set(state.selectedIds)
+  const nodes = Array.isArray(state.nodes) ? state.nodes : []
+  return (
+    <div className="wb-picker-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <section className="wb-picker" role="dialog" aria-modal="true" aria-label="从画布添加素材">
+        <div className="wb-picker-head">
+          <h3>从画布添加</h3>
+          <span className="wb-mini">{nodes.length} 个元素 · 已选 {selected.size}</span>
+          <span className="wb-spacer" />
+          <button type="button" className="wb-btn icon" onClick={onClose} aria-label="关闭画布元素选择">关闭</button>
+        </div>
+        <div className="wb-picker-body">
+          {state.loading ? <div className="wb-picker-empty">正在读取当前页的画布元素…</div>
+          : !nodes.length ? <div className="wb-picker-empty">{state.error || '当前页没有可加入的字形、图片、视频、卡片或音频元素。'}</div>
+          : nodes.map((node) => {
+            const checked = selected.has(node.id)
+            const disabled = readOnly || node.locked || state.busy
+            return (
+              <label key={node.id} className={'wb-picker-row' + (checked ? ' selected' : '') + (disabled && !checked ? ' disabled' : '')}
+                title={node.locked ? '这个元素在锁定图层上，先解锁再添加' : node.id}>
+                <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggle(node.id)} />
+                <span className="name">{node.label || node.id}</span>
+                {node.audio ? <span className="kind">音频轨</span> : <span className="kind">{node.kind || '元素'}</span>}
+                {node.width && node.height ? <span className="size">{Math.round(node.width)}×{Math.round(node.height)}</span> : null}
+              </label>
+            )
+          })}
+        </div>
+        {state.error && nodes.length ? <div className="wb-picker-error" role="alert">{state.error}</div> : null}
+        <div className="wb-picker-foot">
+          <button type="button" className="wb-btn" disabled={state.loading || state.busy || readOnly || !nodes.length}
+            onClick={onSelectAll}>全选可加入项</button>
+          <span className="wb-mini">一次最多 32 个；音频会按工作台播放头加入对应音轨</span>
+          <span className="wb-spacer" />
+          <button type="button" className="wb-btn" disabled={state.busy} onClick={onClose}>取消</button>
+          <button type="button" className="wb-btn primary" disabled={state.loading || state.busy || readOnly || !selected.size}
+            onClick={onImport}>{state.busy ? '加入中…' : '加入剪辑工程'}</button>
+        </div>
+      </section>
     </div>
   )
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace }) {
   const { updateClipAt } = OPS
-  const sourceDuration = Number(source?.sourceDurationFrames) || Number(source?.durationFrames) || 1
-  const maxDuration = Math.max(MIN_DURATION, Math.min(sourceDuration - clip.inOffset, timeline.durationInFrames - clip.startFrame))
+  const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
+  const sourceLimited = Number.isFinite(maxDuration)
   const isMain = track.role === 'main'
+  const overlayTracks = timeline.tracks.filter((item) => item.role === 'overlay')
+  const overlayIndex = overlayTracks.findIndex((item) => item.id === track.id)
+  const canLayerUp = !isMain && overlayIndex >= 0 && overlayIndex < overlayTracks.length - 1
+  const canLayerDown = !isMain && overlayIndex > 0
   const boundStart = isMain && resolution.cuts.has(clip.startFrame)
   const boundEnd = isMain && resolution.cuts.has(clip.startFrame + clip.durationFrames)
   const transform = OPS.clipTransformOf(clip.transform)
@@ -1178,20 +1340,27 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const edit = (fn) => {
     try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
   }
+  const moveLayer = (direction) => {
+    try {
+      onBegin()
+      onApply(OPS.moveOverlayTrackLayer(clone(timeline), track.id, direction))
+      onMessage(direction > 0 ? '叠加轨已上移一层' : '叠加轨已下移一层')
+    } catch (error) { onMessage(error.message) }
+  }
   const editTransform = (patch) => edit((current) => updateClipAt(current, clip.id, { transform: { ...transform, ...patch } }))
   return (
     <div>
-      <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨'}</div>
+      <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
       <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
       <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
       <div className="wb-field">
-        <label>片段长度（帧，最多 {maxDuration}）</label>
-        <input type="number" min={MIN_DURATION} max={maxDuration} value={clip.durationFrames}
+        <label>片段长度（帧）{sourceLimited ? '，源素材最多 ' + maxDuration : OPS.isStaticSource(source) ? '，图片可自由拉长' : '，可按剪辑拉长'}</label>
+        <input type="number" min={MIN_DURATION} max={sourceLimited ? maxDuration : undefined} value={clip.durationFrames}
           onFocus={onBegin}
-          onChange={(event) => edit((current) => updateClipAt(current, clip.id, { durationFrames: Math.max(MIN_DURATION, Math.min(Number(event.target.value), maxDuration)) }))} />
+          onChange={(event) => edit((current) => updateClipAt(current, clip.id, { durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) }))} />
       </div>
       <div className="wb-field"><label>裁入点（源帧）</label><div>{clip.inOffset}</div></div>
       <div className="wb-field">
@@ -1231,7 +1400,13 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
           style={{ marginTop: 5 }}>替换片段素材</button>
       </div>
       <div className="wb-field"><label>播放头</label><div>{playhead}（片段内 {playhead - clip.startFrame}）</div></div>
-      <div className="wb-hint">同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。替换只改当前片段；已经存在的旧片段继续使用原版本。</div>
+      {!isMain ? (
+        <div className="wb-field"><label>叠加图层顺序</label><div className="row">
+          <button type="button" className="wb-btn" disabled={!canLayerUp} onClick={() => moveLayer(1)}>上移一层</button>
+          <button type="button" className="wb-btn" disabled={!canLayerDown} onClick={() => moveLayer(-1)}>下移一层</button>
+        </div></div>
+      ) : null}
+      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
         <button className="wb-btn" onClick={onSplit} disabled={playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
         <button className="wb-btn danger" onClick={onRemove}>删除片段</button>
@@ -1427,7 +1602,7 @@ function sourcesGetSafe(timeline, shotId) {
   return (timeline.shots || []).find((source) => source.id === shotId) || null
 }
 
-function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy }) {
+function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas }) {
   const [query, setQuery] = React.useState('')
   const needle = query.trim().toLowerCase()
   const filtered = needle
@@ -1441,6 +1616,8 @@ function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onA
         <span className="count">{sources.length} 项</span>
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="筛选名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
         <span className="wb-spacer" />
+        <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
+          title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
         <span className="wb-mini">当前播放头 {playhead} 帧</span>
       </div>
       <div className="wb-library-strip">
@@ -1450,7 +1627,7 @@ function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onA
             deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
         )) : (
           <div className="wb-source-empty">
-            {sources.length ? '没有匹配的素材。' : '还没有剪辑素材。回到画布选择图表、图片、视频或卡片，点「加入剪辑素材」；空白画布也可以先打开工作台。'}
+            {sources.length ? '没有匹配的素材。' : '还没有剪辑素材。点上方「从画布添加」选择当前页元素；也可以返回画布选中后点「加入剪辑素材」。'}
           </div>
         )}
       </div>
@@ -1459,7 +1636,7 @@ function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onA
 }
 
 function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, setSelected, seek, resolution, dirty, snapshot, apply, message, main, overlay, drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, setSelected, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -1515,9 +1692,11 @@ function TimelinePanel(props) {
             </div>
           </div>
 
-          <TrackRow track={overlay} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
-            resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
-            onReorder={null} label="画面叠加" />
+          {overlays.slice().reverse().map((track) => (
+            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
+              resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
+              onReorder={null} label={track.name || '画面叠加'} />
+          ))}
           <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
             onReorder={(clipId, frame) => { try { apply(OPS.reorderMainClip(LIVE_TIMELINE, clipId, OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId))) } catch (error) { message(error.message) } }} label="主镜头" />

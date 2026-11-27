@@ -1,7 +1,7 @@
 // 宿主侧剪辑工作台回归：一文档一工程、画布素材导入、多轨保存、特殊素材、
 // 独立成片与只读边界。这里不启动真实浏览器渲染；真实 Remotion 由 E2E 脚本验证。
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
@@ -9,6 +9,7 @@ import { clipDirFor, emptyManifest, writeManifest } from '../src/media.js'
 import { mgStyleCatalog, shotCardCatalog } from '../src/motion-library.js'
 import { mgStyleData } from '../src/mgstyle-core.js'
 import { shotCardData } from '../src/shotcard-core.js'
+import { audioNodeData } from '../src/motion-core.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { videoRuntimeCacheKey, videoRuntimeFingerprint } from '../src/motion/video-runtime.js'
 import { canvasProjectDir } from '../lib/motion/canvas-project.js'
@@ -33,6 +34,7 @@ const styleKey = card.styles[0].key
 const mgStyle = mgStyleCatalog.styles[0]
 
 const videoFixture = join(root, 'video-source.mp4')
+const audioFixture = join(root, 'audio-source.wav')
 const imageFixture = join(root, 'image-source.png')
 const alternateImageFixture = join(root, 'alternate-image-source.png')
 const fixtureA = join(root, 'film-a.mp4')
@@ -40,6 +42,8 @@ const fixtureB = join(root, 'film-b.mp4')
 await makeVideo(videoFixture, '0x1b6cff', 2)
 await makeVideo(fixtureA, '0x1b6cff', 1)
 await makeVideo(fixtureB, '0xff6a2a', 1)
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+  '-i', 'sine=frequency=440:duration=1', audioFixture], { cwd: root })
 await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
   '-i', 'color=c=0xffffff:s=32x18:d=1', '-frames:v', '1', imageFixture], { cwd: root })
 await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
@@ -60,9 +64,17 @@ const styleNode = {
 }
 const chartNode = { id: 'chart', label: '图表 v1', x: 0, y: 400, w: 240, h: 120, style: '', data: {} }
 const imageNode = { id: 'image', label: '图片', x: 280, y: 400, w: 80, h: 45, style: '', data: { mediaClip: 'clip-image' } }
+const audioNode = {
+  id: 'audio-node', label: '提示音', x: 0, y: 560, w: 280, h: 110, style: '',
+  data: {
+    ...audioNodeData('bgm'), audioClip: 'clip-audio', audioName: '提示音.wav', audioDuration: '1',
+    audioGainDb: '-20', audioTrimStart: '0.1', audioTrimEnd: '0.8', audioAt: '3',
+    audioFadeIn: '0.1', audioFadeOut: '0.1', audioLoop: '0',
+  },
+}
 const pageTwoNode = { id: 'page-two-chart', label: '第二页图表', x: 0, y: 0, w: 200, h: 100, style: '', data: {} }
 
-const firstText = buildCanvas({ meta: {}, nodes: [videoNode, shotNode, styleNode, chartNode, imageNode],
+const firstText = buildCanvas({ meta: {}, nodes: [videoNode, shotNode, styleNode, chartNode, imageNode, audioNode],
   edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '第一页' }).text
 const firstProject = JSON.parse(firstText)
 const secondPageDoc = JSON.parse(buildCanvas({ meta: {}, nodes: [pageTwoNode], edges: [], layers: [{ id: '1' }] },
@@ -81,6 +93,10 @@ const imageClipDir = clipDirFor(join(root, 'first.drawai'), imageNode.data.media
 mkdirSync(imageClipDir, { recursive: true })
 copyFileSync(imageFixture, join(imageClipDir, 'source.png'))
 writeManifest(imageClipDir, { ...emptyManifest({ kind: 'raster', width: 32, height: 18, fps: 30, source: 'source.png' }) })
+const audioClipDir = clipDirFor(join(root, 'first.drawai'), audioNode.data.audioClip)
+mkdirSync(audioClipDir, { recursive: true })
+copyFileSync(audioFixture, join(audioClipDir, 'source.wav'))
+writeManifest(audioClipDir, { ...emptyManifest({ kind: 'audio', source: 'source.wav' }), duration: 1 })
 
 const routes = []
 const tools = []
@@ -149,9 +165,9 @@ async function openSession(sessionInfo) {
   return opened.payload
 }
 
-async function importItems(items, page = 0, path = 'first.drawai') {
+async function importItems(items, page = 0, path = 'first.drawai', options = {}) {
   const imported = await call(save, { headers: { 'x-drawai-save': '1' },
-    body: { action: 'workbench-import', sessionId: 's', path, page, items } })
+    body: { action: 'workbench-import', sessionId: 's', path, page, items, ...options } })
   assert.equal(imported.status, 200, imported.payload?.error)
   return imported.payload
 }
@@ -299,6 +315,64 @@ try {
   assert.equal(style.styleSlug, mgStyle.slug)
   assert.equal(style.style.slug, mgStyle.slug)
   assert.ok(style.style.palette)
+
+  const assetsDir = join(firstInfo.dir, 'assets')
+  const filesBeforeDuplicate = readdirSync(assetsDir).sort()
+  const manifestBeforeDuplicate = JSON.parse(readFileSync(join(assetsDir, 'manifest.json'), 'utf8')).items
+  const duplicateVideo = await importItems([
+    { type: 'video', label: '蓝色视频副本', nodeIds: ['video-node'], sourceNodeId: 'video-node',
+      mediaClip: 'clip-video', originKey: 'media:clip-video' },
+  ])
+  assert.equal(duplicateVideo.duplicates.length, 1, '重复导入要回传命中的旧素材')
+  assert.equal(duplicateVideo.sources[0].id, video.id)
+  assert.deepEqual(readdirSync(assetsDir).sort(), filesBeforeDuplicate, '重复视频导入不能留下孤立缩略图')
+  assert.deepEqual(JSON.parse(readFileSync(join(assetsDir, 'manifest.json'), 'utf8')).items, manifestBeforeDuplicate,
+    '重复导入不能重复登记素材清单')
+
+  const audioImport = await importItems([
+    { type: 'audio', label: '画布配乐', nodeIds: ['audio-node'], sourceNodeId: 'audio-node',
+      mediaClip: 'clip-audio', settings: { role: 'sfx', gainDb: 18, trimStart: 0, trimEnd: 0, fadeIn: 0, fadeOut: 0, loop: true },
+      atFrame: 18 },
+  ])
+  assert.equal(audioImport.sources.length, 0, '音频进入音轨，不占画面素材区')
+  assert.equal(audioImport.added.length, 0)
+  assert.equal(audioImport.duplicates.length, 0)
+  assert.equal(audioImport.cues.length, 1)
+  const importedCue = audioImport.cues[0]
+  assert.deepEqual({
+    role: importedCue.role, gainDb: importedCue.gainDb, from: importedCue.from,
+    durationInFrames: importedCue.durationInFrames, trimStart: importedCue.trimStart,
+    fadeIn: importedCue.fadeIn, fadeOut: importedCue.fadeOut, loop: importedCue.loop, duck: importedCue.duck,
+  }, {
+    role: 'bgm', gainDb: -20, from: 18, durationInFrames: 21, trimStart: 0.1,
+    fadeIn: 3, fadeOut: 3, loop: false, duck: true,
+  }, '音频参数必须取宿主重新读取的节点设置，落点取工作台播放头帧')
+  const audioDisk = await sourcesOf(firstInfo.token)
+  assert.ok(audioDisk.timeline.audio.some((cue) => cue.id === importedCue.id && cue.from === 18))
+  assert.ok(existsSync(join(assetsDir, importedCue.file)), '音频源文件已复制进工程')
+
+  const beforeBadAudio = structuredClone(audioDisk.timeline.audio)
+  const badAudio = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-import', sessionId: 's', path: 'first.drawai', page: 0, atFrame: 4,
+      items: [{ type: 'audio', label: '错误音频', nodeIds: ['video-node'], sourceNodeId: 'video-node', mediaClip: 'clip-video' }] } })
+  assert.equal(badAudio.status, 400)
+  assert.match(badAudio.payload?.error || '', /音频节点/)
+  assert.deepEqual((await sourcesOf(firstInfo.token)).timeline.audio, beforeBadAudio, '失败导入不能改动已有音轨')
+
+  const beforeFailureFiles = readdirSync(assetsDir).sort()
+  const beforeFailureManifest = JSON.parse(readFileSync(join(assetsDir, 'manifest.json'), 'utf8')).items
+  const failedBatch = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-import', sessionId: 's', path: 'first.drawai', items: [
+      { type: 'static', label: '临时失败素材', nodeIds: ['chart'], sourceNodeId: 'chart',
+        snapshot: snapshots.chartV1.replace('</svg>', '<!-- transient --></svg>') },
+      { type: 'static', label: '坏快照', nodeIds: ['chart'], sourceNodeId: 'chart', snapshot: 'not svg' },
+    ] } })
+  assert.equal(failedBatch.status, 400)
+  assert.match(failedBatch.payload?.error || '', /导入第 2 项失败/)
+  assert.deepEqual(readdirSync(assetsDir).sort(), beforeFailureFiles, '批量失败要删除本次已写入的素材文件')
+  assert.deepEqual(JSON.parse(readFileSync(join(assetsDir, 'manifest.json'), 'utf8')).items, beforeFailureManifest,
+    '批量失败要恢复导入前的素材清单')
+  assert.ok(!(await sourcesOf(firstInfo.token)).timeline.shots.some((source) => source.label === '临时失败素材'))
 
   const disposableImport = await importItems([
     { type: 'static', label: '待删除素材', nodeIds: ['disposable'], originKey: 'selection:disposable',

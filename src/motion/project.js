@@ -378,7 +378,7 @@ function brief(timeline, options, storyboard = []) {
     '- 改完先渲染 3 帧看图（motion_preview），确认后再跑全片（motion_render）。',
     options.themeName ? '- 配色主题：' + options.themeName + '（颜色/字体从 theme.ts 取，别手写十六进制）。' : '',
     timeline.style ? '- 整片风格：' + timeline.style.name + '（' + timeline.style.slug + '）—— 施工说明见 STYLE.md，写每一镜之前先读它。' : '',
-    '- 时间轴改动写 timeline.json：shots 是场景来源清单，真正的剪辑在 tracks[0].clips（startFrame / durationFrames / inOffset / opacity），画面叠加在 tracks[1].clips。不要改场景文件里的绝对帧号。',
+    '- 时间轴改动写 timeline.json：shots 是场景来源清单，真正的剪辑在 tracks[0].clips（startFrame / durationFrames / inOffset / opacity）；role:"overlay" 可有多条叠加轨，数组越靠后画面越在上层。不要改场景文件里的绝对帧号。',
     '',
     options.prompt ? '## 描述\n\n' + String(options.prompt).slice(0, 4000) + '\n' : '',
     options.refs?.length ? '## 参考\n\n' + options.refs.map((ref) => '- ' + ref.role + '：' + (ref.assetId || ref.cardId || ref.id)).join('\n') + '\n' : '',
