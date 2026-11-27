@@ -18,7 +18,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { parseFragment as parseHtmlFragment, serialize as serializeHtml } from 'parse5'
 import postcss from 'postcss'
 import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises'
-import { createReadStream, existsSync, readFileSync, rmSync, writeFileSync, appendFileSync, renameSync, realpathSync, mkdirSync, cpSync, lstatSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, rmSync, writeFileSync, appendFileSync, renameSync, realpathSync, mkdirSync } from 'node:fs'
 import { randomUUID, createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createDocumentCoordinator, createMediaWorkSlots } from './task-coordinator.js'
@@ -37,7 +37,7 @@ import { createDocumentCommands } from './document-commands.js'
 import { createOrthogonalRouter } from './routing/router.js'
 import { buildExportSvg, rasterizeSvgToPng } from './svg-export.js'
 import { getRoutingRuntime } from './routing/node-runtime.js'
-import { motionInput, motionInputKey, assertMotionEditable, applyMotionResult, isMotionNode, motionNodeData, motionSettings, mergeMotionSettings, isAudioNode, audioNodeData, audioNodeSettings, motionReferenceEdges, motionReferenceRole, unlinkedShotCards } from './motion-core.js'
+import { motionInput, motionInputKey, assertMotionEditable, applyMotionResult, isMotionNode, motionNodeData, motionSettings, mergeMotionSettings, isAudioNode, audioNodeData, audioNodeSettings } from './motion-core.js'
 import { createAudioService } from './audio-service.js'
 import { frozenAudioFile, importAudioFile } from './audio-media.js'
 import { ensureFfmpeg, ffmpegCacheDirectory, ffmpegState } from './ffmpeg-manager.js'
@@ -50,21 +50,23 @@ import { assertEngineFidelity, assertQualityEvidence, ENGINE_LABEL, GATED_ENGINE
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, validateSpec } from './motion/spec.js'
-import { createProject, readTimeline, writeTimeline, saveTimelineChecked, buildComposition, listFiles, registerProject } from './motion/project.js'
-import { renderProject, outputPath, outputInfo } from './motion/render.js'
+import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition, listFiles, registerProject, applyTimelineStyle } from './motion/project.js'
+import { renderProject, outputInfo } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
-import { RenderJobs, applyJobKind, jobFilmPath } from './motion/jobs.js'
+import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
 import { assetsDirectory, captureAsset, cropAsset, fetchAsset, listAssets, colorsOf, probeAudio } from './motion/assets.js'
 import { listMediaLibrary, importMediaLibrary } from './motion/media-catalog.js'
 import { assetsSummary, ensureAssets, installStyleFramesFromFile, requireAssets, requireStyleFrames, styleFramesSummary } from './motion/asset-pack.js'
 import { parseProjectJson } from './motion/json.js'
-import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf } from './motion/timeline.js'
+import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf, removeSource } from './motion/timeline.js'
 import { ensureWorkbenchBundle, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
+import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
+import { importCanvasSources } from './motion/canvas-import.js'
 import { analyzeBeats, snapFrame } from './motion/beats.js'
 import { resolveSync, verifySync, assetPath, filmHash } from './motion/sync.js'
 import { addCue, cuePinnedAt, describeTrack, readTrack, removeCue } from './motion/audio.js'
-import { applyFilm, extractAudio } from './motion/apply.js'
+import { extractAudio } from './motion/apply.js'
 import { readCanvasSpec, validateCanvasSpec, scaffoldOps, findSpecNodes, storyboardTable, styleTemplate, SPEC_MARKERS } from './motion/canvas-spec.js'
 import { capturePage } from './motion/capture.js'
 import { collectPageAssets, gatherAssets } from './motion/collect.js'
@@ -2480,33 +2482,40 @@ export const inject = ['tools', 'fs', 'sessions', 'sandboxPolicy', 'webServer']
  */
 
 /** 技能 1/2：视频。位置保持原样（正文接在原来的地方），改动只剩标题与开头那段最小集。 */
-const SKILL_BODY_VIDEO = `# DrawAI 画布做视频：从问到出片
+const SKILL_BODY_VIDEO = `# DrawAI 画布与剪辑工作台：从素材到成片
 
-这个技能只讲**怎么把一条片子做出来**。画布怎么读、怎么改（diagram_read / diagram_apply 的完整签名、
-折点与端点、图层与顺序、traceImage 位图矢量化）在技能 drawai-canvas 里 —— 视频流程真正用到的那几个 op
-下面列全了，不够用时再加载那个技能。
+DrawAI 是同一个 DSH 插件里的两个页面：**画布**负责原生绘图、节点和元素排布、图表、图片/视频展示与素材整理；**剪辑工作台**负责工程素材、时间轴、预览和视频导出。一份 .drawai 文档只对应一个剪辑工程，所有画布页共用它。
 
-## 画布最小集（视频只用到这些 op）
+画布怎么读、怎么改（diagram_read / diagram_apply 的完整签名、折点与端点、图层与顺序、traceImage 位图矢量化）在技能 drawai-canvas 里。编排和剪辑真正用到的那几个 op 下面列全了，不够用时再加载那个技能。
+
+## 画布最小集（编排素材只用到这些 op）
 
     // 1) 先读回当前那张画布：用户说"这张"就别猜路径，不传 path 读一次
-    diagram_read()                       // → { path, absolute, nodes, edges, ... }，path 拿去给 apply
-    // 2) 一次写完：建节点、连卡、放分镜表；几何已经规划好就 layout:"none"
+    diagram_read()                       // → { path, absolute, nodes, edges, selection, ... }
+    // 2) 一次摆好素材卡、图表、图片和普通视频节点；layout:"none" 保留已规划几何
     diagram_apply({ path, layout:"none", ops:[
-      {op:"addNode", label:"分镜表", shape:"text", x:40, y:40, w:520, h:360, as:"board"},
-      {op:"addNode", label:"主片", shape:"video", x:600, y:40, w:480, h:270, as:"film"},
-      {op:"addEdge", from:"shot-card", to:"film"}   // shot-card 是画布上已存在的镜头卡 id
+      {op:"addNode", label:"故事板", shape:"text", x:40, y:40, w:520, h:360, as:"board"},
+      {op:"addNode", label:"镜头参考", shape:"shotcard", cardId:"...", styleKey:"...", x:600, y:40}
     ]})
 
 - **path 必填**：diagram_apply 永远要显式传 path；diagram_read 不传时返回当前聚焦的那张。
 - **from / to 必须是已存在的节点 id**（写错在写盘前就报错）；as 起的别名只在同一次 ops 数组里有效。
-- **建了镜头卡就必须连**：断连的卡既没进 assets、也不排期，motion_project create 会直接报错。
+- **镜头卡和风格卡不需要连线，也不需要连到视频节点**。它们作为特殊素材卡摆在画布上，摆放和数量只用于整理参考；真正加入剪辑工程后，镜头顺序与时长由时间轴决定。
+- **普通视频节点只是可播放、可导入的画布素材**；不要通过空视频节点创建或打开剪辑工作台，节点上也不提供编辑或绘制视频入口。
 - 连线用圆角折线，折点自己规划（points 只放中间转折，不放源/目标连接点），不要启用自动避障。
 - 挪位置用 move，改文字用 setLabel，换样式用 setStyle；改一组就传 ids:[...]。改接边用 setEdge，
   不要 remove + addEdge 重画 —— 那会丢掉端点约束和折点。
 
-## 视频节点与工作流编排
+## 一画布一工程
 
-画一条视频分十步，执行者就是你自己。**第 0 步（问人）、品牌素材、定卡并连卡、分镜表、样片，这五步不能跳**。
+- 工程身份只取画布文档持久 ID。画布切页、改名、在同一工作区内移动、关闭后重新打开，都会回到原工程；同时打开两个页面或连续点击入口也只对应一个工程。
+- 顶栏「剪辑工作台」是统一入口，空白画布也能进入。第一次进入会创建该文档的工程，之后复用。
+- 从工作台返回画布时恢复原页、视口和选区。剪辑草稿、播放头和剪辑撤销历史留在工作台，不随画布翻页或导出消失。
+- 不按节点定位工程。旧视频节点工程由用户后续统一迁移；本期按新建画布和新建剪辑工程制作。
+
+## 制作流程
+
+执行者就是你自己。**问清目标、收集真素材、选卡和风格、预览、导出验收**这几步不能跳。
 
 **环境准备（第一次用，或换机器/升级后）**：视频运行时与 FFmpeg 是两套独立组件，首次要联网装约 260MB 运行时 + 110MB FFmpeg。
 先用 motion_setup {action:"status"} 只读检查；缺什么就 motion_setup {action:"prepare"} 装齐（返回逐步进度，可随时取消）。
@@ -2531,38 +2540,33 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    收完先把返回的 colors 与 fonts 对进 theme.ts：**页面实测值**比凭感觉调色更像；fontSources 里 googleFonts 为 true 的可以照 cssUrl 去取真字体，其余退回系统字（在 BRIEF.md 里写明"字体非官方"）。素材不止图片：图标、纹理、产品界面、波形、色板都算，缺哪类就补哪一个 url。
    规矩：不改比例、不改描边、不重上色（官方允许的黑白版除外）；字标的大小写、字重、字距按官方来。
 
-2. 定镜头表（设计，不写代码）— 先用 shotcraft_search 按关键词/分类找准确的卡名与样式；**对选中的卡再用 cardId+styleKey 搜一次**，把它的配方（recipe：参数表、动效核心、已知坑）和 demo 源码读回来。跳过这一步，卡就只是个标签。然后用 diagram_apply addNode {shape:"shotcard",cardId,styleKey,x,y,as:"shot"} 建卡、addEdge 从卡连到视频节点，连线顺序就是镜头顺序。**建了卡就必须连**：没连的卡不会进 assets、不参与排期，create 会直接报错——断连不是"只作参考"，是三样一起丢。
-   如果这条片子要的是**整片视觉语言**（扁平矢量、线条、等轴、拼贴、包豪斯、像素、HUD…），先用 mg_style {action:"list"} 挑一种，{action:"read", slug} 读它的施工包（判据/色板/节奏/移植 brief），再 diagram_apply addNode {shape:"mgstyle", slug} 连到视频节点。两者分工：风格管整片（色板、字体、节奏、动效语法），镜头卡管单镜运动方式，可以同时用；一条片子只用一种整片风格。
+2. 选参考卡和整片风格（设计，不写代码）— 先用 shotcraft_search 按关键词/分类找准确的卡名与样式；**对选中的卡再用 cardId+styleKey 搜一次**，把它的配方（recipe：参数表、动效核心、已知坑）和 demo 源码读回来。用 diagram_apply addNode {shape:"shotcard",cardId,styleKey,x,y} 把卡摆在画布上即可，**不要连线，也不要连视频节点**。卡的数量和摆放只用于整理参考。
+   如果这条片子要的是**整片视觉语言**（扁平矢量、线条、等轴、拼贴、包豪斯、像素、HUD…），先用 mg_style {action:"list"} 挑一种，{action:"read", slug} 读它的施工包（判据/色板/节奏/移植 brief），再 diagram_apply addNode {shape:"mgstyle", slug} 把风格卡摆在画布上。风格管整片（色板、字体、节奏、动效语法），镜头卡管单镜运动方式；一条片子只用一种整片风格。
    **引擎是硬约束**：read 返回里的 engines 就是上游真用的引擎（three / webgl2 / webgl / canvas2d / dom），engineFiles 是证据文件。上游用 three.js 或 WebGL2 的，移植必须真的跑同一套引擎——three 或 @remotion/three 在 canvas 上渲染，或原生 WebGL2 + GLSL；**不许用 CSS 3D、div 层叠、Canvas2D 渐变模糊「简化」替代**。STYLE.md 的「引擎契约」写了上游证据与逐引擎做法；motion_render 启动前会扫工程源码，重引擎缺失直接拒绝渲染。
    **动效是风格的重要组成**：read 返回的 motion 概括转场、冲击、相机、模糊、颗粒和二次运动。可用 mg_style {action:"frames", slug} 读取已准备的本地参考帧辅助理解；没有参考帧时根据施工包继续并说明，不运行上游演示截帧。根据创作主题独立设计画面，不照搬参考作品内容。
-3. 写分镜表（画布上是**一张表**，不是一镜一个节点）— motion_spec {action:"scaffold", nodeId, storyboard:[{intent 这一镜要做什么, onScreen 屏幕上出现什么, copy 配什么字, card 镜头卡}], style, narration} 返回把【分镜表】/【风格】/【旁白】摆到视频附近空位的 diagram_apply ops，ops 原样交给 diagram_apply（layout:"none"）。表是 Markdown 六列（镜头 | 帧区间 | 镜头卡 | 这一镜要做什么 | 屏幕上出现什么 | 文案 / 声音），**每一镜写成表里的一行**；帧区间写 \`0–35f\` 或 \`1.5s\`，各镜之和必须等于视频节点时长。
-   **绝对不要一镜建一个文本节点**——那样 motion_project 读不到分镜，画布上也不再是一张表（motion_spec {action:"validate"} 会把这件事故直接报出来）。**没有分镜表不要开写场景**；功能点对不上镜头就先改表。
-4. 建工程 — motion_project {action:"create", nodeId, spec:{width,height,fps,duration}, prompt}。没显式给 storyboard 时它**直接读画布上的【分镜表】**（所以上一步那张表就是真相源），按镜头卡排 timeline.json，段数=卡数；没挂卡时返回里会明确写「均分，未挂镜头卡」并给 warning。**想控制总时长不用断连**：显式给 spec.duration 时，卡片按相对时长等比缩放到总长，不会被卡的总和改短。
-5. 样片（pilot）— 除非用户明确要求跳过，先做可在画布播放的样片，便于及时检查：
-   - 先只写 scene-0，motion_preview {nodeId} 看一帧定调，把纸色、字重、留白、动效气质定住；不对就改 scene-0 重看，别写完四段再回头返工；
-   - 挑能代表整片风格的 3–6 秒：对主视频节点调用 motion_render {action:"start", nodeId:"主视频节点", range:[起,止]}，记下返回的 pilot jobId；需要时用同一主视频节点和 jobId 调 status，确认 done。文件 .out/pilot.mp4 出现或静帧预览成功都不代表已展示给用户；
-   - **样片渲染完成后必须主动回填**：在同一画布、同一页用 diagram_apply addNode {shape:"video", label:"样片", x, y, w:480, h:270} 新建节点并记住其 ID（已有合适样片节点时复用）；再调用 motion_render {action:"apply", nodeId:"样片节点 ID", jobId:"pilot jobId", source:"pilot"}。核对返回 kind=pilot、nodeId 和画布节点，向用户指出样片位置；失败则说明错误和文件路径。不要把样片写进主视频节点，主节点留给整片；
-   - 样片要有真实排版、真实字重、真实配色、至少一处动效，**不是静态海报**；发给用户的是**渲染出来的 mp4**（回填到节点），不是静帧拼图——拼图会把 1920 缩到 650 宽，细线全糊，双方都会误判；
-   - 用户要求先看样片再继续时，展示后等待反馈；用户已要求直接完成时可继续制作，不额外设置确认关卡。用户明确要求跳过样片时按其要求执行。
-6. 写画面 — 用 read/edit 直接改 scene-<n>.tsx，参考镜头卡技法，按本片分镜独立安排动作、缓动和错峰。一场景一文件，单文件不超过 120 行；共享原语放 components/，上游组件可直接 import（别名 @shotcraft/lib/DigitRoll、@shotcraft/demos/<路径>）。场景里写相对本段的帧号，时间轴只改 timeline.json 的 startFrame/durationFrames。
-7. 看图与补素材 — 改完必看，不要凭想象交付：motion_preview {nodeId, frames:[...]} 同一轮返回拼图，第一次要打包（10–30 秒），之后复用缓存只要几秒。按 STYLE.md 的风格说明检查本片的转场、动作、相机、颗粒和二次运动；本地参考帧可用于理解风格，无需逐镜复刻，缺失时根据施工包继续。缺真图时用 motion_assets：action:"capture" 把原始字节搬进 assets/（同时给尺寸与色板），action:"crop" 取局部，**action:"page" 用无头 Chrome 把一段 HTML 模板或网址截成 2 倍图**（写产品界面镜头用它，别自己先截图）。场景里 staticFile("文件名") 取。画布快照会被缩放重绘，精度要求高就走这一步。
-8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时由 entry 统一挂 <Audio>，不是成片后再混。motion_audio {action:"add", nodeId, file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨（素材没进工程会自动捕获）；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；不合适时再用 motion_sfx：search 按声音需求搜索，get 下载并保存音频索引，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio {action:"analyze"} 量 BPM/网格残差/重音三分类/音源峰值滞后，bpm 为 null 就别硬对；action:"apply" 把切点吸到拍子上，带 cueId 可把某条音轨钉到某一帧（自动扣音源滞后与 1.29 帧输出偏移）。
-9. 出片 — motion_render {action:"start"} 立刻返回 jobId，绝不等待；用 action:"status" 查进度。只渲几帧用 frames；range 渲出来的是**样片（pilot）**，不要拿它当整片。出片后 action:"apply" 把 film.mp4 回填成节点上的 clip pack（画布上直接能播）。
-   **成片必须自己写回**：motion_qa 一过就立刻 motion_render {action:"apply", nodeId:"主视频节点 id"} 回填到主视频节点——apply 找的是最近一次**整片** film 任务，不会拿样片顶替；不要等用户开口要，他看不到工作区里的 mp4，只看得见画布上的节点。回填后海报取片长 35% 处（深色片子 0.4s 是黑帧，缩略图会像空节点）。
+3. 建/打开工程 — 顶栏「剪辑工作台」是统一入口；空白画布也能进入。第一次点击创建该文档的工程，之后打开同一工程。AI 可用 motion_project {action:"create", spec:{width,height,fps,duration}, prompt, style} 初始化或更新规格、主题和整片风格；不会清空已有时间轴，也不会重建节点工程。motion_project {action:"open"} 查看当前工程。
+   需要把分镜表、风格笔记或旁白整理成画布上的文字块时，可选用 motion_spec；它只是可选的画布文字规划，不是建工程前置条件，也不影响“一画布一工程”。
+4. 从画布加入剪辑素材 — 画布选区工具栏的「加入剪辑素材」使用当前文档对应的工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后素材出现在工作台「剪辑素材」区。
+   普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
+5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转和适配。镜头顺序与时长完全由时间轴决定，不由画布卡片的数量或位置决定。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。
+6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
+7. 预览 — 工作台预览直接读时间轴和同一套 Remotion 合成。motion_preview 可选 frames 或 1:1 crop；第一次打包约 10–30 秒，之后复用缓存。预览与最终 MP4 共用素材、裁入点、片段时长、透明度和叠放顺序，不靠另做一份预览素材。
+8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时统一挂 <Audio>。motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
+9. 预览、导出与打开成片 — motion_render {action:"start"} 立刻返回 jobId，用 status 查进度；range 出样片（pilot），不传 range 出整片（film）。预览和导出使用同一时间轴与渲染器；导出前用 motion_qa 检查帧数、黑场、静止、空画面、顶边和响度。完成后在工作台任务卡查看进度、历史成片并「打开成片」；没有 apply/回填，也不会新增节点。画布节点不因导出而增删或改写。若用户要求先把样片放回画布查看，应明确说明本期不再自动回填，可由用户主动把成片文件作为普通视频素材导入画布。
 
-**最常翻车的六件事**：① 没问风格就开工，整片气质跑偏，返工最贵；② 拿系统字体假装品牌字标（用户一眼看出不是官方 logo）；③ 只有一张静帧就说"定调好了"，没出样片就让人看整片；④ 镜头卡建了却没连线——参考、顺序、段长一起丢，画布上看着"有卡"，工程里却没排期；⑤ 重引擎风格（three / WebGL2）用 CSS 或 Canvas2D 简化替代——静帧能骗、一动就露，render 会直接拦；⑥ 只做"形"不做"动"——形变过圆、转场靠淡入淡出、落地不压不抖、颗粒像噪点；应依据风格说明与本片需求检查运动。
+**最常翻车的六件事**：① 没问风格就开工，整片气质跑偏，返工最贵；② 拿系统字体假装品牌字标（用户一眼看出不是官方 logo）；③ 只有一张静帧就说"定调好了"，没出样片或实际预览就让人看整片；④ 修改画布原件后误以为已经上轨的素材会自动变化——普通媒体是快照，必须重新导入并主动替换片段；⑤ 重引擎风格（three / WebGL2）用 CSS 或 Canvas2D 简化替代——静帧能骗、一动就露，render 会直接拦；⑥ 只做"形"不做"动"——形变过圆、转场靠淡入淡出、落地不压不抖、颗粒像噪点；应依据风格说明与本片需求检查运动。
 
-素材工作流：用户提供的素材和品牌资源优先；需要纸纹、颗粒、胶带、敲击或乐器单音时，先用 motion_assets {action:"list",nodeId} 看工程素材，再用 {action:"library",nodeId,query:"纸张"} 或 query:"钢琴" / "颗粒" 按需查插件素材库；选中后调用 {action:"use",nodeId,assetId:"返回条目的 id"} 导入，只能用返回的 file。图片在场景里用 staticFile(file)，声音再用 motion_audio {action:"add",nodeId,file,role:"sfx",at:秒} 上时间轴，仅导入不会自动出现在画面或声音里。VCSL 乐器采样是短单音，不是完整背景音乐；检查电平并在样片中试听。现有素材不合适时再找其他来源。素材来源和许可见返回信息，不要将未逐项列明的许可描述为已确认。
+素材工作流：用户提供的素材和品牌资源优先；需要纸纹、颗粒、胶带、敲击或乐器单音时，先用 motion_assets {action:"list"} 看当前画布工程素材，再用 {action:"library",query:"纸张"} 或 query:"钢琴" / "颗粒" 按需查插件素材库；选中后调用 {action:"use",assetId:"返回条目的 id"} 导入，只能用返回的 file。普通图片/视频要进入时间轴时优先走「加入剪辑素材」或 motion_project import；为自定义动画场景准备的素材可用 staticFile(file)，声音用 motion_audio {action:"add",file,role:"sfx",at:秒} 上时间轴。VCSL 乐器采样是短单音，不是完整背景音乐；检查电平并在时间轴预览中试听。现有素材不合适时再找其他来源。素材来源和许可见返回信息，不要将未逐项列明的许可描述为已确认。
 插件素材随安装包提供，路径由 motion_assets 管理；上游路径只是素材 id，不是工作区中的磁盘路径。不要猜测插件或上游目录、从其他工程复制同名文件，也不要手写 assets/manifest.json。使用 library 返回的 id 调 use，由工具校验原文件并登记哈希和许可；导入失败时报告具体错误，排查插件安装或环境，不要静默绕过。
-以上素材工程配合 motion_project / motion_render；motion_task 使用单独的画布引用素材快照，不会自动读取此工程的 assets。要给 motion_task 使用，需将对应素材导入画布节点并连接视频节点，或使用 motion_project / motion_render 完成制作。
+新制作流程只认当前画布对应的剪辑工程：motion_project 负责工程与素材登记，motion_preview / motion_render / motion_qa / motion_export 都按同一工程执行。motion_task 是旧视频节点任务记录，不再作为新建片子的入口，也不需要为它建空节点或连线。
 
 音频素材：audio_asset search/get/import 添加音效、音乐或旁白节点；motion_audio add 也接受 file（本地 mp3/wav/m4a）或画布上的音频节点。生成音乐、TTS 与文本生成音效服务尚未接入。
-镜头卡是设计参考，**不进成片画面**；但必须连到视频节点——连线决定它进不进 assets、排第几镜、这一镜多长。想换顺序改连线（或同时改 timeline.json），不要改场景文件里的绝对帧号。
+镜头卡是设计参考，**不进成片画面**，也不需要连线或连视频节点。导入工程后，在素材区把它设为某个主轨片段的动效参考；画布上的数量和位置仅用于整理。镜头的实际顺序、裁入、时长和叠放由时间轴决定。
 **引擎保真**：选了带引擎的风格，顺序是 读 engines/engineFiles → 用 mg_style action:"source" 读上游那套引擎的实现文件 → 在 scene-*.tsx 里真跑这套引擎（three/@remotion/three、原生 WebGL2+GLSL、或该风格本来就用的 Canvas2D/DOM）→ motion_preview 看帧 → 再出样片。brief 是移植说明，不是换实现的许可；确实要换，先在 STYLE.md 写「偏离：引擎 X 改为 Y，因为 Z」，render 会带 warning 通过。用 CSS/div/静态图冒充实 3D 或 shader，等于把这个风格的判据扔掉。
 **画布布局与连线**：先用 diagram_read 查看已有节点、画布尺寸和连线，保留用户已有的位置；按阅读方向分组，同类节点对齐、留出节点和文字间距，并为连线预留清晰通道。视频规格、视频/样片与镜头卡可分区，空间不足时选择另一侧或下方的空位。工作流用圆角折线，**不要使用自动避障**：AI 先确定节点实际 x/y/w/h，再选择合适的 exit/entry，根据画布坐标亲自规划水平/垂直通道和中间折点，以 addEdge {line:"rounded", points:[{x,y},...]} 写入；折点不包含端点。节点或参考的实际位置尚未确定时，先完成布局、diagram_read 读回坐标，再用 setEdge {id,points:[...]} 写入折点。必要时扩大间距，主动检查折线不穿节点或文字、不产生多余折返、交叉或重叠；对齐而不需要转弯时 points 可为空。使用 layout:"none" 保留已规划几何；用户要求自动布局时可先布局再重新规划连线。调整已有自动线时先 setStyle {avoid:false}，再 setEdge 指定折点；保留其他用户明确自定义的线型和未要求修改的手工路径。
 **折点与端点分开**：exit/entry 决定节点连接侧，插件会补端点及引出段；points 只填确实需要的中间转折，绝不放源/目标连接点或重复折点。例：A=(60,60,240,140) 右侧中点为 (300,130)，B=(400,40,480,270) 左侧中点为 (400,175)；从 A 右侧到 B 左侧可用 exit:"e",entry:"w",points:[{x:340,y:175}]，不要再加 {x:400,y:175}。若起终点沿进出方向对齐且通道畅通，使用 points:[]。连线后先读回坐标和折点，具备图像通道时用 diagram_read {render:true} 查看实际画布；出现折返、穿线或覆盖文字时用 setEdge 修正，再复查。预览不可用时如实说明未做视觉校验。
-参考图：diagram_apply 连接图片节点后会把画布快照冻结进工程 assets/，场景里通过 props.assets 取用。视频参数（宽高/fps/duration）在 motion_project create 时写入节点；用户指定时长必须显式传 duration（支持 9.3 等小数秒），不能只写在 prompt 里。
-旧任务记录用 motion_task list/status/cancel/apply/focus/remove 管理，不要再指望它 start。多页或多个视频时明确指定 page/nodeId。
+参考素材：通过「加入剪辑素材」或 motion_project import 登记后，静态选区得到独立透明快照，图片/视频得到独立媒体文件与稳定素材 ID；这些都是工程资产，不依赖画布节点继续存在。工程规格（宽高/fps/duration）通过 motion_project create 的 spec 显式设置；用户指定时长必须显式传 duration（支持 9.3 等小数秒），不能只写在 prompt 里。
+旧 motion_task 记录只用于查看和清理历史；新建片子走当前画布工程 + 剪辑工作台，不再通过旧任务或节点启动。多页画布共用同一工程，不需要按页或节点切换工程。
 不要把这条流程想成"提交一个任务等结果"：你是在一个普通工程里写代码、看图、渲染，每一步都由本次对话直接完成。
 `
 
@@ -2716,32 +2720,14 @@ diagram_read —— 返回里的 path 就是它（这两条是一致的，同一
   用户可独立拖动节点文字到节点内部或外部，双击文字编辑（视频标签也一样）。独立文字节点仍整体拖动。
   节点标签偏移以 labelOffsetX/labelOffsetY（像素）回报，写入原生 mxGeometry 的 mxPoint offset；不要与边标签 labelX/labelY 的相对量混淆。
   偏移随保存、复制、撤销保留；移动节点时文字跟随，导出与适应内容包含节点外的文字。
-  **视频节点（旁路媒体包）**：
+  **普通视频节点（媒体素材）**：
   - **用户导入入口**：右侧「视频」先选本地文件，再点击画布放置；也可拖入视频或 Ctrl+V 粘贴剪贴板中的视频文件。
     仅支持浏览器可解码的 MP4/WebM/MOV/MKV；视频分块上传。画布须先保存，完整上传后才创建有封面的原视频节点，不创建空占位。
   - addNode {shape:"video", fps?, w?, h?, mediaKind?, mediaClip?, x, y} → 海报 + \`*.media/<clip>/\`
-  - listFrames / getFrame / setFrame / appendFrames / setMediaMeta / importMedia
-  - extractFrames（看 stills 计划）/ traceFrame（stills → SVG 帧）
-  - exportSvgVideo / exportMediaSource
+  - importMedia / listFrames / getFrame / exportMediaSource 仍可读取和导入普通媒体。
   - diagram_read 对视频只回 mediaKind/mediaClip/fps/frameCount/duration/hasSource，帧内容用 getFrame
-  - **视频复刻交互**：用户选中已导入的普通视频，悬停或点击工具条「绘制复刻」展开设置浮窗。图片绘制同样使用悬停设置卡片。
-    复刻结果保留原视频音频与片段起点，播放可静音，SVG 视频包及 WebM 导出携带对应音频。
-    开始后视频在后台静默复刻，画布角落显示可收起的进度卡片，不占全屏、不抢焦点，可继续编辑画布、取消任务或失败后按原参数重试；切换画布/页面会取消任务。
-    视频工具条复用其他节点的图标在上、文字在下的样式及悬停反馈；绘制与导出使用同一个悬停卡片组件。
-    悬浮条保留绘制复刻、预览、抽帧、导出；SVG 节点隐藏绘制入口，导出菜单只展示当前媒体适用的格式。抽帧把当前画面放到右侧：源视频为 PNG，SVG 视频保留当前帧矢量。
-    悬停视频节点表面时显示进度条与播放/暂停；停止、逐帧、时间轴、循环和适配等完整控件集中在预览窗口，选区悬浮条不再提供设置封面按钮。
-    用户决定完整视频或起止时间范围、任意正数帧率（支持 25/29.97/30/60fps 等）、480/887/1440px 长边、原始尺寸或自定义长边。
-    碎片数量可选低/中/高，内部自动匹配每帧 60000/120000/248000 字符预算；保留画风、颜色数和去背景选项。
-    不再按 30 秒、360 帧或 640px 截断。面板估算帧数；源视频末尾自动截短，小视频不放大。
-    单帧保留 1600 万像素及 16384px 长边的处理边界，超过时明确提示用户选择较小尺寸，不静默降采样。
-    浏览器负责解码和分块传输高清 PNG；抽帧与常驻 Worker 池描边流水线重叠，帧按序落盘，仅计算选中碎片档位。图片原有的 887px 校准上限不应用于视频。
-    面板显示实际进度和最近完成帧，长 SVG 序列按需预取并最多缓存 48 帧内容。
-    原视频保留，全部成功后在右侧新建 SVG 视频节点；取消、失败、切换画布会停止任务，取消/失败清理本次临时媒体。
-    失败可重新复刻（从头开始）。完成后可播放、逐帧查看、撤销新增节点，以及导出 SVG 视频包。
-    SVG 视频包为 .svgvideo.zip（manifest + SVG 帧 + 封面），不是单文件动态 SVG，不含音轨。逐帧绘制暂不做跨帧稳定处理。
-  - **AI 分步处理视频**：先 importMedia，再 extractFrames {from,seconds,fps,width,max} 下发计划；
-    返回计划不等于完成，须再次查询 extractFrames 确认 stills 数量及回执，再按实际帧数逐个 traceFrame {id,index,removeBg,…}。
-    全部写出后 setMediaMeta {id,kind:"svg",fps,w,h,posterFrame:0}，用 listFrames 核对帧数后 exportSvgVideo。
+  - 普通视频节点只负责画布播放、预览、抽帧、导出以及作为剪辑素材加入当前文档工程；不提供编辑/绘制视频入口，
+    不要用空视频节点创建工程，也不要为建片给素材连线。选中视频后在画布工具条点「加入剪辑素材」即可登记。
 
   要"一段不带框的说明/标题文字"就用 addNode {shape:"text", label:"…", x, y} —— 它就是 drawio 的
   text 形状（样式原样写 text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0）。
@@ -3144,7 +3130,7 @@ export function apply(ctx) {
     const absolute = absoluteHint(target, path)
     const info = await ctx.fs.stat(target)
     if (info === undefined) {
-      return { target: target, absolute: absolute, doc: emptyDoc(), notes: [], exists: false, pageCount: 1, pageIndex: 0, pageNames: ['第 1 页'] }
+      return { target: target, absolute: absolute, doc: emptyDoc(), notes: [], exists: false, pageCount: 1, pageIndex: 0, pageNames: ['第 1 页'], projectId: '' }
     }
     const text = await ctx.fs.readText(target)
     const parsed = parseMxfile(text, { page: page })
@@ -3160,6 +3146,7 @@ export function apply(ctx) {
       pageNames: parsed.pageNames,
       pageId: parsed.pageId,
       pageIds: parsed.pageIds,
+      projectId: parsed.projectId || '',
     }
   }
 
@@ -3265,6 +3252,7 @@ export function apply(ctx) {
           pageIndex: { type: 'number' },
           pageCount: { type: 'number' },
           pageNames: { type: 'array', items: { type: 'string' } },
+          projectId: { type: 'string', description: '画布文档的持久 ID；一个文档对应一个剪辑工程' },
           // 这次是不是被 layer/ids 过滤过（过滤时上面那些计数只是"看到的部分"）。
           filtered: { type: 'boolean' },
           totalNodes: { type: 'number' },
@@ -3777,6 +3765,7 @@ export function apply(ctx) {
         pageIndex: loaded.pageIndex,
         pageCount: loaded.pageCount,
         pageNames: Array.isArray(loaded.pageNames) ? loaded.pageNames : [],
+        projectId: loaded.projectId || '',
         ...(filtered ? { filtered: true, totalNodes: doc.nodes.length, totalEdges: doc.edges.length } : {}),
         ...(lookState !== undefined ? { look: lookState } : {}),
         ...(imageValue !== undefined ? { image: imageValue } : {}),
@@ -3835,8 +3824,8 @@ export function apply(ctx) {
       '字符紧→scale:2/加大epsilon/preset:simple；线糊断→preset:lineart 或提高 protectLuma/colorsDark。' +
       '**一次改一组**就写 ids:[...]（setStyle/setLabel/move/remove 都收，move 的批量只收 dx/dy 相对位移）—— 用户说"把这几个换成绿色"时不要逐个发 op。' +
       '**引用刚建的那个**用 as:"名字"：{op:"addNode", label:"开始", as:"start"} 之后同一个 ops 数组里 from/to/id 可以直接写 "start"，不必猜自动分配的 n7。' +
-      '镜头参考节点：先用 shotcraft_search 搜索，再 addNode {shape:"shotcard",cardId:"准确卡名",styleKey:"准确样式key",x,y,as:"ref"}；用 addEdge 从该节点连到视频，支持多卡。' +
-   '整片风格节点：先用 mg_style {action:"list"} 选好风格，再 addNode {shape:"mgstyle",slug:"09-bauhaus",x,y,as:"style"} 连到视频；一条片子只用一种，建工程时它的色板会写成 theme.ts、施工说明写成 STYLE.md。' +
+      '镜头参考节点：先用 shotcraft_search 搜索，再 addNode {shape:"shotcard",cardId:"准确卡名",styleKey:"准确样式key",x,y,as:"ref"}；不需要连线，选中后从画布「加入剪辑素材」导入当前文档工程，再在工作台设为某个主轨片段的动效参考。' +
+   '整片风格节点：先用 mg_style {action:"list"} 选好风格，再 addNode {shape:"mgstyle",slug:"09-bauhaus",x,y,as:"style"}；不需要连线，导入工程后在工作台点「设为整片风格」，色板、字体、施工说明和引擎检查都会写入工程。' +
       '**画图形（图标/logo/示意图）用 svg**：addNode {shape:"svg", svg:"<svg viewBox=…>…</svg>", w, h} 让节点的内容就是那段 SVG 标记' +
       '（不带字时可以不给 label）；setStyle {id, svg:"<svg…>"} 换图、{id, svg:null} 清掉回到矩形。' +
       '标记**必须带 viewBox**（否则放大缩小时图形不跟着变）、默认拉伸铺满节点框（要等比就用 keys:{imageAspect:1}）。' +
@@ -5104,20 +5093,20 @@ function sanitizeNewName(raw) {
     return Promise.all([drawingTasks.close(), videoExports.dispose(), motionTasks.close()]).finally(() => videoTracePool.close())
   })
   // ── 剪辑工作台：一次性 token → 工程范围 ─────────────────────────────────────
-  // 页面只拿到随机 token，不直接带 sessionId/path/nodeId；token 在宿主内存里映射到
-  // 画布、页面、节点与工程目录，静态资源和 API 都只能访问这个工程范围。
+  // 页面只拿到随机 token，不直接带 sessionId/path；token 在宿主内存里映射到
+  // 画布、当前页与工程目录，静态资源和 API 都只能访问这个工程范围。
   const workbenchSessions = new Map()
   const WORKBENCH_PAGE = '/drawai/workbench'
   const WORKBENCH_API = '/drawai/workbench/api'
   const WORKBENCH_MEDIA = '/drawai/workbench/media'
   const WORKBENCH_BUNDLE = '/drawai/workbench/bundle'
+  const WORKBENCH_OUTPUT = '/drawai/workbench/output'
   const WORKBENCH_MAX_BODY = 8 * 1024 * 1024
   // 宿主测试用同一条路由注入确定性的运行时/渲染实现；生产环境没有这个服务时全走真实实现。
   const workbenchDeps = () => ctx.get?.('drawai.motion-workbench') || {}
   const workbenchRuntimeState = () => (workbenchDeps().videoRuntimeState || videoRuntimeState)()
   const workbenchEnsureBundle = (options) => (workbenchDeps().ensureWorkbenchBundle || ensureWorkbenchBundle)(options)
   const workbenchRenderProject = (dir, options) => (workbenchDeps().renderProject || renderProject)(dir, options)
-  const workbenchApplyFilm = (options) => (workbenchDeps().applyFilm || applyFilm)(options)
   const newWorkbenchToken = () => {
     const now = Date.now()
     for (const [key, value] of workbenchSessions) if (now - value.at > 6 * 3600 * 1000) workbenchSessions.delete(key)
@@ -5125,13 +5114,54 @@ function sanitizeNewName(raw) {
   }
   const workbenchSession = (token) => {
     const session = typeof token === 'string' ? workbenchSessions.get(token) : null
-    if (!session) throw new Error('工作台会话不存在或已过期，请从视频节点重新打开')
+    if (!session) throw new Error('工作台会话不存在或已过期，请从画布顶栏重新打开')
     if (Date.now() - session.at > 6 * 3600 * 1000) {
       workbenchSessions.delete(token)
-      throw new Error('工作台会话已过期，请从视频节点重新打开')
+      throw new Error('工作台会话已过期，请从画布顶栏重新打开')
     }
     session.at = Date.now()
     return session
+  }
+
+  /** 一个 .drawai 文档只对应一个工程；身份取持久 project.id，不取文件名或页面。 */
+  async function canvasProjectFor(sessionId, loaded, options = {}) {
+    if (!loaded?.projectId) throw new Error('画布缺少持久文档 ID；请先保存为 .drawai 再打开剪辑工作台')
+    const root = workspaceRootOf(sessionId)
+    if (!root) throw new Error('无法确定当前工作区')
+    const dir = canvasProjectDir(root, loaded.projectId)
+    const lockKey = root + '\n' + loaded.projectId
+    await withCanvasProjectLock(lockKey, async () => {
+      ensureCanvasProject(dir, {
+        projectId: loaded.projectId,
+        width: options.width,
+        height: options.height,
+        fps: options.fps,
+        durationInFrames: options.durationInFrames,
+      })
+    })
+    return { dir, projectId: loaded.projectId, root, lockKey }
+  }
+
+  function workbenchJobView(job, token) {
+    if (!job || !['film', 'pilot'].includes(job.kind) || job.outputOwned !== true || !job.output) return job
+    return { ...job, outputUrl: WORKBENCH_OUTPUT + '/' + token + '/' + encodeURIComponent(job.id) }
+  }
+
+  function workbenchSourcesView(timeline, mediaBase) {
+    return (timeline.shots || []).map((shot) => {
+      // 场景源码和没有成功生成缩略图的视频不能塞进 <img>；宁可显示类型占位，
+      // 也不要让素材区出现一张破图，误以为素材导入失败。
+      const previewFile = shot.previewFile ||
+        (shot.recipeId === 'image' && shot.file ? shot.file : '')
+      return {
+        ...shot,
+        file: shot.file || '',
+        label: shot.name || shot.label || shot.cardLabel || shot.card || shot.id,
+        sourceDurationFrames: Number(shot.sourceDurationFrames) || Number(shot.durationFrames) || 1,
+        anchors: shot.anchors || {},
+        previewUrl: previewFile ? mediaBase + encodeURIComponent(previewFile) : '',
+      }
+    })
   }
 
   async function handleSave(req, res) {
@@ -5216,7 +5246,7 @@ function sanitizeNewName(raw) {
     }
     const bodyLimit = body.action === 'render-result' ? RENDER_RESULT_MAX_BYTES
       : body.action === 'trace-node-image' ? IMAGE_TRACE_MAX_BYTES
-        : (body.action === undefined || body.action === 'create' || body.action === 'motion-task-start') ? CANVAS_SAVE_MAX_BYTES : SAVE_MAX_BYTES
+        : (body.action === undefined || body.action === 'create' || body.action === 'motion-task-start' || body.action === 'workbench-import') ? CANVAS_SAVE_MAX_BYTES : SAVE_MAX_BYTES
     if (Buffer.byteLength(text, 'utf8') > bodyLimit) {
       sendJson(res, 413, { ok: false, error: 'request body exceeds ' + bodyLimit + ' bytes' })
       return
@@ -5281,11 +5311,45 @@ function sanitizeNewName(raw) {
         if (policyFor(sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         result = { job: motionTasks.remove(scope, body.taskId) }
       }
-      else if (body.action === 'motion-task-apply') {
-        if (policyFor(sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-        result = { job: await motionTasks.apply(scope, body.taskId) }
-      } else throw new Error('未知动效任务操作')
+      else throw new Error('未知动效任务操作')
       sendJson(res, 200, { ok: true, ...result }); return
+    }
+
+    if (body.action === 'workbench-import') {
+      if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(rawPath)) throw new Error('加入剪辑素材需要当前工作区的 .drawai 画布')
+      if (policyFor(sessionId)?.mode === 'read-only') throw new Error('当前画布是只读的，不能加入剪辑素材')
+      const target = await resolveTarget(rawPath, sessionId), root = workspaceRootOf(sessionId)
+      if (!ctx.fs.contains(await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
+      const loaded = await loadDoc(rawPath, sessionId, body.page)
+      if (!loaded.exists) throw new Error('请先保存画布，再加入剪辑素材')
+      if (body.projectId && body.projectId !== loaded.projectId) throw new Error('画布文档 ID 已变化，请重新打开后再加入素材')
+      if (body.revision && body.revision !== loaded.doc.revision) throw new Error('画布已更新，请等待同步后再加入素材')
+      const items = Array.isArray(body.items) ? body.items : null
+      if (!items || !items.length) throw new Error('没有可加入剪辑素材的选区')
+      for (const item of items) {
+        const nodeIds = Array.isArray(item?.nodeIds) ? item.nodeIds.map(String) : []
+        if (item?.type === 'shotcard') {
+          const node = loaded.doc.nodes.find((entry) => entry.id === nodeIds[0])
+          if (!node || !isShotCardNode(node)) throw new Error('镜头卡已被删除或改变')
+          item.cardId = node.data.shotCardId
+          item.styleKey = node.data.shotStyleKey
+        } else if (item?.type === 'mgstyle') {
+          const node = loaded.doc.nodes.find((entry) => entry.id === nodeIds[0])
+          if (!node || !isMgStyleNode(node)) throw new Error('风格卡已被删除或改变')
+          item.slug = node.data.mgStyleSlug
+        } else if (item?.type === 'video') {
+          const node = loaded.doc.nodes.find((entry) => entry.id === nodeIds[0])
+          if (!node || node.data?.mediaClip !== item.mediaClip) throw new Error('视频素材已被删除或改变')
+        } else if (item?.type === 'image' && item.mediaClip) {
+          const node = loaded.doc.nodes.find((entry) => entry.id === nodeIds[0])
+          if (!node || node.data?.mediaClip !== item.mediaClip) throw new Error('图片素材已被删除或改变')
+        }
+      }
+      const project = await canvasProjectFor(sessionId, loaded)
+      const imported = await withCanvasProjectLock(project.lockKey, () =>
+        importCanvasSources({ projectDir: project.dir, drawioAbs: loaded.absolute, items }))
+      sendJson(res, 200, { ok: true, projectId: project.projectId, dir: project.dir, sources: imported.sources })
+      return
     }
 
     if (body.action === 'workbench-session') {
@@ -5293,18 +5357,16 @@ function sanitizeNewName(raw) {
       const target = await resolveTarget(rawPath, sessionId)
       if (!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
       const loaded = await loadDoc(rawPath, sessionId, body.page)
-      const node = loaded.doc.nodes.find((item) => item.id === body.nodeId)
-      if (!isMotionNode(node)) throw new Error('请选择视频节点')
-      if (typeof node.data?.motion?.project !== 'string' || !node.data.motion.project)
-        throw new Error('这个节点还没有 Remotion 工程。先在对话里让 AI 用 motion_project 建工程。')
+      if (!loaded.exists) throw new Error('请先保存画布，再打开剪辑工作台')
       const drawioAbs = absoluteHint(target, rawPath)
-      const scope = { sessionId, path: rawPath, drawioAbs, pageId: loaded.pageId || 'page-0' }
-      const dir = projectDirOf(node, scope)
+      const project = await canvasProjectFor(sessionId, loaded)
+      const dir = project.dir
       if (!existsSync(joinPath(dir, 'timeline.json'))) throw new Error('工程里没有 timeline.json，请重新 motion_project create')
       const token = newWorkbenchToken()
-      workbenchSessions.set(token, { sessionId, path: rawPath, drawioAbs, pageId: scope.pageId, page: loaded.pageIndex,
-        nodeId: node.id, dir, label: node.label || node.id, at: Date.now() })
-      sendJson(res, 200, { ok: true, url: WORKBENCH_PAGE + '?token=' + token, nodeId: node.id, dir })
+      const label = basenamePath(rawPath).replace(/\.drawai$/i, '') || '画布剪辑'
+      workbenchSessions.set(token, { sessionId, path: rawPath, drawioAbs, pageId: loaded.pageId || 'page-0', page: loaded.pageIndex,
+        projectId: project.projectId, dir, label, lockKey: project.lockKey, at: Date.now() })
+      sendJson(res, 200, { ok: true, url: WORKBENCH_PAGE + '?token=' + token, projectId: project.projectId, dir })
       return
     }
 
@@ -5572,6 +5634,7 @@ function sanitizeNewName(raw) {
           pageCount: loaded.pageCount,
           pageIndex: loaded.pageIndex,
           pageNames: loaded.pageNames,
+          projectId: loaded.projectId || '',
           backgroundPatch: typeof body.revision === 'string' && body.revision !== loaded.doc.revision
             ? taskPatches.between(loaded.absolute, body.revision, loaded.doc.revision, loaded.pageIndex) : null,
           highlight: Array.isArray(pendingHighlight) ? pendingHighlight : [],
@@ -6813,23 +6876,26 @@ function sanitizeNewName(raw) {
 
   async function workbenchOpenPayload(session, token) {
     const loaded = await loadDoc(session.path, session.sessionId, session.page)
-    const node = loaded.doc.nodes.find((item) => item.id === session.nodeId)
-    if (!node || !isMotionNode(node)) throw new Error('视频节点已被删除或改成普通节点')
-    const scope = { sessionId: session.sessionId, path: session.path, drawioAbs: session.drawioAbs, pageId: loaded.pageId || session.pageId }
-    const dir = projectDirOf(node, scope)
+    if (!loaded.projectId || loaded.projectId !== session.projectId) throw new Error('画布文档 ID 已变化，请从当前画布重新打开工作台')
+    const project = await canvasProjectFor(session.sessionId, loaded)
+    const dir = project.dir
     if (!existsSync(joinPath(dir, 'timeline.json'))) throw new Error('工程里没有 timeline.json')
-    session.dir = dir; session.page = loaded.pageIndex; session.pageId = scope.pageId
+    session.dir = dir; session.page = loaded.pageIndex; session.pageId = loaded.pageId || session.pageId
     const timeline = readTimeline(dir)
     const editable = serializeTimeline(timeline)
     const revision = timelineRevision(timeline)
-    const composition = buildComposition(dir)
-    const sources = (editable.shots || []).map((shot) => ({ id: shot.id, file: shot.file, label: shot.card || shot.id,
-      sourceDurationFrames: Number(shot.sourceDurationFrames) || Number(shot.durationFrames) || 1, anchors: shot.anchors || {} }))
+    let composition = buildComposition(dir)
+    const mediaBase = WORKBENCH_MEDIA + '/' + token + '/'
+    const sources = workbenchSourcesView(editable, mediaBase)
+    const jobs = motionJobs.list(dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, token))
     let bundleUrl = '', bundleKey = '', bundleError = ''
     const runtime = workbenchRuntimeState()
     if (!runtime.ready) bundleError = '视频运行时未安装。先让 AI 调用 motion_setup {action:"prepare"}（首次约 260MB），完成后再打开工作台。'
     else {
       try {
+        await ensureMotionAssets('打包预览')
+        registerProject(dir)
+        composition = buildComposition(dir)
         const built = await workbenchEnsureBundle({ dir, composition, timeline })
         bundleKey = built.key
         session.bundleKey = built.key
@@ -6837,16 +6903,24 @@ function sanitizeNewName(raw) {
       } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
     }
     const bindings = workbenchBindingsOf(timeline)
-    const jobs = motionJobs.list(dir).slice(0, 12).map((job) => ({ ...job, _cancel: undefined }))
     return {
       ok: true, token,
-      project: { dir, name: session.label, nodeId: session.nodeId, page: session.page + 1, canvas: session.path,
+      project: { dir, name: session.label, projectId: session.projectId, page: session.page + 1, canvas: session.path,
         readOnly: policyFor(session.sessionId)?.mode === 'read-only' },
       timeline: editable, revision, bindings, sources,
-      mediaBase: WORKBENCH_MEDIA + '/' + token + '/',
+      mediaBase,
       bundleUrl, bundleKey, bundleError,
       fontFaces: composition.fontFaces || [], jobs,
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
+    }
+  }
+
+  function workbenchPreviewStale(session, timeline) {
+    if (!session.bundleKey) return true
+    try {
+      return workbenchBundleKey(session.dir, timeline) !== session.bundleKey
+    } catch {
+      return true
     }
   }
 
@@ -6866,7 +6940,57 @@ function sanitizeNewName(raw) {
       if (action === 'open') { sendJson(res, 200, await workbenchOpenPayload(session, body.token)); return }
       if (action === 'reload') {
         const timeline = readTimeline(session.dir)
-        sendJson(res, 200, { ok: true, timeline: serializeTimeline(timeline), revision: timelineRevision(timeline), bindings: workbenchBindingsOf(timeline) })
+        const editable = serializeTimeline(timeline)
+        const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
+        const sources = workbenchSourcesView(editable, mediaBase)
+        sendJson(res, 200, { ok: true, timeline: editable, sources, revision: timelineRevision(timeline), bindings: workbenchBindingsOf(timeline),
+          bundleStale: workbenchPreviewStale(session, timeline) })
+        return
+      }
+      if (action === 'sources') {
+        const timeline = readTimeline(session.dir)
+        const editable = serializeTimeline(timeline)
+        const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
+        sendJson(res, 200, { ok: true, sources: workbenchSourcesView(editable, mediaBase),
+          // 返回完整磁盘时间轴供客户端判断：本次变更是否只有 shots。
+          // 只给 shots 无法区分“画布导入素材”和“另一个窗口改了轨道”。
+          timeline: editable, revision: timelineRevision(timeline), bundleStale: workbenchPreviewStale(session, timeline) })
+        return
+      }
+      if (action === 'preview-status') {
+        const timeline = readTimeline(session.dir)
+        // 视频运行时未就绪时 bundle 本来就不存在，不能每 15 秒误报“素材变化”。
+        const bundleStale = workbenchRuntimeState().ready ? workbenchPreviewStale(session, timeline) : false
+        sendJson(res, 200, { ok: true, bundleStale })
+        return
+      }
+      if (action === 'remove-source') {
+        if (readOnly()) throw new Error('当前画布是只读的，不能删除剪辑素材')
+        const sourceId = typeof body.sourceId === 'string' ? body.sourceId : ''
+        if (!sourceId) throw new Error('缺少 sourceId')
+        if (typeof body.baseRevision !== 'string' || !body.baseRevision) throw new Error('删除素材需要当前时间轴版本')
+        await withCanvasProjectLock(session.lockKey || session.dir, async () => {
+          const timeline = readTimeline(session.dir)
+          const revision = timelineRevision(timeline)
+          if (body.baseRevision !== revision) {
+            sendJson(res, 200, { ok: false, conflict: true, revision,
+              error: '工程已被其他窗口或 AI 修改，请先更新素材区再删除' })
+            return
+          }
+          const removed = removeSource(timeline, sourceId)
+          const saved = writeTimeline(session.dir, removed.timeline)
+          const editable = serializeTimeline(saved)
+          const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
+          sendJson(res, 200, {
+            ok: true,
+            removed: { id: removed.removed.id, name: removed.removed.name || removed.removed.label || removed.removed.id },
+            timeline: editable,
+            revision: timelineRevision(saved),
+            bindings: workbenchBindingsOf(saved),
+            sources: workbenchSourcesView(editable, mediaBase),
+            bundleStale: workbenchPreviewStale(session, saved),
+          })
+        })
         return
       }
       if (action === 'save') {
@@ -6874,14 +6998,27 @@ function sanitizeNewName(raw) {
         if (!body.timeline || typeof body.timeline !== 'object') throw new Error('缺少 timeline')
         const result = saveTimelineChecked(session.dir, body.timeline, body.baseRevision, { force: body.force === true })
         if (result.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: result.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }
-        let bundleStale = false
-        try { bundleStale = !!session.bundleKey && workbenchBundleKey(session.dir, result.timeline) !== session.bundleKey } catch { bundleStale = false }
+        const bundleStale = workbenchPreviewStale(session, result.timeline)
         sendJson(res, 200, { ok: true, revision: result.revision, timeline: serializeTimeline(result.timeline), bindings: workbenchBindingsOf(result.timeline), bundleStale })
         return
       }
+      if (action === 'style') {
+        if (readOnly()) throw new Error('当前画布是只读的，不能修改整片风格')
+        const timeline = readTimeline(session.dir)
+        const source = timeline.shots.find((item) => item.id === body.sourceId && item.recipeId === 'mgstyle')
+        if (!source) throw new Error('找不到这张风格卡')
+        const style = source.style || resolveMgStyle(mgStyleCatalog, source.styleSlug)
+        const saved = applyTimelineStyle(session.dir, style)
+        const bundleStale = workbenchPreviewStale(session, saved)
+        sendJson(res, 200, { ok: true, timeline: serializeTimeline(saved), revision: timelineRevision(saved),
+          bindings: workbenchBindingsOf(saved), bundleStale, style: saved.style || null })
+        return
+      }
       if (action === 'bundle') {
-        if (readOnly()) throw new Error('当前画布是只读的，不能重新打包预览')
+        if (readOnly()) throw new Error('当前画布是只读的，不能更新预览')
         if (!workbenchRuntimeState().ready) throw new Error('视频运行时未安装：先调用 motion_setup {action:"prepare"}')
+        await ensureMotionAssets('打包预览')
+        registerProject(session.dir)
         const composition = buildComposition(session.dir)
         const timeline = readTimeline(session.dir)
         const built = await workbenchEnsureBundle({ dir: session.dir, composition, timeline, force: body.force === true })
@@ -6911,7 +7048,7 @@ function sanitizeNewName(raw) {
         })() : null
         assertEngineFidelity(session.dir, styleForGate)
         assertQualityEvidence(session.dir, styleForGate)
-        const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.nodeId })
+        const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
         mkdirSync(dirnamePath(output), { recursive: true })
         motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
@@ -6924,16 +7061,16 @@ function sanitizeNewName(raw) {
           throw error
         }
         motionJobs.attach(job, handle)
-        sendJson(res, 200, { ok: true, job: { ...job, _cancel: undefined } })
+        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token) })
         return
       }
       if (action === 'job') {
         const job = motionJobs.list(session.dir).find((item) => item.id === body.jobId)
         if (!job) throw new Error('找不到渲染任务：' + body.jobId)
-        sendJson(res, 200, { ok: true, job: { ...job, _cancel: undefined } }); return
+        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token) }); return
       }
       if (action === 'jobs') {
-        sendJson(res, 200, { ok: true, jobs: motionJobs.list(session.dir).slice(0, 20).map((job) => ({ ...job, _cancel: undefined })) }); return
+        sendJson(res, 200, { ok: true, jobs: motionJobs.list(session.dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, body.token)) }); return
       }
       if (action === 'cancel') {
         if (readOnly()) throw new Error('当前画布是只读的，不能取消渲染')
@@ -6941,33 +7078,6 @@ function sanitizeNewName(raw) {
         if (!job || job.dir !== session.dir) throw new Error('找不到渲染任务：' + body.jobId)
         motionJobs.cancel(body.jobId)
         sendJson(res, 200, { ok: true, job: { ...job, _cancel: undefined } }); return
-      }
-      if (action === 'apply') {
-        if (readOnly()) throw new Error('当前画布是只读的，不能回填')
-        const job = motionJobs.list(session.dir).find((item) => item.id === body.jobId)
-        if (!job) throw new Error('找不到渲染任务：' + body.jobId)
-        if (job.kind !== 'film') throw new Error('这是样片任务，不能回填主视频节点；请选整片任务')
-        if (job.status !== 'done' && !job.output) throw new Error('任务还没成功完成：' + job.status)
-        if (job.outputOwned !== true) throw new Error('这个旧任务没有独立成片文件，无法确认文件归属；请重新导出后再回填')
-        const expectedFilm = jobFilmPath(session.dir, job.id)
-        if (!job.output || resolvePath(job.output) !== resolvePath(expectedFilm))
-          throw new Error('这个任务的成片路径与任务编号不一致，无法确认文件归属；请重新导出后再回填')
-        const film = job.output
-        if (!existsSync(film)) throw new Error('成片文件不在了：' + film)
-        const applied = await documents.run(session.drawioAbs, async () => {
-          const live = await loadDoc(session.path, session.sessionId, session.page)
-          const target = live.doc.nodes.find((item) => item.id === session.nodeId)
-          if (!target) throw new Error('要回填的视频节点已被删除')
-          const before = { data: JSON.parse(JSON.stringify(target.data)), style: target.style }
-          const result = await workbenchApplyFilm({ drawioAbs: session.drawioAbs, doc: live.doc, node: target, film, fpsFallback: readTimeline(session.dir).fps })
-          target.data = { ...target.data, ...result.attrs }
-          if (result.poster) target.style = styleWithMediaMarkup(target.style || '', result.poster, '0')
-          if (!target.label) target.label = '成片'
-          await writeMotionDocument(live, session.sessionId, target.id, before)
-          return { nodeId: target.id, clip: result.clip, width: result.width, height: result.height, fps: result.fps, seconds: result.seconds, bytes: result.bytes, jobId: job.id, kind: job.kind }
-        })
-        sendJson(res, 200, { ok: true, ...applied })
-        return
       }
       throw new Error('未知工作台操作：' + action)
     } catch (error) {
@@ -7000,6 +7110,24 @@ function sanitizeNewName(raw) {
       return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative)
     } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found') }
   }}), 'drawai: workbench media')
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: WORKBENCH_OUTPUT, handler: (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' }); res.end('GET only'); return }
+    const pathname = new URL(req.url || '/', 'http://localhost').pathname
+    const rest = pathname.slice(WORKBENCH_OUTPUT.length).replace(/^\/+/, '')
+    const slash = rest.indexOf('/')
+    const token = slash < 0 ? rest : rest.slice(0, slash)
+    const jobId = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
+    try {
+      const session = workbenchSession(token)
+      const job = motionJobs.list(session.dir).find((item) => item.id === jobId)
+      if (!job || job.outputOwned !== true || !job.output || !['film', 'pilot'].includes(job.kind)) throw new Error('成片不存在')
+      const expected = jobOutputPath(session.dir, job.id, basenamePath(job.output))
+      if (resolvePath(job.output) !== resolvePath(expected) || !existsSync(expected)) throw new Error('成片路径无效')
+      return serveWorkbenchFile(req, res, dirnamePath(expected), basenamePath(expected))
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found')
+    }
+  }}), 'drawai: workbench output')
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: WORKBENCH_BUNDLE, handler: (req, res) => {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname
     const rest = pathname.slice(WORKBENCH_BUNDLE.length).replace(/^\/+/, '')
@@ -7017,7 +7145,7 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'shotcraft_search',
-    description: '搜索 DrawAI 内置的 124 张 Shotcraft 镜头卡 / 150 个准确样式。按关键词（中英文卡名、样式、用途）和分类检索；返回唯一 demo、样片及可用于 diagram_apply 的节点参数。先搜索再添加 shape:shotcard 节点并连到视频节点，支持同时参考多卡。',
+    description: '搜索 DrawAI 内置的 124 张 Shotcraft 镜头卡 / 150 个准确样式。按关键词（中英文卡名、样式、用途）和分类检索；返回唯一 demo、样片及可用于 diagram_apply 的节点参数。把选中的卡作为 shape:shotcard 节点摆到画布上即可，不需要连线；之后通过「加入剪辑素材」导入当前画布工程，在工作台设为指定镜头的动效参考。',
     parameters: { query: { type: 'string' }, category: { type: 'string' }, cardId: { type: 'string', description: '精确卡名，查看该卡所有样式；配合 styleKey 会直接返回这张卡的配方与 demo 源码' },
       styleKey: { type: 'string', description: '精确样式 key（与 cardId 一起用，等于"读这张卡"）' },
       offset: { type: 'number' }, limit: { type: 'number', description: '每页 1–30，默认 12' } },
@@ -7044,7 +7172,7 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'mg_style',
-    description: 'DrawAI 内置的 15 种整片 MG 动效风格（mg-styles 库）：扁平矢量 / 线条动画 / 等轴 2.5D / 逐帧手绘 / 拼贴 / 液态 / 形变 / 包豪斯 / 80s 复古 / 玻璃拟态 / 综艺花字 / 粗描边贴纸科普 / 像素 / 赛博 HUD / 水墨写意。上游那支 04-3d-render（C4D/Blender 质感的 CGI 软着陆）没有收录：画面是 Blender 离线渲的，插件里没有同等质感的等价物——用 CSS 滤镜凑出来的 CGI 只会更假，需要那种质感就外部渲好当素材回灌（motion_assets capture / 参考段）。这是「整片风格」（一种片子的整体视觉语言），与 shotcraft_search 的「单镜动效卡」互补、可同时用。action:"list" 列出全部；"search" 按关键词检索；"read" 读某个风格的施工包（可检验判据 + 色板 + 字体 + 节奏 + 效果配方 + 上游提示词 + Remotion 移植 brief）；"source" 读上游成片源码正文；"frames" 读取本地参考帧（不启动上游演示，缺素材包时下载一次约 40MB）；"install" 预下载/检查参考帧素材包（给 file 就从本地 .tar.gz 或已解压的集合安装，不联网）；参考帧是可选的，缺失时报告原因并按施工包继续。选中后 diagram_apply 加 shape:"mgstyle" 节点并连到视频节点，motion_project 会把风格写进工程主题与 STYLE.md。',
+    description: 'DrawAI 内置的 15 种整片 MG 动效风格（mg-styles 库）：扁平矢量 / 线条动画 / 等轴 2.5D / 逐帧手绘 / 拼贴 / 液态 / 形变 / 包豪斯 / 80s 复古 / 玻璃拟态 / 综艺花字 / 粗描边贴纸科普 / 像素 / 赛博 HUD / 水墨写意。这是「整片风格」，与 shotcraft_search 的「单镜动效卡」互补。action:"list" 列出全部；"search" 按关键词检索；"read" 读施工包（判据、色板、字体、节奏、效果配方、引擎契约）；"source" 读上游成片源码；"frames" 读本地参考帧；"install" 预下载或安装参考帧。选中后用 diagram_apply 把 shape:"mgstyle" 卡摆到画布上，不需要连线；通过「加入剪辑素材」导入当前画布工程，再在工作台点「设为整片风格」，色板、字体、说明和引擎检查会写入工程设置。',
     parameters: { action: { type: 'string', enum: ['list', 'search', 'read', 'source', 'frames', 'install'], required: true },
       slug: { type: 'string', description: '风格 slug，如 09-bauhaus' },
       query: { type: 'string', description: 'search：关键词（中英文风格名、用途、视觉特征）' },
@@ -7069,7 +7197,7 @@ function sanitizeNewName(raw) {
         return { summary: action === 'list' ? '共 ' + matches.length + ' 种整片风格（' + mgStyleCatalog.commit.slice(0, 8) + '）'
             : '找到 ' + matches.length + ' 种风格',
           details: JSON.stringify({ total: matches.length, commit: mgStyleCatalog.commit, license: mgStyleCatalog.license,
-            hint: '选一个 slug 用 action:"read" 读施工包（brief 是移植说明书）；再 diagram_apply 加 shape:"mgstyle" 节点连到视频节点。一条片子只能选一种整片风格。',
+            hint: '选一个 slug 用 action:"read" 读施工包；再 diagram_apply 加 shape:"mgstyle" 卡，选中后从画布「加入剪辑素材」，工作台里设为整片风格。一条片子只能选一种整片风格。',
             styles: matches.slice(0, limit) }) }
       }
       if (action === 'install') {
@@ -7126,8 +7254,8 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name:'audio_asset',
-    description:'为画布搜索和导入音频。search 从 Freesound 搜索；get 按 fs:数字 下载并创建音频节点；import 从当前工作区导入 mp3/wav/m4a/aac/ogg/flac/webm，32MB/10分钟以内；targetId 可自动连接视频。configure 修改音频节点的 audioRole(sfx/bgm/voice)、audioGainDb、audioTrimStart/End(秒，End=0至末尾)、audioAt(全片秒)、audioFadeIn/Out(秒)、audioLoop(字符串0/1)。inspect 返回素材来源、哈希和检测结果。音频需要连接到视频；motion_task settings.audioMode=auto让AI安排镜头声音，manual使用节点参数或audioPlan，off静音；remix只重混已有成片。没有真实试听不得宣称听感通过。',
-    parameters:{action:{type:'string',enum:['search','get','import','configure','inspect'],required:true},path:{type:'string'},page:{type:'number'},query:{type:'string'},limit:{type:'number'},id:{type:'string'},file:{type:'string'},nodeId:{type:'string'},targetId:{type:'string'},role:{type:'string',enum:['sfx','bgm','voice']},settings:{type:'object',additionalProperties:false,properties:{audioRole:{type:'string',enum:['sfx','bgm','voice']},audioGainDb:{type:'number'},audioTrimStart:{type:'number'},audioTrimEnd:{type:'number'},audioAt:{type:'number'},audioFadeIn:{type:'number'},audioFadeOut:{type:'number'},audioLoop:{type:'string',enum:['0','1']}},description:'configure：要改的音频设置，键名就是节点 data 里的名字（audioRole / audioGainDb / audioTrimStart…）'},x:{type:'number'},y:{type:'number'}},
+    description:'为画布搜索和导入音频。search 从 Freesound 搜索；get 按 fs:数字 下载并创建音频节点；import 从当前工作区导入 mp3/wav/m4a/aac/ogg/flac/webm，32MB/10分钟以内。音频节点作为可试听、可导入的画布素材，不需要连线；新剪辑流程用 motion_audio {action:"add",audioNodeId} 把它加入当前画布对应的工程时间轴。configure 修改音频节点的 audioRole(sfx/bgm/voice)、audioGainDb、audioTrimStart/End(秒，End=0至末尾)、audioAt(全片秒)、audioFadeIn/Out(秒)、audioLoop(字符串0/1)。inspect 返回素材来源、哈希和检测结果。targetId 与 motion_task audioMode 仅保留给旧视频任务迁移兼容。没有真实试听不得宣称听感通过。',
+    parameters:{action:{type:'string',enum:['search','get','import','configure','inspect'],required:true},path:{type:'string'},page:{type:'number'},query:{type:'string'},limit:{type:'number'},id:{type:'string'},file:{type:'string'},nodeId:{type:'string'},targetId:{type:'string',description:'仅旧 motion_task 迁移兼容：自动连到该视频节点；新剪辑流程不需要连线'},role:{type:'string',enum:['sfx','bgm','voice']},settings:{type:'object',additionalProperties:false,properties:{audioRole:{type:'string',enum:['sfx','bgm','voice']},audioGainDb:{type:'number'},audioTrimStart:{type:'number'},audioTrimEnd:{type:'number'},audioAt:{type:'number'},audioFadeIn:{type:'number'},audioFadeOut:{type:'number'},audioLoop:{type:'string',enum:['0','1']}},description:'configure：要改的音频设置，键名就是节点 data 里的名字（audioRole / audioGainDb / audioTrimStart…）'},x:{type:'number'},y:{type:'number'}},
     output:{schema:{type:'object',additionalProperties:false,properties:{summary:{type:'string',required:true},details:{type:'string',required:true}}},render:(_args,value)=>[{type:'text',text:value.summary+'\n'+value.details}]},
     async execute(args,exec){
       const sessionId=sessionIdOf(exec),path=args.path||focusedPathFor(sessionId)
@@ -7176,7 +7304,7 @@ function sanitizeNewName(raw) {
   ctx.effect(() => registerHostTool(exportTool))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_task',
-    description: '画布视频节点的任务记录：list 列出任务、status 查某个任务、cancel 取消、focus 在面板定位、remove 移除记录。开始制作请走 motion_project → 改 scene-*.tsx → motion_preview → motion_render；成片回填节点用 motion_render apply。',
+    description: '旧视频节点任务记录（迁移兼容）：list 列出任务、status 查某个任务、cancel 取消、focus 在面板定位、remove 移除记录。新制作不再从空视频节点或 motion_task 启动；请使用当前画布对应的剪辑工程、剪辑工作台和 motion_project / motion_preview / motion_render。历史成片不会回填画布。',
     parameters: {
       action: { type: 'string', enum: ['list', 'status', 'cancel', 'focus', 'remove'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7203,7 +7331,7 @@ function sanitizeNewName(raw) {
       if (!args.taskId && ids.size > 1) throw new Error('有多个视频节点，请指定 nodeId 或 taskId')
       let job = args.taskId ? motionTasks.result(scope, args.taskId).job : candidates[0]
       if (!job || args.nodeId && job.nodeId !== args.nodeId) throw new Error('找不到此视频任务')
-      if (['apply', 'cancel', 'remove'].includes(args.action) && policyFor(sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
+      if (['cancel', 'remove'].includes(args.action) && policyFor(sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       if (args.action === 'remove') job = motionTasks.remove(scope, job.id)
       else if (args.action === 'cancel') job = await motionTasks.cancel(scope, job.id)
       else if (args.action === 'focus') {
@@ -7224,11 +7352,9 @@ function sanitizeNewName(raw) {
   //
   // 执行者是当前对话的主 agent：它有 read/grep/edit/pwsh，改的是普通 .tsx 小文件。
   const motionJobs = new RenderJobs()
-  const motionProjectPath = (scope, nodeId) => {
-    const canvas = process.platform === 'win32' ? scope.drawioAbs.toLowerCase() : scope.drawioAbs
-    const key = createHash('sha256').update(JSON.stringify([canvas, scope.pageId, nodeId])).digest('hex')
-    return joinPath(dirnamePath(scope.drawioAbs), '.drawai-motion', 'v2', key)
-  }
+  const latestDoneFilm = (dir) => motionJobs.list(dir)
+    .filter((job) => job.kind === 'film' && job.status === 'done' && job.output && existsSync(job.output))
+    .sort((a, b) => String(b.endedAt || b.createdAt).localeCompare(String(a.endedAt || a.createdAt)))[0] || null
   const motionScope = async (args, exec) => {
     const sessionId = sessionIdOf(exec)
     const path = args.path || focusedPathFor(sessionId)
@@ -7251,77 +7377,6 @@ function sanitizeNewName(raw) {
     if (!within(realRoot, realpathSync(existing))) throw new Error('真实路径超出工作区')
     if (mustExist && !existsSync(target)) throw new Error('文件不存在：' + file)
     return target
-  }
-  const projectDirOf = (node, scope) => {
-    const stored = node.data?.motion?.project
-    const target = workspacePath(scope, motionProjectPath(scope, node.id), false)
-    if (existsSync(target)) return target
-    if (typeof stored !== 'string' || !stored) return target
-    const legacy = workspacePath(scope, resolvePath(dirnamePath(scope.drawioAbs), stored), false)
-    if (!existsSync(legacy) || legacy === target) return target
-    // Existing projects are copied once; keep the old directory untouched, including its outputs.
-    if (policyFor(scope.sessionId)?.mode === 'read-only') return legacy
-    mkdirSync(dirnamePath(target), { recursive: true })
-    const stage = workspacePath(scope, target + '.migrate-' + randomUUID(), false)
-    try {
-      cpSync(legacy, stage, { recursive: true, force: false, errorOnExist: true, filter: source => {
-        if (lstatSync(source).isSymbolicLink()) throw new Error('旧工程包含链接，请先检查后手动迁移：' + source)
-        return !relativePath(legacy, source).split(/[\\/]/).some(part => part === 'node_modules' || part === 'bundle')
-      } })
-      const jobFile = joinPath(stage, '.out', 'jobs.json')
-      if (existsSync(jobFile)) {
-        const records = parseProjectJson(readFileSync(jobFile, 'utf8'))
-        if (Array.isArray(records)) {
-          for (const job of records) {
-            if (!job || typeof job !== 'object') continue
-            job.dir = target
-            if (typeof job.output === 'string' && isAbsolute(job.output)) {
-              const rel = relativePath(legacy, job.output)
-              job.output = !isAbsolute(rel) && rel !== '..' && !/^\.\.[\\/]/.test(rel) ? joinPath(target, rel) : null
-            }
-          }
-          writeFileSync(jobFile, JSON.stringify(records, null, 2) + '\n', 'utf8')
-        }
-      }
-      if (existsSync(target)) throw new Error('工程迁移期间目标已出现，请重试')
-      renameSync(stage, target)
-    } catch (error) { if (existsSync(stage)) rmSync(stage, { recursive: true, force: true }); throw error }
-    return target
-  }
-  // 连到这个视频节点的镜头卡，顺序 = 画布上的连线顺序。
-  const shotCardsOf = (doc, nodeId) => {
-    const out = []
-    for (const edge of motionReferenceEdges(doc, nodeId)) {
-      if (motionReferenceRole(doc, edge) !== 'shotcard') continue
-      const source = doc.nodes.find((item) => item.id === edge.from)
-      if (!isShotCardNode(source)) continue
-      const meta = shotCardCatalog.cards.find((item) => item.id === source.data.shotCardId)
-      out.push({ nodeId: source.id, cardId: source.data.shotCardId, styleKey: source.data.shotStyleKey, duration: meta?.duration })
-    }
-    return out
-  }
-  // 连到这个视频节点的整片风格（一条片子一种；挂多个由 mgStyleSelection 报错）。
-  const mgStyleOf = (doc, nodeId) => {
-    for (const edge of motionReferenceEdges(doc, nodeId)) {
-      if (motionReferenceRole(doc, edge) !== 'mgstyle') continue
-      const source = doc.nodes.find((item) => item.id === edge.from)
-      if (!isMgStyleNode(source)) continue
-      return resolveMgStyle(mgStyleCatalog, source.data.mgStyleSlug)
-    }
-    return null
-  }
-  // 风格的节奏（fps / 时长 / 画幅）当规格缺省：选了一个风格，片子本来就该是这个节奏。
-  const rhythmSpec = (rhythm) => {
-    if (!rhythm) return {}
-    const out = {}
-    if (Number(rhythm.fps) >= 12 && Number(rhythm.fps) <= 30) out.fps = Number(rhythm.fps)
-    if (Number(rhythm.duration) >= 2 && Number(rhythm.duration) <= 60) out.duration = Number(rhythm.duration)
-    const aspect = String(rhythm.aspect || '')
-    if (aspect === '9:16') { out.width = 1080; out.height = 1920 }
-    else if (aspect === '4:5') { out.width = 1080; out.height = 1350 }
-    else if (aspect === '1:1') { out.width = 1080; out.height = 1080 }
-    else if (aspect === '16:9') { out.width = 1920; out.height = 1080 }
-    return out
   }
 
   /**
@@ -7374,25 +7429,19 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '视频工程：把画布里的一个视频节点落成磁盘上的小文件工程（timeline.json + scene-<n>.tsx + assets/ + theme.ts）。create 建工程并返回文件清单与分镜表，之后用 read/edit/write 直接改场景文件；open 重新读时间轴、文件清单和主题；theme 换配色（重写 theme.ts，场景里用它的常量就一起变）。这里不启动任何模型，也不渲染。按用户要求确定风格和素材；除非用户要求跳过，先制作 3–6 秒样片并回填到独立的样片视频节点，用户要求先审样时等待反馈。create 前镜头卡必须 addEdge 连到视频节点：连线同时是参考、镜头顺序和段长，画布上有断连的卡会直接报错。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照），之后在剪辑工作台或时间轴上使用。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'theme'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'theme', 'import'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
-      nodeId: { type: 'string', required: true, description: '视频节点 id' },
       page: { type: 'number' },
+      nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
       spec: {
         type: 'object',
         additionalProperties: true,
         properties: { width: { type: 'number' }, height: { type: 'number' }, fps: { type: 'number' }, duration: { type: 'number' } },
-        description: '视频规格 {width,height,fps,duration}（像素与秒），省略时沿用节点设置',
+        description: '工程规格 {width,height,fps,duration}（像素与秒），只覆盖显式给出的项',
       },
-      prompt: { type: 'string', description: '这条视频要什么，会写进 BRIEF.md' },
-      segments: { type: 'number', description: '初始分几段，默认 4' },
-      storyboard: {
-        type: 'array',
-        items: { type: 'json' },
-        description: '分镜表：[{intent:"这一镜要做什么", onScreen:"画面上出现什么", copy:"配字"}]，按镜头顺序；也可以给 ["一句话"] 简写。会写成 storyboard.md。',
-      },
+      prompt: { type: 'string', description: '这条片子的目标或制作说明，会写进 BRIEF.md' },
       theme: { type: 'string', description: '配色主题名：vintage-kraft / deep-ocean / obsidian-violet / modern-light / midnight / solar-pop / coral-burst / color-play / paper-ink。给了就在工程里生成 theme.ts，场景里从 ./theme 导入 PAPER、INK、DUST、STAMP 引用。' },
       themeTokens: {
         type: 'object',
@@ -7403,108 +7452,121 @@ function sanitizeNewName(raw) {
         },
         description: '直接给一套色 {page,text,muted,accent,surface,field,border}（#RRGGBB，优先于 theme；也认 paper/card/ink 这些别名）。',
       },
-      style: { type: 'string', description: '整片风格 slug（mg_style list 里的 slug，如 09-bauhaus）。给了就用这个风格：色板当主题、节奏当规格缺省、施工说明与引擎契约写进 STYLE.md。也可以不传，改为在画布上连一个「整片风格」节点。' },
-      allowUnlinkedCards: { type: 'boolean', description: 'create 时允许画布上存在没连线的镜头卡（当作灵感，不进 assets/timeline）。默认不允许：断连的卡会同时漏掉参考与排期，所以直接报错，让你补 addEdge。' },
+      style: { type: 'string', description: '整片风格 slug（mg_style list 里的 slug，如 09-bauhaus）。写进工程设置、STYLE.md 和主题，供预览与导出复用。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
       const scope = await motionScope(args, exec)
-      if (args.action === 'create' && policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-      return documents.run(scope.drawioAbs, async () => {
-        const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-        const node = loaded.doc.nodes.find((item) => item.id === args.nodeId)
-        if (!node) throw new Error('找不到视频节点 ' + args.nodeId)
-        const dir = projectDirOf(node, scope)
-        // json 参数有可能是字符串（见 jsonValue 注释），先统一还原，后面只读这几个局部量。
-        const specArg = jsonObject(args.spec)
-        const styleArg = jsonValue(args.style)
-        const storyboardArg = jsonValue(args.storyboard)
-        const themeTokensArg = jsonValue(args.themeTokens)
-        if (args.action === 'theme') {
-          if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-          if (!existsSync(dir)) throw new Error('工程还没建：先 action:"create"')
-          const resolved = resolveTheme(themeTokensArg || args.theme)
-          if (!resolved) throw new Error('请给 theme（主题名）或 themeTokens（一套色）。可选主题：' + listThemes().map((item) => item.name).join('、'))
-          const written = writeTheme(dir, resolved)
-          return { summary: '已换主题：' + written.name, details: JSON.stringify({ dir, theme: written, themes: listThemes() }) }
+      const readOnly = () => policyFor(scope.sessionId)?.mode === 'read-only'
+      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
+      if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
+      const project = await canvasProjectFor(scope.sessionId, loaded)
+      const dir = project.dir
+      const specArg = jsonObject(args.spec)
+      const styleArg = String(jsonValue(args.style) || '').trim()
+      const themeTokensArg = jsonValue(args.themeTokens)
+
+      if (args.action === 'theme') {
+        if (readOnly()) throw new Error('当前会话为只读')
+        const resolved = resolveTheme(themeTokensArg || args.theme)
+        if (!resolved) throw new Error('请给 theme（主题名）或 themeTokens（一套色）。可选主题：' + listThemes().map((item) => item.name).join('、'))
+        const written = writeTheme(dir, resolved)
+        return { summary: '已换主题：' + written.name, details: JSON.stringify({ dir, projectId: project.projectId, theme: written, themes: listThemes() }) }
+      }
+
+      if (args.action === 'open') {
+        const timeline = readTimeline(dir)
+        const latest = latestDoneFilm(dir)
+        return { summary: '剪辑工程 ' + dir, details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir),
+          theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null }) }
+      }
+
+      if (args.action === 'import') {
+        if (readOnly()) throw new Error('当前会话为只读')
+        const ids = [...new Set((Array.isArray(args.nodeIds) ? args.nodeIds : []).map(String).filter(Boolean))]
+        if (!ids.length) throw new Error('import 需要 nodeIds（当前画布页要加入剪辑工程的节点）')
+        const selected = ids.map((id) => loaded.doc.nodes.find((node) => node.id === id)).filter(Boolean)
+        if (selected.length !== ids.length) throw new Error('选区里有节点已被删除')
+        const selectedSet = new Set(ids)
+        for (let pass = 0; pass < 32; pass += 1) {
+          let added = 0
+          for (const node of loaded.doc.nodes) {
+            if (!selectedSet.has(node.id) && typeof node.parent === 'string' && selectedSet.has(node.parent)) {
+              selectedSet.add(node.id)
+              added += 1
+            }
+          }
+          if (!added) break
         }
-        if (args.action === 'open') {
-          const timeline = readTimeline(dir)
-          return { summary: '视频工程 ' + dir, details: JSON.stringify({ dir, timeline, files: listFiles(dir),
-            theme: readTheme(dir), output: outputInfo(outputPath(dir, 'film.mp4')) }) }
+        const selectionDoc = {
+          ...loaded.doc,
+          nodes: loaded.doc.nodes.filter((node) => selectedSet.has(node.id)),
+          edges: loaded.doc.edges.filter((edge) => selectedSet.has(edge.from) && selectedSet.has(edge.to)),
         }
-        if (!isMotionNode(node)) throw new Error('请选择空视频或绘制视频节点')
-        const before = { data: JSON.parse(JSON.stringify(node.data)), style: node.style }
-        const style = styleArg ? resolveMgStyle(mgStyleCatalog, styleArg) : mgStyleOf(loaded.doc, node.id)
-        const kit = style ? mgStyleKit({ slug: style.slug }) : null
-        // 规格优先级：风格节奏（最弱）< 节点上存的 < 这次显式给的
-        const spec = readSpec({ ...rhythmSpec(style?.rhythm), ...(node.data.motion || {}), ...specArg })
+        const built = buildExportSvg(selectionDoc, { background: 'transparent', padding: 0 })
+        if (!built || built.stats.nodes === 0) throw new Error('选区范围内没有可导出的内容')
+        const only = selected.length === 1 ? selected[0] : null
+        const videoMeta = only ? videoMetaFromData(only.data) : null
+        const imageData = only ? imageValueFromStyle(only.style || '') : ''
+        const imageMedia = only && !videoMeta ? only.data?.mediaClip || '' : ''
+        const labelNode = selected.find((node) => String(node.label || '').trim())
+        const label = labelNode ? String(labelNode.label).trim().split('\n')[0].slice(0, 80) : '画布选区'
+        const common = { page: loaded.pageIndex, revision: loaded.doc.revision, projectId: project.projectId,
+          nodeIds: [...selectedSet], width: built.width, height: built.height }
+        let items
+        if (videoMeta?.kind === 'raster') {
+          items = [{ ...common, type: 'video', label, mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip }]
+        } else if (only && imageMedia) {
+          items = [{ ...common, type: 'image', label, mediaClip: imageMedia, originKey: 'media:' + imageMedia }]
+        } else if (only && /^data:image\//i.test(String(imageData || ''))) {
+          items = [{ ...common, type: 'image', label, dataUri: imageData, originKey: 'image:' + only.id }]
+        } else if (only && isShotCardNode(only)) {
+          items = [{ ...common, type: 'shotcard', label: (only.label || only.data.shotCardId || '镜头卡').split('\n')[0],
+            snapshot: built.svg, cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }]
+        } else if (only && isMgStyleNode(only)) {
+          items = [{ ...common, type: 'mgstyle', label: (only.label || only.data.mgStyleSlug || '风格卡').split('\n')[0],
+            snapshot: built.svg, slug: only.data.mgStyleSlug }]
+        } else {
+          items = [{ ...common, type: 'static', label, snapshot: built.svg,
+            originKey: 'selection:' + ids.slice().sort().join('|') }]
+        }
+        const imported = await withCanvasProjectLock(project.lockKey, () =>
+          importCanvasSources({ projectDir: dir, drawioAbs: loaded.absolute, items }))
+        return { summary: '已加入剪辑素材：' + imported.sources.map((source) => source.name || source.label || source.id).join('、'),
+          details: JSON.stringify({ dir, projectId: project.projectId, sources: imported.sources,
+            next: '在剪辑工作台素材区把素材添加到播放头（主轨或叠加轨），预览后导出。' }) }
+      }
+
+      if (readOnly()) throw new Error('当前会话为只读')
+      let timeline = readTimeline(dir)
+      if (Object.keys(specArg).length) {
+        const spec = readSpec({ width: timeline.width, height: timeline.height, fps: timeline.fps,
+          duration: timeline.durationInFrames / timeline.fps, ...specArg })
         const errors = validateSpec(spec)
-        if (errors.length) throw new Error('视频规格不合法：' + errors.join('；'))
-        const cards = shotCardsOf(loaded.doc, node.id)
-        // 镜头卡不连线 = 参考、顺序、段长三样一起丢。这里不靠"提示"，直接拦。
-        const unlinked = unlinkedShotCards(loaded.doc)
-        if (unlinked.length > 0 && !args.allowUnlinkedCards) {
-          throw new Error('有 ' + unlinked.length + ' 张镜头卡没连到视频节点（' + unlinked.map((item) => item.nodeId).join(', ') + '）：'
-            + '连线同时决定「进 assets 当参考」「镜头顺序」「每段时长」，断连的卡三样都不算。'
-            + '先读回节点坐标，自行规划正交折点，再 diagram_apply addEdge{from:"卡 id", to:"' + node.id + '", line:"rounded", points:[折点坐标]} 把它们连上；'
-            + '如果这些卡只是灵感、不参与排期，删掉它们，或传 allowUnlinkedCards:true 并在 BRIEF.md 里注明。')
-        }
-        // 分镜表的真相源在画布上：没显式给 storyboard 时读【分镜表】节点（一张表、每镜一行）。
-        // 这也是"分镜被拆成八条文本节点"能被发现的地方 —— readCanvasSpec 会把它们列出来。
-        const canvasSpec = readCanvasSpec(loaded.doc, { fps: spec.fps })
-        const storyboardInput = args.storyboard !== undefined
-          ? storyboardArg
-          : canvasSpec.storyboard.length > 0 ? canvasSpec.storyboard : undefined
-        // 显式给了时长就以时长为总长：卡片之间按相对时长等比拉伸，不再被卡片总和改短。
-        const durationGiven = Number(specArg.duration) > 0
-        // 建工程要往 assets/fonts 里拷字体：先确保素材包在（首次会下载一次）。
-        await ensureMotionAssets('建视频工程')
-        const created = createProject(dir, { spec, prompt: args.prompt ?? node.data.motion?.prompt, segments: args.segments, cards, storyboard: storyboardInput,
-          theme: themeTokensArg || args.theme, style: kit, fitFrames: durationGiven ? spec.totalFrames : 0 })
-        registerProject(dir)
-        const seconds = created.timeline.durationInFrames / created.timeline.fps
-        node.data.motion = { ...(node.data.motion || {}), mode: spec.mode, width: created.timeline.width, height: created.timeline.height, fps: created.timeline.fps, duration: Math.round(seconds * 100) / 100,
-          prompt: String(args.prompt ?? node.data.motion?.prompt ?? '').slice(0, 12000),
-          project: relativePath(dirnamePath(scope.drawioAbs), dir) }
-        await writeMotionDocument(loaded, scope.sessionId, node.id, before)
-        const warnings = [...(created.warnings || [])]
-        if (cards.length === 0) warnings.push(created.storyboard.length >= 2
-          ? '没有连镜头卡：段数按分镜表的 ' + created.storyboard.length + ' 行开，时长取表里的帧区间（没写就均分）；画面参考不来自画布。'
-          : '没有连镜头卡：时间轴按 segments 均分，镜头顺序与段长都不来自画布。要按卡排布就先 addEdge（见 next）。')
-        if (unlinked.length > 0) warnings.push('有 ' + unlinked.length + ' 张镜头卡未连线（' + unlinked.map((item) => item.nodeId).join(', ') + '）：按灵感处理，不进 assets、不进 timeline。')
-        return { summary: '已建视频工程，' + created.timeline.shots.length + ' 段 / ' + seconds.toFixed(2) + ' 秒'
-          + (cards.length
-            ? '（' + (durationGiven ? '按 ' + cards.length + ' 张镜头卡等比拉到指定时长' : '按 ' + cards.length + ' 张镜头卡排布') + '）'
-            : '（均分，未挂镜头卡 ⚠）')
-          + (unlinked.length ? '，' + unlinked.length + ' 张卡未连线' : '')
-          + (created.storyboard.length ? '，分镜表 ' + created.storyboard.length + ' 行' : '，还没有分镜表')
-          + (created.theme ? '，主题 ' + created.theme : '')
-          + (style ? '，风格 ' + style.name + (style.engines?.length ? '（引擎 ' + style.engines.map((engine) => ENGINE_LABEL[engine] || engine).join(' + ') + '）' : '') + '，施工说明见 STYLE.md' : ''), details: JSON.stringify({
-          dir, files: created.files, timeline: created.timeline, cards, storyboard: created.storyboard,
-          ...(canvasSpec.nodes.storyboard ? { canvasSpec: { storyboardNode: canvasSpec.nodes.storyboard, rows: canvasSpec.storyboard.length } } : {}),
-          ...(canvasSpec.problems.length ? { canvasSpecProblems: canvasSpec.problems } : {}),
-          ...(style ? { style: { slug: style.slug, name: style.name, commit: style.commit, signature: style.signature, engine: style.engine, engines: style.engines, engineNote: style.engineNote } } : {}),
-          ...(warnings.length ? { warnings } : {}),
-          next: [
-            ...(warnings.length ? warnings : []),
-            ...(style ? ['动手前先读工程里的 STYLE.md：判据、色板、节奏、引擎契约、要避的坑都在里面，凭风格名自由发挥就不像了。'] : []),
-            ...(style?.engines?.some((engine) => GATED_ENGINES.has(engine))
-              ? ['这个风格的上游是 ' + style.engines.map((engine) => ENGINE_LABEL[engine] || engine).join(' + ') + '：先把引擎骨架跑通（canvas + 真渲染器 + 后处理），再往里排内容；用 CSS 3D 或 Canvas2D 简化会在 motion_render 被拒绝。']
-              : []),
-            created.storyboard.length
-              ? '分镜表已写进 storyboard.md。'
-              : '还没分镜表：先 motion_spec{action:"scaffold"} 在画布空位建一张【分镜表】节点，把每一镜写成表里的一行，再 create 一次（分镜表只能有一张，不要一镜一个节点）。',
-            ...(canvasSpec.problems.length ? ['画布规格要先修：' + canvasSpec.problems.join('；') + '（motion_spec{action:"validate"} 会逐条报）'] : []),
-            '开工前自检两件事：风格与色调是问过用户（或他明说你定）的吗？品牌 logo/字标是用户给的、或按官方规范取的原图吗？——没确认就回去补，这两件错了整片要重做。',
-            '先出定调帧：只写 scene-0 → motion_preview{frames:[首段中点]} 看一张静帧，确认纸色/字重/留白/动效气质。',
-            '做 3–6 秒样片：主节点 motion_render start + range，记下 pilot jobId → status 确认 done → diagram_apply 建或复用独立「样片」视频节点 → motion_render apply {nodeId:"样片节点 id",jobId:"pilot jobId",source:"pilot"}，确认回填并告知用户。用户明确跳过时除外；用户要求先审样时再等待反馈。',
-            cards.length
-              ? '顺序已按镜头卡时长排好：用 read 打开 scene-0.tsx 开始写第一段。'
-              : '这个节点没有连镜头卡，时间轴按段数均分。要按卡排布：先 shotcraft_search 选卡 → diagram_apply addNode{shape:"shotcard"} + addEdge 连到本节点 → 删掉 timeline.json 后重新 create。',
-          ].join(' ') }) }
-      })
+        if (errors.length) throw new Error('剪辑工程规格不合法：' + errors.join('；'))
+        timeline = { ...timeline, width: spec.width, height: spec.height, fps: spec.fps,
+          durationInFrames: spec.totalFrames }
+      }
+      if (styleArg) {
+        const style = resolveMgStyle(mgStyleCatalog, styleArg)
+        timeline = applyTimelineStyle(dir, style)
+      }
+      if (themeTokensArg || args.theme) {
+        const resolved = resolveTheme(themeTokensArg || args.theme)
+        if (!resolved) throw new Error('配色主题无效')
+        writeTheme(dir, resolved)
+      }
+      if (args.prompt !== undefined) {
+        writeFileSync(joinPath(dir, 'BRIEF.md'), '# 剪辑工程\n\n' + String(args.prompt || '').slice(0, 12000) + '\n', 'utf8')
+      }
+      timeline = writeTimeline(dir, timeline)
+      await ensureMotionAssets('初始化剪辑工程')
+      registerProject(dir)
+      const latest = latestDoneFilm(dir)
+      return { summary: '剪辑工程已就绪：' + basenamePath(dir) + '（' + timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0) + ' 个片段 / ' + (timeline.durationInFrames / timeline.fps).toFixed(2) + ' 秒）',
+        details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir), theme: readTheme(dir),
+          style: timeline.style || null, output: latest ? outputInfo(latest.output) : null }) }
     },
   })))
 
@@ -7515,11 +7577,11 @@ function sanitizeNewName(raw) {
   // 这里给一个工具：建（scaffold）、读（read）、验（validate）。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_spec',
-    description: '画布上的视频规格三块，用**一个节点**写清楚：\n【分镜表】一张 Markdown 六列表（镜头 | 帧区间 | 镜头卡 | 这一镜要做什么 | 屏幕上出现什么 | 文案 / 声音），每一镜一行——**不要一镜建一个节点**；\n【风格】一行一个键（page #F7F3EA / serif "Noto Serif SC" / materials: kraft）；\n【旁白】`## shot-N` 分节，一句一行。\naction:"scaffold" 返回把缺的块摆到视频附近空位的 diagram_apply ops（已有一张【分镜表】就不再建第二张）；"read" 读回来；"validate" 逐条报错（分镜被拆成多条、帧数之和对不上节点时长、镜号不连号…）。motion_project create 不给 storyboard 时会直接读这张表。',
+    description: '可选的画布文字规划工具：把分镜表、风格笔记和旁白集中写在一个文本节点附近，便于人阅读。它不是新建剪辑工程的前置条件，也不再要求镜头卡连线；实际镜头顺序、时长和素材以工作台时间轴为准。scaffold 返回 diagram_apply ops，read/validate 检查文字块。',
     parameters: {
       action: { type: 'string', enum: ['scaffold', 'read', 'validate'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
-      nodeId: { type: 'string', description: '视频节点 id（规格块的锚点）' },
+      nodeId: { type: 'string', description: '可选的规格块锚点；不再要求视频节点，空白画布也可直接写规格文字块' },
       page: { type: 'number' },
       storyboard: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
@@ -7534,7 +7596,7 @@ function sanitizeNewName(raw) {
         type: 'object',
         additionalProperties: true,
         properties: { width: { type: 'number' }, height: { type: 'number' }, fps: { type: 'number' }, duration: { type: 'number' } },
-        description: '视频规格 {width,height,fps,duration}（像素与秒），省略时读节点上的',
+        description: '视频规格 {width,height,fps,duration}（像素与秒）；省略时使用 1280×720 / 30fps / 5s，不读取视频节点',
       },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
@@ -7542,9 +7604,13 @@ function sanitizeNewName(raw) {
     async execute(args, exec) {
       const scope = await motionScope(args, exec)
       const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-      const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : loaded.doc.nodes.find(isMotionNode)
-      if (!node) throw new Error('找不到视频节点' + (args.nodeId ? ' ' + args.nodeId : ''))
-      const spec = readSpec({ ...(node.data?.motion || {}), ...jsonObject(args.spec) })
+      const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : null
+      if (args.nodeId && !node) throw new Error('找不到规格块锚点节点 ' + args.nodeId)
+      const spec = readSpec({
+        width: 1280, height: 720, fps: 30, duration: 5,
+        ...(node?.data?.motion || {}),
+        ...jsonObject(args.spec),
+      })
       if (args.action === 'scaffold') {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         const built = scaffoldOps(loaded.doc, { videoNode: node, storyboard: jsonValue(args.storyboard), style: jsonValue(args.style),
@@ -7559,11 +7625,6 @@ function sanitizeNewName(raw) {
       }
       if (args.action === 'validate') {
         const result = validateCanvasSpec(loaded.doc, { spec })
-        const unlinked = unlinkedShotCards(loaded.doc)
-        if (unlinked.length > 0) {
-          result.errors.push('有 ' + unlinked.length + ' 张镜头卡没连到视频节点（' + unlinked.map((item) => item.nodeId).join(', ')
-            + '）：连线同时决定参考、镜头顺序和段长，断连等于三样都丢。addEdge 连上，或删掉这些卡')
-        }
         return { summary: result.errors.length === 0
             ? '规格没问题' + (result.warnings.length ? '（' + result.warnings.length + ' 条提醒）' : '')
             : '规格有 ' + result.errors.length + ' 个问题要先修',
@@ -7660,9 +7721,9 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_preview',
-    description: '渲染工程里的几帧并**直接返回拼图**（同一轮就能看见画面）。第一次调用要打包（约 10–30 秒），之后同一份源码复用缓存只要几秒；视频环境没装好时会直接拒绝并提示先跑 motion_setup，不在本调用里静默下载 100MB+。frames 是绝对帧号，例如 [0,60,120,180]；省略时取每段的中点（最多 6 帧），定调阶段只写 scene-0 时用它看一张定妆帧。**要看画质（锯齿、色带、字重）就传 crop：只出 1:1 原尺寸局部**，拼图是缩过的，缩过的图看不出这些毛病。',
+    description: '预览当前 .drawai 画布唯一对应的剪辑工程。按文档持久 ID 定位，翻页、改名或移动画布后仍是同一个工程，不需要视频节点。渲染指定帧并直接返回拼图；省略 frames 时取主轨前 6 个片段的中点。第一次调用要打包，之后复用缓存；视频环境未安装时先运行 motion_setup。要看锯齿、色带或字重时传 crop 输出 1:1 局部。',
     parameters: {
-      path: { type: 'string' }, page: { type: 'number' }, nodeId: { type: 'string', required: true },
+      path: { type: 'string' }, page: { type: 'number' },
       frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧；省略 = 每段中点' },
       cols: { type: 'number', description: '拼图列数，默认 3' },
       crop: {
@@ -7683,18 +7744,16 @@ function sanitizeNewName(raw) {
         width: { type: 'number' }, height: { type: 'number' }, name: { type: 'string' } } } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }, ...(value.image ? [{ type: 'image', attachment: value.image }] : [])] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
+      const { scope, dir } = await motionProjectOf(args, exec)
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       await assertMotionEnvironment(exec)
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-      const node = loaded.doc.nodes.find((item) => item.id === args.nodeId)
-      if (!node) throw new Error('找不到视频节点 ' + args.nodeId)
-      const dir = projectDirOf(node, scope)
+      await ensureMotionAssets('预览视频')
       const requestedFrames = jsonArray(args.frames)
       const requested = requestedFrames.length ? requestedFrames.map(Number).filter((n) => Number.isFinite(n)).slice(0, 9) : []
       const frames = requested.length ? requested : (() => {
         const timeline = readTimeline(dir)
-        return timeline.shots.slice(0, 6).map((shot) => shot.startFrame + Math.floor(shot.durationFrames * 0.6))
+        const clips = mainClipsOf(timeline).slice(0, 6)
+        return clips.length ? clips.map((clip) => clip.startFrame + Math.floor(clip.durationFrames * 0.6)) : [0]
       })()
       const preview = await previewProject(dir, { frames, cols: args.cols, crop: jsonValue(args.crop), attachments: ctx.get?.('attachments'), signal: exec.signal })
       const payload = { summary: '已渲染 ' + frames.length + ' 帧并拼图' + (preview.crop ? '（1:1 局部 ' + preview.crop.w + '×' + preview.crop.h + '）' : ''), details: JSON.stringify({ frames: preview.frames, sheet: preview.sheet, crop: preview.crop }) }
@@ -7714,101 +7773,40 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_render',
-    description: '渲染工程。start 立即返回 jobId（后台跑，不要等）；**start 前会按 STYLE.md 的引擎契约扫工程源码，three / webgl2 风格缺真引擎会直接拒绝渲染**（样片也拦；确实要换实现先在 STYLE.md 写「偏离：引擎 …」）；range 渲的是**样片**（写 .out/pilot.mp4，任务 kind=pilot），不传就是整片（.out/film.mp4）；status 查进度；list 列最近任务；cancel 取消；apply 把渲好的片子回填到视频节点——**nodeId 决定回填到哪个节点**（样片回填到另建的「样片」节点，成片回填到主视频节点），不给 jobId 时主视频节点取整片、样片节点取样片。frames 只渲染指定帧。',
+    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId（后台跑，不要等）；range 出样片（kind=pilot），不传 range 出整片（kind=film）；每次渲染写进独立任务目录，避免新一轮覆盖上一版。status 查进度，list 列任务，cancel 取消。预览和导出都读同一份 timeline（素材、裁入点、片段时长、叠放顺序）及 Remotion 合成。这里没有 apply/回填画布：成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
     parameters: {
-      action: { type: 'string', enum: ['start', 'status', 'list', 'cancel', 'apply'], required: true },
-      path: { type: 'string' }, page: { type: 'number' }, nodeId: { type: 'string', description: 'start：从哪个视频节点对应的工程渲；apply：回填到哪个节点（省略时：主视频节点回填整片、另建的样片节点回填样片）' }, jobId: { type: 'string' },
-      source: { type: 'string', enum: ['film', 'pilot'], description: 'apply 时回填哪一种：film=整片（主视频节点）、pilot=样片（样片节点）' },
+      action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
+      path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
-      if (args.action === 'list') {
-        const listed = await loadDoc(scope.path, scope.sessionId, args.page)
-        const listedNode = args.nodeId ? listed.doc.nodes.find(item => item.id === args.nodeId) : listed.doc.nodes.find(isMotionNode)
-        const jobs = listedNode ? motionJobs.list(projectDirOf(listedNode, scope)) : []
-        return { summary: '最近渲染任务', details: JSON.stringify(jobs.slice(0, 10)) }
+      const { scope, dir, projectId } = await motionProjectOf(args, exec)
+      const action = String(args.action || '')
+      if (!['start', 'status', 'list', 'cancel'].includes(action)) {
+        throw new Error('motion_render 不支持动作：' + action + '（只支持 start / status / list / cancel；没有 apply 或回填）')
       }
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-      const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : loaded.doc.nodes.find(isMotionNode)
-      if (!node) throw new Error('找不到视频节点')
-      let dir = projectDirOf(node, scope)
-      if (args.action === 'status') {
+      if (action === 'list') {
+        return { summary: '最近渲染任务', details: JSON.stringify(motionJobs.list(dir).slice(0, 10)) }
+      }
+      if (action === 'status') {
         const job = motionJobs.get(args.jobId)
         if (!job || job.dir !== dir) throw new Error('找不到当前工程的任务 ' + args.jobId)
         const mix = job.mix ? describeMix(job.mix) : (job.mixError ? '响度归一失败：' + job.mixError : '')
         const next = job.kind === 'pilot' && job.status === 'done'
-          ? '样片文件不会自动显示在画布：在当前画布页创建或复用独立「样片」视频节点，记下其 ID，然后调用 motion_render {action:"apply",nodeId:"样片节点 ID",jobId:"' + job.id + '",source:"pilot"}；核对结果并告知用户。'
-          : undefined
+          ? '样片已作为历史成片保留在工程 .out 里；回到剪辑工作台可预览或打开，不会写回画布。'
+          : job.kind === 'film' && job.status === 'done'
+            ? '整片已写入工程；回到剪辑工作台可在任务卡打开成片。画布节点不会被增删或改写。'
+            : undefined
         return { summary: '渲染任务：' + job.status + (job.message ? ' · ' + job.message : '') + (mix ? ' · ' + mix : '') + (job.browser?.version ? ' · 浏览器 ' + job.browser.version : ''), details: JSON.stringify({ ...job, ...(next ? { next } : {}) }) }
       }
-      if (args.action === 'cancel') {
+      if (action === 'cancel') {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         const job = motionJobs.get(args.jobId)
         if (!job || job.dir !== dir) throw new Error('找不到当前工程的任务 ' + args.jobId)
         motionJobs.cancel(args.jobId); return { summary: '已请求取消', details: JSON.stringify({ jobId: args.jobId }) }
-      }
-      if (args.action === 'apply') {
-        // 目标节点可能是个没建过工程的「样片」节点：工程目录得从**主视频节点**取。
-        const targetId = args.nodeId || (args.jobId ? (motionJobs.get(args.jobId)?.nodeId || node.id) : node.id)
-        const targetNode = loaded.doc.nodes.find((item) => item.id === targetId)
-        const hasProject = (item) => typeof item?.data?.motion?.project === 'string' && !!item.data.motion.project
-        const candidates = loaded.doc.nodes.filter(item => isMotionNode(item) && hasProject(item))
-        let projectNode = hasProject(targetNode) ? targetNode : null
-        if (!projectNode && args.jobId) {
-          const matching = candidates.filter(item => {
-            const candidateDir = projectDirOf(item, scope)
-            return motionJobs.list(candidateDir).some(item => item.id === args.jobId && item.dir === candidateDir)
-          })
-          if (matching.length > 1) throw new Error('任务属于多个工程，请指定正确的源工程')
-          projectNode = matching[0] || null
-        }
-        if (!projectNode && candidates.length === 1) projectNode = candidates[0]
-        if (!projectNode && candidates.length > 1) throw new Error('画布有多个视频工程，回填样片时请提供对应的 jobId')
-        projectNode ||= node
-        dir = projectDirOf(projectNode, scope)
-        const jobs = motionJobs.list(dir).filter((item) => item.kind === 'film' || item.kind === 'pilot')
-        const finished = jobs.filter((item) => item.status === 'done' || item.output)
-        let job = args.jobId ? (motionJobs.get(args.jobId) || jobs.find((item) => item.id === args.jobId)) : null
-        if (args.jobId && (!job || job.dir !== dir)) throw new Error('找不到当前工程的任务 ' + args.jobId)
-        if (job && job.kind === 'still') throw new Error('任务 ' + job.id + ' 是静帧预览（still），不能当片子回填')
-        // 回填到哪个节点：**调用方说了算**（以前只要 job 带 nodeId 就忽略 args.nodeId，
-        // 于是"把样片 apply 到另建的样片节点"永远写回主节点 —— 实测出过这个事故）。
-        if (!job) {
-          // 主视频节点（motion_project 建过工程）等的是成片；另建的「样片」节点等的是样片。
-          // 以前两者都取"最新 done film"，而样片 range 渲染写的也是 film.mp4 —— 4 秒样片会被当成整片写进主节点。
-          const sampleTarget = targetNode !== undefined && !hasProject(targetNode)
-          const preferred = applyJobKind({ source: args.source, targetHasProject: !sampleTarget })
-          job = finished.find((item) => item.kind === preferred)
-          if (!job && preferred === 'pilot') {
-            throw new Error('这个节点还没有样片：先 motion_render{action:"start", range:[起,止]}（样片渲成 .out/pilot.mp4，任务 kind=pilot）')
-          }
-          if (!job) job = finished.find((item) => item.kind === 'film') || finished.find((item) => item.kind === 'pilot')
-        }
-        if (!job) throw new Error('没有可回填的成片：先 motion_render start 出一版')
-        const film = workspacePath(scope, job.output || outputPath(dir, job.kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'))
-        if (!existsSync(film)) throw new Error('成片文件不在了：' + film + '（重新 motion_render start）')
-        if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-        return documents.run(scope.drawioAbs, async () => {
-          const live = await loadDoc(scope.path, scope.sessionId, args.page)
-          const target = live.doc.nodes.find((item) => item.id === targetId)
-          if (!target) throw new Error('要回填的节点已被删除（' + targetId + '）')
-          const before = { data: JSON.parse(JSON.stringify(target.data)), style: target.style }
-          const result = await applyFilm({ drawioAbs: scope.drawioAbs, doc: live.doc, node: target, film })
-          target.data = { ...target.data, ...result.attrs }
-          // 海报是 PNG data URI：按型别分派（以前一律当 SVG 包一层，节点上就是空图）。
-          if (result.poster) target.style = styleWithMediaMarkup(target.style || '', result.poster, '0')
-          if (!target.label) target.label = job.kind === 'pilot' ? '样片' : '成片'
-          await writeMotionDocument(live, scope.sessionId, target.id, before)
-          const seconds = result.seconds > 0 ? result.seconds.toFixed(2) : '?'
-          return { summary: (job.kind === 'pilot' ? '样片' : '成片') + '已回填到节点 ' + target.id + '（' + result.width + '×' + result.height + ' · ' + seconds + 's · ' + (result.bytes / 1024 / 1024).toFixed(2) + 'MB）',
-            details: JSON.stringify({ jobId: job.id, kind: job.kind, nodeId: target.id, clip: result.clip, dir: result.dir, source: result.source,
-              width: result.width, height: result.height, fps: result.fps, seconds: result.seconds, frames: result.frames, bytes: result.bytes,
-              next: '画布上点播放就能看；要再改就去改 scene-*.tsx 再渲染一次，apply 会覆盖同一个 clip' }) }
-        })
       }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       await assertMotionEnvironment(exec)
@@ -7816,7 +7814,6 @@ function sanitizeNewName(raw) {
       const renderRange = jsonArray(args.range)
       const operation = renderFrames.length ? 'still' : 'full'
       const ranged = renderRange.length === 2
-      // 样片的输出必须跟整片分开：以前 range 渲染也写 film.mp4，下一次 apply 就会把 4 秒样片当整片塞进主节点。
       const kind = operation === 'still' ? 'still' : ranged ? 'pilot' : 'film'
       const outputName = kind === 'still' ? 'still.mp4' : kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'
       // 缺素材时渲染会在「字体没注册」那里炸，说不清原因；先确保素材包，报错才说得明白。
@@ -7836,42 +7833,47 @@ function sanitizeNewName(raw) {
       // 质量证据门：字体没注册直接拒渲；后处理/累积缺席带 warning 一起报出来。
       const qualityGate = kind === 'still' ? null : assertQualityEvidence(dir, styleForGate)
       const gateWarnings = [engineGate?.warning, ...(qualityGate?.warnings || [])].filter(Boolean)
-      const job = motionJobs.create({ kind, dir, nodeId: node.id })
-      motionJobs.update(job, { timelineRevision: timelineRevision(readTimeline(dir)) })
-      const handle = renderProject(dir, { operation, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
-        output: outputPath(dir, outputName),
-        onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
+      const job = motionJobs.create({ kind, dir, nodeId: projectId })
+      const output = jobOutputPath(dir, job.id, outputName)
+      mkdirSync(dirnamePath(output), { recursive: true })
+      motionJobs.update(job, { timelineRevision: timelineRevision(readTimeline(dir)), output, outputOwned: true })
+      let handle
+      try {
+        handle = renderProject(dir, { operation, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
+          output,
+          onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
+      } catch (error) {
+        motionJobs.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: messageOf(error) })
+        throw error
+      }
       motionJobs.attach(job, handle)
       const renderLine = handle.render ? describeRenderSettings(handle.render) : ''
       return { summary: '已开始渲染' + (kind === 'pilot' ? '样片' : '') + '（' + job.id + '）' + (renderLine ? ' · ' + renderLine : '')
           + gateWarnings.map((warning) => ' ⚠ ' + warning).join('') + '，用 motion_render status 查进度',
-        details: JSON.stringify({ jobId: job.id, kind, output: outputPath(dir, outputName),
+        details: JSON.stringify({ jobId: job.id, kind, output,
           ...(handle.render ? { render: handle.render } : {}),
           ...(engineGate ? { engine: { required: engineGate.required, detected: engineGate.detected, missing: engineGate.missing, deviation: engineGate.deviation, warning: engineGate.warning } } : {}),
           ...(qualityGate ? { quality: { fonts: qualityGate.fonts, warnings: qualityGate.warnings } } : {}),
-          next: kind === 'pilot' ? '用主节点和 jobId 查 status；完成后在同一画布页创建或复用独立样片视频节点，再 motion_render {action:"apply",nodeId:"样片节点 ID",jobId:"' + job.id + '",source:"pilot"} 回填并告知用户。' : '渲完 apply 到主视频节点' }) }
+          next: kind === 'pilot'
+            ? '用 jobId 查 status；样片只保留在工程历史，不会写回画布。'
+            : '用 jobId 查 status；完成后在剪辑工作台打开成片，画布不会被改写。' }) }
     },
   })))
 
   // 帧检：把"片子有没有毛病"变成一张带帧号的清单，而不是靠眼睛。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_qa',
-    description: '成片帧检：不靠眼睛，靠像素和响度。inspect 立刻检一遍（默认检工程里的 .out/film.mp4，也可以指定 file）：帧数对不对、有没有黑场、有没有静止太久、有没有整镜没在动（动能量，抓缓慢推镜式的翻页感）、有没有只剩底色没内容（边密度，抓空白帧抓不到的渐变空画面）、有没有单帧闪烁、有没有空白帧、画面有没有顶到边、音轨有没有削波。report 读上次的结果。每条问题都带帧号和镜头号，能直接回去改对应场景。',
+    description: '对当前画布对应剪辑工程的最新完成整片做帧检，不需要视频节点。inspect 默认取工程里最近一次完成的 film 任务：帧数、黑场、静止、整镜无运动、空画面、单帧闪烁、顶边和音轨削波；report 读上次报告。每条问题带帧号与片段号。',
     parameters: {
       action: { type: 'string', enum: ['inspect', 'report'], required: true },
-      path: { type: 'string' }, nodeId: { type: 'string' }, page: { type: 'number' },
-      file: { type: 'string', description: '要检的片子：绝对路径，或工程目录里的相对路径（默认 .out/film.mp4）' },
+      path: { type: 'string' }, page: { type: 'number' },
+      file: { type: 'string', description: '要检的片子：绝对路径，或工程目录里的相对路径（默认最近一次完成的整片）' },
       freezeSeconds: { type: 'number', description: '静止多久算一笔记账，默认 1.2 秒' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-      const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : loaded.doc.nodes.find(isMotionNode)
-      if (!node) throw new Error('找不到视频节点')
-      const dir = projectDirOf(node, scope)
-      if (!existsSync(dir)) throw new Error('工程还没建：先 motion_project create')
+      const { scope, dir } = await motionProjectOf(args, exec)
       if (args.action === 'report') {
         const saved = readQaReport(dir)
         if (!saved) throw new Error('还没有帧检结果：先用 motion_qa {action:"inspect"} 跑一遍')
@@ -7880,7 +7882,9 @@ function sanitizeNewName(raw) {
       }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       await assertMotionEnvironment(exec, { need: ['ffmpeg'] })
-      const film = args.file ? workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dir, args.file)) : workspacePath(scope, outputPath(dir, 'film.mp4'))
+      const latest = latestDoneFilm(dir)
+      if (!args.file && !latest) throw new Error('还没有渲染完成的整片，先 motion_render start 出一版')
+      const film = args.file ? workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dir, args.file)) : workspacePath(scope, latest.output)
       if (!existsSync(film)) throw new Error('没有可检的片子：' + film + '（先 motion_render start 出一版）')
       const timeline = readTimeline(dir)
       const report = await runFrameQa({ dir, file: film, timeline, options: { freezeSeconds: args.freezeSeconds } })
@@ -7896,10 +7900,10 @@ function sanitizeNewName(raw) {
   // 剪映导出：把成片拆成"还能继续剪"的素材包。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_export',
-    description: '把工程导出成剪映可继续剪的素材包：逐镜头无声音轨 clips/、原音轨 audio/（BGM 与音效分开）、shots.json / audio.json / README.md，有字幕数据时再给 subtitles.srt，draft:true 另写一份 draft_content.json 草稿。run 导出，list 看导出过哪些。镜头按时间轴精确切（重编码，不靠关键帧），cut 点不会偏。',
+    description: '把当前画布对应的剪辑工程导出成剪映可继续剪的素材包。run 输出逐片段无声视频、分离音轨、清单/README/字幕，可选剪映草稿；list 查看历史。按时间轴重编码裁切，画笔、图片、视频和动画场景都走同一时间轴。',
     parameters: {
       action: { type: 'string', enum: ['run', 'list'], required: true },
-      path: { type: 'string' }, nodeId: { type: 'string' }, page: { type: 'number' },
+      path: { type: 'string' }, page: { type: 'number' },
       name: { type: 'string', description: '导出目录名，默认 jianying' },
       draft: { type: 'boolean', description: '另写一份 draft_content.json（剪映草稿结构，未在剪映里实测过）' },
       subtitles: {
@@ -7911,25 +7915,24 @@ function sanitizeNewName(raw) {
         },
         description: '字幕数组 [{startFrame,endFrame,text}]；工程 timeline 里有 subtitles 就不用传',
       },
-      file: { type: 'string', description: '当成片对照的 mp4，默认 .out/film.mp4' },
+      file: { type: 'string', description: '当成片对照的 mp4，默认最近一次完成的整片' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-      const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : loaded.doc.nodes.find(isMotionNode)
-      if (!node) throw new Error('找不到视频节点')
-      const dir = projectDirOf(node, scope)
-      if (!existsSync(dir)) throw new Error('工程还没建：先 motion_project create')
+      const { scope, dir } = await motionProjectOf(args, exec)
       if (args.action === 'list') {
         return { summary: '导出过的素材包', details: JSON.stringify(listExports(dir)) }
       }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       await assertMotionEnvironment(exec, { need: ['ffmpeg'] })
       const timeline = readTimeline(dir)
+      const latest = latestDoneFilm(dir)
+      if (!args.file && !latest) throw new Error('还没有渲染完成的整片，先 motion_render start 出一版')
       const result = await exportPackage({ dir, timeline, name: args.name || 'jianying', draft: Boolean(args.draft),
-        subtitles: jsonValue(args.subtitles), film: args.file ? workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dir, args.file)) : undefined })
+        subtitles: jsonValue(args.subtitles), film: args.file
+          ? workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dir, args.file))
+          : workspacePath(scope, latest.output) })
       return { summary: '已导出 ' + result.shots.length + ' 镜 / ' + result.stems.length + ' 条音轨到 ' + result.folder
         + (result.subtitles ? '（含字幕 ' + result.subtitles + ' 条）' : '')
         + (result.missing.length ? '，缺 ' + result.missing.length + ' 个音频文件' : ''),
@@ -7940,9 +7943,9 @@ function sanitizeNewName(raw) {
   const motionProjectOf = async (args, exec) => {
     const scope = await motionScope(args, exec)
     const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
-    const node = loaded.doc.nodes.find((item) => item.id === args.nodeId)
-    if (!node) throw new Error('找不到视频节点 ' + args.nodeId)
-    return { scope, loaded, node, dir: projectDirOf(node, scope) }
+    if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
+    const project = await canvasProjectFor(scope.sessionId, loaded)
+    return { scope, loaded, dir: project.dir, projectId: project.projectId, project }
   }
   const motionSourceFile = (args, scope, doc) => {
     if (typeof args.file === 'string' && args.file)
@@ -7959,10 +7962,10 @@ function sanitizeNewName(raw) {
   //   motion_assets   真素材进工程（原字节 + 尺寸 + 色板），场景用 staticFile 取
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_assets',
-    description: '视频工程素材：list 查看工程素材；library 按 query 或 category 搜索纹理、乐器采样及本地风格参考帧（category:style-reference）；use 用 assetId 按需导入，返回 file，图片用 staticFile(file)，音频须另用 motion_audio add 上时间轴。素材库是可选来源，用户自带素材优先，采样是单音而非完整配乐；使用前查看许可。gather 按站点收集品牌素材、配色与字体，collect 扫单页；capture 收本地素材；fetch 下载原图；crop 裁切；page 截网页；palette 读色板。',
+    description: '当前画布剪辑工程的素材库与素材捕获：list 查看工程素材；library 按 query/category 搜索纹理、采样和本地风格参考帧；use 按 assetId 导入；capture 收本地文件；fetch/page/gather/collect 收集图片、网页或品牌素材；crop 裁切；palette 读色板。工程由画布文档 ID 定位，不需要视频节点；音频捕获后另用 motion_audio add 上时间轴。',
     parameters: {
       action: { type: 'string', enum: ['list', 'library', 'use', 'capture', 'gather', 'collect', 'fetch', 'crop', 'palette', 'page'], required: true, description: 'library 浏览纹理、乐器采样与已准备的风格参考帧；use 按 assetId 将选定素材导入工程；list 查看工程内素材' },
-      path: { type: 'string', description: '画布路径，省略时用当前画布' }, nodeId: { type: 'string', required: true, description: '视频节点 id（决定哪个工程）' },
+      path: { type: 'string', description: '画布路径，省略时用当前画布' },
       page: { type: 'number' },
       file: { type: 'string', description: '工作区里的图片路径（相对画布目录）' },
       sourceNodeId: { type: 'string', description: '画布上的位图素材节点 id（与 file 二选一）' },
@@ -8015,7 +8018,7 @@ function sanitizeNewName(raw) {
         if (!String(args.assetId || '').startsWith('style-reference/')) await ensureMotionAssets('导入插件素材')
         const entry = await importMediaLibrary(dir, args.assetId)
         return { summary: '已导入插件素材 ' + entry.file + (entry.integrity?.warnings?.length ? '（素材校验有提示，详见返回信息）' : ''), details: JSON.stringify({ ...entry,
-          use: entry.kind === 'audio' ? 'motion_audio ' + JSON.stringify({ action: 'add', nodeId: args.nodeId, file: entry.file, role: 'sfx', at: 0 }) : 'staticFile(' + JSON.stringify(entry.file) + ')' }) }
+          use: entry.kind === 'audio' ? 'motion_audio ' + JSON.stringify({ action: 'add', file: entry.file, role: 'sfx', at: 0 }) : '在剪辑工作台把素材添加到播放头' }) }
       }
       if (args.action === 'page') {
         if (typeof args.url === 'string' && /^file:/i.test(args.url)) workspacePath(scope, fileURLToPath(args.url))
@@ -8069,7 +8072,7 @@ function sanitizeNewName(raw) {
     description: '音效采购（Freesound）。search 按英文关键词搜，返回时长与作者；get 按 id 下载 HQ mp3 预览到 <工程>/assets/sfx/，量峰值与有效区间，维护一份 assets/audio-manifest.json；list 看已下载的音效。下载完用 motion_audio {action:"add", file:"sfx/xxx.mp3", role:"sfx"} 挂到轴上。',
     parameters: {
       action: { type: 'string', enum: ['search', 'get', 'list'], required: true },
-      path: { type: 'string' }, nodeId: { type: 'string', required: true, description: '视频节点 id' },
+      path: { type: 'string' },
       page: { type: 'number' },
       query: { type: 'string', description: 'search：英文查询词，短而具体更好（"paper whoosh"、"ui click"）' },
       minDuration: { type: 'number', description: 'search：最短秒数，默认 0' },
@@ -8111,7 +8114,7 @@ function sanitizeNewName(raw) {
     description: '音频轴工具。list 列出时间轴上的音轨；add 把一条音频放到指定秒（默认写进 <工程>/assets/，素材没进工程会自动捕获）；remove 按 cueId 删；analyze 量 BPM/网格/重音（返回 bpm、grid 残差、hits 三分类、peakLag）；apply 写 beats.json 并把切点吸到拍子上，给 cueId 时改把这条音轨钉到拍子（自动扣掉音源峰值滞后与输出偏移）。bpm 为 null 说明量不出稳定网格——不要硬对。',
     parameters: {
       action: { type: 'string', enum: ['list', 'add', 'remove', 'analyze', 'apply'], required: true },
-      path: { type: 'string' }, nodeId: { type: 'string', required: true, description: '视频节点 id' },
+      path: { type: 'string' },
       page: { type: 'number' },
       file: { type: 'string', description: '音频文件（绝对路径，或相对画布目录）；也可以直接写 <工程>/assets/ 下的文件名' },
       audioNodeId: { type: 'string', description: '画布上的音频节点 id（与 file 二选一）' },
@@ -8244,7 +8247,7 @@ function sanitizeNewName(raw) {
     description: '音乐拍点→切镜/动作→音效峰值统一绑定。bind 替换绑定表并分析音乐；list 查看解析结果；clear 解除绑定、保留当前排期。anchors:[{id,type:"cut"|"action",shotId,beat?:0起拍号,at?:源音乐秒,name?:动作名,visual?:{metric:"change"|"brightness",roi:{x,y,w,h}},sfx?:[{cueId,peakSeconds:素材源峰值秒}]}]。beat/at 二选一；动作场景接收 anchors，使用 anchors.<name> 本镜局部帧写关键帧。动作验收要选 ROI/metric，切镜默认测帧差。绑定后 motion_audio_verify 对照成片。音乐需要非循环音轨，音乐 from/trimStart 参与换算。',
     parameters: {
       action: {type:'string',enum:['bind','list','clear'],required:true},
-      nodeId: {type:'string',required:true}, path:{type:'string'},page:{type:'number'},
+      path:{type:'string'},page:{type:'number'},
       musicCueId:{type:'string'},
       anchors:{
         type:'array',
@@ -8302,7 +8305,7 @@ function sanitizeNewName(raw) {
     name: 'motion_audio_verify',
     description: '音画对照验收：按 motion_sync 锚点，从成片匹配源音乐和音效波形、测切镜或动作ROI的实际变化帧，逐项报告音画及音效误差。无证据标 unverified，超容差 fail。报告写入 .out/qa/sync/report.json。',
     parameters: {
-      path: { type: 'string' }, nodeId: { type: 'string', required: true, description: '视频节点 id' },
+      path: { type: 'string' },
       page: { type: 'number' },
 
     },
@@ -8312,10 +8315,9 @@ function sanitizeNewName(raw) {
       const { scope, dir } = await motionProjectOf(args, exec)
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       const timeline = readTimeline(dir)
-      const jobs = motionJobs.list(dir).filter((job) => job.kind === 'film' && job.status === 'done')
-      const film = jobs.sort((a, b) => String(b.endedAt || b.createdAt).localeCompare(String(a.endedAt || a.createdAt)))[0]
+      const film = latestDoneFilm(dir)
       if (!film) throw new Error('还没有渲染完成的成片，先 motion_render start')
-      const output = film.output || outputPath(dir, 'film.mp4')
+      const output = film.output
       if (!existsSync(output)) throw new Error('成片文件不见了：' + output)
       const report = await verifySync(dir, output, timeline)
       return { summary: '成片音画对照：' + report.status + '（' + report.rows.length + ' 个锚点）',
@@ -8332,7 +8334,7 @@ function sanitizeNewName(raw) {
     name: 'motion_voice',
     description: '旁白（TTS）：把 voice.script.md（## shot-N 分节、一句一行）变成 voice 音轨 + 字幕，并让镜头时长跟着句子走。action=list 看现状/音色；plan 只估算与重排（不合成，先看排期是否合理）；say 真合成（edge-tts，拿不到就退 SAPI）+ 用真实时长重排；align 已有音频只按真实时长重排。合成结果按台词哈希缓存，改一句只重合成一句。字幕写进 timeline.subtitles，导出 SRT / 剪映字幕轨零改动。',
     parameters: {
-      path: { type: 'string' }, nodeId: { type: 'string', required: true, description: '视频节点 id' },
+      path: { type: 'string' },
       page: { type: 'number' },
       action: { type: 'string', required: true, description: 'list | plan | say | align' },
       script: { type: 'string', description: '脚本正文（以 # 开头）或文件路径；默认 <工程>/voice.script.md' },

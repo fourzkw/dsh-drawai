@@ -23,11 +23,14 @@ function functionSource(source, name) {
 }
 
 const sessionKey = new Function(functionSource(client, 'motionWorkbenchSessionKey') + '\nreturn motionWorkbenchSessionKey')()
-assert.equal(sessionKey('s', 'a.drawai', 0, 'movie'), 's\na.drawai\n0\nmovie')
-assert.notEqual(sessionKey('s', 'a.drawai', 0, 'movie'), sessionKey('s', 'a.drawai', 1, 'movie'), '换页必须换会话')
-assert.notEqual(sessionKey('s', 'a.drawai', 0, 'movie'), sessionKey('s', 'a.drawai', 0, 'other'), '换节点必须换会话')
-assert.notEqual(sessionKey('s', 'a.drawai', 0, 'movie'), sessionKey('s', 'b.drawai', 0, 'movie'), '换画布必须换会话')
-assert.notEqual(sessionKey('s1', 'a.drawai', 0, 'movie'), sessionKey('s2', 'a.drawai', 0, 'movie'), '换 DSH 会话必须换会话')
+const documentA = sessionKey('s', 'a.drawai', 'doc-a')
+const documentB = sessionKey('s', 'b.drawai', 'doc-b')
+assert.equal(documentA, 's\ndoc:doc-a')
+assert.equal(sessionKey('s', 'renamed-a.drawai', 'doc-a'), documentA, '改名或同工作区移动后仍复用同一个剪辑 iframe')
+assert.equal(sessionKey('s', 'folder/moved-a.drawai', 'doc-a'), documentA, '路径变化不能改变文档级剪辑身份')
+assert.notEqual(documentA, documentB, '两份画布必须使用不同工程')
+assert.notEqual(documentA, sessionKey('s2', 'a.drawai', 'doc-a'), '换 DSH 会话必须换会话')
+assert.equal(sessionKey('s', 'fallback.drawai', ''), 's\npath:fallback.drawai', '只有文档 ID 尚未读到时才用路径兜底')
 
 const themeVars = {}
 const themeStyle = { getPropertyValue(name) { return themeVars[name] || '' } }
@@ -68,7 +71,7 @@ assert.equal(dark.border, '#353842')
 
 // 同一 CanvasView 里画布与剪辑 iframe 始终挂载，返回只是隐藏。
 assert.match(client, /const \[motionWorkbenchVisible, setMotionWorkbenchVisible\] = React\.useState\(false\)/)
-assert.match(client, /if \(motionWorkbench && motionWorkbench\.key === key\) \{[\s\S]{0,160}setMotionWorkbenchVisible\(true\)/, '同一节点再次进入要复用现有 iframe，不再申请新会话')
+assert.match(client, /if \(motionWorkbench && motionWorkbench\.key === key\) \{[\s\S]{0,160}setMotionWorkbenchVisible\(true\)/, '同一文档再次进入要复用现有 iframe，不再申请新会话')
 assert.match(client, /motionWorkbench \? React\.createElement\(MotionWorkbenchInline/)
 assert.match(client, /frameRef: motionWorkbenchFrameRef, visible: motionWorkbenchVisible/)
 assert.match(client, /onDirtyChange: \(dirty\) => \{ motionWorkbenchDirtyRef\.current = dirty === true \}/)
@@ -88,10 +91,53 @@ assert.match(client, /function renderSelectionToolbar\(\) \{[\s\S]{0,180}motionW
 const backSource = functionSource(client, 'backToCanvasFromWorkbench')
 assert.match(backSource, /setMotionWorkbenchVisible\(false\)/)
 assert.doesNotMatch(backSource, /setMotionWorkbench\(null\)/, '返回画布不能卸载剪辑 iframe')
+const openSource = functionSource(client, 'openMotionWorkbench')
+for (const source of [openSource, backSource]) {
+  assert.doesNotMatch(source, /setPageIndex|setViewOverride|setSelectedIds/,
+    '进出剪辑工作台不能重设画布页码、视口或选区')
+}
+assert.doesNotMatch(openSource, /nodeId|node\.id/, '画布顶栏入口不能依赖当前选中的视频节点')
+assert.match(openSource, /mediaAction\('workbench-session', \{ page: pageIndex \}/,
+  '工作台会话只能提交画布页码，工程由宿主按文档持久 ID 定位')
 
-// 切换页、换节点和关闭内部画布标签都走未保存保护；取消时原草稿继续。
+// 预览由素材/场景版本自动更新，不再把“刷新预览”当作用户步骤。
+assert.doesNotMatch(runtime, /刷新预览|重新打包预览/, '工作台不能保留手动刷新预览入口')
+assert.match(runtime, /request\('preview-status'\)/, '工作台要轮询预览版本')
+assert.match(runtime, /素材或场景已变化，正在自动更新预览/)
+assert.match(runtime, /drawai-workbench-ui:/, '自动重载前要保存工作台 UI 状态')
+assert.match(runtime, /finalState\.past[\s\S]{0,160}finalState\.future/, '自动重载不能丢失撤销历史')
+assert.match(runtime, /allowReload\.current = true/, '自动重载不能被未保存提示拦住')
+assert.match(host, /action === 'preview-status'/, '宿主必须提供轻量的预览版本检查')
+assert.match(host, /bundleStale: workbenchPreviewStale\(session, timeline\)/, '素材刷新要带预览是否过期')
+assert.match(runtime, /removeSourceFromProject/, '素材区要提供删除动作')
+assert.match(runtime, /request\('remove-source'/, '删除素材要走工程 API，而不是只改界面')
+assert.match(runtime, /删除素材/, '素材卡要显示删除入口')
+assert.match(runtime, /OPS\.removeSourceLinks\(mergeProjectSources\(item, next\), source\.id\)/,
+  '删除素材后要同步清掉撤销/重做快照里的断引用')
+assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材')
+assert.match(host, /removeSource\(timeline, sourceId\)/, '宿主删除前要检查素材引用')
+
+// 视频节点回到普通媒体职责：播放/预览/导入可以保留，编辑和绘制视频入口不再挂在这里。
+const videoBranchStart = client.indexOf("if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data))")
+const videoBranchEnd = client.indexOf("const styleOf = (cell)", videoBranchStart)
+assert.ok(videoBranchStart >= 0 && videoBranchEnd > videoBranchStart, '应能定位视频节点工具栏')
+const videoBranch = client.slice(videoBranchStart, videoBranchEnd)
+assert.doesNotMatch(videoBranch, /label: '编辑'|label: '绘制视频'|绘制复刻/, '视频节点不能保留编辑或绘制视频入口')
+assert.match(videoBranch, /VideoNodeToolbar/, '空视频节点仍保留上传、信息和删除')
+assert.match(videoBranch, /renderExport/, '普通视频导出能力保留')
+
+// 镜头卡/风格卡只落到画布；新工程素材必须从选区或工作台进入，不能借视频节点连线。
+const shotPanel = readFileSync('src/shotcard-panel.js', 'utf8')
+const stylePanel = readFileSync('src/mgstyle-panel.js', 'utf8')
+const addShotSource = functionSource(client, 'addShotCards')
+const addStyleSource = functionSource(client, 'addMgStyle')
+for (const source of [shotPanel, stylePanel, addShotSource, addStyleSource]) {
+  assert.doesNotMatch(source, /targetId|视频节点|并连接/, '镜头卡/风格卡流程不能要求选择或连接视频节点')
+}
+
+// 切页不换工程、不卸载工作台；关闭内部画布标签仍走未保存保护。
 const switchSource = functionSource(client, 'switchPage')
-assert.match(switchSource, /if \(motionWorkbench\) \{[\s\S]{0,120}confirmCloseMotionWorkbench\(\)/)
+assert.doesNotMatch(switchSource, /motionWorkbench|confirmCloseMotionWorkbench/, '翻页时不能关闭或重开剪辑工作台')
 assert.match(client, /const guard = closeGuardsRef\.current\.get\(key\)[\s\S]{0,420}typeof verdict\.then === 'function'/, '内部标签关闭要等异步确认')
 assert.match(client, /onCloseGuard/)
 assert.doesNotMatch(client, /window\.confirm\(/, 'DSH 插件 iframe 会忽略 window.confirm，未保存确认必须用画布内对话框')
@@ -139,7 +185,12 @@ assert.match(client, /ctx\.sidebarRight\.registerCloseHandler\(KIND, \(sessionId
 assert.match(runtime, /aria-label="返回画布"/)
 assert.match(runtime, /第 \{BOOT\.project\.page\} 页/)
 assert.match(runtime, /drawai-workbench-dirty/)
-assert.match(runtime, /drawai-workbench-applied/)
+assert.match(runtime, /drawai-workbench-exported/)
+assert.doesNotMatch(runtime, /drawai-workbench-applied/)
+assert.match(client, /motionWorkbenchOpeningRef\.current === key/, '连续点击同一入口只能有一个建会话请求')
+assert.match(client, /function motionWorkbenchSessionKey\(sessionId, path, projectId\)/, '画布工程身份必须绑定持久文档 ID')
+assert.match(client, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, '剪辑工作台'\)/, '画布顶栏必须保留统一工作台入口')
+assert.doesNotMatch(host, /loaded\.doc\.nodes\.find\(isMotionNode\)/, 'motion_spec 不能隐式拿第一个视频节点当规格锚点')
 assert.match(runtime, /data-drawai-theme=light/)
 assert.match(runtime, /\.wb-inspector\{position:absolute/)
 assert.match(runtime, /\.wb-inspector\.open/)

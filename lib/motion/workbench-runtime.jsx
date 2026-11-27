@@ -16,12 +16,50 @@ const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
 const HEADER_W = 152
 const MIN_DURATION = 2
+const UI_STATE_KEY = 'drawai-workbench-ui:' + String(BOOT.project?.projectId || BOOT.token || 'default')
+const UI_STATE_MAX_AGE = 2 * 60 * 1000
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 const frameOf = (value) => Math.round(Number(value) || 0)
 const fpsOf = (timeline) => Number(timeline?.fps) || 30
 const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
+
+function takeRestoredUiState() {
+  try {
+    const raw = window.sessionStorage.getItem(UI_STATE_KEY)
+    if (!raw) return null
+    window.sessionStorage.removeItem(UI_STATE_KEY)
+    const state = JSON.parse(raw)
+    if (!state || state.version !== 1 || !state.timeline || !state.at || Date.now() - state.at > UI_STATE_MAX_AGE) return null
+    return state
+  } catch {
+    return null
+  }
+}
+
+function storeUiState(state) {
+  let candidate = { ...state, version: 1, at: Date.now() }
+  for (;;) {
+    try {
+      window.sessionStorage.setItem(UI_STATE_KEY, JSON.stringify(candidate))
+      return true
+    } catch {
+      // 大工程的两份撤销栈可能超过 sessionStorage 配额；优先保留最近的撤销历史。
+      if (Array.isArray(candidate.past) && candidate.past.length > 1) {
+        candidate = { ...candidate, past: candidate.past.slice(1) }
+        continue
+      }
+      if (Array.isArray(candidate.future) && candidate.future.length > 1) {
+        candidate = { ...candidate, future: candidate.future.slice(0, -1) }
+        continue
+      }
+      return false
+    }
+  }
+}
+
+const RESTORED_UI = takeRestoredUiState()
 
 function postToParent(message) {
   try {
@@ -53,6 +91,74 @@ function overlayTrackOf(timeline) {
 }
 function sourceMapOf(timeline) {
   return new Map((timeline.shots || []).map((shot) => [shot.id, shot]))
+}
+
+function sourceEntriesOf(timeline, provided) {
+  if (Array.isArray(provided) && provided.length) return provided
+  return Array.isArray(timeline?.shots) ? timeline.shots : []
+}
+
+function recipeOf(source) {
+  if (source?.recipeId) return source.recipeId
+  if (source?.kind === 'shotcard' || source?.cardId) return 'shotcard'
+  if (source?.kind === 'mgstyle' || source?.mgStyleSlug || source?.styleSlug) return 'mgstyle'
+  if (source?.kind === 'video') return 'video'
+  if (source?.kind === 'image' || source?.kind === 'vector' || source?.kind === 'static') return 'image'
+  return 'scene'
+}
+
+function isPlayableSource(source) {
+  return ['scene', 'image', 'video'].includes(recipeOf(source))
+}
+
+function sourceTypeLabel(source) {
+  return { scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
+}
+
+function sourceLabel(source) {
+  return source?.name || source?.label || source?.cardLabel || source?.id || '未命名素材'
+}
+
+function sourceDurationLabel(source, fps) {
+  const seconds = Number(source?.seconds)
+  if (Number.isFinite(seconds) && seconds > 0) return seconds.toFixed(seconds >= 10 ? 1 : 2) + 's'
+  const frames = Number(source?.sourceDurationFrames) || Number(source?.durationFrames)
+  if (Number.isFinite(frames) && frames > 0) return (frames / fps).toFixed(2) + 's'
+  return '静态素材'
+}
+
+function sourceVersionOf(source) {
+  return String(source?.versionAt || source?.at || '')
+}
+
+function latestSourceIdsOf(entries) {
+  const latest = new Map()
+  for (const source of entries) {
+    const key = source.originKey || source.id
+    const current = latest.get(key)
+    if (!current || sourceVersionOf(source) >= sourceVersionOf(current)) latest.set(key, source)
+  }
+  return new Set([...latest.values()].map((source) => source.id))
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return value.map(stableJson)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
+  }
+  return value
+}
+
+function timelineSignatureWithoutSources(timeline) {
+  if (!timeline || typeof timeline !== 'object') return ''
+  const rest = { ...timeline }
+  delete rest.shots
+  return JSON.stringify(stableJson(rest))
+}
+
+function mergeProjectSources(timeline, diskTimeline) {
+  if (!timeline || !Array.isArray(diskTimeline?.shots)) return timeline
+  return { ...timeline, shots: clone(diskTimeline.shots) }
 }
 
 function timecode(frame, fps) {
@@ -101,6 +207,39 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-save.dirty{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
 .wb-main{flex:1;min-height:0;display:flex;position:relative}
 .wb-preview-col{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px 12px 8px;gap:8px}
+.wb-library{flex:0 0 auto;border-top:1px solid var(--wb-border);background:var(--wb-bg-elev);padding:8px 10px 9px}
+.wb-library-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:22px}
+.wb-library-head h3{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--wb-muted)}
+.wb-library-head .count{font-size:10.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
+.wb-library-head input{height:26px;min-width:120px;max-width:240px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 8px;font:inherit;font-size:11.5px}
+.wb-library-strip{display:flex;gap:8px;overflow:auto;padding-bottom:2px;scrollbar-width:thin}
+.wb-source{width:188px;flex:0 0 188px;border:1px solid var(--wb-border);border-radius:9px;background:var(--wb-bg-panel);overflow:hidden}
+.wb-source.current{border-color:color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border))}
+.wb-source-preview{display:block;height:82px;background:var(--wb-bg-stage);position:relative;overflow:hidden}
+.wb-source-preview img{width:100%;height:100%;object-fit:contain;display:block}
+.wb-source-preview .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--wb-faint);font-size:11px}
+.wb-source-body{padding:7px 8px 8px}
+.wb-source-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-meta{font-size:10.5px;color:var(--wb-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.wb-source-tag{border:1px solid var(--wb-border);border-radius:999px;padding:1px 5px;font-size:9.5px;color:var(--wb-muted)}
+.wb-source-tag.new{color:var(--wb-accent-soft);border-color:color-mix(in srgb,var(--wb-accent) 45%,var(--wb-border))}
+.wb-source-tag.old{color:var(--wb-warn);border-color:var(--wb-warn-border)}
+.wb-source-actions{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.wb-source-actions .wb-btn{padding:3px 6px;font-size:10.5px;border-radius:6px}
+.wb-source-actions .wb-btn.danger{color:var(--wb-danger);border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
+.wb-source-actions .wb-btn.danger:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
+.wb-source-confirm{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px;padding:6px;border:1px solid var(--wb-danger-border);border-radius:7px;background:var(--wb-danger-bg);font-size:10.5px;color:var(--wb-text)}
+.wb-source-confirm span{flex:1 1 100%}
+.wb-source-confirm .wb-btn{padding:3px 6px;font-size:10.5px;border-radius:6px}
+.wb-source-more{margin-top:6px;border-top:1px solid var(--wb-border);padding-top:5px;font-size:10.5px;color:var(--wb-muted)}
+.wb-source-more summary{cursor:pointer;color:var(--wb-muted)}
+.wb-source-more .preview-link{display:inline-block;margin:5px 0;color:var(--wb-accent-soft)}
+.wb-source-more pre{max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:6px;padding:6px;font-size:10px;color:var(--wb-text);margin:5px 0}
+.wb-source-more select{width:100%;height:26px;margin:3px 0 5px;border:1px solid var(--wb-border-input);border-radius:6px;background:var(--wb-bg-input);color:var(--wb-text);font:inherit;font-size:10.5px}
+.wb-source-more .row{display:flex;gap:4px}
+.wb-source-more .row .wb-btn{flex:1;padding:3px 5px;font-size:10.5px}
+.wb-source-empty{min-height:110px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
 .wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 .wb-stage .player{width:100%;height:100%}
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
@@ -161,6 +300,8 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-job{border:1px solid var(--wb-border);border-radius:8px;padding:8px;margin-bottom:6px;font-size:11.5px;color:var(--wb-muted);line-height:1.55}
 .wb-job strong{color:var(--wb-text);font-weight:600}
 .wb-job .stale{color:var(--wb-warn)}
+.wb-job .wb-open-film{display:inline-flex;align-items:center;text-decoration:none;margin-top:5px}
+.wb-job .wb-output-path{word-break:break-all;font-size:10px;color:var(--wb-dim);margin-top:4px}
 .wb-empty{color:var(--wb-faint);font-size:12px;line-height:1.7;padding:8px 2px}
 .wb-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--wb-toast);border:1px solid var(--wb-border-strong);color:var(--wb-text);padding:8px 14px;border-radius:9px;font-size:12px;z-index:30;box-shadow:var(--wb-shadow);max-width:80vw}
 .wb-error{color:var(--wb-danger);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
@@ -217,40 +358,64 @@ function clipDisplayName(clip, sources) {
 }
 
 function App({ scenes }) {
-  const initial = BOOT.timeline
+  const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
   const timelineRef = React.useRef(timeline)
   timelineRef.current = timeline
   LIVE_TIMELINE = timeline
-  const [past, setPast] = React.useState([])
-  const [future, setFuture] = React.useState([])
-  const [dirty, setDirty] = React.useState(false)
+  const [past, setPast] = React.useState(() => Array.isArray(RESTORED_UI?.past)
+    ? RESTORED_UI.past.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
+  const [future, setFuture] = React.useState(() => Array.isArray(RESTORED_UI?.future)
+    ? RESTORED_UI.future.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
+  const [dirty, setDirty] = React.useState(RESTORED_UI?.dirty === true)
+  const dirtyRef = React.useRef(false)
+  dirtyRef.current = dirty
   const [revision, setRevision] = React.useState(BOOT.revision)
   const revisionRef = React.useRef(BOOT.revision)
   revisionRef.current = revision
+  /**
+   * 最近一次与磁盘同步的时间轴（不含本地未保存轨道修改）。
+   * sources 回执先和它比较：只有 shots 变了才推进 baseRevision，
+   * 绝不能因为画布导入把另一个窗口的轨道修改一起覆盖掉。
+   */
+  const baseTimelineRef = React.useRef(clone(BOOT.timeline))
   const [bindings, setBindings] = React.useState(BOOT.bindings || {})
-  const [selected, setSelected] = React.useState(null)
-  const [playhead, setPlayhead] = React.useState(0)
+  const [selected, setSelected] = React.useState(RESTORED_UI?.selected || null)
+  const [playhead, setPlayhead] = React.useState(() => clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
   const [playing, setPlaying] = React.useState(false)
-  const [loop, setLoop] = React.useState(true)
-  const [ppf, setPpf] = React.useState(3)
-  const [message, setMessage] = React.useState('')
+  const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
+  const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
+  const [message, setMessage] = React.useState(RESTORED_UI ? '预览已自动更新' : '')
   const [conflict, setConflict] = React.useState(null)
   const [saving, setSaving] = React.useState(false)
   const [bundleUrl, setBundleUrl] = React.useState(BOOT.bundleUrl || '')
   const [bundleStale, setBundleStale] = React.useState(false)
+  const [previewRefresh, setPreviewRefresh] = React.useState({ status: 'idle', error: '' })
   const [jobs, setJobs] = React.useState(BOOT.jobs || [])
   const [renderJob, setRenderJob] = React.useState(() => (BOOT.jobs || []).find((job) => ['queued', 'running'].includes(job.status)) || null)
   const [renderBusy, setRenderBusy] = React.useState(false)
-  const [applying, setApplying] = React.useState(false)
-  const [overlaySource, setOverlaySource] = React.useState(BOOT.sources?.[0]?.id || '')
-  const [inspectorOpen, setInspectorOpen] = React.useState(false)
+  const [sourceList, setSourceList] = React.useState(() => sourceEntriesOf(initial, BOOT.sources))
+  const [styleBusy, setStyleBusy] = React.useState(false)
+  const [sourceDeleting, setSourceDeleting] = React.useState('')
+  const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
   const [drag, setDrag] = React.useState(null)
   const [fontsReady, setFontsReady] = React.useState(!(BOOT.fontFaces || []).length)
+  const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
   const playerRef = React.useRef(null)
   const rootRef = React.useRef(null)
+  const conflictRef = React.useRef(conflict)
+  conflictRef.current = conflict
+  const uiStateRef = React.useRef(null)
+  uiStateRef.current = { past, future, dirty, selected, playhead, loop, ppf, inspectorOpen }
+  const previewRefreshLock = React.useRef(false)
+  const previewRetryTimer = React.useRef(null)
+  const previewSuspended = React.useRef(false)
+  const previewCheckBusy = React.useRef(false)
+  const restoreSeekPending = React.useRef(RESTORED_UI ? clamp(frameOf(RESTORED_UI.playhead), 0, durationOf(initial) - 1) : 0)
+  const allowReload = React.useRef(false)
   const readOnly = BOOT.project?.readOnly === true
-  const sources = React.useMemo(() => sourceMapOf(timeline), [timeline])
+  const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
+  const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
   const resolution = React.useMemo(() => {
     const cueBindings = bindingsOf(timeline, bindings)
     return { cuts: cueBindings.cuts, sfxIds: cueBindings.sfx, musicCueId: cueBindings.musicCueId }
@@ -295,20 +460,39 @@ function App({ scenes }) {
   }, [bundleUrl, total, fontsReady])
 
   React.useEffect(() => {
+    if (!bundleUrl || !fontsReady || !restoreSeekPending.current) return
+    const target = clamp(restoreSeekPending.current, 0, total - 1)
+    try { playerRef.current?.seekTo(target) } catch { /* 预览还没挂载 */ }
+    setPlayhead(target)
+    restoreSeekPending.current = 0
+  }, [bundleUrl, fontsReady, total])
+
+  React.useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => setMessage(''), 2600)
     return () => clearTimeout(timer)
   }, [message])
 
   React.useEffect(() => {
+    if (renderJob?.status !== 'done' || !renderJob.id || notifiedJobsRef.current.has(renderJob.id)) return
+    notifiedJobsRef.current.add(renderJob.id)
+    setMessage('导出完成：' + (renderJob.outputUrl ? '可在任务卡打开成片' : '成片文件已保留'))
+    postToParent({ type: 'drawai-workbench-exported', jobId: renderJob.id, projectId: BOOT.project?.projectId || '' })
+  }, [renderJob?.id, renderJob?.status, renderJob?.outputUrl])
+
+  React.useEffect(() => {
     if (!dirty) return
-    const warn = (event) => { event.preventDefault(); event.returnValue = '' }
+    const warn = (event) => {
+      if (allowReload.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
   React.useEffect(() => {
-    postToParent({ type: 'drawai-workbench-dirty', dirty, nodeId: BOOT.project?.nodeId || '', revision })
+    postToParent({ type: 'drawai-workbench-dirty', dirty, projectId: BOOT.project?.projectId || '', revision })
   }, [dirty, revision])
 
   React.useEffect(() => {
@@ -429,6 +613,7 @@ function App({ scenes }) {
       if (result.bindings) setBindings(result.bindings)
       setTimeline(result.timeline || timelineRef.current)
       timelineRef.current = result.timeline || timelineRef.current
+      baseTimelineRef.current = clone(result.timeline || timelineRef.current)
       LIVE_TIMELINE = timelineRef.current
       setDirty(false)
       setConflict(null)
@@ -450,22 +635,120 @@ function App({ scenes }) {
       setRevision(result.revision)
       revisionRef.current = result.revision
       setBindings(result.bindings || {})
+      baseTimelineRef.current = clone(result.timeline)
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
       setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null)
-      setMessage('已载入磁盘版本')
+      setBundleStale(result.bundleStale === true)
+      setMessage('已载入磁盘版本与最新素材')
     } catch (error) { setMessage(error.message) }
   }, [])
 
-  const refreshPreview = React.useCallback(async () => {
+  const autoRefreshRef = React.useRef(null)
+  const autoRefreshPreview = React.useCallback(async () => {
+    if (readOnly || conflictRef.current || previewRefreshLock.current) return
+    previewRefreshLock.current = true
+    if (previewRetryTimer.current) {
+      clearTimeout(previewRetryTimer.current)
+      previewRetryTimer.current = null
+    }
+    setPreviewRefresh({ status: 'refreshing', error: '' })
+    setMessage('素材或场景已变化，正在自动更新预览…')
     try {
-      if (dirty && !(await save())) return
-      setMessage('正在重新打包场景…')
+      try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
+      const latest = await request('sources')
+      const state = uiStateRef.current || {}
+      let currentTimeline = timelineRef.current
+      let past = state.past || []
+      let future = state.future || []
+      const diskTimeline = latest.timeline
+      if (Array.isArray(diskTimeline?.shots)) {
+        const sourcesOnly = timelineSignatureWithoutSources(baseTimelineRef.current) ===
+          timelineSignatureWithoutSources(diskTimeline)
+        if (!sourcesOnly) {
+          previewRefreshLock.current = false
+          setPreviewRefresh({ status: 'idle', error: '' })
+          setConflict({ revision: latest.revision, error: '工程在另一个窗口被修改，自动预览刷新已暂停' })
+          return
+        }
+        currentTimeline = mergeProjectSources(timelineRef.current, diskTimeline)
+        past = past.map((item) => mergeProjectSources(item, diskTimeline))
+        future = future.map((item) => mergeProjectSources(item, diskTimeline))
+        timelineRef.current = currentTimeline
+        LIVE_TIMELINE = currentTimeline
+        setTimeline(currentTimeline)
+        setPast(past)
+        setFuture(future)
+        baseTimelineRef.current = clone(diskTimeline)
+        setRevision(latest.revision)
+        revisionRef.current = latest.revision
+        if (Array.isArray(latest.sources)) setSourceList(latest.sources)
+      }
       const result = await request('bundle')
+      if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
+      // 打包可能持续数十秒；恢复快照必须取打包结束时的最新编辑，而不是发起打包时的那一份。
+      const finalState = uiStateRef.current || state
+      const finalTimeline = mergeProjectSources(timelineRef.current, diskTimeline)
+      if (!storeUiState({
+        timeline: finalTimeline,
+        past: (finalState.past || []).map((item) => mergeProjectSources(item, diskTimeline)),
+        future: (finalState.future || []).map((item) => mergeProjectSources(item, diskTimeline)),
+        dirty: finalState.dirty === true,
+        selected: finalState.selected || null,
+        playhead: finalState.playhead || 0,
+        loop: finalState.loop !== false,
+        ppf: finalState.ppf || 3,
+        inspectorOpen: finalState.inspectorOpen === true,
+      })) throw new Error('当前工作台状态无法暂存，已停止自动刷新；请保存时间轴后重新打开工作台')
       setBundleUrl(result.bundleUrl)
       setBundleStale(false)
-      setMessage('预览已更新，正在刷新')
-      setTimeout(() => window.location.reload(), 500)
-    } catch (error) { setMessage('刷新预览失败：' + error.message) }
-  }, [dirty, save])
+      allowReload.current = true
+      setMessage('预览已更新，正在自动刷新…')
+      setTimeout(() => window.location.reload(), 250)
+    } catch (error) {
+      setPreviewRefresh({ status: 'error', error: '自动更新预览失败：' + error.message })
+      setMessage('自动更新预览失败：' + error.message)
+      previewRefreshLock.current = false
+      previewRetryTimer.current = setTimeout(() => {
+        previewRetryTimer.current = null
+        if (!conflictRef.current) void autoRefreshRef.current?.()
+      }, 15000)
+    }
+  }, [readOnly])
+  autoRefreshRef.current = autoRefreshPreview
+
+  const checkPreviewFreshness = React.useCallback(async () => {
+    if (readOnly || previewSuspended.current || previewCheckBusy.current || previewRefreshLock.current) return
+    previewCheckBusy.current = true
+    try {
+      const result = await request('preview-status')
+      if (!previewRefreshLock.current) setBundleStale(result.bundleStale === true)
+    } catch { /* 下一次窗口聚焦或轮询再试 */ }
+    finally { previewCheckBusy.current = false }
+  }, [readOnly])
+
+  React.useEffect(() => {
+    if (!bundleStale || readOnly || conflict) return
+    void autoRefreshRef.current?.()
+  }, [bundleStale, conflict, readOnly])
+
+  React.useEffect(() => {
+    const check = () => {
+      if (!document.hidden) void checkPreviewFreshness()
+    }
+    const timer = setInterval(check, 15000)
+    const focus = () => void checkPreviewFreshness()
+    const visibility = () => { if (!document.hidden) void checkPreviewFreshness() }
+    window.addEventListener('focus', focus)
+    document.addEventListener('visibilitychange', visibility)
+    const initialTimer = setTimeout(focus, 800)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(initialTimer)
+      if (previewRetryTimer.current) clearTimeout(previewRetryTimer.current)
+      window.removeEventListener('focus', focus)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [checkPreviewFreshness])
 
   const startRender = React.useCallback(async () => {
     if (renderBusy) return
@@ -498,16 +781,159 @@ function App({ scenes }) {
     } catch (error) { setMessage(error.message) }
   }, [renderJob?.id, renderJob?.status])
 
-  const applyJob = React.useCallback(async (job) => {
-    if (!job || applying) return
-    setApplying(true)
+  const addSourceAtPlayhead = React.useCallback((source, role) => {
+    if (!source || !isPlayableSource(source)) {
+      setMessage('这张' + sourceTypeLabel(source) + '不能直接上轨；镜头卡和风格卡只用于参考')
+      return
+    }
     try {
-      const result = await request('apply', { jobId: job.id })
-      setMessage('已回填到画布节点：' + result.nodeId)
-      postToParent({ type: 'drawai-workbench-applied', nodeId: result.nodeId, jobId: job.id })
-    } catch (error) { setMessage('回填失败：' + error.message) }
-    finally { setApplying(false) }
-  }, [applying])
+      snapshot()
+      const next = OPS.addClipAtPlayhead(timelineRef.current, { shotId: source.id, role, startFrame: playhead })
+      apply(next)
+      setMessage('已把「' + sourceLabel(source) + '」添加到' + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, playhead, snapshot])
+
+  const setSourceAsStyle = React.useCallback(async (source) => {
+    if (styleBusy || readOnly) return
+    setStyleBusy(true)
+    try {
+      // 风格是工程级保存动作。先把本地轨道草稿落盘，否则服务端按磁盘时间轴
+      // 回传结果时会把未保存的轨道、播放头和撤销栈一起冲掉。
+      if (dirty || conflict) {
+        const saved = await save(false)
+        if (!saved) return
+      }
+      const result = await request('style', { sourceId: source.id })
+      setTimeline(result.timeline)
+      timelineRef.current = result.timeline
+      LIVE_TIMELINE = result.timeline
+      baseTimelineRef.current = clone(result.timeline)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      setBindings(result.bindings || {})
+      // 整片风格不是某一段轨道的历史；保留撤销栈，但让它保持工程级不变。
+      const style = result.timeline?.style
+      setPast((list) => list.map((item) => ({ ...item, style })))
+      setFuture((list) => list.map((item) => ({ ...item, style })))
+      setDirty(false)
+      setConflict(null)
+      setBundleStale(result.bundleStale === true)
+      setMessage('已把「' + sourceLabel(source) + '」设为整片风格')
+    } catch (error) { setMessage('设置整片风格失败：' + error.message) }
+    finally { setStyleBusy(false) }
+  }, [conflict, dirty, readOnly, save, styleBusy])
+
+  /**
+   * 画布刚加入素材时只合并来源清单，不重读整条时间轴：
+   * tracks、播放头和撤销/重做历史都属于当前工作台，不能被一次导入清空。
+   */
+  const refreshSources = React.useCallback(async () => {
+    try {
+      const result = await request('sources')
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
+      setBundleStale(result.bundleStale === true)
+      const diskTimeline = result.timeline
+      if (Array.isArray(diskTimeline?.shots)) {
+        // 画布导入已经写盘，但工作台里的 tracks 可能还没保存。只有磁盘的
+        // 非 shots 部分仍等于上次基线时，才能推进 revision；否则那是并发编辑，
+        // 保留本地草稿并让下一次保存正常报冲突。
+        const sourcesOnly = timelineSignatureWithoutSources(baseTimelineRef.current) ===
+          timelineSignatureWithoutSources(diskTimeline)
+        if (sourcesOnly && typeof result.revision === 'string' && result.revision) {
+          baseTimelineRef.current = clone(diskTimeline)
+          setRevision(result.revision)
+          revisionRef.current = result.revision
+        }
+        setTimeline((current) => {
+          const next = mergeProjectSources(current, diskTimeline)
+          timelineRef.current = next
+          LIVE_TIMELINE = next
+          return next
+        })
+        // 导入素材不是一次剪辑动作；撤销轨道修改时，素材不能从工程里消失。
+        setPast((list) => list.map((item) => mergeProjectSources(item, diskTimeline)))
+        setFuture((list) => list.map((item) => mergeProjectSources(item, diskTimeline)))
+      } else if (!dirtyRef.current && typeof result.revision === 'string' && result.revision) {
+        setRevision(result.revision)
+        revisionRef.current = result.revision
+      }
+      setMessage('剪辑素材已更新；时间轴草稿、播放头与历史保持不变')
+    } catch (error) { setMessage('刷新剪辑素材失败：' + error.message) }
+  }, [])
+
+  const setSourceAsReference = React.useCallback((source, clipId) => {
+    if (!clipId) {
+      setMessage('先在主轨放一个画面片段，再选择它作为参考目标')
+      return
+    }
+    run((current) => OPS.updateClipAt(current, clipId, {
+      referenceSourceId: source.id,
+      reference: {
+        sourceId: source.id,
+        cardId: source.cardId || '',
+        styleKey: source.styleKey || '',
+        label: sourceLabel(source),
+      },
+    }))
+    setMessage('已把镜头卡设为指定片段的动效参考')
+  }, [run])
+
+  const replaceSelectedSource = React.useCallback((clipId, sourceId) => {
+    if (!clipId || !sourceId) return
+    run((current) => OPS.replaceClipSource(current, clipId, sourceId))
+    setMessage('片段已换到所选素材版本；旧片段仍保留原版本引用')
+  }, [run])
+
+  const removeSourceFromProject = React.useCallback(async (source) => {
+    if (!source?.id || readOnly || sourceDeleting) return false
+    setSourceDeleting(source.id)
+    try {
+      // 删除是工程级写盘动作；先把当前轨道草稿保存，避免服务端按旧时间轴检查引用。
+      if (dirty || conflict) {
+        const saved = await save(false)
+        if (!saved) return false
+      }
+      const result = await request('remove-source', {
+        sourceId: source.id,
+        baseRevision: revisionRef.current,
+      })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
+        setMessage(result.error || '工程已被其他窗口修改，请重新载入后再删除')
+        return false
+      }
+      const next = result.timeline
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
+      baseTimelineRef.current = clone(next)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      if (result.bindings) setBindings(result.bindings)
+      setSourceList(Array.isArray(result.sources) ? result.sources : sourceList.filter((item) => item.id !== source.id))
+      setPast((list) => list.map((item) => OPS.removeSourceLinks(mergeProjectSources(item, next), source.id)))
+      setFuture((list) => list.map((item) => OPS.removeSourceLinks(mergeProjectSources(item, next), source.id)))
+      setDirty(false)
+      setConflict(null)
+      setBundleStale(result.bundleStale === true)
+      setMessage('已从剪辑素材中删除「' + (result.removed?.name || sourceLabel(source)) + '」；画布原件未改动')
+      return true
+    } catch (error) {
+      setMessage('删除剪辑素材失败：' + error.message)
+      return false
+    } finally {
+      setSourceDeleting('')
+    }
+  }, [conflict, dirty, readOnly, save, sourceDeleting, sourceList])
+
+  const refreshJobs = React.useCallback(async () => {
+    try {
+      const result = await request('jobs')
+      setJobs(result.jobs || [])
+      setMessage('已刷新成片历史')
+    } catch (error) { setMessage('刷新成片历史失败：' + error.message) }
+  }, [])
 
   const backToCanvas = React.useCallback(() => {
     try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
@@ -525,9 +951,21 @@ function App({ scenes }) {
       if (event.origin !== window.location.origin || event.source !== window.parent) return
       const type = event.data?.type
       if (type === 'drawai-workbench-request-close') close()
+      else if (type === 'drawai-workbench-reload') reload()
+      else if (type === 'drawai-workbench-sources') refreshSources()
+      else if (type === 'drawai-workbench-context') {
+        const page = Number(event.data?.page)
+        const canvas = typeof event.data?.canvas === 'string' ? event.data.canvas : ''
+        const node = document.querySelector('.wb-page')
+        if (node && Number.isFinite(page) && page > 0) node.textContent = '第 ' + page + ' 页'
+        if (canvas) document.title = 'DrawAI 剪辑工作台 · ' + canvas.split(/[\\/]/).pop()
+      }
       else if (type === 'drawai-workbench-suspend') {
+        previewSuspended.current = true
         try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
       } else if (type === 'drawai-workbench-resume') {
+        previewSuspended.current = false
+        void checkPreviewFreshness()
         if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
       } else if (type === 'drawai-workbench-theme') {
         const theme = event.data?.theme
@@ -545,9 +983,9 @@ function App({ scenes }) {
     // 外壳与运行时同窗：外壳只能用这个同步标记判断运行时已接管关闭确认。
     // 只给 parent 发 ready 的话，外壳永远收不到自己的消息，会抢在确认前关掉 iframe。
     window.__DRAWAI_WORKBENCH_RUNTIME_READY__ = true
-    postToParent({ type: 'drawai-workbench-ready', nodeId: BOOT.project?.nodeId || '' })
+    postToParent({ type: 'drawai-workbench-ready', projectId: BOOT.project?.projectId || '' })
     return () => window.removeEventListener('message', onMessage)
-  }, [close])
+  }, [checkPreviewFreshness, close, refreshSources, reload])
 
   React.useEffect(() => {
     const onKey = (event) => {
@@ -617,7 +1055,6 @@ function App({ scenes }) {
         <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
         <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => save()} disabled={readOnly || saving || !dirty}
           title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
-        <button type="button" className="wb-btn optional" onClick={refreshPreview} title="场景源码或素材变了之后重新打包" aria-label="刷新预览">刷新预览</button>
         <button type="button" className="wb-btn inspector-toggle" onClick={() => setInspectorOpen((open) => !open)} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn primary" onClick={startRender} disabled={readOnly || renderBusy || someActive}>{someActive ? '渲染中…' : '导出成片'}</button>
       </header>
@@ -630,8 +1067,10 @@ function App({ scenes }) {
           <button className="wb-btn" onClick={() => save(true)}>覆盖保存</button>
         </div>
       ) : null}
-      {bundleStale ? <div className="wb-banner"><span>场景源码或素材已变化，预览仍是旧画面。</span><button className="wb-btn" onClick={refreshPreview}>重新打包预览</button></div> : null}
-      {!bundleUrl ? <div className="wb-banner error"><span>预览场景没有打包成功。{BOOT.bundleError ? ' ' + BOOT.bundleError : ' 请检查视频环境后点「刷新预览」。'}</span></div> : null}
+      {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
+      {previewRefresh.status === 'refreshing' ? <div className="wb-banner"><span>素材或场景已变化，正在自动更新预览…</span></div> : null}
+      {previewRefresh.status === 'error' ? <div className="wb-banner error"><span>{previewRefresh.error} 稍后会自动重试。</span></div> : null}
+      {!bundleUrl ? <div className="wb-banner error"><span>预览场景没有打包成功。{BOOT.bundleError ? ' ' + BOOT.bundleError : ' 预览环境恢复后会自动重试。'}</span></div> : null}
 
       <div className="wb-main">
         <div className="wb-preview-col">
@@ -654,7 +1093,7 @@ function App({ scenes }) {
                   style={{ width: '100%', height: '100%' }}
                 />
               </ErrorBoundary>
-            ) : <div className="wb-stage-empty">{bundleUrl ? '正在加载字体…' : '预览不可用。时间轴仍可编辑和保存；修复视频环境后点「刷新预览」。'}</div>}
+            ) : <div className="wb-stage-empty">{bundleUrl ? '正在加载字体…' : '预览不可用。时间轴仍可编辑和保存；预览环境恢复后会自动重试。'}</div>}
           </div>
           <div className="wb-transport">
             <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
@@ -678,6 +1117,7 @@ function App({ scenes }) {
               resolution={resolution} playhead={playhead}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
+              sources={sourceList} onReplace={replaceSelectedSource}
             />
           ) : selectedCue ? (
             <CueInspector
@@ -688,26 +1128,34 @@ function App({ scenes }) {
             <div className="wb-empty">
               选中时间轴上的片段查看轨道、裁入点和透明度。<br /><br />
               主镜头轨：拖动片段重排，拖两端裁剪，按 S 在播放头处分割。<br />
-              画面叠加轨：从下方选一个场景，把片段放到播放头位置，可自由移动、裁剪、调透明度。<br />
+              剪辑素材：从素材区把图表、图片、视频或动画场景添加到播放头，主轨与叠加轨可各放一份。<br />
               音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。
             </div>
           )}
 
           <div className="wb-render">
-            <h3 style={{ marginBottom: 4 }}>渲染任务</h3>
-            {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender} onApply={applyJob} applying={applying} active /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
+            <div className="wb-inspector-head" style={{ marginBottom: 4 }}>
+              <h3 style={{ margin: 0 }}>渲染任务与成片</h3>
+              <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新历史成片">刷新</button>
+            </div>
+            {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender} active /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
             {jobs.filter((job) => job.id !== renderJob?.id).slice(0, 6).map((job) => (
-              <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty} onApply={applyJob} applying={applying} />
+              <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty} />
             ))}
           </div>
         </aside>
       </div>
 
+      <SourceLibrary
+        sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
+        readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
+        onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
+      />
+
       <TimelinePanel
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
         selected={selected} setSelected={setSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
-        overlaySource={overlaySource} setOverlaySource={setOverlaySource}
         main={main} overlay={overlay} drag={drag} setDrag={setDrag}
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
       />
@@ -716,22 +1164,28 @@ function App({ scenes }) {
   )
 }
 
-function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove }) {
+function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace }) {
   const { updateClipAt } = OPS
   const sourceDuration = Number(source?.sourceDurationFrames) || Number(source?.durationFrames) || 1
   const maxDuration = Math.max(MIN_DURATION, Math.min(sourceDuration - clip.inOffset, timeline.durationInFrames - clip.startFrame))
   const isMain = track.role === 'main'
   const boundStart = isMain && resolution.cuts.has(clip.startFrame)
   const boundEnd = isMain && resolution.cuts.has(clip.startFrame + clip.durationFrames)
+  const transform = OPS.clipTransformOf(clip.transform)
+  const [replaceId, setReplaceId] = React.useState('')
+  const versions = sources.filter((item) => item.id !== source?.id && isPlayableSource(item) &&
+    (!source?.originKey || item.originKey === source.originKey))
   const edit = (fn) => {
     try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
   }
+  const editTransform = (patch) => edit((current) => updateClipAt(current, clip.id, { transform: { ...transform, ...patch } }))
   return (
     <div>
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨'}</div>
-      <div className="wb-pill">{source?.id || clip.shotId}</div>
+      <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
+      <div className="wb-pill">{sourceTypeLabel(source)}</div>
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
-      <div className="wb-field"><label>场景来源</label><div>{source?.file || '—'}</div></div>
+      <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
       <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
       <div className="wb-field">
         <label>片段长度（帧，最多 {maxDuration}）</label>
@@ -746,8 +1200,38 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
           onPointerDown={onBegin}
           onChange={(event) => edit((current) => updateClipAt(current, clip.id, { opacity: Number(event.target.value) / 100 }))} />
       </div>
+      <div className="wb-field"><label>位置 X / Y</label><div className="row">
+        <input type="number" step="1" value={Math.round(transform.x)} onFocus={onBegin}
+          onChange={(event) => editTransform({ x: Number(event.target.value) })} />
+        <input type="number" step="1" value={Math.round(transform.y)} onFocus={onBegin}
+          onChange={(event) => editTransform({ y: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>缩放 / 旋转</label><div className="row">
+        <input type="number" min="0.01" step="0.01" value={transform.scale} onFocus={onBegin}
+          onChange={(event) => editTransform({ scale: Math.max(0.01, Number(event.target.value) || 1) })} />
+        <input type="number" step="1" value={transform.rotation} onFocus={onBegin}
+          onChange={(event) => editTransform({ rotation: Number(event.target.value) || 0 })} />
+      </div></div>
+      <div className="wb-field"><label>适配</label>
+        <select value={transform.fit} onFocus={onBegin} onChange={(event) => editTransform({ fit: event.target.value })}>
+          <option value="contain">完整显示（contain）</option>
+          <option value="cover">填满裁切（cover）</option>
+          <option value="fill">拉伸（fill）</option>
+        </select>
+      </div>
+      <div className="wb-field">
+        <label>换成本素材的新版本</label>
+        <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length}>
+          <option value="">{versions.length ? '选择另一版本…' : '没有同源的其他版本'}</option>
+          {versions.map((item) => <option key={item.id} value={item.id}>
+            {sourceLabel(item)} · {item.versionAt ? new Date(item.versionAt).toLocaleString() : item.id}
+          </option>)}
+        </select>
+        <button type="button" className="wb-btn" disabled={!replaceId} onClick={() => onReplace?.(clip.id, replaceId)}
+          style={{ marginTop: 5 }}>替换片段素材</button>
+      </div>
       <div className="wb-field"><label>播放头</label><div>{playhead}（片段内 {playhead - clip.startFrame}）</div></div>
-      <div className="wb-hint">裁剪、分割后场景源码仍按来源定位；同一场景可以出现多次。主镜头轨同轨不重叠，重排会从 0 帧重新连续排布。</div>
+      <div className="wb-hint">同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。替换只改当前片段；已经存在的旧片段继续使用原版本。</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
         <button className="wb-btn" onClick={onSplit} disabled={playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
         <button className="wb-btn danger" onClick={onRemove}>删除片段</button>
@@ -786,10 +1270,9 @@ function CueInspector({ timeline, cue, resolution, onBegin, onApply, onMessage }
   )
 }
 
-function JobCard({ job, currentRevision, dirty, onCancel, onApply, applying, active }) {
+function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   const terminal = ['done', 'failed', 'error', 'canceled', 'cancelled', 'interrupted'].includes(job.status)
   const done = job.status === 'done'
-  const owned = job.outputOwned === true
   const percent = Math.round((Number(job.progress) || 0) * 100)
   const stale = job.timelineRevision && currentRevision && job.timelineRevision !== currentRevision
   return (
@@ -801,15 +1284,182 @@ function JobCard({ job, currentRevision, dirty, onCancel, onApply, applying, act
       {dirty && job.timelineRevision && job.timelineRevision === currentRevision ? <div className="stale">当前草稿在提交后又改过；这个结果对应上次保存的版本。</div> : null}
       {job.error ? <div className="wb-error">{job.error}</div> : null}
       {!terminal && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
-      {done && job.kind === 'film' && onApply && owned ? <button className="wb-btn primary" onClick={() => onApply(job)} disabled={applying}>{applying ? '回填中…' : '回填所选版本'}</button> : null}
-      {done && job.kind === 'film' && !owned ? <div className="stale">旧任务没有独立成片文件，无法确认文件归属；请重新导出后再回填。</div> : null}
-      {done && job.kind === 'pilot' ? <div className="wb-mini">样片不会回填主节点；回填请选整片任务。</div> : null}
+      {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
+      {done && !job.outputUrl && job.output ? <div className="wb-output-path">成片文件：{job.output}</div> : null}
+      {done && job.kind === 'pilot' ? <div className="wb-mini">样片作为历史成片保留，不写回画布。</div> : null}
+      {done && job.kind === 'film' ? <div className="wb-mini">导出不会增删或改写画布节点。</div> : null}
     </div>
   )
 }
 
+function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deleting, styleBusy }) {
+  const type = recipeOf(source)
+  const playable = isPlayableSource(source)
+  const mainClips = mainTrackOf(timeline).clips
+  const allClips = (timeline.tracks || []).flatMap((track) => track.clips)
+  const [referenceTarget, setReferenceTarget] = React.useState('')
+  const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const selectedReference = referenceTarget || mainClips[0]?.id || ''
+  const usedByClips = allClips.filter((clip) => clip.shotId === source.id)
+  const referencedBy = allClips.filter((clip) => clip.referenceSourceId === source.id || clip.reference?.sourceId === source.id)
+  const referencedBySources = (timeline.shots || []).filter((item) =>
+    item.id !== source.id && Array.isArray(item.referenceIds) && item.referenceIds.includes(source.id))
+  const deleteBlocked = usedByClips.length > 0 || referencedBy.length > 0 || referencedBySources.length > 0
+  const deleteTitle = usedByClips.length
+    ? '仍在时间轴中使用（' + usedByClips.length + ' 个片段），先删除或替换片段'
+    : referencedBy.length
+      ? '仍是 ' + referencedBy.length + ' 个镜头的动效参考，先更换参考'
+      : referencedBySources.length
+        ? '仍被 ' + referencedBySources.length + ' 个其它素材引用，先移除引用'
+        : '从剪辑素材中删除；画布原件不受影响'
+  const isCurrentStyle = source.styleSlug && timeline.style?.slug === source.styleSlug
+  const isLatest = latest.has(source.id)
+  const versionTime = source.versionAt ? new Date(source.versionAt) : null
+  const versionLabel = versionTime && !Number.isNaN(versionTime.getTime()) ? versionTime.toLocaleString() : source.id
+  const preview = source.previewUrl || ''
+  const detailText = type === 'shotcard'
+    ? [
+        '卡片 ID：' + (source.cardId || '—'),
+        '样式 ID：' + (source.styleKey || '—'),
+        source.summary ? '用途：' + source.summary : '',
+        source.use ? '建议：' + source.use : '',
+      ].filter(Boolean).join('\n')
+    : type === 'mgstyle'
+      ? JSON.stringify({
+          slug: source.styleSlug || '',
+          name: source.styleName || sourceLabel(source),
+          palette: source.style?.palette || null,
+          fonts: source.style?.fonts || null,
+          description: source.style?.description || source.style?.summary || '',
+        }, null, 2)
+      : ''
+
+  return (
+    <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
+      <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
+        {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} /> : null}
+        {!preview ? <span className="placeholder">{sourceTypeLabel(source)}</span> : null}
+      </a>
+      <div className="wb-source-body">
+        <div className="wb-source-name" title={sourceLabel(source)}>{sourceLabel(source)}</div>
+        <div className="wb-source-meta">{sourceTypeLabel(source)} · {sourceDurationLabel(source, fps)}{source.width && source.height ? ' · ' + source.width + '×' + source.height : ''}</div>
+        <div className="wb-source-tags">
+          <span className="wb-source-tag">{playable ? '可上轨' : '仅参考'}</span>
+          {isLatest ? <span className="wb-source-tag new">最新版本</span> : <span className="wb-source-tag old">旧版本</span>}
+          {isCurrentStyle ? <span className="wb-source-tag new">整片风格</span> : null}
+          {usedByClips.length ? <span className="wb-source-tag">时间轴 {usedByClips.length} 段</span> : null}
+          {referencedBy.length ? <span className="wb-source-tag">参考 {referencedBy.length} 段</span> : null}
+        </div>
+
+        <div className="wb-source-actions">
+          {playable ? <>
+            <button type="button" className="wb-btn primary" onClick={() => onAdd(source, 'main')}
+              title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>主轨</button>
+            <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
+              title={'叠加到播放头第 ' + playhead + ' 帧'}>叠加轨</button>
+          </> : null}
+          <button type="button" className="wb-btn danger" disabled={readOnly || deleteBlocked || deleting}
+            title={deleteTitle} aria-label={'删除素材 ' + sourceLabel(source)}
+            onClick={() => setConfirmDelete(true)}>{deleting ? '删除中…' : '删除'}</button>
+        </div>
+        {confirmDelete && !deleteBlocked ? (
+          <div className="wb-source-confirm" role="alert">
+            <span>从剪辑素材中删除「{sourceLabel(source)}」？画布原件不会改动。</span>
+            <button type="button" className="wb-btn danger" disabled={deleting}
+              aria-label={'确认删除素材 ' + sourceLabel(source)}
+              onClick={async () => {
+                const removed = await onDelete(source)
+                if (!removed) setConfirmDelete(false)
+              }}>{deleting ? '删除中…' : '确认删除'}</button>
+            <button type="button" className="wb-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>取消</button>
+          </div>
+        ) : null}
+
+        {type === 'shotcard' ? (
+          <details className="wb-source-more">
+            <summary>预览、配方与镜头参考</summary>
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
+            <pre>{detailText}</pre>
+            {mainClips.length ? (
+              <>
+                <select aria-label="镜头参考目标" value={selectedReference} onChange={(event) => setReferenceTarget(event.target.value)}>
+                  {mainClips.map((clip, index) => <option key={clip.id} value={clip.id}>
+                    主轨第 {index + 1} 段 · {sourceLabel(sourcesGetSafe(timeline, clip.shotId))} · {clip.startFrame}f
+                  </option>)}
+                </select>
+                <div className="row">
+                  <button type="button" className="wb-btn primary" disabled={readOnly || !selectedReference} onClick={() => onReference(source, selectedReference)}>
+                    设为该镜头动效参考
+                  </button>
+                </div>
+              </>
+            ) : <div>先在主轨放一个画面片段，再把镜头卡设为它的动效参考。</div>}
+            {source.recipe ? <><div>配方</div><pre>{String(source.recipe)}</pre></> : null}
+            {source.demoSource ? <><div>示例源码</div><pre>{String(source.demoSource)}</pre></> : null}
+            <div>导入版本：{versionLabel}</div>
+          </details>
+        ) : type === 'mgstyle' ? (
+          <details className="wb-source-more">
+            <summary>色板、字体与整片风格</summary>
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
+            <pre>{detailText}</pre>
+            <div className="row">
+              <button type="button" className="wb-btn primary" disabled={readOnly || styleBusy || isCurrentStyle} onClick={() => onStyle(source)}>
+                {isCurrentStyle ? '已是整片风格' : styleBusy ? '设置中…' : '设为整片风格'}
+              </button>
+            </div>
+            <div>导入版本：{versionLabel}</div>
+          </details>
+        ) : (
+          <details className="wb-source-more">
+            <summary>素材信息</summary>
+            <div>素材 ID：{source.id}</div>
+            <div>导入版本：{versionLabel}</div>
+            {source.file ? <div>工程文件：assets/{source.file}</div> : null}
+          </details>
+        )}
+      </div>
+    </article>
+  )
+}
+
+function sourcesGetSafe(timeline, shotId) {
+  return (timeline.shots || []).find((source) => source.id === shotId) || null
+}
+
+function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy }) {
+  const [query, setQuery] = React.useState('')
+  const needle = query.trim().toLowerCase()
+  const filtered = needle
+    ? sources.filter((source) => [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
+        .filter(Boolean).join('\n').toLowerCase().includes(needle))
+    : sources
+  return (
+    <section className="wb-library" aria-label="剪辑素材">
+      <div className="wb-library-head">
+        <h3>剪辑素材</h3>
+        <span className="count">{sources.length} 项</span>
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="筛选名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
+        <span className="wb-spacer" />
+        <span className="wb-mini">当前播放头 {playhead} 帧</span>
+      </div>
+      <div className="wb-library-strip">
+        {filtered.length ? filtered.map((source) => (
+          <SourceCard key={source.id} source={source} timeline={timeline} fps={fps} playhead={playhead} latest={latest}
+            readOnly={readOnly} onAdd={onAdd} onStyle={onStyle} onReference={onReference} onDelete={onDelete}
+            deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
+        )) : (
+          <div className="wb-source-empty">
+            {sources.length ? '没有匹配的素材。' : '还没有剪辑素材。回到画布选择图表、图片、视频或卡片，点「加入剪辑素材」；空白画布也可以先打开工作台。'}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, setSelected, seek, resolution, dirty, snapshot, apply, run, message, overlaySource, setOverlaySource, main, overlay, drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, setSelected, seek, resolution, dirty, snapshot, apply, message, main, overlay, drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -832,16 +1482,6 @@ function TimelinePanel(props) {
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
-  const addOverlay = () => {
-    if (!overlaySource) return
-    run((current) => {
-      const source = (current.shots || []).find((shot) => shot.id === overlaySource)
-      if (!source) throw new Error('请选择场景来源')
-      const sourceDuration = Math.max(1, Number(source.sourceDurationFrames) || Number(source.durationFrames) || 1)
-      const duration = Math.min(sourceDuration, Math.max(12, Math.round(fps * 3)), Math.max(1, total - playhead))
-      return OPS.addOverlayClip(current, { shotId: overlaySource, startFrame: playhead, durationFrames: duration })
-    })
-  }
   const fit = () => {
     const width = scrollerRef.current?.clientWidth
     if (width) setPpf(clamp((width - HEADER_W - 90) / total, 0.3, 10))
@@ -856,10 +1496,6 @@ function TimelinePanel(props) {
         <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip'}>分割</button>
         <button className="wb-btn danger" onClick={onRemove} disabled={!selected}>删除</button>
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
-        <select value={overlaySource} onChange={(event) => setOverlaySource(event.target.value)} title="选择要放到画面叠加轨的场景" style={{ height: 28, background: '#202229', color: '#e8e9ee', border: '1px solid #343741', borderRadius: 7, fontSize: 12, maxWidth: 190 }}>
-          {(timeline.shots || []).map((shot) => <option key={shot.id} value={shot.id}>{shot.id} · {shot.file}</option>)}
-        </select>
-        <button className="wb-btn" onClick={addOverlay} disabled={!overlaySource || !overlay}>放到叠加轨</button>
         <span className="wb-spacer" />
         <button className="wb-btn" onClick={fit}>适配</button>
         <span className="wb-mini">缩放</span>
@@ -988,8 +1624,8 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart
   return (
     <div className={'wb-clip' + (selected ? ' selected' : '') + (boundStart || boundEnd ? ' bound' : '')}
       style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
-      onPointerDown={onBodyDown} title={source ? source.file : clip.shotId}>
-      <div className="label">{source?.id || clip.shotId}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}</div>
+      onPointerDown={onBodyDown} title={source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId}>
+      <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />

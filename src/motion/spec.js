@@ -1,4 +1,4 @@
-// 视频节点的唯一数据契约。
+// 剪辑工程规格的共用数据契约。
 //
 // 这里只描述"一条视频是什么"，不描述"怎么渲染"。
 // 所有工具（motion_project / motion_preview / motion_render / motion_task）

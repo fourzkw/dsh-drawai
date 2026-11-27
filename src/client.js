@@ -363,9 +363,15 @@ function tabLabelOf(path) {
   return parts[parts.length - 1] || path
 }
 
-/** 剪辑会话身份：会话 + 画布 + 页 + 视频节点；返回画布再进入同一条时复用它。 */
-function motionWorkbenchSessionKey(sessionId, path, page, nodeId) {
-  return [String(sessionId || ''), String(path || ''), Number.isInteger(page) ? page : 0, String(nodeId || '')].join('\n')
+/**
+ * 剪辑会话身份：会话 + 文档持久 ID。页面、文件名、路径和节点都不参与，
+ * 所以改名、移动或翻页后仍会复用同一个 iframe 草稿。只有文档还没读出来
+ * （暂时没有 projectId）时才用路径兜底。
+ */
+function motionWorkbenchSessionKey(sessionId, path, projectId) {
+  const session = String(sessionId || '')
+  const documentId = String(projectId || '').trim()
+  return documentId ? session + '\ndoc:' + documentId : session + '\npath:' + String(path || '')
 }
 
 /**
@@ -3883,6 +3889,17 @@ function expandDragIds(doc, ids) {
   return out
 }
 
+/** 分组导入剪辑素材时展开全部后代；只展开容器，不会把同页无关节点带进来。 */
+function expandSelectionIds(doc, ids) {
+  let out = expandDragIds(doc, ids)
+  for (let pass = 0; pass < 32; pass += 1) {
+    const next = expandDragIds(doc, out)
+    if (next.length === out.length) return next
+    out = next
+  }
+  return out
+}
+
 /**
  * 画序：节点与边交错的 id 列表。缺省 = 先全部边再全部节点（旧行为）；
  * 有 drawOrder 时按它画，于是边可以压在节点上面。
@@ -6579,7 +6596,7 @@ function exportNodeFaces(node, geo, mode) {
     }
     if (geo.y + geo.h - pad - 8 > top + 8) {
       label('face-hint', geo.x + pad, geo.y + geo.h - pad - 4, 11, dim, 'normal', 'start',
-        fitFaceLine('双击预览 · 连线到视频', 11, inner), 0.65)
+        fitFaceLine('双击预览 · 选区导入剪辑', 11, inner), 0.65)
     }
     return elements
   }
@@ -6611,7 +6628,7 @@ function exportNodeFaces(node, geo, mode) {
     if (chips > 0) top += 24
     if (geo.y + geo.h - pad - 8 > top + 8) {
       label('face-hint', geo.x + pad, geo.y + geo.h - pad - 4, 11, ink, 'normal', 'start',
-        fitFaceLine('双击换风格 · 连线到视频', 11, inner), 0.65)
+        fitFaceLine('双击换风格 · 选区导入剪辑', 11, inner), 0.65)
     }
     return elements
   }
@@ -7137,7 +7154,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
           React.createElement('strong', { style: { fontSize: 15, overflowWrap: 'anywhere' } }, node.data.shotCardId),
           React.createElement('span', { style: { fontSize: 12, opacity: .8 } }, style?.label || node.data.shotStyleKey),
           React.createElement('div', { style: { fontSize: 11, lineHeight: 1.7, overflow: 'hidden', opacity: .65 } }, style?.description || card?.summary),
-          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击预览 · 连线到视频'))))
+          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击预览 · 选区导入剪辑'))))
     }
     if (faceMode === 'html' && motionCore.isMgStyleNode(node)) {
       const style = motionCore.mgCatalog.styles.find((item) => item.slug === node.data.mgStyleSlug) || {}
@@ -7148,7 +7165,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
           React.createElement('small', null, '整片风格' + (style.rhythm?.aspect ? ' · ' + style.rhythm.aspect : '') + (style.rhythm?.fps ? ' · ' + style.rhythm.fps + 'fps' : '')),
           React.createElement('strong', { style: { fontSize: 15, overflowWrap: 'anywhere' } }, style.name || node.data.mgStyleSlug || '未选风格'),
           React.createElement('div', { style: { display: 'flex', gap: 4 } }, ['page', 'text', 'accent', 'field'].map((role) => style.palette?.[role] ? chip(role, style.palette[role]) : null)),
-          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击换风格 · 连线到视频'))))
+          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击换风格 · 选区导入剪辑'))))
     }
     if (faceMode === 'html' && motionCore.isMotionNode(node) && !videoMetaOf(node)) {
       groupChildren.push(React.createElement('foreignObject', { key: 'video-node-title', x: geo.x + 8, y: geo.y - 25, width: geo.w - 16, height: 20, pointerEvents: 'none' },
@@ -8094,9 +8111,9 @@ function CanvasView(props) {
   const migratedPath = migratedPathState[0]
   const target = migratedPath && migratedPath.source === props.path ? migratedPath.path : typeof props.path === 'string' ? props.path : ''
   const hasPath = !empty && target.length > 0
-  /** 剪辑会话身份：同一会话、画布、页、节点才允许续编同一个 iframe。 */
-  function motionWorkbenchKey(nodeId) {
-    return motionWorkbenchSessionKey(sessionId, target, pageIndex, nodeId)
+  /** 剪辑会话身份：同一会话、画布、文档 ID 才允许续编同一个 iframe；翻页不换工程。 */
+  function motionWorkbenchKey() {
+    return motionWorkbenchSessionKey(sessionId, target, projectIdRef.current)
   }
   /** 请求外层开一个新标签（或切到已打开的那个）。「打开」用。 */
   const onOpenTab = typeof props.onOpenTab === 'function' ? props.onOpenTab : () => {}
@@ -8405,6 +8422,11 @@ function CanvasView(props) {
   const pageCountState = React.useState(1)
   const pageCount = pageCountState[0]
   const setPageCount = pageCountState[1]
+  const projectIdState = React.useState('')
+  const projectId = projectIdState[0]
+  const setProjectId = projectIdState[1]
+  const projectIdRef = React.useRef('')
+  projectIdRef.current = projectId
   /** 本机偏好：网格、默认形状/配色（localStorage）。 */
   const prefsState = React.useState(() => loadDrawaiPrefs())
   const prefs = prefsState[0]
@@ -8416,15 +8438,16 @@ function CanvasView(props) {
   const [motionDiscard, setMotionDiscard] = React.useState(null)
   const motionWorkbenchFrameRef = React.useRef(null)
   const motionWorkbenchDirtyRef = React.useRef(false)
+  const motionWorkbenchOpeningRef = React.useRef('')
   const motionDiscardRef = React.useRef(null)
   const hostTabId = typeof props.hostTabId === 'string' ? props.hostTabId : ''
   React.useEffect(() => { setShotLibrary(null) }, [target, pageIndex])
   React.useEffect(() => { setMgLibrary(null) }, [target, pageIndex])
   React.useEffect(() => {
     if (!motionWorkbench) return
-    if (motionWorkbenchKey(motionWorkbench.nodeId) === motionWorkbench.key) return
+    if (motionWorkbenchKey() === motionWorkbench.key) return
     setMotionWorkbenchVisible(false)
-  }, [target, pageIndex, motionWorkbench])
+  }, [target, projectId, motionWorkbench])
   React.useEffect(() => {
     if (typeof props.onCloseGuard !== 'function') return undefined
     props.onCloseGuard(async () => {
@@ -8978,51 +9001,44 @@ function CanvasView(props) {
     if (activeLayerLocked()) throw new Error('当前图层已锁定')
     const added = []
     applyLocal((next) => {
-      if (shotLibrary.targetId) motionCore.assertMotionEditable(next, shotLibrary.targetId)
       if (shotLibrary.replaceId) motionCore.assertMotionEditable(next, shotLibrary.replaceId)
       selections.forEach((selection, index) => {
         const resolved = motionCore.resolveShotStyle(motionCore.shotCatalog, selection.cardId, selection.styleKey)
         const id = shotLibrary.replaceId || nextNodeId(next)
-        const targetNode = next.nodes.find((node) => node.id === shotLibrary.targetId)
         const existing = next.nodes.find((node) => node.id === shotLibrary.replaceId)
-        const node = existing || { id, x: targetNode ? targetNode.x - 400 : (view?.x || 0) + 40 + index % 3 * 350,
-          y: targetNode ? targetNode.y + index * 240 : (view?.y || 0) + 40 + Math.floor(index / 3) * 240, w: 320, h: 210 }
+        const node = existing || { id, x: (view?.x || 0) + 40 + index % 3 * 350,
+          y: (view?.y || 0) + 40 + Math.floor(index / 3) * 240, w: 320, h: 210 }
         node.label = '镜头参考\n' + resolved.label
         node.style = 'rounded=1;arcSize=12;fillColor=#eeeafa;strokeColor=#9482dc;fontColor=#44336b;whiteSpace=wrap;fontSize=14;'
         node.data = motionCore.shotCardData(motionCore.shotCatalog, resolved.cardId, resolved.styleKey)
         if (!existing) { if (activeLayerId) node.layer = activeLayerId; next.nodes.push(node) }
-        if (targetNode) motionCore.bindMotionReference(next, id, targetNode.id, 'shotcard', nextEdgeId(next))
         added.push(id)
       })
       ensureDrawOrder(next)
     })
-    setSelectedIds(shotLibrary.targetId ? [shotLibrary.targetId] : added)
-    setSaveNote('已添加镜头参考，把箭头连到视频节点即可（连线顺序就是镜头顺序）')
+    setSelectedIds(added)
+    setSaveNote('已添加镜头参考；用「加入剪辑素材」导入当前画布工程，再在工作台把它设为某个主轨片段的动效参考')
   }
 
-  // 整片风格：一条片子一种。节点摆在视频节点上方，建工程时当色板 + 施工说明用。
+  // 整片风格：一条片子一种。画布卡片只用于整理，导入工程后可设为整片风格。
   function addMgStyle(style) {
     if (!style) throw new Error('请选择一种整片风格')
     if (activeLayerLocked()) throw new Error('当前图层已锁定')
     let added = null
     applyLocal((next) => {
-      if (mgLibrary.targetId) motionCore.assertMotionEditable(next, mgLibrary.targetId)
       if (mgLibrary.replaceId) motionCore.assertMotionEditable(next, mgLibrary.replaceId)
-      const targetNode = next.nodes.find((node) => node.id === mgLibrary.targetId)
       const existing = next.nodes.find((node) => node.id === mgLibrary.replaceId)
       const id = mgLibrary.replaceId || nextNodeId(next)
-      const node = existing || { id, x: targetNode ? targetNode.x : (view?.x || 0) + 40,
-        y: targetNode ? targetNode.y - 260 : (view?.y || 0) + 40, w: 300, h: 120 }
+      const node = existing || { id, x: (view?.x || 0) + 40, y: (view?.y || 0) + 40, w: 300, h: 120 }
       node.label = '整片风格\n' + style.name
       node.style = 'rounded=1;arcSize=10;fillColor=#fdf6e3;strokeColor=#c9a227;fontColor=#5a4a1a;whiteSpace=wrap;fontSize=14;'
       node.data = motionCore.mgStyleData(motionCore.mgCatalog, style.slug)
       if (!existing) { if (activeLayerId) node.layer = activeLayerId; next.nodes.push(node) }
-      if (targetNode) motionCore.bindMotionReference(next, id, targetNode.id, 'mgstyle', nextEdgeId(next))
       added = id
       ensureDrawOrder(next)
     })
     setSelectedIds(added ? [added] : [])
-    setSaveNote('已添加整片风格，把箭头连到视频节点。建工程时用它当色板与施工说明')
+    setSaveNote('已添加整片风格卡；用「加入剪辑素材」导入工程后，可在工作台设为整片风格')
   }
 
   async function motionPreviews(input) {
@@ -9077,7 +9093,7 @@ function CanvasView(props) {
   function backToCanvasFromWorkbench() {
     setMotionWorkbenchVisible(false)
     try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-suspend' }, window.location.origin) } catch { /* iframe 不在了 */ }
-    setSaveNote('已返回画布；再次点同一个视频节点的「剪辑」可继续')
+    setSaveNote('已返回画布；再次点顶栏「剪辑工作台」可继续，画布页码、视口与选区保持原样')
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => {
         try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 焦点不可用 */ }
@@ -9154,42 +9170,61 @@ function CanvasView(props) {
     motionWorkbenchDirtyRef.current = false
   }
 
-  /** 打开多轨剪辑工作台：先把画布存盘，宿主用一次性 token 把页面绑定到节点工程。 */
-  async function openMotionWorkbench(node) {
-    if (!node || typeof node.id !== 'string') return
-    const key = motionWorkbenchKey(node.id)
+  /** 打开当前画布的剪辑工作台；空白画布和任意页面共用同一个文档工程。 */
+  async function openMotionWorkbench() {
+    if (!hasPath || !/\.drawai$/i.test(target)) {
+      setSaveNote('请先把画布保存为 .drawai，再打开剪辑工作台')
+      return
+    }
+    const key = motionWorkbenchKey()
     if (motionWorkbench && motionWorkbench.key === key) {
       setMotionWorkbenchVisible(true)
-      setSaveNote('已恢复同一视频节点的剪辑草稿')
+      try {
+        const frame = motionWorkbenchFrameRef.current?.contentWindow
+        frame?.postMessage({ type: 'drawai-workbench-context', page: pageIndex + 1, canvas: target }, window.location.origin)
+        frame?.postMessage({ type: 'drawai-workbench-resume' }, window.location.origin)
+      } catch { /* iframe 尚未挂载 */ }
+      setSaveNote('已恢复当前画布的剪辑草稿')
       focusMotionWorkbench()
       return
     }
+    // 连续点击会在 state 更新前重入；同一个文档只允许一个建会话请求，
+    // 两个 DSH 页面也由宿主按 projectId 落到同一个工程目录。
+    if (motionWorkbenchOpeningRef.current === key) return
+    motionWorkbenchOpeningRef.current = key
     if (motionWorkbench) {
-      if (!(await confirmCloseMotionWorkbench())) return
+      if (!(await confirmCloseMotionWorkbench())) {
+        motionWorkbenchOpeningRef.current = ''
+        return
+      }
       closeMotionWorkbench()
     }
     try {
       await saveNow()
       if (dirtyRef.current) throw new Error('请先保存画布')
-      const result = await mediaAction('workbench-session', { nodeId: node.id, page: pageIndex }, { throwOnError: true })
+      const result = await mediaAction('workbench-session', { page: pageIndex }, { throwOnError: true })
       if (!result || !result.url) throw new Error('宿主没有返回工作台地址')
+      if (result.projectId) {
+        projectIdRef.current = result.projectId
+        setProjectId(result.projectId)
+      }
       const theme = hostWorkbenchTheme()
-      setMotionWorkbench({ key, url: workbenchUrlWithTheme(result.url, theme.tone), nodeId: node.id,
-        label: node.label || node.id, page: pageIndex + 1, canvas: target })
+      setMotionWorkbench({ key, url: workbenchUrlWithTheme(result.url, theme.tone), projectId: result.projectId || projectIdRef.current,
+        label: tabLabelOf(target), canvas: target })
       motionWorkbenchDirtyRef.current = false
       setMotionWorkbenchVisible(true)
-      setSaveNote('剪辑页已打开：' + (node.label || node.id) + '（第 ' + (pageIndex + 1) + ' 页）')
+      setSaveNote('剪辑工作台已打开：' + tabLabelOf(target))
       focusMotionWorkbench()
     } catch (error) {
       setSaveNote('打开剪辑工作台失败：' + (error && error.message ? error.message : String(error)))
+    } finally {
+      if (motionWorkbenchOpeningRef.current === key) motionWorkbenchOpeningRef.current = ''
     }
   }
 
   function renderMotionPanel(node) {
     return React.createElement(MotionPanel, { key: node.id, node, doc: docRef.current, jobs: motionJobs, page: pageIndex,
       onChange: (patch) => updateMotion(node.id, patch), onGenerate: (composition) => generateMotion(node.id, composition),
-      onShotLibrary: () => setShotLibrary({ targetId: node.id }),
-      onWorkbench: () => openMotionWorkbench(node),
       onAddAudio:()=>addAudioForVideo(node.id),
       onRemix:async taskId=>{await saveNow();if(dirtyRef.current)throw new Error('请先保存画布');await mediaAction('motion-task-remix',{taskId},{throwOnError:true});setNonce(v=>v+1)},
       mode, previewOf: (source) => imageValueFromStyle(source.style || ''),
@@ -9780,10 +9815,6 @@ function CanvasView(props) {
 
   async function switchPage(nextIndex) {
     if (nextIndex === pageIndex) return
-    if (motionWorkbench) {
-      if (!(await confirmCloseMotionWorkbench())) return
-      closeMotionWorkbench()
-    }
     if (dirtyRef.current === true) {
       await saveNow()
       if (dirtyRef.current === true) return
@@ -10353,7 +10384,7 @@ function CanvasView(props) {
     const node = nodeById(id)
     // 双击打开大预览，播放入口与工具条共用同一控制器。
     if (node !== null && isVideoNodeData(node.data)) {
-      if (motionCore.isMotionNode(node) && !videoMetaOf(node)) { setSelectedIds([id]); setSaveNote('先在对话里让 AI 建工程（motion_project），再写场景'); return }
+      if (motionCore.isMotionNode(node) && !videoMetaOf(node)) { setSelectedIds([id]); setSaveNote('这是旧版动效节点记录；新制作请用画布顶栏「剪辑工作台」和选区「加入剪辑素材」'); return }
       startVideoPlayback(node).then(() => {
         if (videoController.get(id).kind) videoController.configure(id, { expanded: true })
       })
@@ -10879,6 +10910,76 @@ function CanvasView(props) {
       clone.insertBefore(paper, clone.firstChild)
     }
     return { node: clone, width: w, height: h, output }
+  }
+
+  /**
+   * 选区 → 剪辑工程素材。图片/视频走原字节，其余元素合并成选区边界的透明 SVG。
+   * 不改画布；导入失败只影响工程素材区。
+   */
+  async function addSelectionToMotion(selectedNodes, selectedEdges) {
+    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
+    if (selectedNodes.length + selectedEdges.length === 0) throw new Error('请先选择要加入剪辑的素材')
+    await saveNow()
+    if (dirtyRef.current || saveInFlightRef.current) throw new Error('请等待画布保存完成后再加入剪辑素材')
+    const currentDoc = docRef.current
+    const nodeSet = new Set(expandSelectionIds(currentDoc, selectedNodes.map((node) => node.id)))
+    const expandedNodes = currentDoc.nodes.filter((node) => nodeSet.has(node.id))
+    const selectedEdgeIds = new Set(selectedEdges.map((edge) => edge.id))
+    const expandedEdges = currentDoc.edges.filter((edge) =>
+      selectedEdgeIds.has(edge.id) || (typeof edge.from === 'string' && typeof edge.to === 'string' &&
+        nodeSet.has(edge.from) && nodeSet.has(edge.to)))
+    const ids = expandedNodes.map((node) => node.id).concat(expandedEdges.map((edge) => edge.id))
+    const common = {
+      page: pageIndex,
+      revision: revisionRef.current,
+      projectId: projectIdRef.current,
+      nodeIds: expandedNodes.map((node) => node.id),
+    }
+    const only = expandedNodes.length === 1 && expandedEdges.length === 0 ? expandedNodes[0] : null
+    const videoMeta = only ? videoMetaOf(only) : null
+    const imageData = only && !isVideoNodeData(only.data) ? imageValueFromStyle(only.style || '') : ''
+    const imageMedia = only && !isVideoNodeData(only.data) ? only.data?.mediaClip || '' : ''
+    const direct = videoMeta?.kind === 'raster'
+      ? { ...common, type: 'video', label: only.label || '视频', mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip,
+          width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+      : imageMedia
+        ? { ...common, type: 'image', label: only.label || '图片', mediaClip: imageMedia,
+            originKey: 'media:' + imageMedia, width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+        : /^data:image\//i.test(String(imageData || ''))
+          ? { ...common, type: 'image', label: only.label || '图片', dataUri: imageData,
+              originKey: 'image:' + only.id, width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
+          : null
+    let items = direct ? [direct] : []
+    if (!items.length) {
+      // 静态选区必须按**选区边界**裁切并保留透明底；图片/视频已经在上面的原文件分支里，
+      // 不再为它们多做一次无用的 SVG 渲染。
+      const built = buildExportSvg({ ids, transparent: true, grid: false, padding: 0 })
+      if (!built) throw new Error('选区范围内没有可导出的内容')
+      const snapshot = new XMLSerializer().serializeToString(built.node)
+      const bounds = { width: built.width, height: built.height }
+      if (only && motionCore.isShotCardNode(only)) {
+        items = [{ ...common, ...bounds, type: 'shotcard', label: (only.label || only.data.shotCardId || '镜头卡').split('\n')[0], snapshot,
+          cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }]
+      } else if (only && motionCore.isMgStyleNode(only)) {
+        items = [{ ...common, ...bounds, type: 'mgstyle', label: (only.label || only.data.mgStyleSlug || '风格卡').split('\n')[0], snapshot,
+          slug: only.data.mgStyleSlug }]
+      } else {
+        const labelNode = expandedNodes.find((node) => String(node.label || '').trim())
+        items = [{
+          ...common,
+          ...bounds,
+          type: 'static',
+          label: labelNode ? String(labelNode.label).trim().split('\n')[0].slice(0, 80) : '画布选区',
+          snapshot,
+          originKey: 'selection:' + ids.slice().sort().join('|'),
+        }]
+      }
+    }
+    const result = await mediaAction('workbench-import', { items }, { throwOnError: true })
+    const names = (result.sources || []).map((source) => source.name || source.label || source.id)
+    try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-sources' }, window.location.origin) } catch { /* 工作台未打开 */ }
+    setSaveNote('已加入剪辑素材：' + (names.join('、') || items.map((item) => item.label).join('、')) + '。顶栏「剪辑工作台」可继续上轨。')
+    return result
   }
 
   function prepareExport(request) {
@@ -12310,7 +12411,7 @@ function CanvasView(props) {
         committed = true; setSelectedIds([id]); setMenu(null)
         api('media-upload-release', { clip: result.clip, token: result.token }).catch(() => {})
       }
-      setSaveNote('已导入 ' + files.length + ' 个视频（可播放或绘制复刻，可撤销）')
+      setSaveNote('已导入 ' + files.length + ' 个视频（可播放、可加入剪辑素材，可撤销）')
     } catch (error) {
       let cleanupError = ''
       if (result && !committed) {
@@ -12773,6 +12874,8 @@ function CanvasView(props) {
       docRef.current = null
       revisionRef.current = 0
       dirtyRef.current = false
+      projectIdRef.current = ''
+      setProjectId('')
       resetHistory()
       setDoc(null)
       setStatus({ kind: 'empty', path: '', error: '', absolute: '' })
@@ -12912,6 +13015,10 @@ function CanvasView(props) {
       setDoc(parsed.doc)
       if (Number.isFinite(Number(payload.pageCount))) setPageCount(Math.max(1, Number(payload.pageCount)))
       if (Number.isFinite(Number(payload.pageIndex))) setPageIndex(Number(payload.pageIndex))
+      if (typeof payload.projectId === 'string' && payload.projectId) {
+        projectIdRef.current = payload.projectId
+        setProjectId(payload.projectId)
+      }
       setStatus({ kind: 'ready', path: absolute, error: '', absolute: absolute })
       // 文件里"画布表示不了、但会原样保留"的东西（多页、图层、图片、HTML 标签…）
       // 必须在工作栏上说清楚 —— 不然用户以为画布就是全部，导出/分享时才发现在别处。
@@ -13152,7 +13259,7 @@ function CanvasView(props) {
     if (family === 'video') {
       pendingVideoRef.current = null
       setPlaceTool('video'); setPlaceEdgeKind(null); setRailOpenFamily(null); setSelectedIds([])
-      setSaveNote('点击画布放置空视频节点，然后让 AI 建工程')
+      setSaveNote('点击画布放置普通视频节点；可播放，也可作为画布素材加入当前剪辑工程')
       return
     }
     // 线条族：悬停出四种线型；点击武装放置（空白单击或拖拽定起终点）；选中连线时打开气泡换线型。
@@ -13576,6 +13683,18 @@ function CanvasView(props) {
     }
     const bounds = boxOfBoxes(boxes)
     if (bounds === null) return null
+    const importSelection = () => {
+      addSelectionToMotion(nodes, edges).catch((error) => setSaveNote('加入剪辑素材失败：' + (error?.message || String(error))))
+    }
+    const importButton = (key) => React.createElement('button', {
+      key,
+      type: 'button',
+      className: 'drawai-toolbar-button',
+      title: '把当前选区作为一份独立素材加入这个画布的剪辑工程',
+      'aria-label': '加入剪辑素材',
+      disabled: !hasPath || !/\.drawai$/i.test(target),
+      onClick: importSelection,
+    }, React.createElement('span', { 'aria-hidden': true }, '＋'), React.createElement('span', { className: 'drawai-color-label' }, '加入剪辑素材'))
     const scale = size.w / view.w
     const center = (bounds.x + bounds.w / 2 - view.x) * scale
     const top = (bounds.y - view.y) * scale
@@ -13584,9 +13703,10 @@ function CanvasView(props) {
     if (nodes.length === 1 && edges.length === 0 && isTableNode(nodes[0])) {
       const node = nodes[0]
       return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '表格操作', fallbackTop: bottom + 12,
-        style: { width: '96px', left: center - 48 + 'px', top: top - 72 + 'px' } },
+        style: { width: '176px', left: center - 88 + 'px', top: top - 72 + 'px' } },
         React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', onClick: () => openTableCell(node.id, 0, 0), 'aria-label': '编辑表格' },
-          railIcon('table'), React.createElement('span', { className: 'drawai-color-label' }, '编辑表格')))
+          railIcon('table'), React.createElement('span', { className: 'drawai-color-label' }, '编辑表格')),
+        importButton('table-motion-import'))
     }
     if(nodes.length===1&&edges.length===0&&motionCore.isAudioNode(nodes[0])){
       const node=nodes[0]
@@ -13599,44 +13719,36 @@ function CanvasView(props) {
     }
     if (nodes.length === 1 && edges.length === 0 && motionCore.isShotCardNode(nodes[0])) {
       const node = nodes[0]
-      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '镜头参考操作', fallbackTop: bottom + 12, style: { left: center - 48 + 'px', top: top - 72 + 'px', width: '96px' } },
+      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '镜头参考操作', fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
         React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: '预览或更换镜头参考', onClick: () => setShotLibrary({ replaceId: node.id, initialSelection: { cardId: node.data.shotCardId, styleKey: node.data.shotStyleKey } }) },
-          railIcon('video'), React.createElement('span', { className: 'drawai-color-label' }, '更换镜头')))
+          railIcon('video'), React.createElement('span', { className: 'drawai-color-label' }, '更换镜头')),
+        importButton('shotcard-motion-import'))
     }
     if (nodes.length === 1 && edges.length === 0 && motionCore.isMgStyleNode(nodes[0])) {
       const node = nodes[0]
-      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '整片风格操作', fallbackTop: bottom + 12, style: { left: center - 48 + 'px', top: top - 72 + 'px', width: '96px' } },
+      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '整片风格操作', fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
         React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: '选择整片风格', onClick: () => setMgLibrary({ replaceId: node.id, initialSelection: { slug: node.data.mgStyleSlug } }) },
-          React.createElement('span', { className: 'drawai-value-icon', 'aria-hidden': true }, '◈'), React.createElement('span', { className: 'drawai-color-label' }, '更换风格')))
+          React.createElement('span', { className: 'drawai-value-icon', 'aria-hidden': true }, '◈'), React.createElement('span', { className: 'drawai-color-label' }, '更换风格')),
+        importButton('mgstyle-motion-import'))
     }
     if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data)) {
       const node = nodes[0]
       const meta = videoMetaOf(node)
-      const motionNode = motionCore.isMotionNode(node)
-      const mediaWidth = !meta && motionNode ? 352 : meta && meta.kind === 'raster' ? 340 : 260
-      const hasMotionProject = motionNode && typeof node.data.motion?.project === 'string' && !!node.data.motion.project
-      const toolbarWidth = mediaWidth + (hasMotionProject ? 72 : 0)
+      const mediaWidth = meta && meta.kind === 'raster' ? 340 : 260
+      const toolbarWidth = mediaWidth + (meta ? 72 : 0)
       const position = { width: toolbarWidth + 'px',
         left: center - toolbarWidth / 2 + 'px',
         top: top - 72 + 'px' }
-      if (!meta && motionNode) {
-        const hasProject = typeof node.data.motion?.project === 'string' && !!node.data.motion.project
-        const cardWidth = hasProject ? 430 : 360
+      if (!meta) {
         return React.createElement(NodeToolCard, { key: 'video-actions-' + node.id, canvasRef, className: 'drawai-selection-toolbar drawai-video-action-toolbar',
-          fallbackTop: bottom + 12, style: { width: cardWidth + 'px', left: center - cardWidth / 2 + 'px', top: top - 72 + 'px' } },
-          React.createElement(ToolbarPopover, { label: '编辑', group: 'drawai-video-' + uid, icon: videoWorkbenchIcon('edit'), renderPanel: () => renderMotionPanel(node) }),
-          React.createElement(VideoNodeToolbar, { node, hideEdit: true, hasProject, onWorkbench: () => openMotionWorkbench(node),
+          fallbackTop: bottom + 12, style: { width: '360px', left: center - 180 + 'px', top: top - 72 + 'px' } },
+          React.createElement(VideoNodeToolbar, { node,
             onDelete: () => { deleteById(node.id); setSelectedIds([]) },
             onUpload: () => openVideoFilePicker(node.id) }))
       }
-      const motionControl = motionNode ? React.createElement(ToolbarPopover, { label: '绘制视频', group: 'drawai-video-' + uid, icon: railIcon('video'), renderPanel: () => renderMotionPanel(node) }) : null
-      const workbenchControl = hasMotionProject ? React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: '剪辑工作台：多轨时间轴与实时预览',
-        'aria-label': '剪辑工作台', onClick: () => openMotionWorkbench(node) }, videoWorkbenchIcon('edit'), React.createElement('span', null, '剪辑')) : null
+      const importControl = meta ? importButton('video-motion-import') : null
       const reportError = (error) => setSaveNote('媒体操作失败：' + (error.message || String(error)))
       const actions = [
-        { label: '绘制复刻…', primary: true, mediaKind: 'raster', disabled: () => !hasPath || !meta || meta.kind !== 'raster',
-          run: () => { setVideoTraceSource({ id: node.id, clip: meta.clip, w: Number(node.data.mediaW), h: Number(node.data.mediaH),
-            duration: Number(node.data.mediaDuration) || videoController.get(node.id).duration }); setVideoTraceJob(null) } },
         { label: '抽帧', grab: true, disabled: (state) => state.status === 'loading', run: () => grabVideoStill(node) },
         { label: '导出 SVG 视频', export: true, mediaKind: 'svg', disabled: () => !hasPath || !meta || meta.kind !== 'svg', run: async () => {
           if (!meta) return
@@ -13653,20 +13765,7 @@ function CanvasView(props) {
         } },
       ]
       return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar drawai-video-toolbar', fallbackTop: bottom + 12, style: position },
-        workbenchControl, motionControl, React.createElement(VideoControls, { compact: true, controller: videoController, node, meta, actions, onError: reportError,
-          renderDraw: (action, state, icon) => React.createElement(ToolbarPopover, {
-            key: 'video-draw-' + node.id, label: '绘制复刻', icon, group: 'drawai-video-' + uid,
-
-            disabled: action.disabled(state), disabledTitle: '请先保存画布',
-            renderPanel: (close) => React.createElement(VideoTracePanel, { inline: true, queued: true, source: {
-              id: node.id, clip: meta.clip, w: Number(node.data.mediaW), h: Number(node.data.mediaH),
-              duration: Number(node.data.mediaDuration) || videoController.get(node.id).duration,
-            }, onClose: close, onStart: async (options) => {
-              const source = { id: node.id, clip: meta.clip, w: Number(node.data.mediaW), h: Number(node.data.mediaH),
-                duration: Number(node.data.mediaDuration) || videoController.get(node.id).duration }
-              await enqueueVideoTrace(options, source); close()
-            } }),
-          }),
+        importControl, React.createElement(VideoControls, { compact: true, controller: videoController, node, meta, actions, onError: reportError,
           renderExport: (items, state, run, icon) => React.createElement(ToolbarPopover, {
             key: 'video-export-' + node.id, label: '导出', icon, group: 'drawai-video-' + uid,
             disabled: items.every((action) => action.disabled(state)), disabledTitle: '请先保存画布后再导出',
@@ -13731,7 +13830,7 @@ function CanvasView(props) {
         onSaveColor: (color) => patchPrefs({ customColors: customColorList(customColorList(loadDrawaiPrefs().customColors).concat(color)) }),
       })
     }
-    const controls = []
+    const controls = [importButton('selection-motion-import')]
     if (nodes.length === 1 && edges.length === 0 && nodeImageExportInfo(nodes[0])) {
       const node = nodes[0]
       const info = nodeImageExportInfo(node)
@@ -15362,6 +15461,13 @@ function CanvasView(props) {
           ),
         )
       : null,
+    React.createElement('button', {
+      type: 'button',
+      className: 'drawai-btn drawai-workbench-entry',
+      title: hasPath && /\.drawai$/i.test(target) ? '打开当前画布的剪辑工程' : '请先保存为 .drawai 画布',
+      disabled: !hasPath || !/\.drawai$/i.test(target) || status.kind !== 'ready',
+      onClick: () => { openMotionWorkbench() },
+    }, '剪辑工作台'),
     React.createElement(
       'div',
       { className: 'drawai-tools' },
@@ -15581,11 +15687,7 @@ function CanvasView(props) {
     frameRef: motionWorkbenchFrameRef, visible: motionWorkbenchVisible,
     onBack: backToCanvasFromWorkbench,
     onDirtyChange: (dirty) => { motionWorkbenchDirtyRef.current = dirty === true },
-    onClose: () => { closeMotionWorkbench(); setNonce((value) => value + 1) },
-    onApplied: (data) => {
-      setSaveNote('成片已回填到视频节点 ' + (data.nodeId || '') + '，正在刷新画布')
-      setNonce((value) => value + 1)
-    } }) : null
+    onClose: () => { closeMotionWorkbench(); setNonce((value) => value + 1) } }) : null
   const discardTheme = motionDiscard ? hostWorkbenchTheme() : null
   const motionDiscardLayer = motionDiscard ? React.createElement('div', {
     className: 'drawai-motion-discard', role: 'dialog', 'aria-modal': 'true', 'aria-label': '未保存的剪辑修改',
@@ -16031,6 +16133,7 @@ exports.__routeInternals = {
   docFilteredToIds: docFilteredToIds,
   isContainerNode: isContainerNode,
   expandDragIds: expandDragIds,
+  expandSelectionIds: expandSelectionIds,
   sectionAtPoint: sectionAtPoint,
   drawOrderOf: drawOrderOf,
   ensureDrawOrder: ensureDrawOrder,

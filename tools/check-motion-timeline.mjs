@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { join, resolve } from 'node:path'
 import {
   normalizeTimeline, splitClipAt, trimClipAt, reorderMainClip, addOverlayClip,
-  removeClip, moveClipAt, updateClipAt, editShotsOf, timelineRevision, serializeTimeline,
+  addClipAtPlayhead, replaceClipSource, removeClip, removeSource, removeSourceLinks, moveClipAt, updateClipAt, editShotsOf, timelineRevision, serializeTimeline,
   mainClipsOf, overlayTracksOf, cueBindingsOf, workbenchPlanOf,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition } from '../src/motion/project.js'
@@ -115,6 +115,53 @@ try {
     assert.equal(overlay.clips[0].opacity, 0.5)
     assert.equal(moveClipAt(withOverlay, overlay.clips[0].id, 60).tracks[1].clips[0].startFrame, 60)
     assert.equal(updateClipAt(withOverlay, overlay.clips[0].id, { opacity: 0.25 }).tracks[1].clips[0].opacity, 0.25)
+  })
+  const inserted = addClipAtPlayhead(normalized, {
+    shotId: 'shot-2', role: 'main', startFrame: 30, durationFrames: 30, inOffset: 7,
+  })
+  check('主轨在播放头插入会拆开跨点片段并后移后续内容', () => {
+    const clips = mainClipsOf(inserted)
+    assert.deepEqual(clips.map((clip) => [clip.shotId, clip.startFrame, clip.durationFrames, clip.inOffset]), [
+      ['shot-1', 0, 30, 0],
+      ['shot-2', 30, 30, 7],
+      ['shot-1', 60, 60, 30],
+      ['shot-2', 120, 90, 0],
+    ])
+    assert.equal(inserted.durationInFrames, 210)
+  })
+  const extended = addClipAtPlayhead(normalized, {
+    shotId: 'shot-1', role: 'overlay', startFrame: 170, durationFrames: 40, opacity: 0.6,
+  })
+  const repeated = addClipAtPlayhead(extended, {
+    shotId: 'shot-1', role: 'overlay', startFrame: 12, durationFrames: 18, inOffset: 4,
+  })
+  check('叠加轨可延长时间轴，同一素材可重复上轨且各自保留参数', () => {
+    const clips = overlayTracksOf(repeated)[0].clips
+    assert.equal(repeated.durationInFrames, 210)
+    assert.equal(clips.filter((clip) => clip.shotId === 'shot-1').length, 2)
+    assert.deepEqual(clips.map((clip) => [clip.startFrame, clip.durationFrames, clip.inOffset, clip.opacity]), [
+      [12, 18, 4, 1],
+      [170, 40, 0, 0.6],
+    ])
+  })
+  const sourceBeforeReplace = repeated.tracks[1].clips[1]
+  const retargeted = replaceClipSource(repeated, sourceBeforeReplace.id, 'shot-2')
+  const sourceAfterReplace = retargeted.tracks[1].clips.find((clip) => clip.id === sourceBeforeReplace.id)
+  check('主动替换片段来源只改 shotId，位置/长度/裁入点/变换保持不变', () => {
+    assert.equal(sourceAfterReplace.shotId, 'shot-2')
+    assert.deepEqual({
+      startFrame: sourceAfterReplace.startFrame,
+      durationFrames: sourceAfterReplace.durationFrames,
+      inOffset: sourceAfterReplace.inOffset,
+      opacity: sourceAfterReplace.opacity,
+      transform: sourceAfterReplace.transform,
+    }, {
+      startFrame: sourceBeforeReplace.startFrame,
+      durationFrames: sourceBeforeReplace.durationFrames,
+      inOffset: sourceBeforeReplace.inOffset,
+      opacity: sourceBeforeReplace.opacity,
+      transform: sourceBeforeReplace.transform,
+    })
   })
   check('删除片段与 editShots 视图', () => {
     const id = mainClipsOf(split)[1].id
@@ -283,6 +330,38 @@ try {
     assert.equal(narrated.tracks[1].clips[0].opacity, 0.4)
     assert.ok(narrated.audio.some((cue) => cue.id === 'bgm'))
     assert.ok(narrated.audio.some((cue) => cue.role === 'voice'))
+  })
+
+  const withDisposable = structuredClone(normalized)
+  withDisposable.shots.push({ id: 'disposable', recipeId: 'image', kind: 'image', file: 'unused.png', sourceDurationFrames: 30 })
+  check('未引用素材可删除，轨道和旧版本保持不变', () => {
+    const removed = removeSource(withDisposable, 'disposable')
+    assert.equal(removed.removed.id, 'disposable')
+    assert.ok(!removed.timeline.shots.some((source) => source.id === 'disposable'))
+    assert.deepEqual(removed.timeline.tracks, normalizeTimeline(withDisposable).tracks)
+  })
+  check('上轨中的素材不能被删除', () => {
+    assert.throws(() => removeSource(normalized, 'shot-1'), /时间轴/)
+  })
+  const withCardReference = structuredClone(normalized)
+  withCardReference.shots.push({ id: 'ref-card', recipeId: 'shotcard', kind: 'shotcard', file: 'ref.svg', sourceDurationFrames: 1 })
+  withCardReference.tracks[0].clips[0].referenceSourceId = 'ref-card'
+  check('仍作为镜头参考的素材不能被删除', () => {
+    assert.throws(() => removeSource(withCardReference, 'ref-card'), /动效参考/)
+  })
+  const historyWithDeletedSource = structuredClone(normalized)
+  historyWithDeletedSource.shots.push(
+    { id: 'dependent', recipeId: 'image', kind: 'image', file: 'dependent.png', sourceDurationFrames: 30, referenceIds: ['doomed', 'shot-1'] },
+  )
+  historyWithDeletedSource.tracks[0].clips[0].referenceSourceId = 'doomed'
+  historyWithDeletedSource.tracks[0].clips[0].reference = { sourceId: 'doomed', label: '已删除素材' }
+  historyWithDeletedSource.tracks[1].clips.push({ id: 'clip-doomed', shotId: 'doomed', startFrame: 0, durationFrames: 30 })
+  check('删除素材后清掉撤销快照中的片段与参考，不留下断引用', () => {
+    const cleaned = removeSourceLinks(historyWithDeletedSource, 'doomed')
+    assert.ok(!cleaned.tracks.flatMap((track) => track.clips).some((clip) => clip.shotId === 'doomed'))
+    assert.equal(cleaned.tracks[0].clips[0].referenceSourceId, undefined)
+    assert.equal(cleaned.tracks[0].clips[0].reference, undefined)
+    assert.deepEqual(cleaned.shots.find((source) => source.id === 'dependent').referenceIds, ['shot-1'])
   })
 
   // 序列化剔除派生字段：工作台回传的 timeline 不带 sync.resolved。

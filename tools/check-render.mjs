@@ -1361,6 +1361,17 @@ console.log('\n图层：锁定层不可编；查找 / 微移 / 导出选中 / �
   ok(internals.isContainerNode(groupDoc, groupDoc.nodes[0]) === true, '认出 group 容器')
   const dragIds = internals.expandDragIds(groupDoc, ['g'])
   ok(dragIds.indexOf('c1') >= 0 && dragIds.indexOf('g') >= 0, '拖容器带走子：' + dragIds.join(','))
+  const nestedGroupDoc = {
+    ...groupDoc,
+    nodes: [
+      ...groupDoc.nodes,
+      { id: 'c2', label: '子容器', style: 'group;container=1', x: 100, y: 30, w: 80, h: 40, parent: 'c1' },
+      { id: 'c3', label: '孙节点', x: 110, y: 40, w: 40, h: 20, parent: 'c2' },
+    ],
+  }
+  const importIds = internals.expandSelectionIds(nestedGroupDoc, ['g'])
+  ok(importIds.join(',') === 'g,c1,c2,c3', '导入分组素材时递归展开子节点：' + importIds.join(','))
+  ok(internals.expandSelectionIds(nestedGroupDoc, ['c3']).join(',') === 'c3', '只选子节点时不会反向拖入整组')
 
   const sectionStyle = styleWithNodeShape('', 'section')
   ok(nodeShapeFromStyle(sectionStyle) === 'section', '分区形状可识别')

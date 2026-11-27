@@ -15,8 +15,7 @@ function VideoNodeToolbar(props) {
   const button = (icon, text, onClick, extra) => React.createElement('button', { type: 'button', className: 'drawai-toolbar-button',
     title: text, 'aria-label': text, onClick, ...extra }, videoWorkbenchIcon(icon), React.createElement('span', null, text))
   return React.createElement('div', { className: 'drawai-video-actions', role: 'toolbar', 'aria-label': '视频节点操作' },
-    props.hasProject && props.onWorkbench ? button('edit', '剪辑', props.onWorkbench) : null,
-    props.hideEdit ? null : button('edit', '编辑', props.onEdit), button('video', '上传视频', props.onUpload),
+    button('video', '上传视频', props.onUpload),
     button('info', '信息', () => setInfo(!info), { 'aria-expanded': info }), button('delete', '删除', props.onDelete),
     info ? React.createElement('div', { className: 'drawai-video-info', role: 'status' },
       React.createElement('strong', null, props.node.label || '视频'),
@@ -155,13 +154,12 @@ function MotionWorkbenchInline(props) {
       const data = event.data || {}
       if (data.type === 'drawai-workbench-back') props.onBack?.()
       else if (data.type === 'drawai-workbench-close') props.onClose?.()
-      else if (data.type === 'drawai-workbench-applied') props.onApplied?.(data)
       else if (data.type === 'drawai-workbench-dirty') props.onDirtyChange?.(data.dirty === true)
       else if (data.type === 'drawai-workbench-ready') post({ type: 'drawai-workbench-theme', theme })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [frameRef, props.onApplied, props.onBack, props.onClose, props.onDirtyChange, post, theme])
+  }, [frameRef, props.onBack, props.onClose, props.onDirtyChange, post, theme])
   return React.createElement('div', { className: 'drawai-workbench-inline', 'data-visible': visible ? 'true' : 'false',
     style: { display: visible ? 'flex' : 'none' }, 'aria-hidden': visible ? undefined : 'true' },
   React.createElement('iframe', { ref: frameRef, src: props.url, title: 'DrawAI 剪辑工作台', allow: 'autoplay; fullscreen',
@@ -186,7 +184,6 @@ function MotionWorkbenchDialog(props) {
       if (event.origin !== window.location.origin) return
       const data = event.data || {}
       if (data.type === 'drawai-workbench-close') props.onClose?.()
-      if (data.type === 'drawai-workbench-applied') props.onEvent?.(data)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -272,9 +269,6 @@ function MotionPanel(props) {
   const candidates = props.doc.nodes.filter((node) => node.id !== props.node.id && !refs.some((edge) => edge.from === node.id))
   return React.createElement('div', { className: 'drawai-motion-panel drawai-video-composer', 'data-tone': props.mode || 'light', 'aria-label': '视频设置',
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation() },
-    motion.project ? React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } },
-      React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: props.onWorkbench }, '剪辑工作台'),
-      React.createElement('span', { className: 'drawai-export-info', style: { fontSize: 11 } }, '实时预览、多轨时间轴、导出成片')) : null,
     React.createElement('div', { className: 'drawai-video-reference-heading' }, '参考内容', props.onShotLibrary ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: props.onShotLibrary }, '添加镜头卡') : null),
     React.createElement('div', { className: 'drawai-video-references' },
       refs.map((edge) => {
@@ -318,7 +312,7 @@ function MotionPanel(props) {
     error ? React.createElement('div', { role: 'alert', className: 'drawai-imagegen-status err' }, error) : null,
     React.createElement('div', { className: 'drawai-motion-task-heading' }, '任务情况',
       props.onShowTasks ? React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onShowTasks }, '全部任务') : null),
-    !jobs.length ? React.createElement('div', { className: 'drawai-export-info' }, '就绪 · 在对话里让 AI 建工程、写场景、看预览、出片') : null,
+    !jobs.length ? React.createElement('div', { className: 'drawai-export-info' }, '旧版视频节点任务只保留记录；新制作请用画布顶栏「剪辑工作台」和选区「加入剪辑素材」') : null,
     jobs.slice(0, 4).map((job) => React.createElement('div', { key: job.id, className: 'drawai-imagegen-status' },
       React.createElement('div', { role: 'status' }, (job.status==='film-review'?'检查整片运动与声音':labels[job.status]) + (job.stageDetail?.shotId ? ' · ' + job.stageDetail.shotId : '')
         + (job.stageDetail?.tool ? ' · ' + job.stageDetail.tool : '')
@@ -337,7 +331,6 @@ function MotionPanel(props) {
         React.createElement('pre', { style: { maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', font: 'inherit' } }, job.error)) : null,
       job.notificationError ? React.createElement('div', { role: 'alert' }, job.notificationError) : null,
       job === running ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onTask('cancel', job.id).catch((e) => setError(e.message)) }, '取消') : null,
-      job.status === 'retained' ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onTask('apply', job.id).catch((e) => setError(e.message)) }, '尝试回填') : null,
       ['done', 'error', 'cancelled', 'interrupted', 'retained'].includes(job.status) ? React.createElement('button', { type: 'button', className: 'drawai-btn',
         onClick: () => props.onTask('remove', job.id).catch((e) => setError(e.message)) }, '移除记录') : null,
       job.clip ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onExport(job.clip).catch((e) => setError(e.message)) }, '导出此版本') : null,

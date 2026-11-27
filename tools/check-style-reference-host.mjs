@@ -82,7 +82,7 @@ try {
   assert.equal(imported.kind, 'image')
   assert.equal(imported.source, 'https://example.test/source.mp4')
   assert.equal(imported.license, 'test-only')
-  assert.match(imported.use, /^staticFile\(/)
+  assert.equal(imported.use, '在剪辑工作台把素材添加到播放头')
   const migratedRoot = join(root, '.drawai-motion', 'v2')
   const [migrated] = readdirSync(migratedRoot)
   assert.ok(migrated, '素材应导入当前工程')

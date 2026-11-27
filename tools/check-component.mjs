@@ -1218,7 +1218,7 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
     nodeImageExportInfo: new Function('isVideoNodeData', 'imageValueFromStyle', 'isRasterDataUri', 'isSvgDataUri', 'node', bodyOf('nodeImageExportInfo')).bind(null,
       styleKernel.isVideoNodeData, styleKernel.imageValueFromStyle, styleKernel.isRasterDataUri, styleKernel.isSvgDataUri),
     generateImageTrace: () => {},
-    hasPath: true, enqueueImageTrace: () => {},
+    hasPath: true, target: 'test.drawai', enqueueImageTrace: () => {},
     applyImageTrace: () => {},
   })
   context.isBasicShapeStyle = new Function('shapeFamilyOf', 'nodeShapeFromStyle', 'imageValueFromStyle', 'styleGet', 'style', bodyOf('isBasicShapeStyle')).bind(null,
@@ -1236,6 +1236,14 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
   context.motionWorkbenchVisible = false
   const controls = flatten(tree)
   const control = (label) => controls.find((el) => el.props.label === label || el.props['aria-label'] === label)
+  ok(control('加入剪辑素材') && control('加入剪辑素材').props.disabled !== true, '已保存的画布选区提供「加入剪辑素材」入口')
+  const selectionImport = bodyOf('addSelectionToMotion') || ''
+  const directStart = selectionImport.indexOf('const direct =')
+  const mediaBranch = selectionImport.indexOf(': imageMedia', directStart)
+  const dataBranch = selectionImport.indexOf(': /^data:image', directStart)
+  ok(directStart >= 0 && mediaBranch > directStart && dataBranch > mediaBranch &&
+    !selectionImport.slice(mediaBranch, dataBranch).includes('dataUri:'),
+  '同时有原文件和 data URI 时，客户端先提交原文件媒体')
   ok(control('字号').props.value === '', '节点与边字号不同，显示混合状态')
   control('字号').props.onChange('24')
   ok(doc.nodes.concat(doc.edges).every((cell) => styleKernel.styleGet(cell.style, 'fontSize') === '24'), '字号一次应用到混合选区所有对象')

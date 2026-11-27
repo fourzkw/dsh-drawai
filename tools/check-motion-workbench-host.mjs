@@ -1,61 +1,89 @@
-// 剪辑工作台的宿主接线：一次性 token、工程定位、保存冲突、静态资源围栏。
-//
-// 不启动 Remotion 打包（环境未就绪时 open 必须优雅降级并给出原因），
-// 但会真实走 webServer 路由、canvas 读取和 timeline 原子写盘。
+// 宿主侧剪辑工作台回归：一文档一工程、画布素材导入、多轨保存、特殊素材、
+// 独立成片与只读边界。这里不启动真实浏览器渲染；真实 Remotion 由 E2E 脚本验证。
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
-import { apply } from '../lib/index.js'
+import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
-import { motionNodeData } from '../src/motion-core.js'
-import { clipDirFor } from '../src/media.js'
+import { clipDirFor, emptyManifest, writeManifest } from '../src/media.js'
+import { mgStyleCatalog, shotCardCatalog } from '../src/motion-library.js'
+import { mgStyleData } from '../src/mgstyle-core.js'
+import { shotCardData } from '../src/shotcard-core.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
-import { splitClipAt } from '../src/motion/timeline.js'
 import { videoRuntimeCacheKey, videoRuntimeFingerprint } from '../src/motion/video-runtime.js'
+import { canvasProjectDir } from '../lib/motion/canvas-project.js'
+import { apply } from '../lib/index.js'
 
-const root = mkdtempSync(join(tmpdir(), 'drawai-workbench-'))
+const root = mkdtempSync(join(tmpdir(), 'drawai-workbench-host-'))
 const runtimeRoot = join(root, 'runtime')
 process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(runtimeRoot, 'not-installed')
-const canvasPath = join(root, 'canvas.drawai')
-const legacy = join(root, 'legacy')
-mkdirSync(join(legacy, 'assets'), { recursive: true })
-writeFileSync(join(legacy, 'scene-0.tsx'), 'export default function Scene(){return null}')
-writeFileSync(join(legacy, 'scene-1.tsx'), 'export default function Scene(){return null}')
-writeFileSync(join(legacy, 'assets', 'note.txt'), 'workbench asset')
-writeFileSync(join(legacy, 'timeline.json'), JSON.stringify({
-  version: 1, width: 640, height: 360, fps: 30, durationInFrames: 120,
-  shots: [
-    { id: 'shot-1', file: 'scene-0.tsx', startFrame: 0, durationFrames: 60, anchors: {} },
-    { id: 'shot-2', file: 'scene-1.tsx', startFrame: 60, durationFrames: 60, anchors: {} },
-  ],
-  audio: [],
-}, null, 2) + '\n')
+const assetsRoot = join(root, 'motion-assets')
+const fontFaces = [
+  { family: 'Noto Sans SC', file: 'NotoSansSC-Regular.ttf', weight: 400, style: 'normal' },
+  { family: 'Noto Serif SC', file: 'NotoSerifSC-Regular.ttf', weight: 400, style: 'normal' },
+]
+mkdirSync(join(assetsRoot, 'fonts'), { recursive: true })
+mkdirSync(join(assetsRoot, 'media-library'), { recursive: true })
+writeFileSync(join(assetsRoot, 'fonts', 'font-faces.json'), JSON.stringify({ faces: fontFaces }, null, 2))
+for (const face of fontFaces) writeFileSync(join(assetsRoot, 'fonts', face.file), Buffer.from('drawai-test-font-' + face.file))
+process.env.DRAWAI_ASSETS_DIR = assetsRoot
 
-const legacy24 = join(root, 'legacy24')
-mkdirSync(join(legacy24, 'assets'), { recursive: true })
-writeFileSync(join(legacy24, 'scene-0.tsx'), 'export default function Scene(){return null}')
-writeFileSync(join(legacy24, 'scene-1.tsx'), 'export default function Scene(){return null}')
-writeFileSync(join(legacy24, 'timeline.json'), JSON.stringify({
-  version: 1, width: 640, height: 360, fps: 24, durationInFrames: 96,
-  shots: [
-    { id: 'shot-1', file: 'scene-0.tsx', startFrame: 0, durationFrames: 48, anchors: {} },
-    { id: 'shot-2', file: 'scene-1.tsx', startFrame: 48, durationFrames: 48, anchors: {} },
-  ],
-  audio: [],
-}, null, 2) + '\n')
+const card = shotCardCatalog.cards.find((item) => Array.isArray(item.styles) && item.styles.length)
+const styleKey = card.styles[0].key
+const mgStyle = mgStyleCatalog.styles[0]
 
-const data = motionNodeData()
-data.motion = { ...data.motion, mode: 'scene', prompt: '工作台测试', duration: 4, fps: 30, width: 640, height: 360, project: 'legacy' }
-const data24 = motionNodeData()
-data24.motion = { ...data24.motion, mode: 'scene', prompt: '工作台 24fps 测试', duration: 4, fps: 24, width: 640, height: 360, project: 'legacy24' }
-const doc = { meta: {}, nodes: [
-  { id: 'movie', label: '工作台视频', x: 0, y: 0, w: 320, h: 180, style: '', data },
-  { id: 'movie24', label: '工作台视频 24', x: 0, y: 220, w: 320, h: 180, style: '', data: data24 },
-], edges: [], layers: [{ id: '1' }] }
-writeFileSync(canvasPath, buildCanvas(doc, { format: 'drawai' }).text)
+const videoFixture = join(root, 'video-source.mp4')
+const imageFixture = join(root, 'image-source.png')
+const alternateImageFixture = join(root, 'alternate-image-source.png')
+const fixtureA = join(root, 'film-a.mp4')
+const fixtureB = join(root, 'film-b.mp4')
+await makeVideo(videoFixture, '0x1b6cff', 2)
+await makeVideo(fixtureA, '0x1b6cff', 1)
+await makeVideo(fixtureB, '0xff6a2a', 1)
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+  '-i', 'color=c=0xffffff:s=32x18:d=1', '-frames:v', '1', imageFixture], { cwd: root })
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+  '-i', 'color=c=0xffffff:s=16x9:d=1', '-frames:v', '1', alternateImageFixture], { cwd: root })
 
-const routes = [], tools = []
+const videoNode = {
+  id: 'video-node', label: '蓝色视频', x: 0, y: 0, w: 320, h: 180, style: '',
+  data: { drawaiMedia: '1', mediaKind: 'raster', mediaClip: 'clip-video',
+    mediaFps: '30', mediaW: '320', mediaH: '180', mediaPosterFrame: '0' },
+}
+const shotNode = {
+  id: 'shot-card', label: '镜头卡测试', x: 360, y: 0, w: 240, h: 140, style: '',
+  data: shotCardData(shotCardCatalog, card.id, styleKey),
+}
+const styleNode = {
+  id: 'style-card', label: '风格卡测试', x: 0, y: 220, w: 240, h: 140, style: '',
+  data: mgStyleData(mgStyleCatalog, mgStyle.slug),
+}
+const chartNode = { id: 'chart', label: '图表 v1', x: 0, y: 400, w: 240, h: 120, style: '', data: {} }
+const imageNode = { id: 'image', label: '图片', x: 280, y: 400, w: 80, h: 45, style: '', data: { mediaClip: 'clip-image' } }
+const pageTwoNode = { id: 'page-two-chart', label: '第二页图表', x: 0, y: 0, w: 200, h: 100, style: '', data: {} }
+
+const firstText = buildCanvas({ meta: {}, nodes: [videoNode, shotNode, styleNode, chartNode, imageNode],
+  edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '第一页' }).text
+const firstProject = JSON.parse(firstText)
+const secondPageDoc = JSON.parse(buildCanvas({ meta: {}, nodes: [pageTwoNode], edges: [], layers: [{ id: '1' }] },
+  { format: 'drawai', name: '第二页' }).text).pages[0].doc
+firstProject.pages.push({ id: 'page-two', name: '第二页', doc: secondPageDoc })
+writeFileSync(join(root, 'first.drawai'), JSON.stringify(firstProject, null, 2) + '\n', 'utf8')
+writeFileSync(join(root, 'other.drawai'),
+  buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '空白画布' }).text)
+
+const videoClipDir = clipDirFor(join(root, 'first.drawai'), videoNode.data.mediaClip)
+mkdirSync(videoClipDir, { recursive: true })
+copyFileSync(videoFixture, join(videoClipDir, 'source.mp4'))
+writeManifest(videoClipDir, { ...emptyManifest({ kind: 'raster', width: 320, height: 180, fps: 30, source: 'source.mp4' }),
+  duration: 2 })
+const imageClipDir = clipDirFor(join(root, 'first.drawai'), imageNode.data.mediaClip)
+mkdirSync(imageClipDir, { recursive: true })
+copyFileSync(imageFixture, join(imageClipDir, 'source.png'))
+writeManifest(imageClipDir, { ...emptyManifest({ kind: 'raster', width: 32, height: 18, fps: 30, source: 'source.png' }) })
+
+const routes = []
+const tools = []
 const session = { header: { cwd: root }, requestHeader: () => ({ config: {} }) }
 const workbenchHooks = {}
 apply({
@@ -64,7 +92,7 @@ apply({
   fs: {
     resolve: async (p, options) => typeof p === 'object' ? p : { path: resolve(options?.cwd || root, p) },
     processPath: (target) => typeof target === 'string' ? target : target.path,
-    contains: (a, b) => { const rel = relative(a.path, b.path); return !isAbsolute(rel) && !rel.startsWith('..') },
+    contains: (a, b) => { const rel = relative(a.path, b.path); return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + '\\') && !rel.startsWith('../') },
     stat: async (target) => existsSync(target.path) ? { size: readFileSync(target.path).length } : undefined,
     readText: async (target) => readFileSync(target.path, 'utf8'),
     writeText: async (target, text) => writeFileSync(target.path, text),
@@ -79,33 +107,73 @@ const routeOf = (kind, path) => routes.find((route) => route.kind === kind && ro
 const exactPage = routeOf('exact', '/drawai/workbench')
 const api = routeOf('prefix', '/drawai/workbench/api')
 const media = routeOf('prefix', '/drawai/workbench/media')
-assert.ok(exactPage && api && media, '工作台 page/api/media 路由都要注册')
-assert.equal(routes[routes.length - 1].path, '/drawai/api/save', '写回路由必须最后注册（现有测试按 routes[last] 取）')
+const output = routeOf('prefix', '/drawai/workbench/output')
+const bundle = routeOf('prefix', '/drawai/workbench/bundle')
+const save = routes[routes.length - 1]
+assert.ok(exactPage && api && media && output && bundle, '工作台页面、API、素材、成片与 bundle 路由都要注册')
+assert.equal(save.path, '/drawai/api/save', '写回路由必须最后注册')
 
 async function call(route, { method = 'POST', body, url = route.path, headers = {} } = {}) {
   const listeners = {}
-  const req = { method, url, headers: { host: '127.0.0.1:3000', ...headers }, on(event, fn) { listeners[event] = fn; return this } }
-  let status, payload, text
+  const req = { method, url, headers: { host: '127.0.0.1:3000', ...headers },
+    on(event, fn) { listeners[event] = fn; return this } }
+  const chunks = []
+  let status
   const res = {
     writeHead(code) { status = code },
     on() { return this }, once() { return this }, emit() { return false }, removeListener() { return this },
     destroy() {},
-    write(chunk) { text = (text || '') + String(chunk) },
-    end(value) { if (value !== undefined) text = value; try { payload = JSON.parse(String(text)) } catch { payload = null } },
+    write(chunk) { if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); return true },
+    end(value) { if (value !== undefined) chunks.push(Buffer.isBuffer(value) ? value : Buffer.from(String(value))) },
   }
   if (method === 'POST') queueMicrotask(() => { listeners.data?.(Buffer.from(JSON.stringify(body || {}))); listeners.end?.() })
   await route.handler(req, res)
-  return { status, payload, text: text === undefined ? '' : String(text) }
+  const buffer = Buffer.concat(chunks)
+  const text = buffer.toString('utf8')
+  let payload = null
+  try { payload = JSON.parse(text) } catch { /* binary/plain response */ }
+  return { status, payload, buffer, text }
 }
 
-async function openWorkbench(nodeId, path = 'canvas.drawai') {
-  const created = await call(routes[routes.length - 1], { headers: { 'x-drawai-save': '1' },
-    body: { action: 'workbench-session', sessionId: 's', path, nodeId } })
+async function sessionFor(path, page = 0) {
+  const created = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-session', sessionId: 's', path, page } })
   assert.equal(created.status, 200, created.payload?.error)
   const token = new URL('http://x' + created.payload.url).searchParams.get('token')
-  const opened = await call(api, { body: { action: 'open', token } })
+  return { token, dir: created.payload.dir, projectId: created.payload.projectId, created: created.payload, page }
+}
+
+async function openSession(sessionInfo) {
+  const opened = await call(api, { body: { action: 'open', token: sessionInfo.token } })
   assert.equal(opened.status, 200, opened.payload?.error)
-  return { token, opened: opened.payload, dir: created.payload.dir }
+  return opened.payload
+}
+
+async function importItems(items, page = 0, path = 'first.drawai') {
+  const imported = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-import', sessionId: 's', path, page, items } })
+  assert.equal(imported.status, 200, imported.payload?.error)
+  return imported.payload
+}
+
+async function saveTimeline(token, timeline, baseRevision, force = false) {
+  return call(api, { body: { action: 'save', token, timeline, baseRevision, ...(force ? { force: true } : {}) } })
+}
+
+async function sourcesOf(token) {
+  const result = await call(api, { body: { action: 'sources', token } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return result.payload
+}
+
+async function waitJob(token, jobId) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const result = await call(api, { body: { action: 'job', token, jobId } })
+    assert.equal(result.status, 200, result.payload?.error)
+    if (!['queued', 'running'].includes(result.payload.job.status)) return result.payload.job
+    await new Promise((done) => setTimeout(done, 10))
+  }
+  throw new Error('渲染任务没有在测试预算内结束：' + jobId)
 }
 
 function installFakeRuntime() {
@@ -119,198 +187,339 @@ function installFakeRuntime() {
       ? "const fs=require('node:fs'),path=require('node:path');exports.bundle=async({outDir,onProgress})=>{fs.mkdirSync(outDir,{recursive:true});fs.writeFileSync(path.join(outDir,'bundle.js'),'window.__DRAWAI_TEST_BUNDLE__=true;');onProgress?.(100)}"
       : 'module.exports={}')
   }
-  writeFileSync(join(directory, '.ready.json'), JSON.stringify({ fingerprint: videoRuntimeFingerprint(), key: videoRuntimeCacheKey() }))
+  writeFileSync(join(directory, '.ready.json'), JSON.stringify({
+    fingerprint: videoRuntimeFingerprint(), key: videoRuntimeCacheKey(),
+  }))
   process.env.DRAWAI_VIDEO_RUNTIME_DIR = directory
-  return directory
 }
 
-async function waitJob(token, jobId) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const result = await call(api, { body: { action: 'job', token, jobId } })
-    assert.equal(result.status, 200, result.payload?.error)
-    if (!['queued', 'running'].includes(result.payload.job.status)) return result.payload.job
-    await new Promise((done) => setTimeout(done, 10))
-  }
-  throw new Error('渲染任务没有在测试预算内结束：' + jobId)
-}
-
-async function makeVideo(file, color, fps) {
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=' + color + ':s=160x90:r=' + fps + ':d=1',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { cwd: root, log: file + '.log' })
+const snapshots = {
+  chartV1: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">'
+    + '<rect width="240" height="120" fill="none"/><path d="M20 100 L80 40 L140 70 L220 20" fill="none" stroke="#2b6fff" stroke-width="8"/>'
+    + '<text x="20" y="116" font-size="12" fill="#102040">chart-v1</text></svg>',
+  chartV2: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">'
+    + '<rect width="240" height="120" fill="none"/><path d="M20 40 L80 90 L140 30 L220 80" fill="none" stroke="#ff5a2a" stroke-width="8"/>'
+    + '<text x="20" y="116" font-size="12" fill="#102040">chart-v2</text></svg>',
+  pageTwo: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">'
+    + '<rect width="200" height="100" fill="none"/><text x="20" y="55" font-size="18" fill="#19243a">page-two</text></svg>',
+  shot: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140">'
+    + '<rect x="2" y="2" width="236" height="136" rx="12" fill="none" stroke="#d0a04a"/>'
+    + '<text x="24" y="76" font-size="20" fill="#5a421c">shot reference</text></svg>',
+  style: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140">'
+    + '<rect width="240" height="140" fill="none"/><circle cx="70" cy="70" r="42" fill="#2b6fff"/>'
+    + '<circle cx="170" cy="70" r="42" fill="#e4bc48"/></svg>',
 }
 
 try {
   const page = await call(exactPage, { method: 'GET' })
   assert.equal(page.status, 200)
-  assert.ok(page.text.includes('DrawAI 剪辑工作台'), '页面要能显示工作台标题')
-  assert.ok(page.text.includes('/drawai/workbench/api'), '页面要调用工作台 API')
-  assert.ok(page.text.includes('<div id="root"></div>'), 'bundle 挂载点必须存在')
-  assert.ok(page.text.includes('drawai-workbench-request-close'), '外层关闭要先请求工作台确认')
-  assert.ok(page.text.includes('__DRAWAI_WORKBENCH_RUNTIME_READY__'), '外壳要按同窗标记判断运行时是否已接管，避免确认前抢先关闭')
-  assert.ok(page.text.includes('drawai-workbench-back'), '加载页要能返回画布')
-  assert.ok(page.text.includes('drawai-workbench-theme'), '加载页要接收外层主题切换')
-  assert.ok(page.text.includes('data-drawai-theme'), '加载页要显式带主题标记')
-  const runtimeSource = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
-  assert.ok(runtimeSource.includes('__DRAWAI_WORKBENCH_RUNTIME_READY__ = true'), '运行时挂载后要设置同窗 ready 标记')
-  assert.ok(runtimeSource.includes('drawai-workbench-ready'), '运行时仍要通知外层 ready，供父页面切换状态')
+  assert.match(page.text, /DrawAI 剪辑工作台/)
+  assert.match(page.text, /drawai-workbench-back/)
 
   const denied = await call(api, { body: { action: 'open', token: 'nope' } })
   assert.equal(denied.status, 403)
-  assert.match(denied.payload.error, /不存在|过期/)
 
-  const created = await call(routes[routes.length - 1], { headers: { 'x-drawai-save': '1' }, body: { action: 'workbench-session', sessionId: 's', path: 'canvas.drawai', nodeId: 'movie' } })
-  assert.equal(created.status, 200, created.payload?.error)
-  assert.ok(created.payload.url.startsWith('/drawai/workbench?token='), '工作台 URL 只带一次性 token')
-  const token = new URL('http://x' + created.payload.url).searchParams.get('token')
-  const projectDir = created.payload.dir
-  assert.ok(existsSync(join(projectDir, 'timeline.json')), '工程要迁移/定位到节点自己的目录')
+  const firstInfo = await sessionFor('first.drawai', 0)
+  const firstOpened = await openSession(firstInfo)
+  const documentId = firstProject.id
+  assert.equal(firstInfo.projectId, documentId)
+  assert.equal(firstInfo.dir, canvasProjectDir(root, documentId), '工程目录只由画布持久 ID 决定')
+  assert.equal(firstOpened.project.projectId, documentId)
+  assert.equal(firstOpened.project.page, 1)
+  assert.equal(firstOpened.project.canvas, 'first.drawai')
+  assert.equal(firstOpened.project.nodeId, undefined, '工程身份不能再来自视频节点')
+  assert.equal(firstOpened.timeline.tracks[0].clips.length, 0, '空白时间轴也能打开')
+  assert.ok(existsSync(join(firstInfo.dir, 'timeline.json')))
+  assert.match(firstOpened.bundleError, /视频运行时/)
+  assert.equal(firstOpened.fontFaces.length, 0, '运行时未就绪时不下载也不登记字体')
 
-  // open：环境未就绪也必须返回可编辑 timeline；预览错误要显式带回来。
-  const opened = await call(api, { body: { action: 'open', token } })
-  assert.equal(opened.status, 200, opened.payload?.error)
-  assert.equal(opened.payload.timeline.version, 2)
-  assert.equal(opened.payload.timeline.tracks[0].clips.length, 2)
-  assert.equal(opened.payload.revision.length, 16)
-  assert.equal(opened.payload.project.nodeId, 'movie')
-  assert.equal(opened.payload.project.page, 1, '剪辑页主工具栏需要当前画布页')
-  assert.equal(opened.payload.project.canvas, 'canvas.drawai', '剪辑页主工具栏需要画布身份')
-  assert.ok(opened.payload.mediaBase.includes(token))
-  assert.equal(opened.payload.bundleUrl, '')
-  assert.match(opened.payload.bundleError, /视频运行时|打包/)
+  const [secondPage, parallelOne, parallelTwo] = await Promise.all([
+    sessionFor('first.drawai', 1), sessionFor('first.drawai', 0), sessionFor('first.drawai', 1),
+  ])
+  assert.equal(secondPage.dir, firstInfo.dir, '翻页复用同一工程')
+  assert.equal(parallelOne.dir, firstInfo.dir, '并发打开复用同一工程')
+  assert.equal(parallelTwo.dir, firstInfo.dir)
+  const secondOpened = await openSession(secondPage)
+  assert.equal(secondOpened.project.page, 2, '工作台保存当前画布页')
 
-  // 静态资源围栏：只能读工程 assets；越界路径 404。
-  assert.ok(existsSync(join(projectDir, 'assets', 'note.txt')), '迁移后的工程要带 assets')
-  const asset = await call(media, { method: 'GET', url: '/drawai/workbench/media/' + token + '/note.txt', headers: { range: 'bytes=0-8' } })
-  assert.equal(asset.status, 206)
-  assert.equal(asset.text, 'workbench')
-  const escape = await call(media, { method: 'GET', url: '/drawai/workbench/media/' + token + '/../../../timeline.json' })
-  assert.equal(escape.status, 404)
+  const otherInfo = await sessionFor('other.drawai', 0)
+  const otherOpened = await openSession(otherInfo)
+  assert.notEqual(otherInfo.dir, firstInfo.dir, '两份画布工程隔离')
+  assert.equal(otherOpened.timeline.tracks[0].clips.length, 0, '空白画布也能进入工作台')
 
-  // 保存：baseRevision 正确时升级 v2；过期 revision 冲突且不写盘。
-  const draft = structuredClone(opened.payload.timeline)
-  draft.tracks[1].clips.push({ id: 'overlay-1', shotId: 'shot-2', startFrame: 12, durationFrames: 24, inOffset: 0, opacity: 0.5 })
-  const saved = await call(api, { body: { action: 'save', token, timeline: draft, baseRevision: opened.payload.revision } })
+  // 新建空白画布、没有任何视频节点时，工程工具和可选的规格文字块都必须能直接工作。
+  const motionProjectTool = tools.find((tool) => tool.name === 'motion_project')
+  const motionSpecTool = tools.find((tool) => tool.name === 'motion_spec')
+  assert.ok(motionProjectTool && motionSpecTool)
+  for (const name of ['motion_project', 'motion_spec', 'motion_preview', 'motion_render', 'motion_qa', 'motion_export']) {
+    const schema = tools.find((tool) => tool.name === name).parameters
+    assert.equal(schema.nodeId?.required, undefined, name + ' 不能把视频节点作为必填参数')
+  }
+  const blankProject = await motionProjectTool.execute({ action: 'open', path: 'other.drawai' }, { agent: { id: 's' } })
+  assert.match(blankProject.summary, /剪辑工程|工程/)
+  const blankSpec = await motionSpecTool.execute({
+    action: 'scaffold', path: 'other.drawai', storyboard: [{ intent: '空白画布的开场', onScreen: '标题' }],
+  }, { agent: { id: 's' } })
+  const blankSpecDetails = JSON.parse(blankSpec.details)
+  assert.ok(blankSpecDetails.ops.length > 0, '空白画布必须能生成可选的规格文字块')
+  assert.ok(blankSpecDetails.ops.every((op) => op.op === 'addNode'), '规格规划不依赖任何视频节点')
+
+  const alternateImageData = 'data:image/png;base64,' + readFileSync(alternateImageFixture).toString('base64')
+  const imported = await importItems([
+    { type: 'static', label: '图表', nodeIds: ['chart'], originKey: 'selection:chart', width: 240, height: 120, snapshot: snapshots.chartV1 },
+    { type: 'image', label: '图片', nodeIds: ['image'], dataUri: alternateImageData, mediaClip: 'clip-image', originKey: 'media:clip-image' },
+    { type: 'video', label: '蓝色视频', nodeIds: ['video-node'], mediaClip: 'clip-video', originKey: 'media:clip-video' },
+    { type: 'shotcard', label: '镜头卡测试', nodeIds: ['shot-card'], snapshot: snapshots.shot },
+    { type: 'mgstyle', label: '风格卡测试', nodeIds: ['style-card'], snapshot: snapshots.style },
+  ])
+  assert.equal(imported.projectId, documentId)
+  assert.equal(imported.sources.length, 5)
+  const chart = imported.sources.find((item) => item.label === '图表')
+  const image = imported.sources.find((item) => item.label === '图片')
+  const video = imported.sources.find((item) => item.label === '蓝色视频')
+  const shot = imported.sources.find((item) => item.kind === 'shotcard')
+  const style = imported.sources.find((item) => item.kind === 'mgstyle')
+  assert.ok(chart && image && video && shot && style)
+  assert.equal(chart.kind, 'static')
+  assert.equal(chart.previewKind, 'vector')
+  assert.equal(image.kind, 'image')
+  assert.equal(image.width, 32, '图片同时有 data URI 和原文件时优先原文件')
+  assert.equal(image.height, 18)
+  assert.ok(readFileSync(join(firstInfo.dir, 'assets', image.file)).equals(readFileSync(imageFixture)),
+    '图片导入必须复制原文件字节，而不是画布 data URI')
+  assert.equal(video.kind, 'video')
+  assert.ok(video.seconds >= 1.9, '视频要读真实时长')
+  assert.equal(video.width, 320)
+  assert.equal(video.height, 180)
+  assert.ok(video.previewFile, '视频要有缩略图')
+  assert.ok(existsSync(join(firstInfo.dir, 'assets', video.file)))
+  assert.equal(shot.cardId, card.id)
+  assert.equal(shot.styleKey, styleKey)
+  assert.ok(shot.recipe)
+  assert.equal(style.styleSlug, mgStyle.slug)
+  assert.equal(style.style.slug, mgStyle.slug)
+  assert.ok(style.style.palette)
+
+  const disposableImport = await importItems([
+    { type: 'static', label: '待删除素材', nodeIds: ['disposable'], originKey: 'selection:disposable',
+      width: 120, height: 60, snapshot: snapshots.pageTwo },
+  ])
+  const disposable = disposableImport.sources[0]
+  const beforeDelete = await sourcesOf(firstInfo.token)
+  const staleDelete = await call(api, { body: {
+    action: 'remove-source', token: firstInfo.token, sourceId: disposable.id, baseRevision: 'stale-revision',
+  } })
+  assert.equal(staleDelete.status, 200, staleDelete.payload?.error)
+  assert.equal(staleDelete.payload.conflict, true, '删除素材必须校验工作台时间轴版本')
+  const deleted = await call(api, { body: {
+    action: 'remove-source', token: firstInfo.token, sourceId: disposable.id, baseRevision: beforeDelete.revision,
+  } })
+  assert.equal(deleted.status, 200, deleted.payload?.error)
+  assert.equal(deleted.payload.ok, true)
+  assert.ok(!deleted.payload.sources.some((item) => item.id === disposable.id), '删除后素材列表不再显示该素材')
+  assert.ok(!deleted.payload.timeline.shots.some((item) => item.id === disposable.id), '删除后时间轴来源清单不再登记该素材')
+
+  const chartFile = join(firstInfo.dir, 'assets', chart.file)
+  const chartBytes = readFileSync(chartFile)
+  const modifiedProject = JSON.parse(readFileSync(join(root, 'first.drawai'), 'utf8'))
+  modifiedProject.pages[0].doc.nodes.find((item) => item.id === 'chart').label = '图表 v2'
+  writeFileSync(join(root, 'first.drawai'), JSON.stringify(modifiedProject, null, 2) + '\n', 'utf8')
+  assert.ok(readFileSync(chartFile).equals(chartBytes), '改画布原件不能改已导入快照')
+
+  const chartV2Import = await importItems([
+    { type: 'static', label: '图表 v2', nodeIds: ['chart'], originKey: 'selection:chart', width: 240, height: 120, snapshot: snapshots.chartV2 },
+  ])
+  const chartV2 = chartV2Import.sources[0]
+  assert.notEqual(chartV2.id, chart.id, '再次导入要生成新版本')
+  assert.equal(chartV2.originKey, chart.originKey)
+  assert.notEqual(chartV2.versionHash, chart.versionHash)
+  assert.equal(readFileSync(chartFile).equals(chartBytes), true, '旧版本继续保留原字节')
+  assert.equal(readFileSync(join(firstInfo.dir, 'assets', chartV2.file)).equals(chartBytes), false)
+
+  const pageTwoImport = await importItems([
+    { type: 'static', label: '第二页图表', nodeIds: ['page-two-chart'], originKey: 'selection:page-two-chart',
+      width: 200, height: 100, snapshot: snapshots.pageTwo },
+  ], 1)
+  const pageTwoChart = pageTwoImport.sources[0]
+  assert.equal(pageTwoImport.projectId, documentId)
+  const afterPageTwoSources = await sourcesOf(secondPage.token)
+  assert.ok(afterPageTwoSources.sources.some((item) => item.id === pageTwoChart.id), '第二页导入的素材在共用工程可见')
+
+  let disk = await sourcesOf(firstInfo.token)
+  const beforeTracks = structuredClone(disk.timeline.tracks)
+  const unsavedDraft = structuredClone(disk.timeline)
+  unsavedDraft.tracks[0].clips.push({
+    id: 'unsaved-local', shotId: video.id, startFrame: 0, durationFrames: 20, inOffset: 0, opacity: 0.3,
+  })
+  await importItems([
+    { type: 'static', label: '第二页图表', nodeIds: ['page-two-chart'], originKey: 'selection:page-two-chart',
+      width: 200, height: 100, snapshot: snapshots.pageTwo },
+  ], 1)
+  disk = await sourcesOf(firstInfo.token)
+  assert.deepEqual(disk.timeline.tracks, beforeTracks, '素材导入不能趁机改写工作台未保存的轨道草稿')
+  assert.equal(unsavedDraft.tracks[0].clips[0].opacity, 0.3, '本地草稿仍在调用方手里')
+
+  const draft = structuredClone(disk.timeline)
+  draft.tracks[0].clips = [{
+    id: 'main-video', shotId: video.id, startFrame: 0, durationFrames: 40, inOffset: 8, opacity: 1,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'cover' },
+  }]
+  const overlayTrack = draft.tracks.find((track) => track.role === 'overlay')
+  overlayTrack.clips = [
+    { id: 'overlay-chart', shotId: chart.id, startFrame: 6, durationFrames: 30, inOffset: 0, opacity: 0.9,
+      transform: { x: -40, y: 20, scale: 0.8, rotation: -2, fit: 'contain' } },
+    { id: 'overlay-image', shotId: image.id, startFrame: 12, durationFrames: 20, inOffset: 3, opacity: 1,
+      transform: { x: 180, y: 30, scale: 0.5, rotation: 3, fit: 'contain' } },
+    { id: 'overlay-video-again', shotId: video.id, startFrame: 45, durationFrames: 20, inOffset: 20, opacity: 0.7,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
+  ]
+  draft.testVariant = 'A'
+  const saved = await saveTimeline(firstInfo.token, draft, disk.revision)
   assert.equal(saved.status, 200, saved.payload?.error)
   assert.equal(saved.payload.ok, true)
-  assert.notEqual(saved.payload.revision, opened.payload.revision)
-  const disk = JSON.parse(readFileSync(join(projectDir, 'timeline.json'), 'utf8'))
-  assert.equal(disk.version, 2)
-  assert.equal(disk.tracks[1].clips.length, 1)
+  assert.equal(saved.payload.timeline.tracks[0].clips[0].inOffset, 8)
+  assert.equal(saved.payload.timeline.tracks[0].clips[0].transform.fit, 'cover')
+  assert.equal(saved.payload.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 3)
+  assert.equal(saved.payload.timeline.tracks.find((track) => track.role === 'overlay')
+    .clips.find((clip) => clip.id === 'overlay-video-again').inOffset, 20, '同一素材多段独立保存裁入点')
+  const blockedDelete = await call(api, { body: {
+    action: 'remove-source', token: firstInfo.token, sourceId: video.id, baseRevision: saved.payload.revision,
+  } })
+  assert.equal(blockedDelete.status, 400, '仍被时间轴片段使用的素材不能删除')
+  assert.match(blockedDelete.payload?.error || '', /时间轴/)
 
-  const staleDraft = structuredClone(saved.payload.timeline)
-  staleDraft.tracks[1].clips[0].startFrame = 48
-  const snapshot = readFileSync(join(projectDir, 'timeline.json'), 'utf8')
-  const conflict = await call(api, { body: { action: 'save', token, timeline: staleDraft, baseRevision: opened.payload.revision } })
+  const conflictDraft = structuredClone(saved.payload.timeline)
+  conflictDraft.tracks[0].clips[0].opacity = 0.25
+  const conflict = await saveTimeline(firstInfo.token, conflictDraft, disk.revision)
   assert.equal(conflict.payload.ok, false)
   assert.equal(conflict.payload.conflict, true)
-  assert.equal(conflict.payload.revision, saved.payload.revision)
-  assert.equal(readFileSync(join(projectDir, 'timeline.json'), 'utf8'), snapshot, '冲突不能写盘')
+  assert.ok(conflict.payload.revision)
 
-  const reloaded = await call(api, { body: { action: 'reload', token } })
-  assert.equal(reloaded.payload.revision, saved.payload.revision)
-  assert.equal(reloaded.payload.timeline.tracks[1].clips[0].startFrame, 12)
+  const currentDisk = await sourcesOf(firstInfo.token)
+  const referenced = structuredClone(currentDisk.timeline)
+  referenced.tracks[0].clips[0].referenceSourceId = shot.id
+  referenced.tracks[0].clips[0].reference = { sourceId: shot.id, cardId: shot.cardId, styleKey: shot.styleKey, label: shot.label }
+  const referenceSaved = await saveTimeline(firstInfo.token, referenced, currentDisk.revision)
+  assert.equal(referenceSaved.payload.ok, true, referenceSaved.payload?.error)
+  assert.equal(referenceSaved.payload.timeline.tracks[0].clips[0].referenceSourceId, shot.id)
+  assert.equal(referenceSaved.payload.timeline.tracks[0].clips[0].reference.cardId, card.id)
+  const blockedReferenceDelete = await call(api, { body: {
+    action: 'remove-source', token: firstInfo.token, sourceId: shot.id, baseRevision: referenceSaved.payload.revision,
+  } })
+  assert.equal(blockedReferenceDelete.status, 400, '仍作为镜头动效参考的镜头卡不能删除')
+  assert.match(blockedReferenceDelete.payload?.error || '', /动效参考/)
 
-  // 回填不存在的任务要明确失败，而不是写坏画布。
-  const missing = await call(api, { body: { action: 'apply', token, jobId: 'job-missing' } })
-  assert.equal(missing.status, 400)
-  assert.match(missing.payload.error, /找不到渲染任务/)
-  assert.equal(parseCanvas(readFileSync(canvasPath, 'utf8')).doc.nodes[0].data.mediaClip || '', '')
+  const styled = await call(api, { body: { action: 'style', token: firstInfo.token, sourceId: style.id } })
+  assert.equal(styled.status, 200, styled.payload?.error)
+  assert.equal(styled.payload.timeline.style.slug, mgStyle.slug)
+  assert.ok(existsSync(join(firstInfo.dir, 'STYLE.md')))
+  assert.ok(existsSync(join(firstInfo.dir, 'theme.ts')))
 
-  // 运行时安装态：用隔离的假运行时验证打包/静态加载，不依赖开发机 ~/.dsh 的状态。
+  const reopenedPageTwo = await openSession(secondPage)
+  assert.equal(reopenedPageTwo.timeline.style.slug, mgStyle.slug)
+  assert.equal(reopenedPageTwo.timeline.tracks[0].clips[0].referenceSourceId, shot.id)
+  const specialSources = reopenedPageTwo.sources.filter((item) => ['shotcard', 'mgstyle'].includes(item.recipeId))
+  assert.equal(specialSources.length, 2)
+  assert.ok(specialSources.every((item) => item.previewUrl))
+  const shotSource = specialSources.find((item) => item.recipeId === 'shotcard')
+  const styleSource = specialSources.find((item) => item.recipeId === 'mgstyle')
+  assert.equal(shotSource.cardId, card.id)
+  assert.equal(shotSource.styleKey, styleKey)
+  assert.equal(styleSource.styleSlug, mgStyle.slug)
+
+  const previewUrl = new URL('http://x' + specialSources.find((item) => item.recipeId === 'mgstyle').previewUrl)
+  const preview = await call(media, { method: 'GET', url: previewUrl.pathname })
+  assert.equal(preview.status, 200)
+  assert.match(preview.text, /<svg/)
+
   installFakeRuntime()
-  const installed = await call(api, { body: { action: 'open', token } })
-  assert.equal(installed.status, 200, installed.payload?.error)
-  assert.equal(installed.payload.bundleError, '')
-  assert.ok(installed.payload.bundleUrl.includes(token), '安装态必须返回可加载的预览 bundle')
-  const bundle = await call(routeOf('prefix', '/drawai/workbench/bundle'), {
-    method: 'GET', url: '/drawai/workbench/bundle/' + token + '/bundle.js',
-  })
-  assert.equal(bundle.status, 200, bundle.text)
-  assert.match(bundle.text, /__DRAWAI_TEST_BUNDLE__/)
+  const readyOpen = await openSession(firstInfo)
+  assert.equal(readyOpen.bundleError, '')
+  assert.ok(readyOpen.bundleUrl.includes(firstInfo.token))
+  const previewSans = readyOpen.fontFaces.find((face) => face.family === 'Noto Sans SC')
+  assert.ok(previewSans, '预览 boot 要带与导出共用的字体清单')
+  assert.ok(existsSync(join(firstInfo.dir, 'assets', 'fonts', previewSans.file)),
+    '预览打包前要把字体素材复制进工程')
+  const bundleUrl = new URL('http://x' + readyOpen.bundleUrl)
+  const bundled = await call(bundle, { method: 'GET', url: bundleUrl.pathname + bundleUrl.search })
+  assert.equal(bundled.status, 200, bundled.text)
+  assert.match(bundled.text, /__DRAWAI_TEST_BUNDLE__/)
+  const themePath = join(firstInfo.dir, 'theme.ts')
+  const themeBefore = existsSync(themePath) ? readFileSync(themePath, 'utf8') : null
+  writeFileSync(themePath, (themeBefore || '') + '\n// preview-status probe\n')
+  const staleStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token } })
+  assert.equal(staleStatus.status, 200, staleStatus.payload?.error)
+  assert.equal(staleStatus.payload.bundleStale, true, '场景相关文件变化后要能检测到预览过期')
+  const staleSources = await call(api, { body: { action: 'sources', token: firstInfo.token } })
+  assert.equal(staleSources.payload.bundleStale, true, '素材刷新回执也要提示预览过期')
+  if (themeBefore === null) rmSync(themePath, { force: true })
+  else writeFileSync(themePath, themeBefore)
+  const freshStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token } })
+  assert.equal(freshStatus.payload.bundleStale, false)
+  const otherReady = await call(api, { body: { action: 'bundle', token: otherInfo.token } })
+  assert.equal(otherReady.status, 200, otherReady.payload?.error)
+  assert.ok(existsSync(join(otherInfo.dir, 'assets', 'fonts', previewSans.file)),
+    '重新打包预览也要走同一套字体准备')
 
-  const missingVersion = await call(api, { body: { action: 'render', token } })
-  assert.equal(missingVersion.status, 400)
-  assert.match(missingVersion.payload.error, /缺少已保存的时间轴版本/)
-
-  // 旧任务的共享 film.mp4 无法证明归属，必须明确拒绝。
-  const oldFilm = join(projectDir, '.out', 'film.mp4')
-  writeFileSync(oldFilm, 'old-shared-film')
-  const jobsFile = join(projectDir, '.out', 'jobs.json')
-  const jobRecords = existsSync(jobsFile) ? JSON.parse(readFileSync(jobsFile, 'utf8')) : []
-  jobRecords.push({ id: 'job-old-shared', kind: 'film', dir: projectDir, nodeId: 'movie', status: 'done', output: oldFilm })
-  writeFileSync(jobsFile, JSON.stringify(jobRecords, null, 2))
-  const oldApply = await call(api, { body: { action: 'apply', token, jobId: 'job-old-shared' } })
-  assert.equal(oldApply.status, 400)
-  assert.match(oldApply.payload.error, /没有独立成片文件|无法确认文件归属/)
-
-  const fixtureA = join(root, 'fixture-a.mp4')
-  const fixtureB = join(root, 'fixture-b.mp4')
-  await makeVideo(fixtureA, '0x1b6cff', 30)
-  await makeVideo(fixtureB, '0xff6a2a', 30)
   workbenchHooks.renderProject = (dir, options) => {
     const variant = JSON.parse(readFileSync(join(dir, 'timeline.json'), 'utf8')).testVariant
     copyFileSync(variant === 'B' ? fixtureB : fixtureA, options.output)
     return { promise: Promise.resolve({ frames: 30 }), cancel() {}, output: options.output }
   }
 
-  for (const fpsCase of [
-    { fps: 30, nodeId: 'movie', token, opened: installed.payload },
-    { fps: 24, nodeId: 'movie24', ...(await openWorkbench('movie24', 'canvas.drawai')) },
-  ]) {
-    const { fps, nodeId } = fpsCase
-    const caseOpen = await call(api, { body: { action: 'open', token: fpsCase.token } })
-    assert.equal(caseOpen.status, 200, caseOpen.payload?.error)
-    const base = structuredClone(caseOpen.payload.timeline)
-    const first = base.tracks[0].clips[0]
-    const splitAt = first.startFrame + Math.floor(first.durationFrames / 2)
-    let draftA = splitClipAt(base, first.id, splitAt)
-    assert.ok(draftA, fps + 'fps 旧工程应能在镜头内部分割')
-    draftA.testVariant = 'A'
-    const overlayA = draftA.tracks.find((track) => track.role === 'overlay').clips[0] || {
-      id: 'overlay-test-' + fps, shotId: 'shot-2', durationFrames: 12, inOffset: 0, opacity: 0.5,
-    }
-    overlayA.startFrame = 8
-    draftA.tracks.find((track) => track.role === 'overlay').clips = [overlayA]
-    const savedA = await call(api, { body: { action: 'save', token: fpsCase.token, timeline: draftA, baseRevision: caseOpen.payload.revision } })
-    assert.equal(savedA.payload.ok, true, savedA.payload?.error)
-    const renderA = await call(api, { body: { action: 'render', token: fpsCase.token, baseRevision: savedA.payload.revision } })
-    assert.equal(renderA.status, 200, renderA.payload?.error)
-    const jobA = await waitJob(fpsCase.token, renderA.payload.job.id)
-    assert.equal(jobA.status, 'done')
-    assert.equal(jobA.outputOwned, true)
+  const canvasBeforeExport = readFileSync(join(root, 'first.drawai'))
+  const nodesBeforeExport = parseCanvas(canvasBeforeExport.toString('utf8')).doc.nodes.map((node) => node.id)
+  const revisionA = (await sourcesOf(firstInfo.token)).revision
+  const renderA = await call(api, { body: { action: 'render', token: firstInfo.token, baseRevision: revisionA } })
+  assert.equal(renderA.status, 200, renderA.payload?.error)
+  const jobA = await waitJob(firstInfo.token, renderA.payload.job.id)
+  assert.equal(jobA.status, 'done')
+  assert.equal(jobA.outputOwned, true)
+  assert.ok(jobA.outputUrl, '工作台要返回可打开的成片 URL')
+  const outputA = await call(output, { method: 'GET', url: new URL('http://x' + jobA.outputUrl).pathname })
+  assert.equal(outputA.status, 200)
+  assert.ok(outputA.buffer.equals(readFileSync(fixtureA)), '打开成片必须读该任务自己的文件')
 
-    const draftB = structuredClone(savedA.payload.timeline)
-    draftB.testVariant = 'B'
-    draftB.tracks.find((track) => track.role === 'overlay').clips[0].startFrame = 24
-    const savedB = await call(api, { body: { action: 'save', token: fpsCase.token, timeline: draftB, baseRevision: savedA.payload.revision } })
-    assert.equal(savedB.payload.ok, true, savedB.payload?.error)
-    const staleRender = await call(api, { body: { action: 'render', token: fpsCase.token, baseRevision: savedA.payload.revision } })
-    assert.equal(staleRender.payload.conflict, true, '导出必须按已保存版本校验冲突')
-    const renderB = await call(api, { body: { action: 'render', token: fpsCase.token, baseRevision: savedB.payload.revision } })
-    assert.equal(renderB.status, 200, renderB.payload?.error)
-    const jobB = await waitJob(fpsCase.token, renderB.payload.job.id)
-    assert.equal(jobB.status, 'done')
-    assert.notEqual(jobA.output, jobB.output, fps + 'fps 两版必须保留独立 MP4')
-    assert.ok(existsSync(jobA.output) && existsSync(jobB.output))
-    assert.equal(readFileSync(jobA.output).equals(readFileSync(jobB.output)), false, 'A、B 成片不应相同')
+  const latest = await sourcesOf(firstInfo.token)
+  const replacement = structuredClone(latest.timeline)
+  replacement.tracks.find((track) => track.role === 'overlay').clips
+    .find((clip) => clip.id === 'overlay-chart').shotId = chartV2.id
+  replacement.testVariant = 'B'
+  const replaced = await saveTimeline(firstInfo.token, replacement, latest.revision)
+  assert.equal(replaced.payload.ok, true, replaced.payload?.error)
+  assert.equal(replaced.payload.timeline.tracks.find((track) => track.role === 'overlay')
+    .clips.find((clip) => clip.id === 'overlay-chart').shotId, chartV2.id)
+  assert.ok(replaced.payload.timeline.shots.some((item) => item.id === chart.id), '替换片段后旧版本仍在工程素材里')
 
-    for (const [job, expected] of [[jobA, fixtureA], [jobB, fixtureB]]) {
-      const applied = await call(api, { body: { action: 'apply', token: fpsCase.token, jobId: job.id } })
-      assert.equal(applied.status, 200, applied.payload?.error)
-      const node = parseCanvas(readFileSync(canvasPath, 'utf8')).doc.nodes.find((item) => item.id === nodeId)
-      assert.ok(node?.data.mediaClip, fps + 'fps 回填后节点要有 clip')
-      const source = readFileSync(join(clipDirFor(canvasPath, node.data.mediaClip), 'source.mp4'))
-      assert.ok(source.equals(readFileSync(expected)), fps + 'fps 回填 ' + job.id + ' 时必须读该任务自己的 MP4')
-    }
+  const renderB = await call(api, { body: { action: 'render', token: firstInfo.token, baseRevision: replaced.payload.revision } })
+  assert.equal(renderB.status, 200, renderB.payload?.error)
+  const jobB = await waitJob(firstInfo.token, renderB.payload.job.id)
+  assert.equal(jobB.status, 'done')
+  assert.notEqual(jobA.output, jobB.output, '每次导出必须保留独立成片')
+  assert.ok(existsSync(jobA.output) && existsSync(jobB.output))
+  const outputB = await call(output, { method: 'GET', url: new URL('http://x' + jobB.outputUrl).pathname })
+  assert.equal(outputB.status, 200)
+  assert.ok(outputB.buffer.equals(readFileSync(fixtureB)), '第二次导出不能覆盖第一版')
 
-    const reopened = await call(api, { body: { action: 'open', token: fpsCase.token } })
-    assert.equal(reopened.status, 200, reopened.payload?.error)
-    assert.equal(reopened.payload.timeline.testVariant, 'B')
-    assert.equal(reopened.payload.timeline.tracks[0].clips.length, 3, '重开后分割结果仍在')
-    assert.equal(reopened.payload.timeline.tracks.find((track) => track.role === 'overlay').clips[0].startFrame, 24)
-  }
+  const jobs = await call(api, { body: { action: 'jobs', token: firstInfo.token } })
+  assert.equal(jobs.status, 200)
+  assert.ok(jobs.payload.jobs.some((job) => job.id === jobA.id))
+  assert.ok(jobs.payload.jobs.some((job) => job.id === jobB.id))
 
-  console.log('Motion workbench host checks passed (runtime missing/installed, 24/30fps A/B export ownership)')
+  const canvasAfterExport = readFileSync(join(root, 'first.drawai'))
+  assert.ok(canvasAfterExport.equals(canvasBeforeExport), '预览/导出不能改写画布')
+  assert.deepEqual(parseCanvas(canvasAfterExport.toString('utf8')).doc.nodes.map((node) => node.id), nodesBeforeExport)
+
+  const apply = await call(api, { body: { action: 'apply', token: firstInfo.token, jobId: jobA.id } })
+  assert.equal(apply.status, 400)
+  assert.match(apply.payload.error, /未知工作台操作/)
+
+  console.log('Motion workbench host checks passed: document project identity, cross-page isolation, canvas imports, multi-track drafts, card references/style, independent films, and canvas immutability')
 } finally {
   try { rmSync(root, { recursive: true, force: true }) } catch { /* 文件占用不影响断言 */ }
+}
+
+async function makeVideo(file, color, seconds) {
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=' + color + ':s=320x180:r=30:d=' + seconds,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file], { cwd: root, log: file + '.log' })
 }

@@ -1,0 +1,710 @@
+// 真实画布 → 剪辑工程 E2E。依赖本机 Remotion 运行时、FFmpeg 和 Chrome；
+// 缺少任一项时跳过，不进入默认 npm test。
+import assert from 'node:assert/strict'
+import { Resvg } from '@resvg/resvg-js'
+import { spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import {
+  copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync,
+} from 'node:fs'
+import { once } from 'node:events'
+import { join, relative, resolve, isAbsolute } from 'node:path'
+import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
+import { clipDirFor, emptyManifest, mediaRootFor, writeManifest } from '../src/media.js'
+import { mgStyleCatalog, shotCardCatalog } from '../src/motion-library.js'
+import { mgStyleData } from '../src/mgstyle-core.js'
+import { shotCardData } from '../src/shotcard-core.js'
+import { runFfmpeg } from '../src/motion/ffmpeg.js'
+import { videoRuntimeState } from '../src/motion/video-runtime.js'
+import { canvasProjectDir } from '../lib/motion/canvas-project.js'
+import { apply } from '../lib/index.js'
+
+const runtime = videoRuntimeState()
+const chrome = [
+  process.env.CHROME_PATH,
+  process.env.ProgramFiles && join(process.env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+].find((file) => file && existsSync(file))
+if (!runtime.ready || !chrome) {
+  console.log('SKIP canvas motion E2E: ' + JSON.stringify({
+    runtimeReady: runtime.ready,
+    runtime: runtime.directory || '',
+    chrome: chrome || '',
+  }))
+  process.exit(0)
+}
+
+const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+const root = resolve('artifacts', 'canvas-motion-e2e-' + stamp)
+const workspace = join(root, 'workspace')
+mkdirSync(workspace, { recursive: true })
+
+const initialCanvas = join(workspace, 'first.drawai')
+const movedCanvas = join(workspace, 'nested', 'renamed.drawai')
+const otherCanvas = join(workspace, 'other.drawai')
+mkdirSync(join(workspace, 'nested'), { recursive: true })
+
+const card = shotCardCatalog.cards.find((item) => Array.isArray(item.styles) && item.styles.length)
+const styleKey = card.styles[0].key
+const mgStyle = mgStyleCatalog.styles.find((item) => item.slug === '01-flat-vector') || mgStyleCatalog.styles[0]
+
+const videoFixture = join(root, 'segments.mp4')
+const imageFixture = join(root, 'overlay.png')
+const alternateImageFixture = join(root, 'alternate.png')
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y',
+  '-f', 'lavfi', '-i', 'color=c=0xff0000:s=640x360:r=30:d=1',
+  '-f', 'lavfi', '-i', 'color=c=0x00ff00:s=640x360:r=30:d=1',
+  '-f', 'lavfi', '-i', 'color=c=0x0000ff:s=640x360:r=30:d=1',
+  '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]', '-map', '[v]',
+  '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '30', videoFixture], { cwd: root })
+writeFileSync(imageFixture, new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">'
+  + '<rect x="80" y="90" width="60" height="60" fill="#ff00ff"/></svg>').render().asPng())
+writeFileSync(alternateImageFixture, new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9">'
+  + '<rect width="16" height="9" fill="#00ffff"/></svg>').render().asPng())
+
+const chartNode = { id: 'chart', label: '图表 v1', x: 0, y: 0, w: 640, h: 360, style: '', data: {} }
+const videoNode = {
+  id: 'video', label: '分段视频', x: 0, y: 380, w: 640, h: 360, style: '',
+  data: { drawaiMedia: '1', mediaKind: 'raster', mediaClip: 'clip-video',
+    mediaFps: '30', mediaW: '640', mediaH: '360', mediaPosterFrame: '0' },
+}
+const imageNode = {
+  id: 'image', label: '透明图片', x: 660, y: 0, w: 640, h: 360, style: '',
+  data: { mediaClip: 'clip-image' },
+}
+const shotNode = {
+  id: 'shot-card', label: '镜头卡', x: 660, y: 380, w: 240, h: 140, style: '',
+  data: shotCardData(shotCardCatalog, card.id, styleKey),
+}
+const styleNode = {
+  id: 'style-card', label: '风格卡', x: 920, y: 380, w: 240, h: 140, style: '',
+  data: mgStyleData(mgStyleCatalog, mgStyle.slug),
+}
+const firstDoc = buildCanvas({ meta: {}, nodes: [chartNode, videoNode, imageNode, shotNode, styleNode],
+  edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '主画布' }).text
+const firstProject = JSON.parse(firstDoc)
+const pageTwoProject = JSON.parse(buildCanvas({ meta: {}, nodes: [],
+  edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '第二页' }).text)
+firstProject.pages.push({ id: 'page-two', name: '第二页', doc: pageTwoProject.pages[0].doc })
+writeFileSync(initialCanvas, JSON.stringify(firstProject, null, 2) + '\n', 'utf8')
+writeFileSync(otherCanvas, buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] },
+  { format: 'drawai', name: '另一份画布' }).text, 'utf8')
+
+const videoClipDir = clipDirFor(initialCanvas, 'clip-video')
+mkdirSync(videoClipDir, { recursive: true })
+copyFileSync(videoFixture, join(videoClipDir, 'source.mp4'))
+writeManifest(videoClipDir, { ...emptyManifest({ kind: 'raster', width: 640, height: 360, fps: 30, source: 'source.mp4' }),
+  duration: 3 })
+const imageClipDir = clipDirFor(initialCanvas, 'clip-image')
+mkdirSync(imageClipDir, { recursive: true })
+copyFileSync(imageFixture, join(imageClipDir, 'source.png'))
+writeManifest(imageClipDir, { ...emptyManifest({ kind: 'raster', width: 640, height: 360, fps: 30, source: 'source.png' }) })
+
+const routes = []
+const tools = []
+const session = { header: { cwd: root }, requestHeader: () => ({ config: {} }) }
+apply({
+  tools: { register(tool) { tools.push(tool); return () => {} } },
+  webServer: { register(route) { routes.push(route); return () => {} } },
+  fs: {
+    resolve: async (p, options) => typeof p === 'object' ? p : { path: resolve(options?.cwd || root, p) },
+    processPath: (target) => typeof target === 'string' ? target : target.path,
+    contains: (a, b) => {
+      const rel = relative(a.path, b.path)
+      return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + '\\') && !rel.startsWith('../')
+    },
+    stat: async (target) => existsSync(target.path) ? { size: readFileSync(target.path).length } : undefined,
+    readText: async (target) => readFileSync(target.path, 'utf8'),
+    writeText: async (target, text) => writeFileSync(target.path, text),
+  },
+  sessions: { get: (id) => id === 's' ? session : undefined },
+  sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) },
+  effect(fn) { return fn() },
+  get() { return undefined },
+})
+
+const routeOf = (kind, path) => routes.find((route) => route.kind === kind && route.path === path)
+const api = routeOf('prefix', '/drawai/workbench/api')
+const media = routeOf('prefix', '/drawai/workbench/media')
+const output = routeOf('prefix', '/drawai/workbench/output')
+const save = routes[routes.length - 1]
+assert.ok(api && media && output, '工作台 API、素材与成片路由必须存在')
+assert.equal(save.path, '/drawai/api/save')
+
+async function call(route, { method = 'POST', body, url = route.path, headers = {} } = {}) {
+  const listeners = {}
+  const req = { method, url, headers: { host: '127.0.0.1:3000', ...headers },
+    on(event, fn) { listeners[event] = fn; return this } }
+  const chunks = []
+  let status, responseHeaders = {}
+  const res = {
+    writeHead(code, nextHeaders = {}) { status = code; responseHeaders = nextHeaders },
+    on() { return this }, once() { return this }, emit() { return false }, removeListener() { return this },
+    destroy() {},
+    write(chunk) { if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); return true },
+    end(value) { if (value !== undefined) chunks.push(Buffer.isBuffer(value) ? value : Buffer.from(String(value))) },
+  }
+  if (method === 'POST') queueMicrotask(() => { listeners.data?.(Buffer.from(JSON.stringify(body || {}))); listeners.end?.() })
+  await route.handler(req, res)
+  const buffer = Buffer.concat(chunks)
+  const text = buffer.toString('utf8')
+  let payload = null
+  try { payload = JSON.parse(text) } catch { /* binary/plain */ }
+  return { status, headers: responseHeaders, payload, buffer, text }
+}
+
+async function sessionFor(path, page = 0) {
+  const result = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-session', sessionId: 's', path, page } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return { token: new URL('http://x' + result.payload.url).searchParams.get('token'),
+    dir: result.payload.dir, projectId: result.payload.projectId, path, page }
+}
+
+async function openWorkbench(workbench) {
+  const result = await call(api, { body: { action: 'open', token: workbench.token } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return result.payload
+}
+
+async function importItems(items, page = 0, path = 'workspace/nested/renamed.drawai') {
+  const result = await call(save, { headers: { 'x-drawai-save': '1' },
+    body: { action: 'workbench-import', sessionId: 's', path, page, items } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return result.payload
+}
+
+async function sourcesOf(workbench) {
+  const result = await call(api, { body: { action: 'sources', token: workbench.token } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return result.payload
+}
+
+async function saveTimeline(workbench, timeline, baseRevision) {
+  const result = await call(api, { body: { action: 'save', token: workbench.token, timeline, baseRevision } })
+  assert.equal(result.status, 200, result.payload?.error)
+  assert.equal(result.payload.ok, true, result.payload?.error)
+  return result.payload
+}
+
+async function startRender(workbench, baseRevision) {
+  const result = await call(api, { body: { action: 'render', token: workbench.token, baseRevision } })
+  assert.equal(result.status, 200, result.payload?.error)
+  return result.payload.job
+}
+
+async function waitJob(workbench, jobId, timeoutMs = 360000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const result = await call(api, { body: { action: 'job', token: workbench.token, jobId } })
+    assert.equal(result.status, 200, result.payload?.error)
+    const job = result.payload.job
+    if (job.status === 'done') return job
+    if (job.status === 'failed' || job.status === 'canceled') throw new Error(job.error || job.status)
+    await new Promise((done) => setTimeout(done, 500))
+  }
+  throw new Error('等待渲染超时：' + jobId)
+}
+
+function matchRoute(pathname) {
+  return routes.find((route) => route.kind === 'exact'
+    ? route.path === pathname
+    : pathname === route.path || pathname.startsWith(route.path + '/'))
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname
+    const route = matchRoute(pathname)
+    if (!route) { res.writeHead(404); res.end('not found'); return }
+    await route.handler(req, res)
+  } catch (error) {
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end(String(error?.stack || error))
+  }
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const origin = 'http://127.0.0.1:' + server.address().port
+
+const snapshots = {
+  chartV1: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">'
+    + '<rect x="20" y="70" width="380" height="110" fill="#f3c531"/>'
+    + '<text x="28" y="218" font-family="sans-serif" font-size="28" fill="#102040">chart-v1</text></svg>',
+  chartV2: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">'
+    + '<rect x="20" y="70" width="380" height="110" fill="#e62929"/>'
+    + '<text x="28" y="218" font-family="sans-serif" font-size="28" fill="#102040">chart-v2</text></svg>',
+  shot: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140">'
+    + '<rect x="2" y="2" width="236" height="136" rx="12" fill="none" stroke="#c99535"/>'
+    + '<text x="24" y="76" font-family="sans-serif" font-size="20" fill="#5a421c">shot reference</text></svg>',
+  style: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140">'
+    + '<rect width="240" height="140" fill="none"/><circle cx="70" cy="70" r="42" fill="#2b6fff"/>'
+    + '<circle cx="170" cy="70" r="42" fill="#e4bc48"/></svg>',
+}
+
+let workbench
+try {
+  const beforeMove = await sessionFor('workspace/first.drawai', 0)
+  const beforeMovePageTwo = await sessionFor('workspace/first.drawai', 1)
+  assert.equal(beforeMove.dir, beforeMovePageTwo.dir, '同一画布不同页复用工程')
+  const documentId = firstProject.id
+  assert.equal(beforeMove.projectId, documentId)
+  assert.equal(beforeMove.dir, canvasProjectDir(root, documentId), '工程目录来自画布持久 ID')
+
+  renameSync(initialCanvas, movedCanvas)
+  renameSync(mediaRootFor(initialCanvas), mediaRootFor(movedCanvas))
+  workbench = await sessionFor('workspace/nested/renamed.drawai', 1)
+  assert.equal(workbench.dir, beforeMove.dir, '改名并移到同工作区子目录后仍打开原工程')
+  const other = await sessionFor('workspace/other.drawai', 0)
+  assert.notEqual(other.dir, workbench.dir, '两份画布工程隔离')
+
+  const firstOpened = await openWorkbench(workbench)
+  assert.equal(firstOpened.project.page, 2)
+  assert.equal(firstOpened.project.nodeId, undefined)
+  assert.equal(firstOpened.timeline.tracks[0].clips.length, 0)
+  assert.equal(firstOpened.project.projectId, documentId)
+
+  const imported = await importItems([
+    { type: 'static', label: '图表 v1', nodeIds: ['chart'], originKey: 'selection:chart',
+      width: 640, height: 360, snapshot: snapshots.chartV1 },
+    { type: 'image', label: '透明图片', nodeIds: ['image'], mediaClip: 'clip-image',
+      dataUri: 'data:image/png;base64,' + readFileSync(alternateImageFixture).toString('base64'),
+      originKey: 'media:clip-image' },
+    { type: 'video', label: '分段视频', nodeIds: ['video'], mediaClip: 'clip-video', originKey: 'media:clip-video' },
+    { type: 'shotcard', label: '镜头卡', nodeIds: ['shot-card'], snapshot: snapshots.shot },
+    { type: 'mgstyle', label: '风格卡', nodeIds: ['style-card'], snapshot: snapshots.style },
+  ])
+  assert.equal(imported.sources.length, 5)
+  const chartV1 = imported.sources.find((source) => source.label === '图表 v1')
+  const image = imported.sources.find((source) => source.kind === 'image')
+  const video = imported.sources.find((source) => source.recipeId === 'video')
+  const shot = imported.sources.find((source) => source.kind === 'shotcard')
+  const style = imported.sources.find((source) => source.kind === 'mgstyle')
+  assert.ok(chartV1 && image && video && shot && style)
+  assert.equal(image.width, 640, '单图同时带 data URI 时仍优先读取原文件尺寸')
+  assert.ok(readFileSync(join(workbench.dir, 'assets', image.file)).equals(readFileSync(imageFixture)),
+    '单图导入必须复制原文件字节')
+  assert.ok(video.seconds >= 2.9, '视频导入读取真实时长')
+  assert.ok(video.previewFile, '视频导入生成缩略图')
+  assert.equal(shot.cardId, card.id)
+  assert.equal(style.styleSlug, mgStyle.slug)
+
+  const chartV1File = join(workbench.dir, 'assets', chartV1.file)
+  const chartV1Bytes = readFileSync(chartV1File)
+  const changedProject = JSON.parse(readFileSync(movedCanvas, 'utf8'))
+  const changedNode = changedProject.pages[0].doc.nodes.find((node) => node.id === 'chart')
+  changedNode.label = '图表 v2'
+  changedNode.style = 'rounded=1;fillColor=#ffe0e0;'
+  writeFileSync(movedCanvas, JSON.stringify(changedProject, null, 2) + '\n', 'utf8')
+  assert.ok(readFileSync(chartV1File).equals(chartV1Bytes), '改画布原件不能改变已导入素材')
+
+  const nextImport = await importItems([
+    { type: 'static', label: '图表 v2', nodeIds: ['chart'], originKey: 'selection:chart',
+      width: 640, height: 360, snapshot: snapshots.chartV2 },
+  ])
+  const chartV2 = nextImport.sources[0]
+  assert.notEqual(chartV2.id, chartV1.id, '再次导入生成独立版本')
+  assert.equal(chartV2.originKey, chartV1.originKey)
+  assert.ok(readFileSync(chartV1File).equals(chartV1Bytes), '旧快照继续可用')
+
+  let current = await sourcesOf(workbench)
+  const draft = structuredClone(current.timeline)
+  draft.width = 640
+  draft.height = 360
+  draft.fps = 30
+  draft.durationInFrames = 30
+  draft.tracks[0].clips = [{
+    id: 'main-video', shotId: video.id, startFrame: 0, durationFrames: 30, inOffset: 30, opacity: 1,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'cover' },
+  }]
+  const overlay = draft.tracks.find((track) => track.role === 'overlay')
+  overlay.clips = [
+    { id: 'overlay-chart-v1', shotId: chartV1.id, startFrame: 0, durationFrames: 12, inOffset: 0, opacity: 1,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
+    { id: 'overlay-image', shotId: image.id, startFrame: 8, durationFrames: 14, inOffset: 0, opacity: 1,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
+  ]
+  const saved = await saveTimeline(workbench, draft, current.revision)
+  assert.equal(saved.timeline.tracks[0].clips[0].inOffset, 30)
+  assert.equal(saved.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 2)
+
+  const ready = await openWorkbench(workbench)
+  assert.equal(ready.bundleError, '', ready.bundleError)
+  assert.ok(ready.fontFaces.length > 0, '工作台预览启动参数要带字体清单')
+  assert.match(ready.bundleUrl, /^\/drawai\/workbench\/bundle\//)
+  const bundleResponse = await fetch(origin + ready.bundleUrl)
+  assert.equal(bundleResponse.status, 200)
+  assert.ok((await bundleResponse.arrayBuffer()).byteLength > 100000, '工作台预览 bundle 应为真实构建产物')
+
+  const previewV1 = await chromePreview(origin, workbench.token, join(root, 'preview-v1.png'), 6, {
+    afterReady: async ({ send, evaluate, waitFor }) => {
+      const initialUi = await evaluate(send, `(async () => {
+        for (let index = 0; index < 5; index += 1) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return {
+          manualRefresh: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('刷新预览')),
+          frame: document.querySelector('.wb-mini')?.innerText || '',
+        };
+      })()`)
+      assert.equal(initialUi.manualRefresh, false, '工作台不应显示手动刷新预览按钮')
+      const beforeReload = await waitFor(async () => {
+        const value = await evaluate(send, `({
+          frame: document.querySelector('.wb-mini')?.innerText || '',
+        })`)
+        return /帧 5/.test(value.frame) ? value : null
+      }, 5000, '无法把播放头移动到第 5 帧')
+      assert.match(beforeReload.frame, /帧 5/)
+
+      const probe = await importItems([{
+        type: 'static', label: '自动刷新探针', nodeIds: ['auto-refresh-probe'],
+        originKey: 'selection:auto-refresh-probe', width: 640, height: 360, snapshot: snapshots.chartV1,
+      }])
+      assert.ok(probe.sources.some((source) => source.label === '自动刷新探针'))
+      const stale = await call(api, { body: { action: 'preview-status', token: workbench.token } })
+      assert.equal(stale.payload.bundleStale, true, '新增素材后工作台应检测到预览过期')
+
+      await evaluate(send, `(() => {
+        window.__DRAWAI_AUTO_REFRESH_PROBE__ = 1;
+        window.dispatchEvent(new Event('focus'));
+        return true;
+      })()`)
+      const reloaded = await waitFor(async () => {
+        try {
+          const value = await evaluate(send, `(() => ({
+            root: !!document.querySelector('.wb-root'),
+            probe: Number(window.__DRAWAI_AUTO_REFRESH_PROBE__) || 0,
+            sources: document.querySelectorAll('.wb-source').length,
+            frame: document.querySelector('.wb-mini')?.innerText || '',
+            error: [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n'),
+            text: document.body.innerText.slice(0, 8000),
+          }))()`)
+          return value.root && value.probe === 0 && value.sources >= 7 && !value.error ? value : null
+        } catch {
+          return null
+        }
+      }, 240000, '等待素材变化触发的自动预览刷新超时')
+      assert.match(reloaded.frame, /帧 5/, '自动刷新后应恢复原播放头')
+      assert.doesNotMatch(reloaded.text, /刷新预览/, '自动刷新后不应出现手动刷新入口')
+
+      const deleteStart = await evaluate(send, `(() => {
+        window.__DRAWAI_DELETE_REFRESH_PROBE__ = 1;
+        const card = [...document.querySelectorAll('.wb-source')].find((item) => item.textContent.includes('自动刷新探针'));
+        const remove = card?.querySelector('button[aria-label="删除素材 自动刷新探针"]');
+        if (!remove || remove.disabled) return { clicked: false, sources: document.querySelectorAll('.wb-source').length };
+        remove.click();
+        return { clicked: true, sources: document.querySelectorAll('.wb-source').length };
+      })()`)
+      assert.equal(deleteStart.clicked, true, '未引用的素材卡必须提供可用的删除入口')
+      await evaluate(send, `(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const confirm = document.querySelector('button[aria-label="确认删除素材 自动刷新探针"]');
+        if (!confirm || confirm.disabled) throw new Error('素材删除确认按钮不可用');
+        confirm.click();
+        return true;
+      })()`)
+      const afterDeleteReload = await waitFor(async () => {
+        try {
+          const value = await evaluate(send, `(() => ({
+            root: !!document.querySelector('.wb-root'),
+            deleteProbe: Number(window.__DRAWAI_DELETE_REFRESH_PROBE__) || 0,
+            sources: document.querySelectorAll('.wb-source').length,
+            hasDeleted: [...document.querySelectorAll('.wb-source')].some((item) => item.textContent.includes('自动刷新探针')),
+            frame: document.querySelector('.wb-mini')?.innerText || '',
+            error: [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n'),
+            text: document.body.innerText.slice(0, 8000),
+          }))()`)
+          return value.root && value.deleteProbe === 0 && value.sources === deleteStart.sources - 1 &&
+            !value.hasDeleted && !value.error ? value : null
+        } catch {
+          return null
+        }
+      }, 240000, '等待删除素材后的自动预览刷新超时')
+      assert.match(afterDeleteReload.frame, /帧 5/, '删除素材后应恢复原播放头')
+      assert.doesNotMatch(afterDeleteReload.text, /自动刷新探针/, '删除后的素材不能再出现在剪辑素材区')
+    },
+  })
+  assert.ok(previewV1.state.sources >= 6, '素材区应显示画布导入的素材与两个图表版本')
+  assert.match(previewV1.state.meta, /640×360/)
+  assert.match(previewV1.state.text, /剪辑素材/)
+  assert.match(previewV1.state.text, /导出成片/)
+  assert.ok(previewV1.state.stage.width > 100 && previewV1.state.stage.height > 50)
+  const previewBackground = pixelOfImage(previewV1.file, 500, 300)
+  const previewChart = pixelOfImage(previewV1.file, 250, 100)
+  assertGreen(previewBackground, '预览主轨应从视频裁入点 30 帧处显示绿色段')
+  assertYellow(previewChart, '预览应显示导入时的黄色图表 v1，而不是画布后续修改')
+
+  const beforeExport = readFileSync(movedCanvas)
+  const beforeNodes = parseCanvas(beforeExport.toString('utf8')).doc.nodes.map((node) => node.id).sort()
+  current = await sourcesOf(workbench)
+  const renderOne = await startRender(workbench, current.revision)
+  const filmOne = await waitJob(workbench, renderOne.id)
+  assert.equal(filmOne.outputOwned, true)
+  assert.ok(existsSync(filmOne.output))
+  const filmOneBytes = await fetch(origin + filmOne.outputUrl).then(async (response) => {
+    assert.equal(response.status, 200)
+    return Buffer.from(await response.arrayBuffer())
+  })
+  assert.ok(filmOneBytes.equals(readFileSync(filmOne.output)), '工作台“打开成片”URL 必须返回本次 MP4')
+  assertFilmProbe(filmOne.output, { width: 640, height: 360, fps: '30/1', frames: 30, duration: 1 })
+  const filmOneFrames = extractFrames(filmOne.output, [0, 10, 16, 27], join(root, 'film-v1'))
+  assertGreen(pixelOfImage(filmOneFrames[0], 500, 300), '导出帧 0 的主轨应为裁入点后的绿色段')
+  assertYellow(pixelOfImage(filmOneFrames[0], 250, 100), '导出帧 0 应显示图表 v1')
+  assertMagenta(pixelOfImage(filmOneFrames[10], 110, 120), '叠加轨图像应盖住其下的图表图层')
+  assertYellow(pixelOfImage(filmOneFrames[10], 250, 100), '叠加图像之外的图表应保持可见')
+  assertGreen(pixelOfImage(filmOneFrames[16], 250, 100), '图表结束后的背景应恢复主轨画面')
+  assertMagenta(pixelOfImage(filmOneFrames[16], 110, 120), '图片叠加片段应持续到第 22 帧')
+  assertGreen(pixelOfImage(filmOneFrames[27], 110, 120), '图片叠加结束后应恢复主轨画面')
+
+  current = await sourcesOf(workbench)
+  const replaced = structuredClone(current.timeline)
+  replaced.tracks.find((track) => track.role === 'overlay').clips
+    .find((clip) => clip.id === 'overlay-chart-v1').shotId = chartV2.id
+  replaced.tracks[0].clips[0].referenceSourceId = shot.id
+  replaced.tracks[0].clips[0].reference = {
+    sourceId: shot.id, cardId: shot.cardId, styleKey: shot.styleKey, label: shot.label,
+  }
+  const replacementSaved = await saveTimeline(workbench, replaced, current.revision)
+  const styled = await call(api, { body: { action: 'style', token: workbench.token, sourceId: style.id } })
+  assert.equal(styled.status, 200, styled.payload?.error)
+  assert.equal(styled.payload.timeline.style.slug, mgStyle.slug)
+  assert.ok(existsSync(join(workbench.dir, 'STYLE.md')))
+  assert.ok(existsSync(join(workbench.dir, 'theme.ts')))
+
+  const previewV2 = await chromePreview(origin, workbench.token, join(root, 'preview-v2.png'), 6)
+  assertRed(pixelOfImage(previewV2.file, 250, 100), '替换片段后预览应切到图表 v2')
+  assert.ok(previewV2.state.text.includes('已保存'))
+
+  current = await sourcesOf(workbench)
+  const renderTwo = await startRender(workbench, current.revision)
+  const filmTwo = await waitJob(workbench, renderTwo.id)
+  assert.notEqual(filmOne.output, filmTwo.output, '两版成片必须独立')
+  assert.ok(existsSync(filmOne.output) && existsSync(filmTwo.output))
+  const filmTwoFrame = extractFrames(filmTwo.output, [5], join(root, 'film-v2'))[5]
+  assertRed(pixelOfImage(filmTwoFrame, 250, 100), '替换后导出的帧应显示图表 v2')
+  assertYellow(pixelOfImage(filmOneFrames[0], 250, 100), '第一版成片仍保持图表 v1')
+
+  const reopened = await openWorkbench({ ...workbench, token: (await sessionFor('workspace/nested/renamed.drawai', 0)).token })
+  assert.equal(reopened.timeline.style.slug, mgStyle.slug)
+  assert.equal(reopened.timeline.tracks[0].clips[0].referenceSourceId, shot.id)
+  const special = reopened.sources.filter((source) => ['shotcard', 'mgstyle'].includes(source.recipeId))
+  assert.equal(special.length, 2)
+  assert.ok(special.every((source) => source.previewUrl))
+  const previewPath = new URL('http://x' + special.find((source) => source.recipeId === 'mgstyle').previewUrl).pathname
+  const previewResponse = await fetch(origin + previewPath)
+  assert.equal(previewResponse.status, 200)
+  assert.match(await previewResponse.text(), /<svg/)
+
+  const jobs = await call(api, { body: { action: 'jobs', token: workbench.token } })
+  assert.ok(jobs.payload.jobs.some((job) => job.id === filmOne.id))
+  assert.ok(jobs.payload.jobs.some((job) => job.id === filmTwo.id))
+  const afterExport = readFileSync(movedCanvas)
+  assert.ok(afterExport.equals(beforeExport), '导出不能改写画布')
+  assert.deepEqual(parseCanvas(afterExport.toString('utf8')).doc.nodes.map((node) => node.id).sort(), beforeNodes)
+  assert.equal(readFileSync(chartV1File).equals(chartV1Bytes), true, '导出与替换都不能改写旧快照')
+
+  console.log(JSON.stringify({
+    ok: true,
+    artifacts: root,
+    projectDir: workbench.dir,
+    projectId: documentId,
+    previews: [previewV1.file, previewV2.file],
+    films: [filmOne.output, filmTwo.output],
+    bundleBytes: (await fetch(origin + ready.bundleUrl).then((response) => response.arrayBuffer())).byteLength,
+  }, null, 2))
+} finally {
+  await new Promise((done) => server.close(done))
+}
+
+async function chromePreview(origin, token, screenshotFile, expectedSources, options = {}) {
+  const profile = join(root, 'chrome-' + Date.now())
+  mkdirSync(profile, { recursive: true })
+  const child = spawn(chrome, [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    '--user-data-dir=' + profile,
+    '--window-size=1600,1200',
+    '--force-device-scale-factor=1',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--autoplay-policy=no-user-gesture-required',
+    'about:blank',
+  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (chunk) => { stderr += String(chunk).slice(-8000) })
+  let ws
+  try {
+    const activePort = join(profile, 'DevToolsActivePort')
+    await waitFor(() => existsSync(activePort), 30000, 'Chrome DevTools 端口没有就绪\n' + stderr)
+    const [port] = readFileSync(activePort, 'utf8').split(/\r?\n/)
+    const targets = await waitFor(async () => {
+      try {
+        const response = await fetch('http://127.0.0.1:' + port + '/json/list')
+        const list = await response.json()
+        return list.some((item) => item.type === 'page') ? list : null
+      } catch { return null }
+    }, 30000, 'Chrome 页面目标没有就绪')
+    const target = targets.find((item) => item.type === 'page')
+    ws = new WebSocket(target.webSocketDebuggerUrl)
+    await new Promise((resolvePromise, rejectPromise) => {
+      ws.addEventListener('open', resolvePromise, { once: true })
+      ws.addEventListener('error', rejectPromise, { once: true })
+    })
+    let sequence = 0
+    const pending = new Map()
+    const errors = []
+    const send = (method, params = {}) => new Promise((resolvePromise, rejectPromise) => {
+      const id = ++sequence
+      pending.set(id, { resolve: resolvePromise, reject: rejectPromise })
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data))
+      if (message.id) {
+        const slot = pending.get(message.id)
+        if (!slot) return
+        pending.delete(message.id)
+        if (message.error) slot.reject(new Error(methodError(message.error)))
+        else slot.resolve(message.result)
+      } else if (message.method === 'Runtime.exceptionThrown') {
+        errors.push(message.params?.exceptionDetails?.text || 'runtime exception')
+      } else if (message.method === 'Log.entryAdded' && message.params?.entry?.level === 'error') {
+        errors.push(message.params.entry.text)
+      }
+    })
+    await send('Page.enable')
+    await send('Runtime.enable')
+    await send('Log.enable')
+    await send('Page.navigate', { url: origin + '/drawai/workbench?token=' + encodeURIComponent(token) })
+    const state = await waitFor(async () => {
+      const result = await evaluate(send, `(() => {
+        const root = document.querySelector('.wb-root');
+        if (!root) return { ready: false, error: '', text: document.body.innerText.slice(0, 4000) };
+        const sources = document.querySelectorAll('.wb-source').length;
+        const error = [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n');
+        const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
+        const stage = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+        return {
+          ready: !error && sources >= ${expectedSources} && !!canvas,
+          sources, error,
+          text: document.body.innerText.slice(0, 12000),
+          meta: document.querySelector('.wb-meta')?.innerText || '',
+          stage: stage ? { x: stage.x, y: stage.y, width: stage.width, height: stage.height } : null,
+        };
+      })()`)
+      if (result?.ready) return result
+      if (result?.error || /工作台打开失败|预览场景没有打包成功/.test(result?.text || '')) {
+        throw new Error('工作台预览失败：' + (result.error || result.text) + (errors.length ? '\n' + errors.join('\n') : ''))
+      }
+      return null
+    }, 180000, '等待工作台 Player 超时\n' + stderr + (errors.length ? '\n' + errors.join('\n') : ''))
+    if (options.afterReady) await options.afterReady({ send, evaluate, waitFor })
+    await new Promise((done) => setTimeout(done, 2500))
+    const finalState = await evaluate(send, `(() => {
+      const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
+      const stage = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+      return {
+        ready: true,
+        sources: document.querySelectorAll('.wb-source').length,
+        text: document.body.innerText.slice(0, 12000),
+        meta: document.querySelector('.wb-meta')?.innerText || '',
+        stage: stage ? { x: stage.x, y: stage.y, width: stage.width, height: stage.height } : null,
+      };
+    })()`)
+    assert.doesNotMatch(finalState.text, /刷新预览/, '工作台不能保留手动刷新预览入口')
+    assert.ok(finalState.stage, '预览舞台必须有尺寸')
+    assert.ok(Math.abs(finalState.stage.width / finalState.stage.height - 16 / 9) < 0.04, '预览舞台应保持 16:9')
+    const shot = await send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: { x: finalState.stage.x, y: finalState.stage.y, width: finalState.stage.width,
+        height: finalState.stage.height, scale: 1 },
+    })
+    writeFileSync(screenshotFile, Buffer.from(shot.data, 'base64'))
+    const compositionFile = screenshotFile.replace(/\.png$/i, '-composition.png')
+    await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', screenshotFile,
+      '-vf', 'scale=640:360:flags=neighbor', '-frames:v', '1', compositionFile], { cwd: root })
+    return { state: finalState, file: compositionFile, screenshotFile, errors }
+  } finally {
+    try { ws?.close() } catch { /* already closed */ }
+    child.kill()
+    await Promise.race([once(child, 'exit'), new Promise((done) => setTimeout(done, 5000))])
+  }
+}
+
+async function evaluate(send, expression) {
+  const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || '页面脚本执行失败')
+  return result.result?.value
+}
+
+async function waitFor(read, timeoutMs, message) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = await read()
+    if (value) return value
+    await new Promise((done) => setTimeout(done, 400))
+  }
+  throw new Error(message)
+}
+
+function methodError(error) {
+  return error?.message || JSON.stringify(error)
+}
+
+function extractFrames(file, frames, directory) {
+  mkdirSync(directory, { recursive: true })
+  const result = {}
+  for (const frame of frames) {
+    const target = join(directory, 'frame-' + String(frame).padStart(3, '0') + '.png')
+    const run = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+      '-vf', 'select=eq(n\\,' + frame + ')', '-frames:v', '1', '-fps_mode', 'vfr', target],
+    { windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+    assert.equal(run.status, 0, run.stderr)
+    assert.ok(existsSync(target), '抽帧失败：' + frame)
+    result[frame] = target
+  }
+  return result
+}
+
+function pixelOfImage(file, x, y) {
+  const run = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file,
+    '-vf', 'crop=1:1:' + x + ':' + y, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+  { windowsHide: true, encoding: 'buffer', maxBuffer: 1024 * 1024 })
+  assert.equal(run.status, 0, String(run.stderr))
+  assert.equal(run.stdout.length, 3, '取色失败：' + file)
+  return [...run.stdout]
+}
+
+function assertFilmProbe(file, expected) {
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height,r_frame_rate,nb_frames,duration', '-of', 'json', file],
+  { windowsHide: true, encoding: 'utf8' })
+  assert.equal(probe.status, 0, probe.stderr)
+  const stream = JSON.parse(probe.stdout).streams[0]
+  assert.equal(stream.width, expected.width)
+  assert.equal(stream.height, expected.height)
+  assert.equal(stream.r_frame_rate, expected.fps)
+  assert.equal(Number(stream.nb_frames), expected.frames)
+  assert.ok(Math.abs(Number(stream.duration) - expected.duration) < 0.05)
+}
+
+function assertGreen(rgb, message) {
+  assert.ok(rgb[1] > 100 && rgb[1] > rgb[0] * 1.5 && rgb[1] > rgb[2] * 1.5, message + ' rgb=' + rgb.join(','))
+}
+
+function assertYellow(rgb, message) {
+  assert.ok(rgb[0] > 140 && rgb[1] > 90 && rgb[2] < 90, message + ' rgb=' + rgb.join(','))
+}
+
+function assertMagenta(rgb, message) {
+  assert.ok(rgb[0] > 120 && rgb[2] > 120 && rgb[1] < 100, message + ' rgb=' + rgb.join(','))
+}
+
+function assertRed(rgb, message) {
+  assert.ok(rgb[0] > 140 && rgb[0] > rgb[1] * 1.5 && rgb[0] > rgb[2] * 1.5, message + ' rgb=' + rgb.join(','))
+}

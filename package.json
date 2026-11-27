@@ -39,7 +39,8 @@
     "test:ffmpeg": "node tools/check-ffmpeg-manager.mjs",
     "test:motion-timeline": "node tools/check-motion-timeline.mjs",
     "test:motion-workbench": "node tools/check-motion-workbench-host.mjs",
-    "test:motion-workbench-inline": "node tools/check-motion-workbench-inline.mjs"
+    "test:motion-workbench-inline": "node tools/check-motion-workbench-inline.mjs",
+    "test:canvas-motion-e2e": "node tools/check-canvas-motion-e2e.mjs"
   },
   "exports": {
     ".": "./lib/index.js",

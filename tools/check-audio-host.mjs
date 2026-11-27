@@ -4,6 +4,7 @@ import { resolve, join, relative, isAbsolute } from 'node:path'
 import { apply } from '../lib/index.js'
 import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
 import { motionNodeData } from '../src/motion-core.js'
+import { readTimeline, writeTimeline } from '../lib/motion/project.js'
 import {spawnSync} from 'node:child_process'
 import {ffmpegBinary} from '../src/video-export.js'
 
@@ -68,7 +69,7 @@ try {
   const finish=await request('audio-upload-finish',{token:start.token});assert.equal(finish.ok,true,finish.error)
   await request('audio-upload-release',{token:start.token})
   const call = (name, args) => tools.find(t => t.name === name).execute({path:'canvas.drawai', nodeId:'movie', ...args}, exec)
-  const project = JSON.parse((await call('motion_project', {action:'create', segments:1,
+  const project = JSON.parse((await call('motion_project', {action:'create',
     spec:{width:640, height:360, fps:12, duration:2}})).details)
   const timeline = () => JSON.parse(readFileSync(join(project.dir, 'timeline.json'), 'utf8'))
   const addAudio = gainDb => call('motion_audio', {action:'add', audioNodeId:node.id, role:'bgm',
@@ -88,23 +89,34 @@ try {
   assert.equal(timeline().audio.length, 1, 'read-only operations leave the track unchanged')
   if(process.argv.includes('--render')){
     writeFileSync(join(project.dir, 'scene-0.tsx'), "import React from 'react';import {AbsoluteFill,useCurrentFrame} from 'remotion';export default function Scene(){const f=useCurrentFrame();return <AbsoluteFill style={{background:'#162340'}}><div style={{margin:40,width:80+f,height:80,background:'#80e9ce'}}/></AbsoluteFill>}")
-    const renderAndApply = async () => {
+    const prepared = readTimeline(project.dir)
+    prepared.durationInFrames = 24
+    prepared.shots = [{ id: 'audio-scene', recipeId: 'scene', file: 'scene-0.tsx',
+      sourceDurationFrames: 24, durationFrames: 24, anchors: {} }]
+    prepared.tracks[0].clips = [{ id: 'audio-scene-clip', shotId: 'audio-scene',
+      startFrame: 0, durationFrames: 24, inOffset: 0, opacity: 1,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } }]
+    writeTimeline(project.dir, prepared)
+    const canvasBefore = readFileSync(path)
+    const nodesBefore = parseCanvas(readFileSync(path, 'utf8')).doc.nodes.map((node) => node.id)
+    const renderFilm = async () => {
       const started = JSON.parse((await call('motion_render', {action:'start'})).details)
       const deadline = Date.now() + 180000
       try {
         while (Date.now() < deadline) {
           const job = JSON.parse((await call('motion_render', {action:'status', jobId:started.jobId})).details)
           if (job.status === 'done') {
-            const applied = JSON.parse((await call('motion_render', {action:'apply', jobId:job.id})).details)
-            const film = isAbsolute(applied.source) ? applied.source : join(applied.dir, applied.source)
-            assert.ok(existsSync(film), 'applied film exists')
-            const audio = spawnSync(ffmpegBinary(), ['-hide_banner', '-i', film,
+            assert.equal(job.outputOwned, true)
+            assert.ok(existsSync(job.output), 'rendered film exists')
+            const audio = spawnSync(ffmpegBinary(), ['-hide_banner', '-i', job.output,
               '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'], {windowsHide:true, encoding:'utf8'})
             assert.equal(audio.status, 0, audio.stderr)
             const mean = /mean_volume:\s*([\d.-]+) dB/.exec(audio.stderr)
             assert.ok(mean && Number.isFinite(Number(mean[1])), 'rendered film contains non-silent audio')
-            assert.equal(parseCanvas(readFileSync(path,'utf8')).doc.nodes.find(n=>n.id==='movie').data.mediaClip, applied.clip)
-            return applied
+            assert.ok(readFileSync(path).equals(canvasBefore), 'render must not rewrite the canvas')
+            assert.deepEqual(parseCanvas(readFileSync(path, 'utf8')).doc.nodes.map((node) => node.id), nodesBefore,
+              'render must not add or remove canvas nodes')
+            return job
           }
           assert.ok(!['failed','cancelled'].includes(job.status), job.error || job.status)
           await new Promise(resolve=>setTimeout(resolve,100))
@@ -115,12 +127,14 @@ try {
         throw error
       }
     }
-    await renderAndApply()
+    const firstFilm = await renderFilm()
     await call('motion_audio', {action:'remove', cueId:cue.id})
     await addAudio(-25)
     assert.equal(timeline().audio[0].gainDb, -25)
-    await renderAndApply()
-    console.log('Audio host live render: project audio → render/status/apply, gain update and re-render passed.')
+    const secondFilm = await renderFilm()
+    assert.notEqual(firstFilm.output, secondFilm.output, 'each export keeps its own film file')
+    assert.ok(existsSync(firstFilm.output) && existsSync(secondFilm.output))
+    console.log('Audio host live render: project audio → render/status/output, gain update and re-render passed without canvas write-back.')
   }
   cue = timeline().audio[0]
   await call('motion_audio', {action:'remove', cueId:cue.id})
@@ -128,5 +142,8 @@ try {
   console.log('Audio host: actual tools import/connect/configure/read, upload routes, workspace/session ownership and read-only checks passed (SDK loader shim).')
 }finally {
   await Promise.allSettled(disposers.map(dispose=>Promise.resolve().then(dispose)))
-  const rel=relative(resolve('artifacts'),root);if(rel&&!rel.startsWith('..')&&!isAbsolute(rel))rmSync(root,{recursive:true,force:true})
+  const rel=relative(resolve('artifacts'),root)
+  if(rel&&!rel.startsWith('..')&&!isAbsolute(rel)) {
+    try { rmSync(root,{recursive:true,force:true,maxRetries:8,retryDelay:250}) } catch { /* 渲染 worker 退出后仍可能短暂占用临时文件 */ }
+  }
 }

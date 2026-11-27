@@ -19,7 +19,7 @@ const OPS = fileURLToPath(new URL('./timeline-ops.js', import.meta.url))
 const GENERATED = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 const ENTRY = 'workbench-entry.gen.jsx'
 // 工作台 bundle 协议版本：改了入口生成规则或运行时契约就 +1。
-const WORKBENCH_BUNDLE_VERSION = 1
+const WORKBENCH_BUNDLE_VERSION = 2
 
 export function workbenchBundleDir(dir) {
   return join(dir, '.out', 'workbench', 'bundle')
@@ -31,8 +31,12 @@ export function workbenchBundleKey(dir, timeline) {
     width: timeline.width, height: timeline.height, fps: timeline.fps,
     shots: sources.map((source) => ({
       id: source.id,
+      recipeId: source.recipeId,
+      kind: source.kind,
       sceneFile: source.file,
-      sceneSource: existsSync(join(dir, source.file)) ? readFileSync(join(dir, source.file), 'utf8') : '',
+      file: source.file,
+      assetFile: source.assetFile,
+      sceneSource: source.recipeId === 'scene' && existsSync(join(dir, source.file)) ? readFileSync(join(dir, source.file), 'utf8') : '',
     })),
   }
   const hash = createHash('sha256')
@@ -40,7 +44,7 @@ export function workbenchBundleKey(dir, timeline) {
   hash.update(bundleKey(composition, dir))
   hash.update(readFileSync(RUNTIME))
   hash.update(readFileSync(OPS))
-  hash.update(JSON.stringify(sources.map((source) => [source.id, source.file])))
+  hash.update(JSON.stringify(sources.map((source) => [source.id, source.recipeId, source.file, source.assetFile || '', source.sha256 || ''])))
   hash.update(JSON.stringify({ width: timeline.width, height: timeline.height, fps: timeline.fps }))
   if (existsSync(dir)) {
     for (const entry of ['theme.ts', 'theme.tsx', 'scene-kit']) {

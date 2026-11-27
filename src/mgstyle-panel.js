@@ -26,7 +26,7 @@ function MgStyleLibrary(props) {
       React.createElement('div', { style: { display: 'flex', padding: '16px 24px', gap: 12 } },
         React.createElement('input', { autoFocus: true, 'aria-label': '搜索风格', placeholder: '搜索风格，例如：包豪斯、像素、HUD、拼贴', value: query,
           onChange: (event) => setQuery(event.target.value), style: { flex: 1, minWidth: 0, padding: 10, border: '1px solid #8885', borderRadius: 8, background: 'transparent', color: 'inherit' } })),
-      React.createElement('div', { style: { padding: '0 24px 10px', fontSize: 12, opacity: .65 }, role: 'status' }, results.length + ' 种风格' + (props.targetId ? ' · 添加后自动连接到视频节点' : ' · 选一种放入画布')),
+      React.createElement('div', { style: { padding: '0 24px 10px', fontSize: 12, opacity: .65 }, role: 'status' }, results.length + ' 种风格 · 添加到画布后用「加入剪辑素材」导入，再设为整片风格'),
       React.createElement('div', { style: { display: 'flex', flex: 1, minHeight: 0, borderTop: '1px solid #8883' } },
         React.createElement('div', { style: { flex: 1, minWidth: 0, overflow: 'auto', padding: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(230px,1fr))', alignContent: 'start', gap: 12 } },
           results.length ? results.map((item) => React.createElement('article', { key: item.slug,
@@ -49,6 +49,6 @@ function MgStyleLibrary(props) {
           active.fonts ? React.createElement('p', { style: { fontSize: 12, opacity: .7, marginTop: 10 } }, '字体：' + (active.fonts.display || active.fonts.text || '')) : null,
           React.createElement('p', { style: { fontSize: 11, opacity: .55, marginTop: 12 } }, '加了风格节点之后，create 会把色板写进 theme.ts、把施工说明写进 STYLE.md。')) : null),
       React.createElement('footer', { style: { padding: '16px 24px', borderTop: '1px solid #8883', display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between' } },
-        React.createElement('span', { style: { fontSize: 12 } }, props.replaceId ? '换风格会重写 theme.ts；场景里手写的十六进制不会自动改。' : '一个视频节点只接一种整片风格；添加后连线到视频节点。'),
-        button(props.replaceId ? '换成这个风格' : '添加到画布' + (props.targetId ? '并连接' : ''), () => { props.onAdd(active); props.onClose() }, !active))))
+        React.createElement('span', { style: { fontSize: 12 } }, props.replaceId ? '换风格会重写 theme.ts；场景里手写的十六进制不会自动改。' : '一条片子只使用一种整片风格；导入工程后在剪辑素材区设置。'),
+        button(props.replaceId ? '换成这个风格' : '添加到画布', () => { props.onAdd(active); props.onClose() }, !active))))
 }

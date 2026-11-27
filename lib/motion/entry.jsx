@@ -1,5 +1,5 @@
 import React from 'react'
-import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
+import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, Img, OffthreadVideo, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
 
 // 音频条目的增益曲线：dB → 线性，再叠淡入淡出。
@@ -39,6 +39,32 @@ function ClipGate({ clip, children }) {
   return children
 }
 
+function mediaTransformOf(clip) {
+  const transform = clip && typeof clip.transform === 'object' ? clip.transform : {}
+  const number = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback
+  return {
+    x: number(transform.x, 0),
+    y: number(transform.y, 0),
+    scale: Math.max(0.01, number(transform.scale, 1)),
+    rotation: number(transform.rotation, 0),
+    fit: ['contain', 'cover', 'fill'].includes(transform.fit) ? transform.fit : 'contain',
+  }
+}
+
+function MediaClip({ clip }) {
+  const transform = mediaTransformOf(clip)
+  const style = { width: '100%', height: '100%', objectFit: transform.fit, display: 'block' }
+  return (
+    <AbsoluteFill style={{ opacity: clip.opacity === undefined ? 1 : clip.opacity }}>
+      <AbsoluteFill style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`, transformOrigin: 'center' }}>
+        {clip.recipeId === 'video'
+          ? <OffthreadVideo src={staticFile(clip.file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} style={style} />
+          : <Img src={staticFile(clip.file)} style={style} />}
+      </AbsoluteFill>
+    </AbsoluteFill>
+  )
+}
+
 /**
  * 画面 + 声音的唯一合成器。正式渲染（registerMotionRoot）和浏览器预览（Remotion Player）
  * 都用这个组件，保证轨道顺序、透明度、裁剪与声音语义一致。
@@ -63,8 +89,16 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
       {plan.shots.map((clip) => {
         const sourceId = clip.sourceId || clip.id
         const Component = scenes[sourceId]
+        if (clip.recipeId === 'image' || clip.recipeId === 'video') {
+          return (
+            <Sequence key={clip.id} from={clip.startFrame} durationInFrames={Math.max(1, Number(clip.durationFrames) || 1)}>
+              <MediaClip clip={clip} />
+            </Sequence>
+          )
+        }
         if (clip.recipeId !== 'scene' || !Component) throw new Error('场景组件缺失：' + sourceId)
         const allowed = Object.fromEntries((clip.referenceIds || []).map((id) => [id, assets[id] || []]))
+        const clipTransform = mediaTransformOf(clip)
         const duration = Math.max(1, Number(clip.durationFrames) || 1)
         const inOffset = Math.max(0, Number(clip.inOffset) || 0)
         const sceneDuration = Math.max(Number(clip.sceneDurationFrames) || 0, Number(clip.sourceDurationFrames) || duration, inOffset + duration)
@@ -77,7 +111,12 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
           <Sequence key={clip.id} from={clip.startFrame - inOffset} durationInFrames={sceneDuration}>
             <ClipGate clip={clip}>
               <AbsoluteFill style={{ opacity: clip.opacity === undefined ? 1 : clip.opacity }}>
-                <Component shot={shot} anchors={clip.anchors || {}} assets={allowed} render={plan.render || {}} />
+                <AbsoluteFill style={{
+                  transform: `translate(${clipTransform.x}px, ${clipTransform.y}px) scale(${clipTransform.scale}) rotate(${clipTransform.rotation}deg)`,
+                  transformOrigin: 'center',
+                }}>
+                  <Component shot={shot} anchors={clip.anchors || {}} assets={allowed} render={plan.render || {}} />
+                </AbsoluteFill>
               </AbsoluteFill>
             </ClipGate>
           </Sequence>

@@ -201,6 +201,51 @@ export async function captureAsset(projectDir, sourceFile, options = {}) {
   return entry
 }
 
+/** 工作台从画布导入的 SVG/内嵌图片没有独立源文件，直接按字节落盘。 */
+export async function captureAssetBytes(projectDir, bytes, options = {}) {
+  const ext = String(options.ext || '').toLowerCase()
+  if (!MEDIA_EXT.has(ext)) throw new Error('不支持的素材类型：' + (ext || '(无扩展名)'))
+  const size = Buffer.isBuffer(bytes) ? bytes.length : Number(bytes?.length) || 0
+  if (!size) throw new Error('素材为空')
+  const limit = VIDEO_EXT.has(ext) ? MAX_VIDEO_BYTES : MAX_BYTES
+  if (size > limit) throw new Error('素材超过 ' + Math.round(limit / 1024 / 1024) + 'MB，请先压缩')
+  const dir = assetsDirectory(projectDir)
+  mkdirSync(dir, { recursive: true })
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const existing = readAssets(projectDir).items.find((item) => item.sha256 === sha256 && existsSync(join(dir, item.file)))
+  if (existing) return existing
+  const file = uniqueName(projectDir, options.name ? slug(options.name) : 'asset', ext)
+  const target = join(dir, file)
+  writeFileSync(target, bytes)
+  chmodSync(target, 0o644)
+  const entry = await describe(target, {
+    id: file.replace(/\.[a-z0-9]+$/i, ''), file, bytes: size, sha256,
+    source: options.source || 'canvas', kind: options.kind,
+    ...(options.caption ? { caption: String(options.caption).slice(0, 400) } : {}),
+    at: new Date().toISOString(),
+  })
+  const manifest = readAssets(projectDir)
+  manifest.items.push(entry)
+  writeAssets(projectDir, manifest)
+  return entry
+}
+
+/** 视频素材的可见缩略图。失败不阻断导入，工作台会退回类型占位图。 */
+export async function makeVideoThumbnail(projectDir, sourceFile, name = 'video') {
+  const dir = assetsDirectory(projectDir)
+  mkdirSync(dir, { recursive: true })
+  const file = uniqueName(projectDir, 'thumb-' + (slug(name) || 'video'), '.jpg')
+  const target = join(dir, file)
+  try {
+    await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', sourceFile,
+      '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', target])
+    return existsSync(target) ? file : ''
+  } catch {
+    try { if (existsSync(target)) unlinkSync(target) } catch {}
+    return ''
+  }
+}
+
 export async function cropAsset(projectDir, sourceFile, options = {}) {
   const dir = assetsDirectory(projectDir)
   mkdirSync(dir, { recursive: true })
