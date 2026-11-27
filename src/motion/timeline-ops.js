@@ -88,8 +88,6 @@ function normalizeClip(raw, track, timeline, index) {
   const durationFrames = Math.max(1, integer(raw.durationFrames ?? raw.duration, 1))
   const inOffset = isStaticSource(source) ? 0 : Math.max(0, integer(raw.inOffset, 0))
   const sourceDurationFrames = sourceDurationOf(source)
-  if (startFrame + durationFrames > timeline.durationInFrames)
-    throw new Error('片段超出片长：' + (raw.id || shotId) + '（' + (startFrame + durationFrames) + ' > ' + timeline.durationInFrames + '）')
   if (!isStaticSource(source) && inOffset >= sourceDurationFrames) throw new Error('片段裁入点超出场景长度：' + (raw.id || shotId))
   // 时长可以超过场景的原始长度：Remotion 场景是帧的纯函数，旁白重排/拉长时按新时长重算
   // （原管线就是这个语义）。sourceDurationFrames 只用来保留右裁后的收尾动画时间。
@@ -116,15 +114,27 @@ function normalizeTrack(raw, timeline, index) {
     role,
     clips: Array.isArray(raw?.clips) ? raw.clips.map((clip, clipIndex) => normalizeClip(clip, { id: raw.id || MAIN_TRACK_ID, kind, role }, timeline, clipIndex)) : [],
   }
-  if (track.role === 'main') {
-    track.clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
-    for (let i = 1; i < track.clips.length; i += 1) {
-      const previous = track.clips[i - 1], current = track.clips[i]
-      if (previous.startFrame + previous.durationFrames > current.startFrame)
-        throw new Error('主镜头轨片段重叠：' + previous.id + ' 与 ' + current.id)
-    }
-  }
+  track.clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
   return track
+}
+
+/**
+ * 旧版属性面板只夹总片长、不处理同轨冲突，曾把主轨写成前段压住后段。
+ * 读取时按磁吸主轨语义把后续片段顺延，保留原来的空隙，不改变叙事顺序。
+ */
+function repairMainTrackOverlaps(track) {
+  let shift = 0
+  let previousEnd = 0
+  for (const clip of track.clips) {
+    clip.startFrame += shift
+    if (previousEnd > clip.startFrame) {
+      const overrun = previousEnd - clip.startFrame
+      shift += overrun
+      clip.startFrame += overrun
+    }
+    previousEnd = clipEnd(clip)
+  }
+  return previousEnd
 }
 
 function clipsFromShots(timeline) {
@@ -142,6 +152,7 @@ function clipsFromShots(timeline) {
  * 把任意版本的 timeline 规范成内存模型（不改磁盘）：
  *   - version 1 / 没有 tracks 的旧工程 → 主镜头轨（每个 shot 一个片段）
  *   - 补齐 sourceDurationFrames、opacity、inOffset 等字段
+ *   - 修复旧属性面板写入的主轨重叠：后段顺延并延长片长
  *   - 确保有一条空的画面叠加轨（仅内存；保存时才落盘）
  *   - shots 的 startFrame/durationFrames 镜像主镜头轨第一个同源片段（兼容旧读取方）
  */
@@ -221,6 +232,14 @@ export function normalizeTimeline(input) {
   }
 
   const main = tracks[0]
+  timeline.durationInFrames = Math.max(timeline.durationInFrames, repairMainTrackOverlaps(main))
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clipEnd(clip) > timeline.durationInFrames) {
+        throw new Error('片段超出片长：' + clip.id + '（' + clipEnd(clip) + ' > ' + timeline.durationInFrames + '）')
+      }
+    }
+  }
   const firstByShot = new Map()
   for (const clip of main.clips) if (!firstByShot.has(clip.shotId)) firstByShot.set(clip.shotId, clip)
   for (const shot of timeline.shots) {
@@ -429,7 +448,7 @@ export function addClipAtPlayhead(timeline, { shotId, role = 'overlay', startFra
     const rightDuration = end - start
     if (leftDuration >= VIDEO_MIN_DURATION) clips.push({ ...clip, durationFrames: leftDuration })
     if (rightDuration >= VIDEO_MIN_DURATION) clips.push({ ...clip, id: newClipId('clip'), startFrame: start + duration,
-      durationFrames: rightDuration, inOffset: clip.inOffset + leftDuration })
+      durationFrames: rightDuration, inOffset: isStaticSource(sourceOf(next, clip.shotId)) ? 0 : clip.inOffset + leftDuration })
   }
   clips.push({ id: newClipId('clip'), shotId, startFrame: start, durationFrames: duration, inOffset: offset,
     opacity: Math.min(1, Math.max(0, Number(opacity) || 1)), transform: clipTransformOf() })

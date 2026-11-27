@@ -125,6 +125,26 @@ try {
     assert.deepEqual(validateTimeline(extendedMain), [])
   })
 
+  const legacyOverlap = {
+    ...legacy,
+    tracks: [{
+      id: 'main', name: '主镜头', kind: 'video', role: 'main',
+      clips: [
+        { id: 'old-long', shotId: 'shot-1', startFrame: 0, durationFrames: 180, inOffset: 0 },
+        { id: 'old-next', shotId: 'shot-2', startFrame: 90, durationFrames: 60, inOffset: 0 },
+        { id: 'old-gap', shotId: 'shot-2', startFrame: 180, durationFrames: 30, inOffset: 0 },
+      ],
+    }],
+  }
+  check('读取旧属性面板写坏的主轨重叠工程时，后段顺延且保留空隙', () => {
+    const repaired = normalizeTimeline(legacyOverlap)
+    assert.deepEqual(mainClipsOf(repaired).map((clip) => [clip.id, clip.startFrame, clip.durationFrames]), [
+      ['old-long', 0, 180], ['old-next', 180, 60], ['old-gap', 270, 30],
+    ])
+    assert.equal(repaired.durationInFrames, 300)
+    assert.deepEqual(validateTimeline(repaired), [])
+  })
+
   const staticTimeline = normalizeTimeline({
     ...legacy,
     durationInFrames: 30,
@@ -145,6 +165,20 @@ try {
     assert.equal(mainClipsOf(trimmedStill)[0].durationFrames, 180)
     assert.deepEqual(mainClipsOf(splitStill).map((clip) => [clip.startFrame, clip.durationFrames, clip.inOffset]), [
       [0, 150, 0], [150, 30, 0],
+    ])
+  })
+  check('主轨插入静态素材时，拆出的右段仍从源第 0 帧开始', () => {
+    const base = normalizeTimeline({
+      ...staticTimeline,
+      durationInFrames: 60,
+      tracks: [{
+        id: 'main', name: '主镜头', kind: 'video', role: 'main',
+        clips: [{ id: 'still-clip', shotId: 'still', startFrame: 0, durationFrames: 60, inOffset: 0 }],
+      }],
+    })
+    const inserted = addClipAtPlayhead(base, { shotId: 'still', role: 'main', startFrame: 20, durationFrames: 10 })
+    assert.deepEqual(mainClipsOf(inserted).map((clip) => [clip.startFrame, clip.durationFrames, clip.inOffset]), [
+      [0, 20, 0], [20, 10, 0], [30, 40, 0],
     ])
   })
 
