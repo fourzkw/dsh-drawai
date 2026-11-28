@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { buildCanvas } from '../src/canvas-format.js'
 import { apply } from '../lib/index.js'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-motion-ui-'))
+const fakeAssets = join(root, 'drawai-assets')
+mkdirSync(join(fakeAssets, 'fonts'), { recursive: true })
+mkdirSync(join(fakeAssets, 'media-library'), { recursive: true })
+writeFileSync(join(fakeAssets, 'fonts', 'font-faces.json'), '[]\n')
+writeFileSync(join(fakeAssets, 'manifest.json'), JSON.stringify({ counts: { files: 0, bytes: 0 } }) + '\n')
+process.env.DRAWAI_ASSETS_DIR = fakeAssets
 process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(root, 'runtime-not-installed')
 try {
   const canvas = buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] },
     { format: 'drawai', name: 'AI 联动测试' }).text
   writeFileSync(join(root, 'canvas.drawai'), canvas)
+  const freshCanvas = buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] },
+    { format: 'drawai', name: '首次创建自动打开测试' }).text
+  writeFileSync(join(root, 'fresh.drawai'), freshCanvas)
 
   const routes = []
   const tools = []
@@ -70,6 +79,24 @@ try {
   assert.ok(project, 'motion_project 必须注册')
   assert.ok(project.parameters.properties.reveal, 'motion_project 必须暴露 reveal 开关')
   assert.ok(project.parameters.properties.action.enum.includes('show'), 'motion_project 必须支持 show')
+
+  const fresh = await project.execute({
+    action: 'create', path: 'fresh.drawai', reveal: false,
+  }, { agent: { id: 's' } })
+  assert.match(fresh.summary, /已请求打开画布与剪辑工作台/, '首次创建工程不能因 reveal:false 跳过打开')
+  const freshDetails = JSON.parse(fresh.details)
+  assert.equal(freshDetails.uiCommand.path, 'fresh.drawai')
+  assert.equal(freshDetails.uiCommand.openWorkbench, true)
+  const freshOpen = await call({ action: 'motion-ui-pending', sessionId: 's', phase: 'open' })
+  assert.equal(freshOpen.payload.command.id, freshDetails.uiCommand.id)
+  await call({ action: 'motion-ui-ack', sessionId: 's', id: freshDetails.uiCommand.id, ok: true })
+
+  const updated = await project.execute({
+    action: 'create', path: 'fresh.drawai', reveal: false,
+  }, { agent: { id: 's' } })
+  assert.equal(JSON.parse(updated.details).uiCommand, null, '工程已存在时 reveal:false 仍可关闭自动打开')
+  const noUpdatedOpen = await call({ action: 'motion-ui-pending', sessionId: 's', phase: 'open' })
+  assert.equal(noUpdatedOpen.payload.command, null)
 
   const shown = await project.execute({ action: 'show', path: 'canvas.drawai' }, { agent: { id: 's' } })
   assert.match(shown.summary, /已请求打开画布与剪辑工作台/)

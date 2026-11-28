@@ -35,7 +35,7 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 
 ## AI 联动
 
-- `motion_project` 的 `create`、`theme`、`import` 完成写操作后，默认请求宿主打开并聚焦对应 `.drawai` 画布，再进入剪辑工作台；`show` 可显式打开，`open` 仍只读取工程。传 `reveal:false` 可以只改工程、不弹界面。
+- `motion_project` 的 `create`、`theme`、`import` 完成写操作后，默认请求宿主打开并聚焦对应 `.drawai` 画布，再进入剪辑工作台；`show` 可显式打开，`open` 仍只读取工程。首次 `create` 实际建立工程时一定会打开一次，`reveal:false` 不能跳过这一步；之后再更新已有工程（包括 `theme`、`import`）时，传 `reveal:false` 才会只改工程、不弹界面。
 - 指令按会话和工程排队：目标画布已经打开时会切到它，尚未打开时会通过 DSH 右侧栏的文件资源入口打开。多个窗口同时运行时，由租约和确认避免重复弹出。
 - 工作台每 3 秒检查工程版本与成片任务版本。没有本地草稿时自动载入 AI 写入的新时间轴并刷新预览；有草稿时只合并新增素材和音轨，遇到时间轴结构或音轨冲突会停下来提示，不覆盖本地编辑。
 - 这个联动要求 DrawAI 客户端插件和当前会话仍在运行。宿主重启、指令超过 2 分钟，或插件客户端未加载时，自动打开会失效；工程内容仍已写入，可从画布顶栏手动进入。
@@ -170,7 +170,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
-| `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开，`reveal:false` 可关闭 |
+| `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开；首次 `create` 始终打开，后续更新传 `reveal:false` 才关闭 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
 | `motion_qa` | `action: inspect\|report`、`file`、`freezeSeconds` | 检查最新整片或指定文件：帧数、黑场、静止、空画面、闪烁、顶边和响度 |
