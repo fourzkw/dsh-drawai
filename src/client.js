@@ -8099,6 +8099,73 @@ function pathFromAddress(address) {
   return out.length === 0 ? undefined : out
 }
 
+/** 宿主画布 UI 指令通道：与保存通道共用同源 + 自定义头围栏。 */
+async function postMotionUiAction(action, extra) {
+  if (typeof fetch !== 'function') return null
+  const raw = await fetch(SAVE_ENDPOINT, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
+    body: JSON.stringify({ action, ...(extra || {}) }),
+  })
+  let payload = null
+  try { payload = await raw.json() } catch { throw new Error('画布 UI 指令返回不是 JSON（HTTP ' + raw.status + '）') }
+  if (!raw.ok || !payload || payload.ok !== true) throw new Error(payload?.error || ('HTTP ' + raw.status))
+  return payload
+}
+
+/** 组件编码后的 session 级文件地址；DSH 会按当前工作区解析相对路径。 */
+function sessionFileAddress(sessionId, path) {
+  const normalized = String(path || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+  const encoded = normalized.split('/').map((segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')).join('/')
+  return 'dsh-resource://file/session/' + encodeURIComponent(String(sessionId || '')) + '/' + encoded
+}
+
+/** 宿主 sidebarRight.mounted 是 Observable；兼容直接给值/旧版 active() 兜底。 */
+function sidebarSessionId(sidebar) {
+  if (!sidebar) return ''
+  try {
+    const mounted = sidebar.mounted
+    const value = mounted && typeof mounted.getSnapshot === 'function' ? mounted.getSnapshot() : mounted
+    if (typeof value === 'string' && value) return value
+    if (value && typeof value.sessionId === 'string' && value.sessionId) return value.sessionId
+    const active = typeof sidebar.active === 'function' ? sidebar.active() : null
+    return active && typeof active.sessionId === 'string' ? active.sessionId : ''
+  } catch {
+    return ''
+  }
+}
+
+let motionUiOpenPolling = false
+
+/**
+ * 全局桥：即使当前没有 DrawAI 标签，也把队列里的目标画布交给宿主 side bar 打开。
+ * 真正的工作台切换由挂载后的 CanvasTabs/CanvasView 消费同一指令完成。
+ */
+async function pollMotionUiOpen(ctx) {
+  if (motionUiOpenPolling) return
+  const sidebar = ctx && ctx.sidebarRight
+  if (!sidebar || typeof sidebar.openResource !== 'function') return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  const sessionId = sidebarSessionId(sidebar)
+  if (!sessionId) return
+  motionUiOpenPolling = true
+  try {
+    const result = await postMotionUiAction('motion-ui-pending', { sessionId, phase: 'open' })
+    const command = result && result.command
+    if (!command || !command.path) return
+    try {
+      sidebar.openResource(sessionFileAddress(sessionId, command.path), { revealIfOpened: true })
+    } catch (error) {
+      await postMotionUiAction('motion-ui-ack', { sessionId, id: command.id, opened: false }).catch(() => {})
+      throw error
+    }
+  } catch {
+    // 老宿主或网络抖动时静默；下一次轮询再试。
+  } finally {
+    motionUiOpenPolling = false
+  }
+}
+
 function CanvasView(props) {
   const sessionId = props.sessionId
   const path = props.path
@@ -8441,6 +8508,41 @@ function CanvasView(props) {
   const motionWorkbenchOpeningRef = React.useRef('')
   const motionDiscardRef = React.useRef(null)
   const hostTabId = typeof props.hostTabId === 'string' ? props.hostTabId : ''
+  const handledMotionCommandRef = React.useRef('')
+  React.useEffect(() => {
+    const command = props.motionCommand
+    if (!command || typeof command.id !== 'string' || !command.id || !active) return
+    if (status.kind !== 'ready' || doc === null) return
+    if (command.projectId && !projectId) return
+    // 指令可能来自另一页：先把目标页真正读进来，再进工作台。
+    // 否则工作台上下文会先拿到当前页，随后才翻页，导致 AI 指向的页面失焦。
+    if (Number.isInteger(command.page) && command.page >= 0 && pageIndex !== command.page) return
+    if (loadedDocumentRef.current !== canvasSessions.task(sessionId, target, pageIndex)) return
+    if (handledMotionCommandRef.current === command.id) return
+    const finish = typeof props.onMotionCommandResult === 'function' ? props.onMotionCommandResult : () => {}
+    handledMotionCommandRef.current = command.id
+    if (command.projectId && command.projectId !== projectId) {
+      setSaveNote('AI 请求的画布与当前文档不一致，已取消自动打开工作台')
+      finish(command.id, false)
+      return
+    }
+    if (!hasPath || !/\.drawai$/i.test(target)) {
+      setSaveNote('请先把画布保存为 .drawai，再打开剪辑工作台')
+      finish(command.id, false)
+      return
+    }
+    if (command.openWorkbench === false) {
+      finish(command.id, true)
+      return
+    }
+    setSaveNote('AI 正在打开剪辑工作台…')
+    Promise.resolve(openMotionWorkbench()).then((ok) => {
+      finish(command.id, ok === true)
+    }).catch((error) => {
+      setSaveNote('打开剪辑工作台失败：' + (error && error.message ? error.message : String(error)))
+      finish(command.id, false)
+    })
+  }, [props.motionCommand, props.onMotionCommandResult, active, status.kind, doc, projectId, hasPath, target, pageIndex])
   React.useEffect(() => { setShotLibrary(null) }, [target, pageIndex])
   React.useEffect(() => { setMgLibrary(null) }, [target, pageIndex])
   React.useEffect(() => {
@@ -9174,7 +9276,7 @@ function CanvasView(props) {
   async function openMotionWorkbench() {
     if (!hasPath || !/\.drawai$/i.test(target)) {
       setSaveNote('请先把画布保存为 .drawai，再打开剪辑工作台')
-      return
+      return false
     }
     const key = motionWorkbenchKey()
     if (motionWorkbench && motionWorkbench.key === key) {
@@ -9186,16 +9288,16 @@ function CanvasView(props) {
       } catch { /* iframe 尚未挂载 */ }
       setSaveNote('已恢复当前画布的剪辑草稿')
       focusMotionWorkbench()
-      return
+      return true
     }
     // 连续点击会在 state 更新前重入；同一个文档只允许一个建会话请求，
     // 两个 DSH 页面也由宿主按 projectId 落到同一个工程目录。
-    if (motionWorkbenchOpeningRef.current === key) return
+    if (motionWorkbenchOpeningRef.current === key) return false
     motionWorkbenchOpeningRef.current = key
     if (motionWorkbench) {
       if (!(await confirmCloseMotionWorkbench())) {
         motionWorkbenchOpeningRef.current = ''
-        return
+        return false
       }
       closeMotionWorkbench()
     }
@@ -9215,8 +9317,10 @@ function CanvasView(props) {
       setMotionWorkbenchVisible(true)
       setSaveNote('剪辑工作台已打开：' + tabLabelOf(target))
       focusMotionWorkbench()
+      return true
     } catch (error) {
       setSaveNote('打开剪辑工作台失败：' + (error && error.message ? error.message : String(error)))
+      return false
     } finally {
       if (motionWorkbenchOpeningRef.current === key) motionWorkbenchOpeningRef.current = ''
     }
@@ -15997,6 +16101,12 @@ function CanvasTabs(props) {
   const [tabs, setTabsState] = React.useState(() => workspace.tabs)
   const [activeKey, setActiveKeyState] = React.useState(() => workspace.activeKey)
   const closeGuardsRef = React.useRef(new Map())
+  const motionUiClientRef = React.useRef('')
+  const motionUiBusyRef = React.useRef('')
+  const motionUiFallbackRef = React.useRef(null)
+  if (!motionUiClientRef.current) {
+    motionUiClientRef.current = 'drawai-ui-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  }
   function setTabs(value) {
     workspace.tabs = typeof value === 'function' ? value(workspace.tabs) : value
     setTabsState(workspace.tabs)
@@ -16022,16 +16132,86 @@ function CanvasTabs(props) {
   }, [tabPath])
 
   /** 打开一个路径：已经在标签里就切过去，否则新开一个。规则在 openTabIn（可自测）。 */
-  function openPath(path, page) {
+  function openPath(path, page, motionCommand) {
     const next = openTabIn(tabs, path)
-    if (next.active === null) return
+    if (next.active === null) return false
     bootstrappedRef.current = true
     workspace.bootstrapped = true
-    if (Number.isInteger(page) && page >= 0) {
-      setTabs(next.tabs.map((tab) => tab.key === next.active ? { ...tab, pageRequest: { page } } : tab))
-    } else if (next.tabs !== tabs) setTabs(next.tabs)
+    setTabs(next.tabs.map((tab) => {
+      if (tab.key !== next.active) return tab
+      let updated = tab
+      if (Number.isInteger(page) && page >= 0) updated = { ...updated, pageRequest: { page } }
+      if (motionCommand) updated = { ...updated, motionCommand }
+      return updated
+    }))
     setActiveKey(next.active)
+    return true
   }
+  const openPathRef = React.useRef(openPath)
+  openPathRef.current = openPath
+
+  function finishMotionCommand(id, ok) {
+    if (!id) return
+    if (motionUiFallbackRef.current) {
+      try { motionUiFallbackRef.current() } catch { /* 一次性 timer 已经触发 */ }
+      motionUiFallbackRef.current = null
+    }
+    if (motionUiBusyRef.current === id) motionUiBusyRef.current = ''
+    setTabs((list) => list.map((tab) => tab.motionCommand?.id === id ? { ...tab, motionCommand: null } : tab))
+    postMotionUiAction('motion-ui-ack', { sessionId: props.sessionId, id, clientId: motionUiClientRef.current, ok: ok === true })
+      .catch(() => {})
+  }
+
+  React.useEffect(() => {
+    if (client === null || typeof props.sessionId !== 'string' || !props.sessionId) return undefined
+    let alive = true
+    const poll = async () => {
+      if (!alive || motionUiBusyRef.current) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      try {
+        const result = await postMotionUiAction('motion-ui-pending', {
+          sessionId: props.sessionId, phase: 'workbench', clientId: motionUiClientRef.current,
+        })
+        const command = result && result.command
+        if (!alive || !command || motionUiBusyRef.current) return
+        if (!command.path) {
+          await postMotionUiAction('motion-ui-ack', {
+            sessionId: props.sessionId, id: command.id, clientId: motionUiClientRef.current, ok: false,
+          }).catch(() => {})
+          return
+        }
+        motionUiBusyRef.current = command.id
+        if (!openPathRef.current(command.path, command.page, command)) {
+          motionUiBusyRef.current = ''
+          await postMotionUiAction('motion-ui-ack', {
+            sessionId: props.sessionId, id: command.id, clientId: motionUiClientRef.current, abandoned: true,
+          }).catch(() => {})
+          return
+        }
+        motionUiFallbackRef.current = client.timeout(() => {
+          if (motionUiBusyRef.current !== command.id) return
+          motionUiBusyRef.current = ''
+          motionUiFallbackRef.current = null
+          postMotionUiAction('motion-ui-ack', {
+            sessionId: props.sessionId, id: command.id, clientId: motionUiClientRef.current, abandoned: true,
+          }).catch(() => {})
+        }, 12000)
+      } catch {
+        // 老宿主或网络抖动时静默；下一次轮询继续。
+      }
+    }
+    const first = client.timeout(poll, 350)
+    const repeat = client.interval(poll, 1200)
+    return () => {
+      alive = false
+      try { first() } catch { /* disposed */ }
+      try { repeat() } catch { /* disposed */ }
+      if (motionUiFallbackRef.current) {
+        try { motionUiFallbackRef.current() } catch { /* disposed */ }
+        motionUiFallbackRef.current = null
+      }
+    }
+  }, [props.sessionId])
 
   /** 某个标签改名了（另存为 / 切文件）——只更新它自己那条记录。 */
   function rebind(key, path) {
@@ -16123,10 +16303,12 @@ function CanvasTabs(props) {
               hostTabId: props.hostTabId,
               path: t.path,
               pageRequest: t.pageRequest,
+              motionCommand: t.motionCommand,
               active: isActive,
               infoError: '',
               onOpenTab: openPath,
               onRebind: (path) => rebind(t.key, path),
+              onMotionCommandResult: finishMotionCommand,
               onCloseGuard: (guard) => {
                 if (typeof guard === 'function') closeGuardsRef.current.set(t.key, guard)
                 else closeGuardsRef.current.delete(t.key)
@@ -16211,6 +16393,7 @@ function apply(ctx) {
 
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: ID }, CanvasBody)))
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: ID }, CanvasTitle)))
+  ctx.effect(() => ctx.interval(() => { void pollMotionUiOpen(ctx) }, 1000))
   ctx.effect(() => {
     if (!ctx.sidebarRight || typeof ctx.sidebarRight.registerCloseHandler !== 'function') return undefined
     return ctx.sidebarRight.registerCloseHandler(KIND, (sessionId, tab) => {
@@ -16315,6 +16498,8 @@ exports.__routeInternals = {
   edgeEditorBox: edgeEditorBox,
   wrapLabel: wrapLabel,
   pathFromAddress: pathFromAddress,
+  sessionFileAddress: sessionFileAddress,
+  sidebarSessionId: sidebarSessionId,
   computeFitView: computeFitView,
   resizeViewFor: resizeViewFor,
   zoomViewAt: zoomViewAt,

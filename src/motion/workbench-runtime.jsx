@@ -432,6 +432,7 @@ function App({ scenes }) {
   const [bundleStale, setBundleStale] = React.useState(false)
   const [previewRefresh, setPreviewRefresh] = React.useState({ status: 'idle', error: '' })
   const [jobs, setJobs] = React.useState(BOOT.jobs || [])
+  const jobsRevisionRef = React.useRef(BOOT.jobsRevision || '')
   const [renderJob, setRenderJob] = React.useState(() => (BOOT.jobs || []).find((job) => ['queued', 'running'].includes(job.status)) || null)
   const [renderBusy, setRenderBusy] = React.useState(false)
   const [sourceList, setSourceList] = React.useState(() => sourceEntriesOf(initial, BOOT.sources))
@@ -452,6 +453,8 @@ function App({ scenes }) {
   const previewRetryTimer = React.useRef(null)
   const previewSuspended = React.useRef(false)
   const previewCheckBusy = React.useRef(false)
+  const remoteSyncBusy = React.useRef(false)
+  const remoteSyncRef = React.useRef({ sources: null, reload: null, jobs: null })
   const restoreSeekPending = React.useRef(RESTORED_UI ? clamp(frameOf(RESTORED_UI.playhead), 0, durationOf(initial) - 1) : 0)
   const allowReload = React.useRef(false)
   const readOnly = BOOT.project?.readOnly === true
@@ -686,7 +689,7 @@ function App({ scenes }) {
 
   const autoRefreshRef = React.useRef(null)
   const autoRefreshPreview = React.useCallback(async () => {
-    if (readOnly || conflictRef.current || previewRefreshLock.current) return
+    if (readOnly || conflictRef.current || previewRefreshLock.current || remoteSyncBusy.current) return
     previewRefreshLock.current = true
     if (previewRetryTimer.current) {
       clearTimeout(previewRetryTimer.current)
@@ -761,11 +764,33 @@ function App({ scenes }) {
   const checkPreviewFreshness = React.useCallback(async () => {
     if (readOnly || previewSuspended.current || previewCheckBusy.current || previewRefreshLock.current) return
     previewCheckBusy.current = true
+    let revisionSynced = false
     try {
       const result = await request('preview-status')
       if (!previewRefreshLock.current) setBundleStale(result.bundleStale === true)
+      if (result.jobsRevision && result.jobsRevision !== jobsRevisionRef.current) {
+        jobsRevisionRef.current = result.jobsRevision
+        void remoteSyncRef.current.jobs?.({ silent: true })
+      }
+      if (result.revision && result.revision !== revisionRef.current && !remoteSyncBusy.current && !conflictRef.current) {
+        remoteSyncBusy.current = true
+        try {
+          revisionSynced = dirtyRef.current
+            ? await remoteSyncRef.current.sources?.({ automatic: true }) === true
+            : await remoteSyncRef.current.reload?.() === true
+        } finally {
+          remoteSyncBusy.current = false
+        }
+      }
     } catch { /* 下一次窗口聚焦或轮询再试 */ }
-    finally { previewCheckBusy.current = false }
+    finally {
+      previewCheckBusy.current = false
+      if (revisionSynced) {
+        setTimeout(() => {
+          if (!conflictRef.current && !previewRefreshLock.current) void autoRefreshRef.current?.()
+        }, 0)
+      }
+    }
   }, [readOnly])
 
   React.useEffect(() => {
@@ -777,7 +802,7 @@ function App({ scenes }) {
     const check = () => {
       if (!document.hidden) void checkPreviewFreshness()
     }
-    const timer = setInterval(check, 15000)
+    const timer = setInterval(check, 3000)
     const focus = () => void checkPreviewFreshness()
     const visibility = () => { if (!document.hidden) void checkPreviewFreshness() }
     window.addEventListener('focus', focus)
@@ -870,7 +895,8 @@ function App({ scenes }) {
    * 画布刚加入素材时只合并来源清单，不重读整条时间轴：
    * tracks、播放头和撤销/重做历史都属于当前工作台，不能被一次导入清空。
    */
-  const refreshSources = React.useCallback(async () => {
+  const refreshSources = React.useCallback(async (options = {}) => {
+    const automatic = options && options.automatic === true
     try {
       const result = await request('sources')
       if (Array.isArray(result.sources)) setSourceList(result.sources)
@@ -880,11 +906,15 @@ function App({ scenes }) {
         // 画布导入只允许改 shots/audio。工作台里的 tracks 可能还没保存；
         // 本地音频也有未保存改动时不能拿磁盘音频覆盖它。
         const mergePlan = projectImportMergePlan(timelineRef.current, baseTimelineRef.current, diskTimeline)
-        if (!mergePlan.importsOnly) {
-          setMessage('素材区已刷新；工程其它部分被其他窗口修改，本地草稿仍保留')
-          return
+        if (!mergePlan.importsOnly || !mergePlan.canAdvanceBase) {
+          const conflictError = mergePlan.importsOnly
+            ? 'AI 或另一个窗口也修改了音轨，本地音频草稿仍保留'
+            : 'AI 或另一个窗口修改了时间轴结构，本地草稿仍保留'
+          setConflict({ revision: result.revision, error: conflictError })
+          setMessage((automatic ? '自动同步已暂停：' : '素材区已刷新；') + conflictError)
+          return false
         }
-        if (mergePlan.canAdvanceBase && typeof result.revision === 'string' && result.revision) {
+        if (typeof result.revision === 'string' && result.revision) {
           baseTimelineRef.current = clone(diskTimeline)
           setRevision(result.revision)
           revisionRef.current = result.revision
@@ -902,8 +932,14 @@ function App({ scenes }) {
         setRevision(result.revision)
         revisionRef.current = result.revision
       }
-      setMessage('剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变')
-    } catch (error) { setMessage('刷新剪辑素材失败：' + error.message) }
+      setMessage(automatic
+        ? 'AI 新增的剪辑素材与音轨已同步；时间轴草稿、播放头与历史保持不变'
+        : '剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变')
+      return true
+    } catch (error) {
+      setMessage('刷新剪辑素材失败：' + error.message)
+      return false
+    }
   }, [])
 
   const openCanvasPicker = React.useCallback(() => {
@@ -994,13 +1030,52 @@ function App({ scenes }) {
     }
   }, [conflict, dirty, readOnly, save, sourceDeleting, sourceList])
 
-  const refreshJobs = React.useCallback(async () => {
+  const refreshJobs = React.useCallback(async (options = {}) => {
     try {
       const result = await request('jobs')
       setJobs(result.jobs || [])
-      setMessage('已刷新成片历史')
+      if (result.jobsRevision) jobsRevisionRef.current = result.jobsRevision
+      if (!options || options.silent !== true) setMessage('已刷新成片历史')
     } catch (error) { setMessage('刷新成片历史失败：' + error.message) }
   }, [])
+
+  const syncDiskVersion = React.useCallback(async () => {
+    try {
+      if (dirtyRef.current) {
+        return await refreshSources({ automatic: true }) === true
+      }
+      const result = await request('reload')
+      if (!result.timeline || typeof result.timeline !== 'object') throw new Error('磁盘工程没有有效时间轴')
+      const next = result.timeline
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
+      baseTimelineRef.current = clone(next)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      setBindings(result.bindings || {})
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
+      setPast([])
+      setFuture([])
+      setDirty(false)
+      setConflict(null)
+      setSelected((current) => {
+        if (!current) return null
+        if (current.kind === 'clip') {
+          return next.tracks.some((track) => track.clips.some((clip) => clip.id === current.id)) ? current : null
+        }
+        return (next.audio || []).some((cue) => cue.id === current.id) ? current : null
+      })
+      setPlayhead((frame) => clamp(frame, 0, Math.max(0, durationOf(next) - 1)))
+      setBundleStale(result.bundleStale === true)
+      setMessage('AI 已更新工程，时间轴与素材已同步')
+      return true
+    } catch (error) {
+      setMessage('同步后台工程失败：' + error.message)
+      return false
+    }
+  }, [refreshSources])
+  remoteSyncRef.current = { sources: refreshSources, reload: syncDiskVersion, jobs: refreshJobs }
 
   const backToCanvas = React.useCallback(() => {
     try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }

@@ -2544,9 +2544,9 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    如果这条片子要的是**整片视觉语言**（扁平矢量、线条、等轴、拼贴、包豪斯、像素、HUD…），先用 mg_style {action:"list"} 挑一种，{action:"read", slug} 读它的施工包（判据/色板/节奏/移植 brief），再 diagram_apply addNode {shape:"mgstyle", slug} 把风格卡摆在画布上。风格管整片（色板、字体、节奏、动效语法），镜头卡管单镜运动方式；一条片子只用一种整片风格。
    **引擎是硬约束**：read 返回里的 engines 就是上游真用的引擎（three / webgl2 / webgl / canvas2d / dom），engineFiles 是证据文件。上游用 three.js 或 WebGL2 的，移植必须真的跑同一套引擎——three 或 @remotion/three 在 canvas 上渲染，或原生 WebGL2 + GLSL；**不许用 CSS 3D、div 层叠、Canvas2D 渐变模糊「简化」替代**。STYLE.md 的「引擎契约」写了上游证据与逐引擎做法；motion_render 启动前会扫工程源码，重引擎缺失直接拒绝渲染。
    **动效是风格的重要组成**：read 返回的 motion 概括转场、冲击、相机、模糊、颗粒和二次运动。可用 mg_style {action:"frames", slug} 读取已准备的本地参考帧辅助理解；没有参考帧时根据施工包继续并说明，不运行上游演示截帧。根据创作主题独立设计画面，不照搬参考作品内容。
-3. 建/打开工程 — 顶栏「剪辑工作台」是统一入口；空白画布也能进入。第一次点击创建该文档的工程，之后打开同一工程。AI 可用 motion_project {action:"create", spec:{width,height,fps,duration}, prompt, style} 初始化或更新规格、主题和整片风格；不会清空已有时间轴，也不会重建节点工程。motion_project {action:"open"} 查看当前工程。
+3. 建/打开工程 — 顶栏「剪辑工作台」与 AI 共用统一入口；空白画布也能进入。第一次打开创建该文档的工程，之后打开同一工程。AI 可用 motion_project {action:"create", spec:{width,height,fps,duration}, prompt, style} 初始化或更新规格、主题和整片风格；不会清空已有时间轴，也不会重建节点工程。create/theme/import 默认请求打开对应画布并进入工作台（reveal:false 可关闭），也可用 motion_project {action:"show"} 显式打开或聚焦。motion_project {action:"open"} 只读查看当前工程。
    需要把分镜表、风格笔记或旁白整理成画布上的文字块时，可选用 motion_spec；它只是可选的画布文字规划，不是建工程前置条件，也不影响“一画布一工程”。
-4. 从画布加入剪辑素材 — 工作台素材区可直接点「从画布添加」多选当前页元素；画布选区工具栏的「加入剪辑素材」使用同一文档工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；音频节点按节点设置和播放头直接加入对应音轨；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后画面素材出现在工作台「剪辑素材」区。
+4. 从画布加入剪辑素材 — 工作台素材区可直接点「从画布添加」多选当前页元素；画布选区工具栏的「加入剪辑素材」使用同一文档工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；音频节点按节点设置和播放头直接加入对应音轨；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后画面素材出现在工作台「剪辑素材」区；已打开的工作台会轮询工程 revision，自动同步 AI 改动。无本地草稿时自动载入新时间轴；有草稿时只合并新素材/音频，结构冲突留在横幅里由用户选择载入磁盘或覆盖保存。
    普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
 5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转和适配。镜头顺序与时长完全由时间轴决定，不由画布卡片的数量或位置决定。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。
 6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
@@ -5096,6 +5096,12 @@ function sanitizeNewName(raw) {
   // 页面只拿到随机 token，不直接带 sessionId/path；token 在宿主内存里映射到
   // 画布、当前页与工程目录，静态资源和 API 都只能访问这个工程范围。
   const workbenchSessions = new Map()
+  // AI 工具和画布 UI 不在同一个进程上下文里：工具只能排队，当前 DSH 窗口的
+  // 客户端轮询到这里后再调用 sidebarRight.openResource，并让 CanvasView 进入工作台。
+  // 指令很短命，避免用户几小时后回到应用时被一张旧画布突然打断。
+  const motionUiCommands = new Map()
+  const MOTION_UI_COMMAND_TTL = 2 * 60 * 1000
+  const MOTION_UI_CLAIM_TTL = 5 * 1000
   const WORKBENCH_PAGE = '/drawai/workbench'
   const WORKBENCH_API = '/drawai/workbench/api'
   const WORKBENCH_MEDIA = '/drawai/workbench/media'
@@ -5123,6 +5129,77 @@ function sanitizeNewName(raw) {
     return session
   }
 
+  function pruneMotionUiCommands(now = Date.now()) {
+    for (const [id, command] of motionUiCommands) {
+      const age = now - Number(command.createdAt || 0)
+      if (age > MOTION_UI_COMMAND_TTL || (command.consumedAt && age > MOTION_UI_COMMAND_TTL / 2)) {
+        motionUiCommands.delete(id)
+      }
+    }
+  }
+
+  function motionUiCommandView(command) {
+    return {
+      id: command.id,
+      projectId: command.projectId,
+      path: command.path,
+      page: command.page,
+      openWorkbench: command.openWorkbench !== false,
+      reason: command.reason || '',
+    }
+  }
+
+  function queueMotionUiCommand(scope, project, page, reason, options = {}) {
+    if (!scope?.sessionId || !project?.projectId) return null
+    const root = workspaceRootOf(scope.sessionId)
+    if (!root) return null
+    const absolute = scope.drawioAbs
+    if (!absolute) return null
+    let relative = relativePath(resolvePath(root), resolvePath(absolute)).replace(/\\/g, '/')
+    if (!relative || isAbsolute(relative) || relative === '..' || relative.startsWith('../')) relative = scope.path
+    const now = Date.now()
+    pruneMotionUiCommands(now)
+    const existing = [...motionUiCommands.values()].find((command) =>
+      command.sessionId === scope.sessionId && command.projectId === project.projectId && !command.consumedAt)
+    const command = {
+      id: existing?.id || randomUUID(),
+      sessionId: scope.sessionId,
+      projectId: project.projectId,
+      path: relative,
+      page: Number.isInteger(page) && page >= 0 ? page : 0,
+      openWorkbench: options.openWorkbench !== false,
+      reason: String(reason || '').slice(0, 200),
+      createdAt: existing?.createdAt || now,
+      openedAt: existing?.openedAt || 0,
+      claimedAt: existing?.claimedAt || 0,
+      claimedBy: existing?.claimedBy || '',
+      consumedAt: 0,
+    }
+    motionUiCommands.set(command.id, command)
+    return command
+  }
+
+  function pendingMotionUiCommand(sessionId, phase, clientId) {
+    const now = Date.now()
+    pruneMotionUiCommands(now)
+    const commands = [...motionUiCommands.values()]
+      .filter((command) => command.sessionId === sessionId && !command.consumedAt &&
+        now - Number(command.createdAt || 0) <= MOTION_UI_COMMAND_TTL)
+      .sort((left, right) => left.createdAt - right.createdAt)
+    if (phase === 'open') {
+      const command = commands.find((item) => !item.openedAt)
+      if (command) command.openedAt = now
+      return command || null
+    }
+    const command = commands.find((item) =>
+      !item.claimedBy || item.claimedBy === clientId || now - Number(item.claimedAt || 0) > MOTION_UI_CLAIM_TTL)
+    if (command) {
+      command.claimedAt = now
+      command.claimedBy = String(clientId || '')
+    }
+    return command || null
+  }
+
   /** 一个 .drawai 文档只对应一个工程；身份取持久 project.id，不取文件名或页面。 */
   async function canvasProjectFor(sessionId, loaded, options = {}) {
     if (!loaded?.projectId) throw new Error('画布缺少持久文档 ID；请先保存为 .drawai 再打开剪辑工作台')
@@ -5145,6 +5222,14 @@ function sanitizeNewName(raw) {
   function workbenchJobView(job, token) {
     if (!job || !['film', 'pilot'].includes(job.kind) || job.outputOwned !== true || !job.output) return job
     return { ...job, outputUrl: WORKBENCH_OUTPUT + '/' + token + '/' + encodeURIComponent(job.id) }
+  }
+
+  function workbenchJobsRevision(dir) {
+    const rows = motionJobs.list(dir).slice(0, 20).map((job) => [
+      job.id, job.status, job.phase || '', Number(job.progress) || 0, job.message || '',
+      job.endedAt || '', job.error || '', job.output || '',
+    ])
+    return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 16)
   }
 
   function workbenchSourcesView(timeline, mediaBase) {
@@ -5266,6 +5351,36 @@ function sanitizeNewName(raw) {
 
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined
     const rawPath = typeof body.path === 'string' ? body.path : undefined
+
+    if (body.action === 'motion-ui-pending') {
+      if (!sessionOf(sessionId)) throw new Error('无法确定当前会话')
+      const phase = body.phase === 'open' ? 'open' : 'workbench'
+      const clientId = typeof body.clientId === 'string' ? body.clientId.slice(0, 120) : ''
+      if (phase === 'workbench' && !clientId) throw new Error('工作台 UI 请求缺少 clientId')
+      const command = pendingMotionUiCommand(sessionId, phase, clientId)
+      sendJson(res, 200, { ok: true, command: command ? motionUiCommandView(command) : null })
+      return
+    }
+
+    if (body.action === 'motion-ui-ack') {
+      if (!sessionOf(sessionId)) throw new Error('无法确定当前会话')
+      const command = typeof body.id === 'string' ? motionUiCommands.get(body.id) : null
+      if (command && command.sessionId === sessionId) {
+        const clientId = typeof body.clientId === 'string' ? body.clientId : ''
+        if (!clientId || !command.claimedBy || command.claimedBy === clientId) {
+          if (body.abandoned === true) {
+            command.claimedAt = 0
+            command.claimedBy = ''
+          } else if (body.opened === false) {
+            command.openedAt = 0
+          } else {
+            command.consumedAt = Date.now()
+          }
+        }
+      }
+      sendJson(res, 200, { ok: true })
+      return
+    }
 
     if (typeof body.action === 'string' && body.action.startsWith('motion-task-')) {
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(rawPath)) throw new Error('动效生成需要当前工作区的 .drawai 画布')
@@ -6921,6 +7036,7 @@ function sanitizeNewName(raw) {
       mediaBase,
       bundleUrl, bundleKey, bundleError,
       fontFaces: composition.fontFaces || [], jobs,
+      jobsRevision: workbenchJobsRevision(dir),
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
     }
   }
@@ -6971,7 +7087,8 @@ function sanitizeNewName(raw) {
         const timeline = readTimeline(session.dir)
         // 视频运行时未就绪时 bundle 本来就不存在，不能每 15 秒误报“素材变化”。
         const bundleStale = workbenchRuntimeState().ready ? workbenchPreviewStale(session, timeline) : false
-        sendJson(res, 200, { ok: true, bundleStale })
+        sendJson(res, 200, { ok: true, bundleStale, revision: timelineRevision(timeline),
+          jobsRevision: workbenchJobsRevision(session.dir) })
         return
       }
       if (action === 'remove-source') {
@@ -7080,7 +7197,8 @@ function sanitizeNewName(raw) {
         sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token) }); return
       }
       if (action === 'jobs') {
-        sendJson(res, 200, { ok: true, jobs: motionJobs.list(session.dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, body.token)) }); return
+        sendJson(res, 200, { ok: true, jobsRevision: workbenchJobsRevision(session.dir),
+          jobs: motionJobs.list(session.dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, body.token)) }); return
       }
       if (action === 'cancel') {
         if (readOnly()) throw new Error('当前画布是只读的，不能取消渲染')
@@ -7372,7 +7490,7 @@ function sanitizeNewName(raw) {
     const target = await resolveTarget(path, sessionId)
     if (!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
     const loaded = await loadDoc(path, sessionId, args.page)
-    return { sessionId, path, drawioAbs: absoluteHint(target, path), pageId: loaded.pageId || 'page-0' }
+    return { sessionId, path, drawioAbs: absoluteHint(target, path), pageId: loaded.pageId || 'page-0', pageIndex: loaded.pageIndex }
   }
   const workspacePath = (scope, file, mustExist = true) => {
     const root = resolvePath(workspaceRootOf(scope.sessionId)), realRoot = realpathSync(root), target = resolvePath(file)
@@ -7439,11 +7557,12 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照），之后在剪辑工作台或时间轴上使用。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；show 打开或聚焦对应画布并进入剪辑工作台；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照）。create/theme/import 默认同时请求打开画布与工作台，传 reveal:false 可只改工程；工作台若已打开会实时同步。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'theme', 'import'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
+      reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true；show 始终打开' },
       nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
       spec: {
         type: 'object',
@@ -7476,13 +7595,20 @@ function sanitizeNewName(raw) {
       const specArg = jsonObject(args.spec)
       const styleArg = String(jsonValue(args.style) || '').trim()
       const themeTokensArg = jsonValue(args.themeTokens)
+      const revealCommand = (reason) => args.reveal === false ? null
+        : queueMotionUiCommand(scope, project, loaded.pageIndex, reason, { openWorkbench: true })
+      const revealed = (command) => command
+        ? { id: command.id, path: command.path, page: command.page, openWorkbench: command.openWorkbench !== false }
+        : null
 
       if (args.action === 'theme') {
         if (readOnly()) throw new Error('当前会话为只读')
         const resolved = resolveTheme(themeTokensArg || args.theme)
         if (!resolved) throw new Error('请给 theme（主题名）或 themeTokens（一套色）。可选主题：' + listThemes().map((item) => item.name).join('、'))
         const written = writeTheme(dir, resolved)
-        return { summary: '已换主题：' + written.name, details: JSON.stringify({ dir, projectId: project.projectId, theme: written, themes: listThemes() }) }
+        const command = revealCommand('motion_project:theme')
+        return { summary: '已换主题：' + written.name + (command ? '；已请求打开画布与剪辑工作台' : ''),
+          details: JSON.stringify({ dir, projectId: project.projectId, theme: written, themes: listThemes(), uiCommand: revealed(command) }) }
       }
 
       if (args.action === 'open') {
@@ -7490,6 +7616,16 @@ function sanitizeNewName(raw) {
         const latest = latestDoneFilm(dir)
         return { summary: '剪辑工程 ' + dir, details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir),
           theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null }) }
+      }
+
+      if (args.action === 'show') {
+        const timeline = readTimeline(dir)
+        const latest = latestDoneFilm(dir)
+        const command = queueMotionUiCommand(scope, project, loaded.pageIndex, 'motion_project:show', { openWorkbench: true })
+        return { summary: '已请求打开画布与剪辑工作台：' + (scope.path || dir),
+          details: JSON.stringify({ dir, projectId: project.projectId, page: loaded.pageIndex + 1,
+            timeline, files: listFiles(dir), theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null,
+            uiCommand: revealed(command) }) }
       }
 
       if (args.action === 'import') {
@@ -7543,8 +7679,11 @@ function sanitizeNewName(raw) {
         }
         const imported = await withCanvasProjectLock(project.lockKey, () =>
           importCanvasSources({ projectDir: dir, drawioAbs: loaded.absolute, items }))
-        return { summary: '已加入剪辑素材：' + imported.sources.map((source) => source.name || source.label || source.id).join('、'),
+        const command = revealCommand('motion_project:import')
+        return { summary: '已加入剪辑素材：' + imported.sources.map((source) => source.name || source.label || source.id).join('、') +
+            (command ? '；已请求打开画布与剪辑工作台' : ''),
           details: JSON.stringify({ dir, projectId: project.projectId, sources: imported.sources,
+            uiCommand: revealed(command),
             next: '在剪辑工作台素材区把素材添加到播放头（主轨或叠加轨），预览后导出。' }) }
       }
 
@@ -7574,9 +7713,11 @@ function sanitizeNewName(raw) {
       await ensureMotionAssets('初始化剪辑工程')
       registerProject(dir)
       const latest = latestDoneFilm(dir)
-      return { summary: '剪辑工程已就绪：' + basenamePath(dir) + '（' + timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0) + ' 个片段 / ' + (timeline.durationInFrames / timeline.fps).toFixed(2) + ' 秒）',
+      const command = revealCommand('motion_project:create')
+      return { summary: '剪辑工程已就绪：' + basenamePath(dir) + '（' + timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0) + ' 个片段 / ' + (timeline.durationInFrames / timeline.fps).toFixed(2) + ' 秒）' +
+          (command ? '；已请求打开画布与剪辑工作台' : ''),
         details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir), theme: readTheme(dir),
-          style: timeline.style || null, output: latest ? outputInfo(latest.output) : null }) }
+          style: timeline.style || null, uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
     },
   })))
 
