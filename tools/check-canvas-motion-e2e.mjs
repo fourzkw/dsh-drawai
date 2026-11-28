@@ -248,6 +248,7 @@ const snapshots = {
 }
 
 let workbench
+let keyframePreviewFile = ''
 try {
   const beforeMove = await sessionFor('workspace/first.drawai', 0)
   const beforeMovePageTwo = await sessionFor('workspace/first.drawai', 1)
@@ -346,7 +347,11 @@ try {
     { id: 'overlay-chart-v1', shotId: chartV1.id, startFrame: 0, durationFrames: 12, inOffset: 0, opacity: 1,
       transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
     { id: 'overlay-image', shotId: image.id, startFrame: 8, durationFrames: 14, inOffset: 0, opacity: 1,
-      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' },
+      keyframes: [
+        { frame: 0, property: 'transform.x', value: 0, easing: 'linear' },
+        { frame: 14, property: 'transform.x', value: 140, easing: 'linear' },
+      ] },
     { id: 'overlay-scene-anim', shotId: 'scene-anim', startFrame: 22, durationFrames: 8, inOffset: 0, opacity: 1,
       transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
   ]
@@ -359,6 +364,8 @@ try {
   const saved = await saveTimeline(workbench, draft, current.revision)
   assert.equal(saved.timeline.tracks[0].clips[0].inOffset, 30)
   assert.equal(saved.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 3)
+  assert.equal(saved.timeline.tracks.find((track) => track.role === 'overlay').clips
+    .find((clip) => clip.id === 'overlay-image').keyframes.length, 2, '保存要保留关键帧动画')
   assert.equal(saved.timeline.audio.length, 1)
   assert.ok(saved.timeline.shots.some((source) => source.file === 'scene-anim.tsx'))
 
@@ -457,6 +464,46 @@ try {
       }, 240000, '等待删除素材后的自动预览刷新超时')
       assert.match(afterDeleteReload.frame, /帧 5/, '删除素材后应恢复原播放头')
       assert.doesNotMatch(afterDeleteReload.text, /自动刷新探针/, '删除后的素材不能再出现在剪辑素材区')
+
+      await evaluate(send, `(async () => {
+        for (let index = 0; index < 11; index += 1) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return true;
+      })()`)
+      await waitFor(async () => {
+        const value = await evaluate(send, `({ frame: document.querySelector('.wb-mini')?.innerText || '' })`)
+        return /帧 16/.test(value.frame) ? value : null
+      }, 5000, '无法把播放头移动到关键帧测试帧')
+      await new Promise((done) => setTimeout(done, 1200))
+      const keyframeStage = await evaluate(send, `(() => {
+        const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
+        const rect = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+        return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+      })()`)
+      assert.ok(keyframeStage, '关键帧预览帧必须有可截取舞台')
+      const keyframeShot = await send('Page.captureScreenshot', {
+        format: 'png', fromSurface: true, captureBeyondViewport: true,
+        clip: { ...keyframeStage, scale: 1 },
+      })
+      const keyframeRaw = join(root, 'preview-keyframe-16-stage.png')
+      writeFileSync(keyframeRaw, Buffer.from(keyframeShot.data, 'base64'))
+      keyframePreviewFile = join(root, 'preview-keyframe-16.png')
+      await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', keyframeRaw,
+        '-vf', 'scale=640:360:flags=neighbor', '-frames:v', '1', keyframePreviewFile], { cwd: root })
+
+      await evaluate(send, `(async () => {
+        for (let index = 0; index < 11; index += 1) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return true;
+      })()`)
+      await waitFor(async () => {
+        const value = await evaluate(send, `({ frame: document.querySelector('.wb-mini')?.innerText || '' })`)
+        return /帧 5/.test(value.frame) ? value : null
+      }, 5000, '无法把播放头恢复到首个预览帧')
     },
   })
   assert.ok(previewV1.state.sources >= 6, '素材区应显示画布导入的素材与两个图表版本')
@@ -468,6 +515,7 @@ try {
   const previewChart = pixelOfImage(previewV1.file, 250, 100)
   assertGreen(previewBackground, '预览主轨应从视频裁入点 30 帧处显示绿色段')
   assertYellow(previewChart, '预览应显示导入时的黄色图表 v1，而不是画布后续修改')
+  assert.ok(keyframePreviewFile, '真实预览必须截取关键帧测试帧')
 
   const beforeExport = readFileSync(movedCanvas)
   const beforeNodes = parseCanvas(beforeExport.toString('utf8')).doc.nodes.map((node) => node.id).sort()
@@ -489,7 +537,19 @@ try {
   assertMagenta(pixelOfImage(filmOneFrames[10], 110, 120), '叠加轨图像应盖住其下的图表图层')
   assertYellow(pixelOfImage(filmOneFrames[10], 250, 100), '叠加图像之外的图表应保持可见')
   assertGreen(pixelOfImage(filmOneFrames[16], 250, 100), '图表结束后的背景应恢复主轨画面')
-  assertMagenta(pixelOfImage(filmOneFrames[16], 110, 120), '图片叠加片段应持续到第 22 帧')
+  const previewKeyframePixel = pixelOfImage(keyframePreviewFile, 190, 120)
+  const filmKeyframePixel = pixelOfImage(filmOneFrames[16], 190, 120)
+  assertMagenta(previewKeyframePixel, '预览关键帧应把图片方块平移到第 190 列')
+  assertMagenta(filmKeyframePixel, '导出关键帧应把图片方块平移到第 190 列')
+  // H.264 的 4:2:0 色度采样会让纯色边缘的 G 通道略高于 PNG 预览，允许一个编码容差。
+  assert.ok(Math.abs(previewKeyframePixel[0] - filmKeyframePixel[0]) <= 48,
+    '预览与导出的关键帧红色通道应一致：' + previewKeyframePixel.join(',') + ' / ' + filmKeyframePixel.join(','))
+  assert.ok(Math.abs(previewKeyframePixel[1] - filmKeyframePixel[1]) <= 48,
+    '预览与导出的关键帧绿色通道应一致：' + previewKeyframePixel.join(',') + ' / ' + filmKeyframePixel.join(','))
+  assert.ok(Math.abs(previewKeyframePixel[2] - filmKeyframePixel[2]) <= 48,
+    '预览与导出的关键帧蓝色通道应一致：' + previewKeyframePixel.join(',') + ' / ' + filmKeyframePixel.join(','))
+  assertGreen(pixelOfImage(keyframePreviewFile, 110, 120), '预览关键帧后的原位置应透出主轨')
+  assertGreen(pixelOfImage(filmOneFrames[16], 110, 120), '导出关键帧后的原位置应透出主轨')
   assertBlue(pixelOfImage(filmOneFrames[22], 60, 60), '程序化动画应从左侧开始渲染')
   assertBlue(pixelOfImage(filmOneFrames[27], 430, 60), '程序化动画应按时钟向右移动')
   assertGreen(pixelOfImage(filmOneFrames[27], 110, 120), '图片叠加结束后应恢复主轨画面')

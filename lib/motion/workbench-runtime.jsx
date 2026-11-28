@@ -31,11 +31,12 @@ let LIVE_COMMAND_JOURNAL = null
 /** 给会创建片段或轨道的命令预留稳定 ID，宿主重放时才能得到同一张时间线。 */
 function commandWithStableIds(timeline, operation) {
   const prepared = { ...operation }
-  if (prepared.op === 'insert_clip') {
-    prepared.clipId = prepared.clipId || OPS.newClipId(prepared.role === 'main' ? 'clip' : 'overlay')
-    if (prepared.role === 'main') {
+  if (prepared.op === 'insert_clip' || prepared.op === 'overwrite_clip') {
+    const role = prepared.op === 'overwrite_clip' ? (prepared.role || 'main') : prepared.role
+    prepared.clipId = prepared.clipId || OPS.newClipId(role === 'main' ? 'clip' : 'overlay')
+    if (prepared.op === 'insert_clip' && role === 'main') {
       prepared.splitRightClipId = prepared.splitRightClipId || OPS.newClipId('clip')
-    } else {
+    } else if (prepared.op === 'insert_clip') {
       prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
     }
   } else if (prepared.op === 'split_clip') {
@@ -44,6 +45,7 @@ function commandWithStableIds(timeline, operation) {
   } else if (['trim_clip', 'move_clip', 'update_clip'].includes(prepared.op)) {
     prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
   }
+  if (prepared.op === 'add_audio') prepared.cueId = prepared.cueId || OPS.newClipId('cue')
   if (prepared.op === 'insert_clip' && prepared.role === 'main' && prepared.ripple === undefined) prepared.ripple = 'all'
   if (prepared.op === 'delete_clip' && prepared.ripple === undefined) {
     const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
@@ -71,6 +73,16 @@ function compactCommandJournal(operations) {
   const compacted = []
   for (const operation of operations) {
     const previous = compacted[compacted.length - 1]
+    if (previous?.op === 'update_audio' && operation.op === 'update_audio'
+      && previous.cueId === operation.cueId) {
+      compacted[compacted.length - 1] = { ...previous, patch: { ...previous.patch, ...operation.patch } }
+      continue
+    }
+    if (previous?.op === 'set_keyframes' && operation.op === 'set_keyframes'
+      && previous.clipId === operation.clipId) {
+      compacted[compacted.length - 1] = operation
+      continue
+    }
     const geometry = ['durationFrames', 'inOffset', 'startFrame']
     const mergeable = previous?.op === 'update_clip' && operation.op === 'update_clip'
       && previous.clipId === operation.clipId
@@ -422,6 +434,15 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-clip .trim{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;background:color-mix(in srgb,var(--wb-text) 5%,transparent)}
 .wb-clip .trim:hover{background:color-mix(in srgb,var(--wb-accent) 27%,transparent)}
 .wb-clip .trim.l{left:0}.wb-clip .trim.r{right:0}
+.wb-keyframe-marker{position:absolute;top:3px;width:7px;height:7px;margin-left:-3px;background:#f0c65f;transform:rotate(45deg);border:1px solid #7a5b16;z-index:2;pointer-events:none}
+.wb-keyframe-editor .row{align-items:center}
+.wb-keyframe-list{display:flex;flex-direction:column;gap:5px;margin-top:7px}
+.wb-keyframe-row{display:grid;grid-template-columns:minmax(0,1fr) 72px 74px 26px;align-items:center;gap:4px;font-size:11px}
+.wb-keyframe-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-keyframe-row .value{color:var(--wb-text)}
+.wb-keyframe-row input.value{width:100%;min-width:0;text-align:right}
+.wb-keyframe-row select{height:25px;padding:0 3px}
+.wb-keyframe-row .wb-btn{width:26px;padding:0;justify-content:center;height:25px}
 .wb-clip.bound{border-left-color:#e0a94b}
 .wb-clip.audio{border-left-color:#28b487;background:linear-gradient(180deg,var(--wb-bg-audio-a),var(--wb-bg-audio-b));cursor:grab}
 .wb-clip.audio.voice{border-left-color:#3f8cff;background:linear-gradient(180deg,var(--wb-bg-voice-a),var(--wb-bg-voice-b))}
@@ -485,21 +506,8 @@ function ErrorBoundary({ children }) {
   return <PlayerBoundary>{children}</PlayerBoundary>
 }
 
-function clampCue(timeline, cue) {
-  const total = durationOf(timeline)
-  const from = clamp(frameOf(cue.from), 0, Math.max(0, total - 1))
-  const duration = clamp(frameOf(cue.durationInFrames), 1, Math.max(1, total - from))
-  return { ...cue, from, durationInFrames: duration }
-}
-
 function editCue(timeline, cueId, patch) {
-  const next = clone(timeline)
-  const cue = next.audio.find((item) => item.id === cueId)
-  if (!cue) throw new Error('找不到音轨：' + cueId)
-  Object.assign(cue, patch)
-  Object.assign(cue, clampCue(next, cue))
-  next.audio.sort((a, b) => a.from - b.from)
-  return next
+  return runCommand(timeline, { op: 'update_audio', cueId, patch })
 }
 
 function clipDisplayName(clip, sources) {
@@ -730,9 +738,6 @@ function App({ scenes }) {
   }, [])
 
   const apply = React.useCallback((next) => {
-    if (JSON.stringify(timelineRef.current?.audio || []) !== JSON.stringify(next?.audio || [])) {
-      fullSaveRequiredRef.current = true
-    }
     setTimeline(next)
     timelineRef.current = next
     LIVE_TIMELINE = next
@@ -863,11 +868,7 @@ function App({ scenes }) {
   const removeSelected = React.useCallback(() => {
     if (!selected) return
     run((current) => {
-      if (selected.kind === 'audio') {
-        const next = clone(current)
-        next.audio = (next.audio || []).filter((cue) => cue.id !== selected.id)
-        return next
-      }
+      if (selected.kind === 'audio') return runCommand(current, { op: 'delete_audio', cueId: selected.id })
       const hit = clipInTimeline(current, selected.id)
       if (hit?.clip.groupId) return runCommand(current, { op: 'delete_group', groupId: hit.clip.groupId })
       return runCommand(current, { op: 'delete_clip', clipId: selected.id })
@@ -1090,16 +1091,22 @@ function App({ scenes }) {
     } catch (error) { setMessage(error.message) }
   }, [renderJob?.id, renderJob?.status])
 
-  const addSourceAtPlayhead = React.useCallback((source, role) => {
+  const addSourceAtPlayhead = React.useCallback((source, role, mode = 'insert') => {
     if (!source || !isPlayableSource(source)) {
       setMessage('这张' + sourceTypeLabel(source) + '不能直接上轨；镜头卡和风格卡只用于参考')
       return
     }
     try {
       snapshot()
-      const next = runCommand(timelineRef.current, { op: 'insert_clip', shotId: source.id, role, startFrame: playhead })
+      const overwrite = mode === 'overwrite'
+      const next = runCommand(timelineRef.current, {
+        op: overwrite ? 'overwrite_clip' : 'insert_clip',
+        shotId: source.id,
+        role,
+        startFrame: playhead,
+      })
       apply(next)
-      setMessage('已把「' + sourceLabel(source) + '」添加到' + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
+      setMessage('已把「' + sourceLabel(source) + '」' + (overwrite ? '覆盖到' : '添加到') + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, playhead, snapshot])
 
@@ -1682,6 +1689,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const boundEnd = isMain && resolution.cuts.has(clip.startFrame + clip.durationFrames)
   const transform = OPS.clipTransformOf(clip.transform)
   const [replaceId, setReplaceId] = React.useState('')
+  const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
+  const keyframes = Array.isArray(clip.keyframes) ? clip.keyframes : []
+  const localFrame = playhead - clip.startFrame
   const versions = sources.filter((item) => item.id !== source?.id && isPlayableSource(item) &&
     (!source?.originKey || item.originKey === source.originKey))
   const begin = () => {
@@ -1707,6 +1717,50 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
     } catch (error) { onMessage(error.message) }
   }
   const editTransform = (patch) => updateClip({ transform: patch })
+  const keyframeLabels = {
+    opacity: '透明度', 'transform.x': '位置 X', 'transform.y': '位置 Y',
+    'transform.scale': '缩放', 'transform.rotation': '旋转',
+  }
+  const keyframeFallback = (property) => {
+    if (property === 'opacity') return clip.opacity ?? 1
+    if (property === 'transform.x') return transform.x
+    if (property === 'transform.y') return transform.y
+    if (property === 'transform.scale') return transform.scale
+    return transform.rotation
+  }
+  const setKeyframes = (rows) => edit((current) => runCommand(current, {
+    op: 'set_keyframes', clipId: clip.id, keyframes: rows,
+  }))
+  const recordKeyframe = () => {
+    if (localFrame < 0 || localFrame > clip.durationFrames) {
+      onMessage('播放头不在这个片段内，不能记录关键帧')
+      return
+    }
+    begin()
+    const value = OPS.clipKeyframeValue(clip, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
+    const rows = keyframes.filter((item) => !(item.property === keyframeProperty && item.frame === localFrame))
+    rows.push({ frame: localFrame, property: keyframeProperty, value, easing: 'linear' })
+    setKeyframes(rows)
+  }
+  const changeKeyframeValue = (row, raw) => {
+    const number = Number(raw)
+    if (!Number.isFinite(number)) return
+    const value = row.property === 'opacity' ? clamp(number, 0, 1)
+      : row.property === 'transform.scale' ? Math.max(0.01, number)
+        : number
+    setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
+  }
+  const changeKeyframeEasing = (row, easing) => {
+    setKeyframes(keyframes.map((item) => item === row ? { ...item, easing } : item))
+  }
+  const removeKeyframe = (row) => {
+    begin()
+    setKeyframes(keyframes.filter((item) => !(item.property === row.property && item.frame === row.frame)))
+  }
+  const clearKeyframes = () => {
+    begin()
+    setKeyframes([])
+  }
   return (
     <div>
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
@@ -1749,6 +1803,43 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
           <option value="fill">拉伸（fill）</option>
         </select>
       </div>
+      <div className="wb-field wb-keyframe-editor">
+        <label>关键帧 · 片段内第 {localFrame} 帧</label>
+        <div className="row">
+          <select value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked}>
+            {OPS.KEYFRAME_PROPERTIES.map((property) => (
+              <option key={property} value={property}>{keyframeLabels[property] || property}</option>
+            ))}
+          </select>
+          <button type="button" className="wb-btn" disabled={locked || localFrame < 0 || localFrame > clip.durationFrames}
+            onClick={recordKeyframe}>记录</button>
+        </div>
+        {keyframes.length ? (
+          <div className="wb-keyframe-list">
+            {keyframes.map((row) => (
+              <div className="wb-keyframe-row" key={row.property + '@' + row.frame}>
+                <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
+                <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : undefined}
+                  max={row.property === 'opacity' ? 1 : undefined} step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : 1}
+                  value={row.value} disabled={locked} onFocus={begin}
+                  onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
+                <select value={row.easing || 'linear'} disabled={locked} onFocus={begin}
+                  onChange={(event) => changeKeyframeEasing(row, event.target.value)} aria-label="关键帧缓动">
+                  <option value="linear">线性</option>
+                  <option value="step">阶梯</option>
+                  <option value="easeIn">缓入</option>
+                  <option value="easeOut">缓出</option>
+                  <option value="easeInOut">缓入缓出</option>
+                </select>
+                <button type="button" className="wb-btn danger" disabled={locked}
+                  onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
+              </div>
+            ))}
+            <button type="button" className="wb-btn" disabled={locked} onClick={clearKeyframes}>清除全部关键帧</button>
+          </div>
+        ) : <div className="wb-mini">还没有关键帧。移动播放头到片段内，选择属性后点“记录”。</div>}
+        <div className="wb-mini">有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。</div>
+      </div>
       <div className="wb-field">
         <label>换成本素材的新版本</label>
         <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length || locked}>
@@ -1767,7 +1858,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
           <button type="button" className="wb-btn" disabled={!canLayerDown || locked} onClick={() => moveLayer(-1)}>下移一层</button>
         </div></div>
       ) : null}
-      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
+      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度、变换和关键帧。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
         <button className="wb-btn" onClick={onSplit} disabled={locked || playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
         <button className="wb-btn danger" onClick={onRemove} disabled={locked}>{clip.groupId ? '删除分组' : '删除片段'}</button>
@@ -1898,6 +1989,8 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
               title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>＋ 主轨</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
               title={'叠加到播放头第 ' + playhead + ' 帧'}>＋ 叠加</button>
+            <button type="button" className="wb-btn" onClick={() => onAdd(source, 'main', 'overwrite')}
+              title={'覆盖播放头第 ' + playhead + ' 帧之后的主轨内容，不移动后续片段'}>覆盖</button>
           </div>
         ) : null}
         {confirmDelete && !deleteBlocked ? (
@@ -2083,12 +2176,12 @@ function TimelinePanel(props) {
           </div>
 
           {overlays.slice().reverse().map((track) => (
-            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps}
+            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
               selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
               resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
               onReorder={null} label={track.name || '画面叠加'} />
           ))}
-          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps}
+          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
             selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
             onReorder={(clipId, frame) => { try {
@@ -2102,7 +2195,7 @@ function TimelinePanel(props) {
               <div className="wb-track-head"><span>{lane.name}</span><small>{lane.cues.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {lane.cues.map((cue) => (
-                  <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} selected={selected?.kind === 'audio' && selected.id === cue.id}
+                  <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} playhead={playhead} selected={selected?.kind === 'audio' && selected.id === cue.id}
                     bound={resolution.sfxIds.has(cue.id) || resolution.musicCueId === cue.id}
                     onSelect={() => onSelectAudio(cue.id)} snapshot={snapshot} apply={apply} message={message} />
                 ))}
@@ -2121,7 +2214,7 @@ function TimelinePanel(props) {
   )
 }
 
-function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
+function TrackRow({ track, sources, ppf, total, fps, playhead, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
   if (!track) return null
   const locked = track.locked === true
   const toggleLock = () => {
@@ -2141,7 +2234,7 @@ function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups
       <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
         onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
         {track.clips.map((clip) => (
-          <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps}
+          <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps} playhead={playhead}
             source={sources.get(clip.shotId)}
             selected={selectedClipIds.has(clip.id)}
             group={clip.groupId ? clipGroups.get(clip.groupId) : null}
@@ -2155,9 +2248,10 @@ function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups
   )
 }
 
-function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
+function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
   const [trimEdge, setTrimEdge] = React.useState('')
   const locked = track.locked === true
+  const keyframeFrames = [...new Set((clip.keyframes || []).map((item) => Number(item.frame)).filter(Number.isFinite))]
   const offset = drag && drag.clipId === clip.id ? drag.delta : 0
   const start = clip.startFrame + (track.role === 'main' ? offset : 0)
   const onBodyDown = (event) => {
@@ -2180,7 +2274,12 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
       const minDelta = -group.startFrame
       const maxDelta = total - group.endFrame
       const move = (ev) => {
-        const delta = clamp(Math.round((ev.clientX - startX) / ppf), minDelta, maxDelta)
+        const rawDelta = Math.round((ev.clientX - startX) / ppf)
+        const memberIds = (LIVE_TIMELINE.tracks || []).flatMap((item) => item.clips
+          .filter((row) => row.groupId === group.id).map((row) => row.id))
+        const snap = OPS.snapClipStart(clip.startFrame + rawDelta, group.endFrame - group.startFrame,
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, excludeClipIds: memberIds, playhead }), 4)
+        const delta = clamp(snap.frame - clip.startFrame, minDelta, maxDelta)
         try {
           apply(runCommand(LIVE_TIMELINE, {
             op: 'move_group', groupId: group.id, anchorClipId: clip.id, startFrame: clip.startFrame + delta,
@@ -2213,7 +2312,10 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
     } else {
       const move = (ev) => {
-        const frame = clamp(origin + Math.round((ev.clientX - startX) / ppf), 0, total - clip.durationFrames)
+        const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+        const frame = clamp(OPS.snapClipStart(rawFrame, clip.durationFrames,
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame,
+        0, total - clip.durationFrames)
         try { apply(runCommand(LIVE_TIMELINE, { op: 'move_clip', clipId: clip.id, startFrame: frame })) } catch (error) { message(error.message) }
       }
       const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
@@ -2235,7 +2337,9 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
     const startX = event.clientX
     const origin = edge === 'left' ? clip.startFrame : clip.startFrame + clip.durationFrames
     const move = (ev) => {
-      const frame = Math.round(origin + (ev.clientX - startX) / ppf)
+      const rawFrame = Math.round(origin + (ev.clientX - startX) / ppf)
+      const frame = OPS.snapFrameToTargets(rawFrame,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame
       try { apply(runCommand(LIVE_TIMELINE, { op: 'trim_clip', clipId: clip.id, edge, frame })) } catch (error) { message(error.message) }
     }
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setTrimEdge('') }
@@ -2245,8 +2349,12 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
     <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '') + (locked ? ' locked' : '')}
       style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
       onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '') + (locked ? ' · 轨道已锁定' : '')}>
-      <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}</div>
+      <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}{keyframeFrames.length ? ' · ◆' + keyframeFrames.length : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
+      {keyframeFrames.map((frame) => (
+        <span key={frame} className="wb-keyframe-marker" title={'关键帧 @ ' + frame}
+          style={{ left: (frame / Math.max(1, clip.durationFrames)) * 100 + '%' }} />
+      ))}
       {clip.groupId ? <div className="wb-group-tag">组</div> : null}
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />
@@ -2255,7 +2363,7 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
   )
 }
 
-function AudioBlock({ cue, ppf, total, fps, selected, bound, onSelect, snapshot, apply, message }) {
+function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect, snapshot, apply, message }) {
   const [trimEdge, setTrimEdge] = React.useState('')
   const onBodyDown = (event) => {
     if (event.button !== 0) return
@@ -2264,7 +2372,10 @@ function AudioBlock({ cue, ppf, total, fps, selected, bound, onSelect, snapshot,
     snapshot()
     const startX = event.clientX, origin = cue.from
     const move = (ev) => {
-      const frame = clamp(origin + Math.round((ev.clientX - startX) / ppf), 0, total - cue.durationInFrames)
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const frame = clamp(OPS.snapClipStart(rawFrame, cue.durationInFrames,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame,
+      0, total - cue.durationInFrames)
       try { apply(editCue(LIVE_TIMELINE, cue.id, { from: frame })) } catch (error) { message(error.message) }
     }
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
@@ -2281,11 +2392,15 @@ function AudioBlock({ cue, ppf, total, fps, selected, bound, onSelect, snapshot,
       const delta = Math.round((ev.clientX - startX) / ppf)
       try {
         if (edge === 'left') {
-          const nextFrom = clamp(originFrom + delta, 0, originFrom + originDuration - 1)
+          const snappedFrom = OPS.snapFrameToTargets(originFrom + delta,
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+          const nextFrom = clamp(snappedFrom, 0, originFrom + originDuration - 1)
           const shift = nextFrom - originFrom
           apply(editCue(LIVE_TIMELINE, cue.id, { from: nextFrom, durationInFrames: originDuration - shift, trimStart: Math.max(0, originTrim + shift / fps) }))
         } else {
-          const nextDuration = clamp(originDuration + delta, 1, total - cue.from)
+          const snappedEnd = OPS.snapFrameToTargets(originFrom + originDuration + delta,
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+          const nextDuration = clamp(snappedEnd - cue.from, 1, total - cue.from)
           apply(editCue(LIVE_TIMELINE, cue.id, { durationInFrames: nextDuration }))
         }
       } catch (error) { message(error.message) }

@@ -437,6 +437,12 @@ try {
   draft.tracks[0].clips = [{
     id: 'main-video', shotId: video.id, startFrame: 0, durationFrames: 40, inOffset: 8, opacity: 1,
     transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'cover' },
+    keyframes: [
+      { frame: 0, property: 'opacity', value: 0.2, easing: 'easeIn' },
+      { frame: 40, property: 'opacity', value: 1, easing: 'linear' },
+      { frame: 0, property: 'transform.x', value: -20, easing: 'linear' },
+      { frame: 40, property: 'transform.x', value: 20, easing: 'easeOut' },
+    ],
   }]
   const overlayTrack = draft.tracks.find((track) => track.role === 'overlay')
   overlayTrack.clips = [
@@ -447,6 +453,8 @@ try {
     { id: 'overlay-video-again', shotId: video.id, startFrame: 45, durationFrames: 20, inOffset: 20, opacity: 0.7,
       transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
   ]
+  const draftCue = draft.audio.find((cue) => cue.id === importedCue.id)
+  Object.assign(draftCue, { gainDb: -7.5, fadeIn: 5, fadeOut: 6, trimStart: 0.25, loop: true, duck: true })
   draft.testVariant = 'A'
   const saved = await saveTimeline(firstInfo.token, draft, disk.revision)
   assert.equal(saved.status, 200, saved.payload?.error)
@@ -456,6 +464,13 @@ try {
   assert.equal(saved.payload.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 3)
   assert.equal(saved.payload.timeline.tracks.find((track) => track.role === 'overlay')
     .clips.find((clip) => clip.id === 'overlay-video-again').inOffset, 20, '同一素材多段独立保存裁入点')
+  assert.deepEqual(saved.payload.timeline.tracks[0].clips[0].keyframes,
+    draft.tracks[0].clips[0].keyframes, '保存要原样保留通用关键帧')
+  assert.deepEqual((({ gainDb, fadeIn, fadeOut, trimStart, loop, duck }) =>
+    ({ gainDb, fadeIn, fadeOut, trimStart, loop, duck }))(
+    saved.payload.timeline.audio.find((cue) => cue.id === importedCue.id)),
+  { gainDb: -7.5, fadeIn: 5, fadeOut: 6, trimStart: 0.25, loop: true, duck: true },
+  '保存要保留音轨增益、淡入淡出、裁入、循环和避让')
   const blockedDelete = await call(api, { body: {
     action: 'remove-source', token: firstInfo.token, sourceId: video.id, baseRevision: saved.payload.revision,
   } })
@@ -519,6 +534,15 @@ try {
   const readyOpen = await openSession(firstInfo)
   assert.equal(readyOpen.bundleError, '')
   assert.ok(readyOpen.bundleUrl.includes(firstInfo.token))
+  assert.deepEqual(readyOpen.timeline.tracks[0].clips[0].keyframes,
+    draft.tracks[0].clips[0].keyframes, '重开工作台要保留关键帧')
+  assert.deepEqual((({ gainDb, fadeIn, fadeOut, trimStart, loop, duck }) =>
+    ({ gainDb, fadeIn, fadeOut, trimStart, loop, duck }))(
+    readyOpen.timeline.audio.find((cue) => cue.id === importedCue.id)),
+  { gainDb: -7.5, fadeIn: 5, fadeOut: 6, trimStart: 0.25, loop: true, duck: true },
+  '重开工作台要保留音轨参数')
+  assert.ok(existsSync(join(firstInfo.dir, 'keyframes.js')), '工作台工程目录要生成 keyframes.js')
+  assert.ok(existsSync(join(firstInfo.dir, 'timeline-time.js')), '工作台工程目录要生成 timeline-time.js')
   const previewSans = readyOpen.fontFaces.find((face) => face.family === 'Noto Sans SC')
   assert.ok(previewSans, '预览 boot 要带与导出共用的字体清单')
   assert.ok(existsSync(join(firstInfo.dir, 'assets', 'fonts', previewSans.file)),

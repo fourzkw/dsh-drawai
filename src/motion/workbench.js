@@ -17,10 +17,12 @@ import { uniqueSources } from './timeline.js'
 const RUNTIME = fileURLToPath(new URL('./workbench-runtime.jsx', import.meta.url))
 const OPS = fileURLToPath(new URL('./timeline-ops.js', import.meta.url))
 const COMMANDS = fileURLToPath(new URL('./commands.js', import.meta.url))
+const KEYFRAMES = fileURLToPath(new URL('./keyframes.js', import.meta.url))
+const TIMELINE_TIME = fileURLToPath(new URL('./timeline-time.js', import.meta.url))
 const GENERATED = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 const ENTRY = 'workbench-entry.gen.jsx'
 // 工作台 bundle 协议版本：改了入口生成规则或运行时契约就 +1。
-const WORKBENCH_BUNDLE_VERSION = 3
+const WORKBENCH_BUNDLE_VERSION = 4
 
 export function workbenchBundleDir(dir) {
   return join(dir, '.out', 'workbench', 'bundle')
@@ -89,6 +91,8 @@ export function prepareWorkbenchSources(dir, composition, options = {}) {
   // 运行时和纯编辑操作也复制进工程：Remotion 的 webpack 只对工程目录里的相对模块挂 loader。
   writeGenerated(join(dir, 'workbench-runtime.gen.jsx'), readFileSync(RUNTIME, 'utf8'))
   writeGenerated(join(dir, 'timeline-ops.gen.js'), readFileSync(OPS, 'utf8'))
+  writeGenerated(join(dir, 'keyframes.js'), readFileSync(KEYFRAMES, 'utf8'))
+  writeGenerated(join(dir, 'timeline-time.js'), readFileSync(TIMELINE_TIME, 'utf8'))
   const commandSource = readFileSync(COMMANDS, 'utf8')
   if (!commandSource.includes("from './timeline-ops.js'")) {
     throw new Error('commands.js 必须从 ./timeline-ops.js 引入纯编辑操作，才能生成工作台副本')
@@ -141,5 +145,5 @@ async function buildWorkbenchBundle({ dir, composition, timeline, runtimeDirecto
 }
 
 export function workbenchRuntimeFiles() {
-  return { runtime: RUNTIME, ops: OPS, commands: COMMANDS }
+  return { runtime: RUNTIME, ops: OPS, commands: COMMANDS, keyframes: KEYFRAMES, timelineTime: TIMELINE_TIME }
 }

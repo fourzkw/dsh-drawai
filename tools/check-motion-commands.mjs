@@ -8,7 +8,7 @@ import {
   summarizeTimeline,
   validateProjectTimeline,
 } from '../src/motion/commands.js'
-import { normalizeTimeline, mainClipsOf, overlayTracksOf } from '../src/motion/timeline.js'
+import { normalizeTimeline, mainClipsOf, overlayTracksOf, keyframeValueAt } from '../src/motion/timeline.js'
 import { timelineRevision } from '../src/motion/timeline.js'
 
 let passed = 0
@@ -64,7 +64,8 @@ check('命令目录稳定且覆盖人类基础剪辑操作', () => {
   assert.deepEqual(TIMELINE_COMMANDS, [
     'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'move_group', 'reorder_main_clip',
     'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
-    'delete_asset', 'move_track_layer', 'update_track',
+    'delete_asset', 'move_track_layer', 'update_track', 'overwrite_clip', 'set_keyframes',
+    'add_audio', 'update_audio', 'delete_audio',
   ])
 })
 
@@ -86,6 +87,13 @@ check('批量执行按顺序生效，主轨插入会带波纹', () => {
   assert.equal(result.applied.length, 2)
   assert.equal(result.applied[1].clipId, 'b')
   assert.deepEqual(result.warnings, [])
+})
+
+check('主轨插入命令保留显式透明度 0', () => {
+  const result = applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'video', role: 'main', startFrame: 30, durationFrames: 15, opacity: 0, clipId: 'clear-insert' },
+  ])
+  assert.equal(clip(result.timeline, 'clear-insert').opacity, 0)
 })
 
 check('主轨插入和删除可显式联动后续叠加与音频', () => {
@@ -246,6 +254,137 @@ check('update_clip 的 transform 是局部合并，不重置未提供的字段',
   assert.deepEqual(clip(result.timeline, overlay.id).transform, {
     x: 20, y: -12, scale: 1.4, rotation: 0, fit: 'cover',
   })
+})
+
+check('覆盖主轨按目标区间替换内容且保留两侧片段', () => {
+  const result = applyTimelineCommands(fixture(), [{
+    op: 'overwrite_clip', shotId: 'video', startFrame: 30, durationFrames: 20,
+    opacity: 0, clipId: 'overwrite-main',
+  }])
+  const clips = mainClipsOf(result.timeline)
+  assert.deepEqual(clips.map((item) => [item.id, item.startFrame, item.durationFrames, item.inOffset]), [
+    ['a', 0, 30, 0],
+    ['overwrite-main', 30, 20, 0],
+    ['a--overwrite-30-50', 50, 40, 50],
+    ['b', 90, 120, 0],
+  ])
+  assert.equal(clip(result.timeline, 'overwrite-main').opacity, 0, '透明度 0 必须按显式值保存')
+  assert.equal(result.applied[0].role, 'main', 'overwrite_clip 未传 role 时默认主轨')
+})
+
+check('覆盖叠加轨只拆分指定轨道，不移动其它片段', () => {
+  const inserted = applyTimelineCommands(fixture(), [{
+    op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 20, durationFrames: 20,
+    clipId: 'cover-old',
+  }]).timeline
+  const replaced = applyTimelineCommands(inserted, [{
+    op: 'overwrite_clip', shotId: 'still', role: 'overlay', trackId: 'overlay-1',
+    startFrame: 25, durationFrames: 5, clipId: 'cover-new',
+  }]).timeline
+  assert.deepEqual(mainClipsOf(replaced).map((item) => [item.id, item.startFrame, item.durationFrames]), [
+    ['a', 0, 90], ['b', 90, 120],
+  ])
+  assert.deepEqual(overlayTracksOf(replaced)[0].clips
+    .map((item) => [item.id, item.startFrame, item.durationFrames]), [
+    ['cover-old', 20, 5],
+    ['cover-new', 25, 5],
+    ['cover-old--overwrite-25-30', 30, 10],
+  ])
+})
+
+check('关键帧命令可全量设置、读取、清除并拒绝越界或重复', () => {
+  const rows = [
+    { frame: 0, property: 'opacity', value: 0, easing: 'linear' },
+    { frame: 30, property: 'opacity', value: 1, easing: 'easeInOut' },
+    { frame: 90, property: 'opacity', value: 0, easing: 'linear' },
+    { frame: 0, property: 'transform.x', value: -40, easing: 'linear' },
+    { frame: 90, property: 'transform.x', value: 80, easing: 'linear' },
+  ]
+  const set = applyTimelineCommands(fixture(), [{ op: 'set_keyframes', clipId: 'a', keyframes: rows }]).timeline
+  assert.equal(keyframeValueAt(clip(set, 'a').keyframes, 'opacity', 15), 0.5)
+  const summaryClip = summarizeTimeline(set).tracks[0].clips.find((item) => item.id === 'a')
+  assert.deepEqual(summaryClip.keyframes, clip(set, 'a').keyframes, '轻量视图要返回可编辑关键帧')
+  assert.throws(() => applyTimelineCommands(set, [{
+    op: 'set_keyframes', clipId: 'a',
+    keyframes: [{ frame: 91, property: 'opacity', value: 1 }],
+  }]), /超出片段长度/)
+  assert.throws(() => applyTimelineCommands(set, [{
+    op: 'set_keyframes', clipId: 'a',
+    keyframes: [{ frame: 0, property: 'opacity', value: 1 },
+      { frame: 0, property: 'opacity', value: 0 }],
+  }]), /关键帧重复/)
+  const cleared = applyTimelineCommands(set, [{ op: 'set_keyframes', clipId: 'a', keyframes: [] }]).timeline
+  assert.equal(clip(cleared, 'a').keyframes, undefined)
+})
+
+check('音轨更新命令统一校验边界、角色与避让字段', () => {
+  const updated = applyTimelineCommands(fixture(), [{
+    op: 'update_audio', cueId: 'bgm',
+    patch: { role: 'sfx', duck: true, from: 200, durationInFrames: 210, gainDb: 100,
+      fadeIn: 999, fadeOut: 4, trimStart: 1.5, loop: true },
+  }]).timeline
+  const cue = updated.audio.find((item) => item.id === 'bgm')
+  assert.deepEqual({
+    role: cue.role, from: cue.from, durationInFrames: cue.durationInFrames, gainDb: cue.gainDb,
+    fadeIn: cue.fadeIn, fadeOut: cue.fadeOut, trimStart: cue.trimStart, loop: cue.loop, duck: cue.duck,
+  }, {
+    role: 'sfx', from: 200, durationInFrames: 10, gainDb: 24,
+    fadeIn: 10, fadeOut: 4, trimStart: 1.5, loop: true, duck: false,
+  })
+  const summaryCue = summarizeTimeline(updated).audio[0]
+  assert.deepEqual([summaryCue.gainDb, summaryCue.fadeIn, summaryCue.fadeOut, summaryCue.duck],
+    [24, 10, 4, false])
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'update_audio', cueId: 'bgm', patch: { from: -1 },
+  }]), /不小于 0/)
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'update_audio', cueId: 'bgm', patch: { role: 'music' },
+  }]), /role 只能是/)
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'update_audio', cueId: 'bgm', patch: { unknown: 1 },
+  }]), /不支持字段/)
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'update_audio', cueId: 'missing', patch: { gainDb: 0 },
+  }]), /找不到音轨/)
+})
+
+check('音轨新增与删除走同一事务并保留稳定 ID', () => {
+  const added = applyTimelineCommands(fixture(), [{
+    op: 'add_audio', cueId: 'cue-new', file: 'hit.wav', role: 'sfx',
+    from: 12, durationInFrames: 20, gainDb: -3.5, fadeIn: 2, fadeOut: 3,
+    trimStart: 0.25, loop: false,
+  }])
+  assert.equal(added.applied[0].cueId, 'cue-new')
+  assert.deepEqual((({ id, file, role, from, durationInFrames, gainDb, fadeIn, fadeOut, trimStart, loop, duck }) =>
+    ({ id, file, role, from, durationInFrames, gainDb, fadeIn, fadeOut, trimStart, loop, duck }))(
+    added.timeline.audio.find((cue) => cue.id === 'cue-new')),
+  {
+    id: 'cue-new', file: 'hit.wav', role: 'sfx', from: 12, durationInFrames: 20,
+    gainDb: -3.5, fadeIn: 2, fadeOut: 3, trimStart: 0.25, loop: false, duck: false,
+  })
+  const removed = applyTimelineCommands(added.timeline, [{ op: 'delete_audio', cueId: 'cue-new' }]).timeline
+  assert.ok(!removed.audio.some((cue) => cue.id === 'cue-new'))
+  assert.throws(() => applyTimelineCommands(added.timeline, [{
+    op: 'add_audio', cueId: 'cue-new', file: 'other.wav', from: 0,
+  }]), /id 已存在/)
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'delete_audio', cueId: 'missing',
+  }]), /找不到音轨/)
+  assert.throws(() => applyTimelineCommands(fixture(), [{
+    op: 'add_audio', file: '../outside.wav', from: 0,
+  }]), /相对路径/)
+})
+
+check('锁定轨道同时拒绝覆盖与关键帧写入', () => {
+  const locked = applyTimelineCommands(fixture(), [{
+    op: 'update_track', trackId: 'main', patch: { locked: true },
+  }]).timeline
+  for (const operation of [
+    { op: 'overwrite_clip', shotId: 'still', startFrame: 10, durationFrames: 10 },
+    { op: 'set_keyframes', clipId: 'a', keyframes: [{ frame: 0, property: 'opacity', value: 0 }] },
+  ]) {
+    assert.throws(() => applyTimelineCommands(locked, [operation]), /已锁定/, operation.op)
+  }
 })
 
 check('插入、分割和碰撞换轨可使用调用方提供的稳定 ID', () => {

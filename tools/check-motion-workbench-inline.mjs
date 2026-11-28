@@ -59,6 +59,38 @@ assert.equal(
   '轨道被另一个窗口修改时不能当作单纯素材导入',
 )
 
+const compactJournal = new Function(
+  functionSource(runtime, 'compactCommandJournal') + '\nreturn compactCommandJournal',
+)()
+const compactedAudio = compactJournal([
+  { op: 'update_audio', cueId: 'music', patch: { gainDb: -4 } },
+  { op: 'update_audio', cueId: 'music', patch: { fadeIn: 8 } },
+  { op: 'update_audio', cueId: 'hit', patch: { gainDb: -2 } },
+])
+assert.deepEqual(compactedAudio, [
+  { op: 'update_audio', cueId: 'music', patch: { gainDb: -4, fadeIn: 8 } },
+  { op: 'update_audio', cueId: 'hit', patch: { gainDb: -2 } },
+], '连续拖动同一条音轨要压缩成一个变更')
+assert.deepEqual(compactJournal([
+  { op: 'set_keyframes', clipId: 'clip-a', keyframes: [{ frame: 0, property: 'opacity', value: 1 }] },
+  { op: 'set_keyframes', clipId: 'clip-a', keyframes: [{ frame: 0, property: 'opacity', value: 0 }] },
+]), [
+  { op: 'set_keyframes', clipId: 'clip-a', keyframes: [{ frame: 0, property: 'opacity', value: 0 }] },
+], '连续编辑同一片段的关键帧只保留最终状态')
+
+const stableOperation = new Function('OPS',
+  functionSource(runtime, 'commandWithStableIds') + '\nreturn commandWithStableIds')({
+  newClipId: (prefix) => prefix + '-stable',
+})
+const overwriteOperation = stableOperation({ tracks: [] }, {
+  op: 'overwrite_clip', shotId: 'x', startFrame: 0,
+})
+assert.equal(overwriteOperation.role, undefined)
+assert.equal(overwriteOperation.clipId, 'clip-stable', '默认主轨覆盖必须生成 clip 前缀的稳定 ID')
+assert.equal(stableOperation({ tracks: [] }, {
+  op: 'add_audio', file: 'hit.wav', from: 0,
+}).cueId, 'cue-stable', '新增音轨必须预分配稳定 ID')
+
 const sessionKey = new Function(functionSource(client, 'motionWorkbenchSessionKey') + '\nreturn motionWorkbenchSessionKey')()
 const documentA = sessionKey('s', 'a.drawai', 'doc-a')
 const documentB = sessionKey('s', 'b.drawai', 'doc-b')
@@ -156,8 +188,8 @@ assert.match(runtime, /const useOperations = !force && !fullSaveRequiredRef\.cur
   '普通片段编辑保存要优先提交变更集，并保留整份保存回退条件')
 assert.match(runtime, /request\('save', useOperations[\s\S]{0,100}operations, baseRevision/,
   '工作台保存要把命令与 baseRevision 一起提交给宿主')
-assert.match(runtime, /timelineRef\.current\?\.audio[\s\S]{0,160}fullSaveRequiredRef\.current = true/,
-  '音频改动无法表达为 L1 命令时，必须回退整份保存')
+assert.doesNotMatch(runtime, /timelineRef\.current\?\.audio[\s\S]{0,160}fullSaveRequiredRef\.current = true/,
+  '音频改动已有 L1 命令，不能无条件回退整份保存')
 assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材')
 assert.match(host, /removed = removeSource\(current, sourceId\)/, '宿主删除前要检查素材引用')
 assert.match(host, /commitTimeline\(session\.dir,[\s\S]{0,220}mutate\(current\)[\s\S]{0,120}removeSource\(current, sourceId\)/,
@@ -206,6 +238,15 @@ assert.match(runtime, /group\.hasMain/, '主轨分组不能伪装成可自由平
 assert.match(runtime, /已阻止预览：\{previewError\}/, '无效时间轴不能把整个工作台 React 树打崩')
 assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset\)/, '属性面板要用统一时长上限')
 assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
+assert.match(runtime, /op: overwrite \? 'overwrite_clip'/, '素材卡覆盖必须走统一命令层')
+assert.match(runtime, /op: 'set_keyframes'/, '关键帧编辑必须走统一命令层')
+assert.match(runtime, /op: 'update_audio'/, '音轨编辑必须走统一命令层')
+assert.match(runtime, /op: 'delete_audio'/, '音轨删除必须走统一命令层')
+assert.match(runtime, /snapClipStart/, '片段和音频拖动要复用同一套首尾吸附')
+assert.match(runtime, /className="wb-field wb-keyframe-editor"/, '属性面板要有关键帧编辑区')
+assert.match(runtime, /aria-label="关键帧值"/, '关键帧值必须可以直接修改')
+assert.match(runtime, /清除全部关键帧/, '关键帧编辑区要能一键清除')
+assert.match(runtime, /◆/, '时间轴片段要显示关键帧标记')
 assert.match(host, /item\.settings = audioNodeSettings\(node\.data\)/, '音频导入参数必须由宿主重新读取，不信任客户端')
 assert.match(host, /items,[\s\S]{0,80}atFrame: importAtFrame/, '工作台播放头帧要传给导入事务')
 

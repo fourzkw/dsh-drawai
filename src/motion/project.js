@@ -400,6 +400,7 @@ export function buildComposition(dir) {
         inOffset: clip.inOffset,
         opacity: track.kind === 'video' ? clip.opacity ?? 1 : 1,
         transform: clipTransformOf(clip.transform),
+        ...(Array.isArray(clip.keyframes) && clip.keyframes.length ? { keyframes: clip.keyframes } : {}),
         ...(clip.referenceSourceId ? { referenceSourceId: clip.referenceSourceId } : {}),
         ...(clip.reference ? { reference: clip.reference } : {}),
         trackId: track.id,

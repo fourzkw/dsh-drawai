@@ -1,5 +1,6 @@
 import React from 'react'
 import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, Img, OffthreadVideo, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
+import { clipKeyframeValue } from './keyframes.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
 
 // 音频条目的增益曲线：dB → 线性，再叠淡入淡出。
@@ -31,31 +32,36 @@ function duckFactor(local, windows, depthDb, ramp) {
  * 仍是整个场景的长度——右裁之后，场景自己的收尾动画不会提前；裁剪只在这里隐藏画面。
  * useCurrentFrame() 是源局部帧：时间轴起点对应 inOffset。
  */
-function ClipGate({ clip, children }) {
+function ClipGate({ clip, sourceLocal = false, children }) {
   const frame = useCurrentFrame()
   const inOffset = Math.max(0, Number(clip.inOffset) || 0)
   const duration = Math.max(1, Number(clip.durationFrames) || 1)
-  if (frame < inOffset || frame >= inOffset + duration) return null
-  return children
+  if (sourceLocal ? (frame < inOffset || frame >= inOffset + duration) : frame >= duration) return null
+  const localFrame = sourceLocal ? frame - inOffset : frame
+  return children(localFrame)
 }
 
-function mediaTransformOf(clip) {
+function mediaTransformOf(clip, localFrame = 0) {
   const transform = clip && typeof clip.transform === 'object' ? clip.transform : {}
   const number = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback
   return {
-    x: number(transform.x, 0),
-    y: number(transform.y, 0),
-    scale: Math.max(0.01, number(transform.scale, 1)),
-    rotation: number(transform.rotation, 0),
+    x: clipKeyframeValue(clip, 'transform.x', localFrame, number(transform.x, 0)),
+    y: clipKeyframeValue(clip, 'transform.y', localFrame, number(transform.y, 0)),
+    scale: Math.max(0.01, clipKeyframeValue(clip, 'transform.scale', localFrame, number(transform.scale, 1))),
+    rotation: clipKeyframeValue(clip, 'transform.rotation', localFrame, number(transform.rotation, 0)),
     fit: ['contain', 'cover', 'fill'].includes(transform.fit) ? transform.fit : 'contain',
   }
 }
 
-function MediaClip({ clip }) {
-  const transform = mediaTransformOf(clip)
+function clipOpacityAt(clip, localFrame) {
+  return Math.max(0, Math.min(1, clipKeyframeValue(clip, 'opacity', localFrame, clip.opacity === undefined ? 1 : Number(clip.opacity))))
+}
+
+function MediaClip({ clip, localFrame }) {
+  const transform = mediaTransformOf(clip, localFrame)
   const style = { width: '100%', height: '100%', objectFit: transform.fit, display: 'block' }
   return (
-    <AbsoluteFill style={{ opacity: clip.opacity === undefined ? 1 : clip.opacity }}>
+    <AbsoluteFill style={{ opacity: clipOpacityAt(clip, localFrame) }}>
       <AbsoluteFill style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`, transformOrigin: 'center' }}>
         {clip.recipeId === 'video'
           ? <OffthreadVideo src={staticFile(clip.file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} style={style} />
@@ -92,13 +98,14 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
         if (clip.recipeId === 'image' || clip.recipeId === 'video') {
           return (
             <Sequence key={clip.id} from={clip.startFrame} durationInFrames={Math.max(1, Number(clip.durationFrames) || 1)}>
-              <MediaClip clip={clip} />
+              <ClipGate clip={clip}>
+                {(localFrame) => <MediaClip clip={clip} localFrame={localFrame} />}
+              </ClipGate>
             </Sequence>
           )
         }
         if (clip.recipeId !== 'scene' || !Component) throw new Error('场景组件缺失：' + sourceId)
         const allowed = Object.fromEntries((clip.referenceIds || []).map((id) => [id, assets[id] || []]))
-        const clipTransform = mediaTransformOf(clip)
         const duration = Math.max(1, Number(clip.durationFrames) || 1)
         const inOffset = Math.max(0, Number(clip.inOffset) || 0)
         const sceneDuration = Math.max(Number(clip.sceneDurationFrames) || 0, Number(clip.sourceDurationFrames) || duration, inOffset + duration)
@@ -109,15 +116,20 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
           clipDurationFrames: duration, inOffset, anchors: clip.anchors || {} }
         return (
           <Sequence key={clip.id} from={clip.startFrame - inOffset} durationInFrames={sceneDuration}>
-            <ClipGate clip={clip}>
-              <AbsoluteFill style={{ opacity: clip.opacity === undefined ? 1 : clip.opacity }}>
-                <AbsoluteFill style={{
-                  transform: `translate(${clipTransform.x}px, ${clipTransform.y}px) scale(${clipTransform.scale}) rotate(${clipTransform.rotation}deg)`,
-                  transformOrigin: 'center',
-                }}>
-                  <Component shot={shot} anchors={clip.anchors || {}} assets={allowed} render={plan.render || {}} />
-                </AbsoluteFill>
-              </AbsoluteFill>
+            <ClipGate clip={clip} sourceLocal>
+              {(localFrame) => {
+                const clipTransform = mediaTransformOf(clip, localFrame)
+                return (
+                  <AbsoluteFill style={{ opacity: clipOpacityAt(clip, localFrame) }}>
+                    <AbsoluteFill style={{
+                      transform: `translate(${clipTransform.x}px, ${clipTransform.y}px) scale(${clipTransform.scale}) rotate(${clipTransform.rotation}deg)`,
+                      transformOrigin: 'center',
+                    }}>
+                      <Component shot={shot} anchors={clip.anchors || {}} assets={allowed} render={plan.render || {}} />
+                    </AbsoluteFill>
+                  </AbsoluteFill>
+                )
+              }}
             </ClipGate>
           </Sequence>
         )

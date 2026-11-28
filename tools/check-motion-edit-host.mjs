@@ -273,10 +273,16 @@ try {
         clipId: 'wb-stable-overlay', newTrackId: 'wb-overlay' },
       { op: 'split_clip', clipId: 'main-b', frame: 90, rightClipId: 'wb-main-b-right' },
       { op: 'update_clip', clipId: 'main-b', patch: { opacity: 0.65 } },
+      { op: 'set_keyframes', clipId: 'main-b', keyframes: [
+        { frame: 0, property: 'opacity', value: 0.2, easing: 'linear' },
+        { frame: 30, property: 'opacity', value: 1, easing: 'easeInOut' },
+      ] },
+      { op: 'add_audio', cueId: 'wb-cue', file: 'hit.wav', role: 'sfx', from: 10, durationInFrames: 20 },
+      { op: 'update_audio', cueId: 'wb-cue', patch: { gainDb: -5, fadeIn: 3, fadeOut: 4 } },
     ] } })
   assert.equal(operationsSaved.status, 200, operationsSaved.payload?.error)
   assert.equal(operationsSaved.payload.ok, true)
-  assert.equal(operationsSaved.payload.applied, 3)
+  assert.equal(operationsSaved.payload.applied, 6)
   assert.deepEqual(operationsSaved.payload.warnings, [])
   assert.notEqual(operationsSaved.payload.revision, operationsBase)
   assert.ok(operationsSaved.payload.bindings && Array.isArray(operationsSaved.payload.bindings.cuts))
@@ -287,6 +293,11 @@ try {
   assert.ok(operationsSaved.payload.timeline.tracks.some((track) => track.id === 'wb-overlay'),
     '变更集碰撞换轨要保留调用方轨道 ID')
   assert.equal(operationsSaved.payload.timeline.tracks[0].clips.find((clip) => clip.id === 'main-b').opacity, 0.65)
+  assert.equal(operationsSaved.payload.timeline.tracks[0].clips.find((clip) => clip.id === 'main-b').keyframes.length, 2,
+    '工作台变更集要能写入关键帧')
+  assert.deepEqual((({ gainDb, fadeIn, fadeOut }) => ({ gainDb, fadeIn, fadeOut }))(
+    operationsSaved.payload.timeline.audio.find((cue) => cue.id === 'wb-cue')),
+  { gainDb: -5, fadeIn: 3, fadeOut: 4 }, '工作台变更集要能新增并更新音轨')
   const operationsDisk = readFileSync(timelineFile)
 
   const afterOperations = await call(apiRoute, { body: { action: 'reload', token } })
@@ -294,6 +305,9 @@ try {
   assert.equal(afterOperations.payload.revision, operationsSaved.payload.revision)
   assert.ok(afterOperations.payload.timeline.tracks.flatMap((track) => track.clips)
     .some((clip) => clip.id === 'wb-main-b-right'), '工作台重新载入要看到变更集写入结果')
+  assert.equal(afterOperations.payload.timeline.tracks[0].clips.find((clip) => clip.id === 'main-b').keyframes.length, 2)
+  assert.ok(afterOperations.payload.timeline.audio.some((cue) => cue.id === 'wb-cue' && cue.gainDb === -5),
+    '工作台重新载入要看到音轨新增与更新')
 
   const lateConflict = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase,
     operations: [{ op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.1 } }] } })

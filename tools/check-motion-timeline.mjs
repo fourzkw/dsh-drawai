@@ -13,6 +13,8 @@ import {
   maxClipDurationFor, moveOverlayTrackLayer, recipeOfSource,
   groupClips, ungroupClips, moveGroupAt, removeGroup,
   clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt,
+  overwriteClipAt, setClipKeyframesAt, updateAudioCue, snapTargetsOf, snapFrameToTargets, snapClipStart,
+  keyframeValueAt, keyframesForRange, normalizeKeyframes, clipKeyframeValue,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, buildComposition } from '../src/motion/project.js'
 import { commitTimeline } from '../src/motion/timeline-commit.js'
@@ -66,6 +68,185 @@ try {
     assert.equal(containsProjectFrame(clip, 50), false)
     assert.equal(sourceFrameAt(clip, 50, { staticSource: true }), 0)
     assert.equal(projectFrameAt(clip, 999, { staticSource: true }), 30)
+  })
+  check('关键帧支持线性、阶梯与常用缓动求值', () => {
+    const linear = [
+      { frame: 0, property: 'opacity', value: 0, easing: 'linear' },
+      { frame: 10, property: 'opacity', value: 10, easing: 'linear' },
+    ]
+    assert.equal(keyframeValueAt(linear, 'opacity', 5), 5)
+    assert.equal(keyframeValueAt([{ ...linear[0], easing: 'step' }, linear[1]], 'opacity', 5), 0)
+    assert.equal(keyframeValueAt([{ ...linear[0], easing: 'easeIn' }, linear[1]], 'opacity', 5), 2.5)
+    assert.equal(keyframeValueAt([{ ...linear[0], easing: 'easeOut' }, linear[1]], 'opacity', 5), 7.5)
+    assert.equal(keyframeValueAt([{ ...linear[0], easing: 'easeInOut' }, linear[1]], 'opacity', 5), 5)
+    assert.equal(keyframeValueAt(linear, 'opacity', -3), 0)
+    assert.equal(keyframeValueAt(linear, 'opacity', 99), 10)
+    assert.equal(keyframeValueAt([], 'opacity', 5, 0.7), 0.7)
+  })
+  check('关键帧拒绝重复、越界、非法属性与非法缩放', () => {
+    assert.throws(() => normalizeKeyframes([{ frame: 0, property: 'opacity', value: 1 },
+      { frame: 0, property: 'opacity', value: 0 }]), /关键帧重复/)
+    assert.throws(() => normalizeKeyframes([{ frame: -1, property: 'opacity', value: 1 }]), /frame 必须/)
+    assert.throws(() => normalizeKeyframes([{ frame: 0, property: 'blur', value: 1 }]), /不支持的关键帧属性/)
+    assert.throws(() => normalizeKeyframes([{ frame: 0, property: 'transform.scale', value: 0 }]), /必须大于 0/)
+  })
+
+  const animated = normalizeTimeline({
+    version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 90,
+    shots: [{ id: 'anim', recipeId: 'scene', file: 'scene-0.tsx', sourceDurationFrames: 90 }],
+    tracks: [{
+      id: 'main', name: '主镜头', kind: 'video', role: 'main',
+      clips: [{
+        id: 'anim-clip', shotId: 'anim', startFrame: 0, durationFrames: 60, inOffset: 0, opacity: 1,
+        transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' },
+        keyframes: [
+          { frame: 0, property: 'opacity', value: 0, easing: 'linear' },
+          { frame: 20, property: 'opacity', value: 1, easing: 'linear' },
+          { frame: 60, property: 'opacity', value: 0, easing: 'linear' },
+          { frame: 0, property: 'transform.x', value: 0, easing: 'linear' },
+          { frame: 60, property: 'transform.x', value: 60, easing: 'linear' },
+        ],
+      }],
+    }, { id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay', clips: [] }],
+    audio: [],
+  })
+  const animatedValue = (timeline, clipId, property, globalFrame) => {
+    const clip = timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === clipId)
+    return clipKeyframeValue(clip, property, globalFrame - clip.startFrame)
+  }
+  const sameValue = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-9, label + '：' + actual + ' !== ' + expected)
+  }
+  check('分割会重映射关键帧且两段在切点保持原全局值', () => {
+    const splitAnimated = splitClipAt(animated, 'anim-clip', 30)
+    const [left, right] = splitAnimated.tracks[0].clips
+    assert.equal(left.durationFrames, 30)
+    assert.equal(right.startFrame, 30)
+    for (const frame of [0, 5, 19, 20, 29]) {
+      sameValue(animatedValue(splitAnimated, left.id, 'opacity', frame),
+        animatedValue(animated, 'anim-clip', 'opacity', frame), '分割左段 ' + frame)
+      sameValue(animatedValue(splitAnimated, left.id, 'transform.x', frame),
+        animatedValue(animated, 'anim-clip', 'transform.x', frame), '分割左段 X ' + frame)
+    }
+    for (const frame of [30, 31, 44, 59]) {
+      sameValue(animatedValue(splitAnimated, right.id, 'opacity', frame),
+        animatedValue(animated, 'anim-clip', 'opacity', frame), '分割右段 ' + frame)
+      sameValue(animatedValue(splitAnimated, right.id, 'transform.x', frame),
+        animatedValue(animated, 'anim-clip', 'transform.x', frame), '分割右段 X ' + frame)
+    }
+  })
+  check('左裁和右裁保留裁剪范围内同一帧的关键帧值', () => {
+    const leftTrimmed = trimClipAt(animated, 'anim-clip', 'left', 12)
+    const leftClip = leftTrimmed.tracks[0].clips[0]
+    for (const frame of [12, 19, 20, 30, 59]) {
+      sameValue(animatedValue(leftTrimmed, leftClip.id, 'opacity', frame),
+        animatedValue(animated, 'anim-clip', 'opacity', frame), '左裁 ' + frame)
+    }
+    const rightTrimmed = trimClipAt(animated, 'anim-clip', 'right', 48)
+    const rightClip = rightTrimmed.tracks[0].clips[0]
+    for (const frame of [0, 10, 20, 39, 47]) {
+      sameValue(animatedValue(rightTrimmed, rightClip.id, 'opacity', frame),
+        animatedValue(animated, 'anim-clip', 'opacity', frame), '右裁 ' + frame)
+    }
+    assert.equal(rightClip.keyframes.some((row) => row.frame === 48), true, '右裁要补尾端采样点')
+  })
+
+  const rippleAnimated = normalizeTimeline({
+    version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 120,
+    shots: [{ id: 'anim', recipeId: 'scene', file: 'scene-0.tsx', sourceDurationFrames: 120 }],
+    tracks: [
+      { id: 'main', name: '主镜头', kind: 'video', role: 'main', clips: [
+        { id: 'ra', shotId: 'anim', startFrame: 0, durationFrames: 40, inOffset: 0 },
+        { id: 'rb', shotId: 'anim', startFrame: 40, durationFrames: 40, inOffset: 40 },
+        { id: 'rc', shotId: 'anim', startFrame: 80, durationFrames: 40, inOffset: 80 },
+      ] },
+      { id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay', clips: [{
+        id: 'anim-overlay', shotId: 'anim', startFrame: 20, durationFrames: 80, inOffset: 0,
+        keyframes: [
+          { frame: 0, property: 'transform.x', value: 0, easing: 'linear' },
+          { frame: 80, property: 'transform.x', value: 80, easing: 'linear' },
+        ],
+      }] },
+    ],
+    audio: [],
+  })
+  check('跨关键帧区间的 ripple 删除会拆分并平移动画值', () => {
+    const rippled = removeClip(rippleAnimated, 'rb', { ripple: 'all' })
+    const overlayClips = rippled.tracks.find((track) => track.role === 'overlay').clips
+    const left = overlayClips.find((clip) => clip.id === 'anim-overlay')
+    const right = overlayClips.find((clip) => clip.id === 'anim-overlay--ripple-delete-80')
+    assert.deepEqual([left.startFrame, left.durationFrames], [20, 20])
+    assert.deepEqual([right.startFrame, right.durationFrames], [40, 20])
+    assert.equal(animatedValue(rippled, left.id, 'transform.x', 30), 10)
+    assert.equal(animatedValue(rippled, right.id, 'transform.x', 50), 70)
+  })
+  check('覆盖主轨只替换目标区间并重映射两侧关键帧', () => {
+    const overwritten = overwriteClipAt(animated, {
+      shotId: 'anim', startFrame: 30, durationFrames: 20, opacity: 0, clipId: 'overwrite-new',
+    })
+    const clips = overwritten.tracks[0].clips
+    assert.deepEqual(clips.map((clip) => [clip.startFrame, clip.durationFrames]), [
+      [0, 30], [30, 20], [50, 10],
+    ])
+    const right = clips.find((clip) => clip.id === 'anim-clip--overwrite-30-50')
+    assert.ok(right)
+    assert.equal(clips.find((clip) => clip.id === 'overwrite-new').opacity, 0, '覆盖透明度 0 不能被当成缺省值')
+    sameValue(animatedValue(overwritten, right.id, 'opacity', 50),
+      animatedValue(animated, 'anim-clip', 'opacity', 50))
+    sameValue(animatedValue(overwritten, right.id, 'transform.x', 50),
+      animatedValue(animated, 'anim-clip', 'transform.x', 50))
+  })
+  check('覆盖叠加轨只拆分同轨内容，关键帧连续且不动其它轨', () => {
+    const withOverlayAnimation = structuredClone(animated)
+    const overlay = withOverlayAnimation.tracks[1]
+    overlay.clips = [{
+      id: 'overlay-anim', shotId: 'anim', startFrame: 10, durationFrames: 40, inOffset: 0, opacity: 1,
+      keyframes: [
+        { frame: 0, property: 'opacity', value: 0, easing: 'linear' },
+        { frame: 40, property: 'opacity', value: 1, easing: 'linear' },
+      ],
+    }]
+    const overwritten = overwriteClipAt(withOverlayAnimation, {
+      shotId: 'anim', role: 'overlay', trackId: 'overlay-1',
+      startFrame: 20, durationFrames: 10, clipId: 'overlay-new',
+    })
+    assert.equal(overwritten.tracks[0].clips.length, 1, '主轨不能被叠加覆盖影响')
+    const clips = overwritten.tracks[1].clips
+    assert.deepEqual(clips.map((clip) => [clip.id, clip.startFrame, clip.durationFrames]), [
+      ['overlay-anim', 10, 10],
+      ['overlay-new', 20, 10],
+      ['overlay-anim--overwrite-20-30', 30, 20],
+    ])
+    sameValue(animatedValue(overwritten, 'overlay-anim--overwrite-20-30', 'opacity', 30), 0.5)
+  })
+  check('时间轴吸附覆盖片段、音频、字幕与播放头并可排除自身', () => {
+    const snapTimeline = normalizeTimeline({
+      version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 100,
+      shots: [{ id: 'still', recipeId: 'image', kind: 'image', file: 'still.svg', sourceDurationFrames: 1 }],
+      tracks: [
+        { id: 'main', name: '主镜头', kind: 'video', role: 'main', clips: [
+          { id: 'snap-a', shotId: 'still', startFrame: 0, durationFrames: 20 },
+          { id: 'snap-b', shotId: 'still', startFrame: 50, durationFrames: 20 },
+        ] },
+        { id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay', clips: [] },
+      ],
+      audio: [{ id: 'snap-audio', file: 'hit.wav', role: 'sfx', from: 30, durationInFrames: 10 }],
+      subtitles: [{ startFrame: 70, endFrame: 80, text: '吸附' }],
+    })
+    const targets = snapTargetsOf(snapTimeline, { excludeClipId: 'snap-a', playhead: 44 })
+    assert.equal(targets.includes(20), false, '排除片段不能提供自身边界')
+    for (const frame of [30, 40, 44, 50, 70, 80, 100]) assert.ok(targets.includes(frame), '缺少吸附点 ' + frame)
+    assert.deepEqual(snapFrameToTargets(35, [30, 40], 5), { frame: 30, target: 30, distance: 5, snapped: true })
+    assert.deepEqual(snapFrameToTargets(47, [50], 1), { frame: 47, target: null, distance: Infinity, snapped: false })
+    assert.equal(snapClipStart(47, 20, [50], 4).frame, 50)
+    assert.deepEqual(snapClipStart(50, 20, [70], 4), { frame: 50, target: 70, distance: 0, snapped: true, edge: 'end' })
+  })
+  check('预览计划与导出 composition 使用同一份关键帧数据', () => {
+    const plan = workbenchPlanOf(animated)
+    const composition = buildCompositionIn(root, animated)
+    assert.deepEqual(plan.shots[0].keyframes, animated.tracks[0].clips[0].keyframes)
+    assert.deepEqual(composition.shots[0].keyframes, animated.tracks[0].clips[0].keyframes)
+    assert.deepEqual(plan.shots[0].keyframes, composition.shots[0].keyframes)
   })
 
   const split = splitClipAt(normalized, 'clip-shot-1', 30)
@@ -356,6 +537,37 @@ try {
     assert.equal(once.durationInFrames, 120)
   })
 
+  const rippleVideoOverlay = normalizeTimeline({
+    version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 180,
+    shots: [{
+      id: 'ripple-video', recipeId: 'video', kind: 'video', file: 'clip.mp4', sourceDurationFrames: 240,
+    }],
+    tracks: [
+      {
+        id: 'main', name: '主镜头', kind: 'video', role: 'main',
+        clips: [
+          { id: 'rv-main-a', shotId: 'ripple-video', startFrame: 0, durationFrames: 60, inOffset: 0, opacity: 1 },
+          { id: 'rv-main-b', shotId: 'ripple-video', startFrame: 60, durationFrames: 60, inOffset: 60, opacity: 1 },
+          { id: 'rv-main-c', shotId: 'ripple-video', startFrame: 120, durationFrames: 60, inOffset: 120, opacity: 1 },
+        ],
+      },
+      {
+        id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay',
+        clips: [{
+          id: 'rv-overlay', shotId: 'ripple-video', startFrame: 90, durationFrames: 90, inOffset: 12, opacity: 1,
+        }],
+      },
+    ],
+    audio: [],
+  })
+  check('ripple 删除前缘片段时右段按原工程帧保持源时间', () => {
+    const removed = removeClip(rippleVideoOverlay, 'rv-main-b', { ripple: 'all' })
+    const right = overlayTracksOf(removed)[0].clips.find((clip) => clip.id === 'rv-overlay')
+    assert.deepEqual([right.startFrame, right.durationFrames, right.inOffset], [60, 60, 42],
+      '删除 [60,120) 后，右段从原 120 帧继续，源帧应为 12 + 30')
+    assert.equal(sourceFrameAt(right, 60), 42)
+  })
+
   const groupedMiddle = groupClips(rippleMiddle, ['rm-b', 'rm-overlay'], 'group-middle')
   check('片段分组会持久保存，分割后两段仍留在同一组', () => {
     assert.equal(groupedMiddle.tracks[0].clips.find((clip) => clip.id === 'rm-b').groupId, 'group-middle')
@@ -451,6 +663,12 @@ try {
       [12, 18, 4, 1],
       [170, 40, 0, 0.6],
     ])
+  })
+  check('主轨插入保留显式透明度 0', () => {
+    const insertedAtZero = addClipAtPlayhead(normalized, {
+      shotId: 'shot-1', role: 'main', startFrame: 30, durationFrames: 15, opacity: 0,
+    })
+    assert.equal(mainClipsOf(insertedAtZero).find((clip) => clip.startFrame === 30).opacity, 0)
   })
   const sourceBeforeReplace = repeated.tracks[1].clips[1]
   const retargeted = replaceClipSource(repeated, sourceBeforeReplace.id, 'shot-2')
@@ -625,10 +843,15 @@ try {
       startFrame: shot.startFrame, durationFrames: shot.durationFrames,
       sourceDurationFrames: shot.sourceDurationFrames, sceneDurationFrames: shot.sceneDurationFrames,
       inOffset: shot.inOffset, opacity: shot.opacity ?? 1, trackRole: shot.trackRole, layer: shot.layer,
+      keyframes: shot.keyframes || [],
+    })
+    const audioContract = (cue) => ({
+      id: cue.id, file: cue.file, role: cue.role, from: cue.from, durationInFrames: cue.durationInFrames,
+      gainDb: cue.gainDb, fadeIn: cue.fadeIn, fadeOut: cue.fadeOut, trimStart: cue.trimStart,
+      loop: cue.loop === true, duck: cue.duck === true,
     })
     assert.deepEqual(plan.shots.map(contract), composition.shots.map(contract))
-    assert.deepEqual(plan.audio.map((cue) => [cue.id, cue.from, cue.durationInFrames, cue.gainDb]),
-      composition.audio.map((cue) => [cue.id, cue.from, cue.durationInFrames, cue.gainDb]))
+    assert.deepEqual(plan.audio.map(audioContract), composition.audio.map(audioContract))
     assert.equal(plan.shots.find((shot) => shot.trackRole === 'overlay').opacity, 0.6)
   })
 
@@ -671,6 +894,9 @@ try {
     assert.ok(existsSync(join(root, 'workbench-runtime.gen.jsx')))
     assert.ok(existsSync(join(root, 'timeline-ops.gen.js')))
     assert.ok(existsSync(join(root, 'commands.gen.js')))
+    assert.ok(existsSync(join(root, 'keyframes.js')))
+    assert.ok(existsSync(join(root, 'timeline-time.js')))
+    assert.match(readFileSync(join(root, 'keyframes.js'), 'utf8'), /keyframesForRange/)
     const generatedCommands = readFileSync(join(root, 'commands.gen.js'), 'utf8')
     assert.match(generatedCommands, /from '\.\/timeline-ops\.gen\.js'/)
     assert.doesNotMatch(generatedCommands, /from '\.\/timeline-ops\.js'/)

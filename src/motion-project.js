@@ -31,6 +31,7 @@ export function readMotionProject(directory, input) {
 // 普通文本解析，报 "Unexpected token (<AbsoluteFill>)"（issue #21、#22）。
 const RUNTIME_ENTRY = fileURLToPath(new URL('./motion/entry.jsx', import.meta.url))
 const RUNTIME_REFERENCE = fileURLToPath(new URL('./motion/reference-media.jsx', import.meta.url))
+const RUNTIME_KEYFRAMES = fileURLToPath(new URL('./motion/keyframes.js', import.meta.url))
 const GENERATED_HEADER = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 
 // 只在内容变化时写盘：保持 mtime 稳定，bundle 缓存才不会每次重建。
@@ -67,6 +68,7 @@ export function prepareMotionProject(composition, directory, options = {}) {
   })
   writeGenerated(join(directory, 'entry.gen.jsx'), readFileSync(RUNTIME_ENTRY, 'utf8'))
   writeGenerated(join(directory, 'reference-media.gen.jsx'), readFileSync(RUNTIME_REFERENCE, 'utf8'))
+  writeGenerated(join(directory, 'keyframes.js'), readFileSync(RUNTIME_KEYFRAMES, 'utf8'))
   const entryPoint = join(directory, 'index.jsx')
   const entrySource = `import {registerMotionRoot} from './entry.gen.jsx';\n${imports.join('\n')}\nregisterMotionRoot({${[...entries].map(([id, local]) => JSON.stringify(id) + ':' + local).join(',')}});\n`
   // 入口本身就是生成的：内容变了（换插件路径、增删镜头）就重写，不看 preserveSources。
