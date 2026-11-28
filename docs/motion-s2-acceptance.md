@@ -61,7 +61,7 @@
 最新真实 E2E 产物：
 
 ```text
-artifacts/canvas-motion-e2e-2026-11-28T15-12-46-374Z
+artifacts/canvas-motion-e2e-2026-11-28T15-24-15-180Z
 ```
 
 该样例在图片叠加片段上放置了 `transform.x` 关键帧。第 16 帧时，图片方块从原位置平移到第

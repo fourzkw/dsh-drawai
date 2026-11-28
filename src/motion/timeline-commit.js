@@ -123,6 +123,7 @@ async function commitTimelineUnlocked(dir, options) {
     current,
     previousRevision,
     revision: nextRevision,
+    applied,
     warnings,
   }
 

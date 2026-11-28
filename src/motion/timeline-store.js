@@ -28,7 +28,11 @@ export function readTimeline(dir) {
 export function writeTimeline(dir, timeline, options = {}) {
   let resolved
   try {
-    resolved = normalizeTimeline(resolveSync(timeline))
+    // 写入与读取走同一套规范：音轨先按 readTrack 补默认值、夹边界，再做同步解析。
+    // 否则刚提交返回的 revision 会在下一次 readTimeline 时变化，AI 连续编辑随即撞版本冲突。
+    resolved = normalizeTimeline(timeline)
+    resolved.audio = readTrack(resolved)
+    resolved = normalizeTimeline(resolveSync(resolved))
   } catch (cause) {
     const error = new Error('工程校验失败：' + (cause?.message || String(cause)))
     error.code = 'invalid_timeline'
