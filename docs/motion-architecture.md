@@ -43,7 +43,9 @@ flowchart LR
   Timeline --> Composition[composition]
   Composition --> Preview[预览]
   Composition --> Render[成片渲染]
-  Render --> QA[motion_qa]
+  Render --> QA[motion_qa / quality.js]
+  Timeline --> QA
+  QA --> AI
 ```
 
 关键文件对应关系：
@@ -65,7 +67,7 @@ flowchart LR
 | 预览与渲染 | `src/motion/preview.js`、`render.js`、`jobs.js` | 静帧拼图、Remotion 渲染、异步任务 |
 | 音频 | `src/motion/audio.js`、`audiomix.js`、`beats.js`、`sfx.js`、`voice.js`、`sync.js` | 音轨、混音、节拍、旁白、音画绑定 |
 | 素材与风格 | `src/motion/assets.js`、`asset-pack.js`、`media-catalog.js`、`style-engine.js`、`theme.js` | 素材库、素材包、风格门禁、主题 |
-| 质量检查 | `src/motion/qa.js`、`pixelqa.js` | 黑场、静止、闪烁、空画面、安全区、音频与像素质量 |
+| 质量闭环 | `src/motion/qa.js`、`pixelqa.js`、`quality.js`、`operation-loop.js` | 工程校验、素材/引用检查、帧检归并、稳定问题定位、关键帧观察与修复轮次 |
 | 导出 | `src/motion/export.js`、`delivery.js` | 剪映素材包、字幕、交付文件 |
 | 兼容层 | `src/motion/cards.js`、`src/motion-project.js`、`src/motion-core.js`、`src/motion-tasks.js` | 旧视频节点、镜头卡排期与场景模板；新流程不再从这些入口创建工程 |
 

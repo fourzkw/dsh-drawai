@@ -175,10 +175,10 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开；首次 `create` 始终打开，后续更新传 `reveal:false` 才关闭 |
-| `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
+| `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
-| `motion_qa` | `action: inspect\|report`、`file`、`freezeSeconds` | 检查最新整片或指定文件：帧数、黑场、静止、空画面、闪烁、顶边和响度 |
+| `motion_qa` | `action: audit\|inspect\|report`、`file`、`freezeSeconds` | `audit` 合并确定性工程校验、素材/引用检查和已有帧检；`inspect` 对最新整片或指定文件做帧检后再审计；`report` 优先返回质量报告。问题带稳定 ID、对象、帧范围、证据和建议 |
 | `motion_export` | `action: run\|list`、`name`、`draft`、`subtitles`、`file` | 按时间轴导出剪映继续剪素材包 |
 | `motion_assets` | `action: list\|library\|use\|capture\|gather\|collect\|fetch\|crop\|palette\|page` 等 | 当前工程素材库、捕获与采集 |
 | `motion_audio` | `action: list\|add\|remove\|analyze\|apply`、`file` 或 `audioNodeId`、`at`、`role` 等 | 声音上轨、旁白避让、节拍分析 |
@@ -239,9 +239,11 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 - `motion_audio analyze` 分析节拍；`motion_sync bind` 把切点/动作/音效绑到音乐；渲染后用 `motion_audio_verify` 回测音画同步。
 - 工作台时间轴可拖动音频落点、改时长，在属性面板调音量和淡入淡出。
 
-## 帧检与剪映导出
+## 质量闭环与剪映导出
 
-`motion_qa {action:"inspect"}` 对最新完成整片执行帧检，报告写入 `.out/qa/`。每条问题带帧号和片段号；`action:"report"` 读取上次报告。
+`motion_qa {action:"audit"}` 不要求先渲染，读取当前时间轴并检查结构、断引用、素材文件、Scene/字幕/旁白绑定和元素动画。`motion_qa {action:"inspect"}` 再对最新完成整片执行帧检（帧数、黑场、静止、空画面、闪烁、安全区、像素和响度），并自动把视觉/音频发现归并到同一份质量报告。报告写入 `.out/qa/quality/report.json`、同目录 `report.md`，并镜像到 `.out/qa/report.json` 的 `quality` 字段。
+
+每条问题包含 `issueId`、`severity`、`objectType/objectId`、可定位时的 `sceneId/clipId/elementId`、`range`、`evidence`、`recommendation` 和 `confidence`。同一工程 revision 重复审计不增加轮次；每变化一次 revision 记一轮，最多 3 轮，仍未通过则标记 `exhausted`，需要人工介入。工具不会自动修改时间线：AI 应用 `motion_edit query keyframes/quality` 定位，再以 `motion_edit apply` 携带 `baseRevision` 做局部修复；回执中的 `affected` 用来核对无关片段、字幕和音轨没有被改动。
 
 `motion_export {action:"run"}` 按时间轴拆出逐片段无声视频、分轨音频、清单、README 和可选字幕；`draft:true` 另写剪映草稿结构。切镜会重编码而不是 `-c copy`，避免切点落不到关键帧。
 

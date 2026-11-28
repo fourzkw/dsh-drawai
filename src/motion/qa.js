@@ -91,7 +91,7 @@ function longestRun(flags) {
 export async function runFrameQa({ dir, file, timeline, options = {} }) {
   // 工具层会把没传的参数也写成 undefined 传进来，展开时会把默认值顶掉（freezeSeconds 变 undefined，
   // 静止判定就整段失效）—— 所以先剔掉 undefined 再合。
-  const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
+  const given = Object.fromEntries(Object.entries(options).filter(([key, value]) => value !== undefined && key !== 'timelineRevision'))
   const settings = { ...DEFAULTS, ...given }
   const source = resolvePath(file || join(dir, '.out', 'film.mp4'))
   if (!existsSync(source)) throw new Error('没有成片可检：先 motion_render start 出一版（' + source + '）')
@@ -344,6 +344,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   const warns = checks.filter((item) => item.level === 'warn').length
   const report = {
     generatedAt: new Date().toISOString(), file: source, fps, frames: stats.length, durationSeconds: second(durationSeconds),
+    timelineRevision: options.timelineRevision ? String(options.timelineRevision) : '',
     verdict: fails ? 'fail' : warns ? 'warn' : 'pass', summary: { fail: fails, warn: warns, pass: checks.length - fails - warns },
     shots: byShot, checks, audio, pixels,
     // 量纲写进报告：换个片子看这份 JSON 的人不该猜"2.3 是什么单位"。
@@ -360,7 +361,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   try {
     const merged = join(dir, '.out', 'qa', 'report.json')
     const base = existsSync(merged) ? parseProjectJson(readFileSync(merged, 'utf8')) : {}
-    base.frameQa = { generatedAt: report.generatedAt, verdict: report.verdict, summary: report.summary, checks, audio, pixels, motion: report.motion }
+    base.frameQa = { generatedAt: report.generatedAt, timelineRevision: report.timelineRevision, verdict: report.verdict, summary: report.summary, checks, audio, pixels, motion: report.motion }
     writeFileSync(merged, JSON.stringify(base, null, 2) + '\n', 'utf8')
   } catch { /* 合并失败不该影响帧检结论 */ }
   for (const name of readdirSync(work)) if (/\.(raw|log)$/.test(name)) rmSync(join(work, name), { force: true })

@@ -21,6 +21,7 @@ const SELECTS = new Set([
   'groups',
   'scenes',
   'elements',
+  'keyframes',
   'all',
 ])
 
@@ -105,8 +106,67 @@ function clipView(timeline, track, clip) {
   }
 }
 
+function clipEntityView(timeline, track, clip) {
+  return {
+    ...clipView(timeline, track, clip),
+    ...(Array.isArray(clip.keyframes) && clip.keyframes.length
+      ? { keyframes: structuredClone(clip.keyframes) }
+      : {}),
+    ...(clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
+      ? { elementKeyframes: structuredClone(clip.elementKeyframes) }
+      : {}),
+  }
+}
+
 function allClipRows(timeline) {
   return timeline.tracks.flatMap((track) => track.clips.map((clip) => ({ track, clip })))
+}
+
+function keyframeRows(timeline) {
+  const rows = []
+  for (const { track, clip } of allClipRows(timeline)) {
+    const base = {
+      clipId: clip.id,
+      shotId: clip.shotId,
+      trackId: track.id,
+      sceneId: clip.sceneId || '',
+      elementId: '',
+    }
+    for (const keyframe of clip.keyframes || []) {
+      const localFrame = integer(keyframe.frame, 0)
+      rows.push({
+        id: clip.id + ':keyframe:' + keyframe.property + '@' + localFrame,
+        ...base,
+        scope: 'clip',
+        localFrame,
+        globalFrame: clip.startFrame + localFrame,
+        property: keyframe.property,
+        value: keyframe.value,
+        easing: keyframe.easing || 'linear',
+      })
+    }
+    for (const [elementId, keyframes] of Object.entries(clip.elementKeyframes || {})) {
+      for (const keyframe of Array.isArray(keyframes) ? keyframes : []) {
+        const localFrame = integer(keyframe.frame, 0)
+        rows.push({
+          id: clip.id + ':element:' + elementId + ':keyframe:' + keyframe.property + '@' + localFrame,
+          ...base,
+          elementId,
+          scope: 'element',
+          localFrame,
+          globalFrame: clip.startFrame + localFrame,
+          property: keyframe.property,
+          value: keyframe.value,
+          easing: keyframe.easing || 'linear',
+        })
+      }
+    }
+  }
+  return rows.sort((left, right) => left.globalFrame - right.globalFrame
+    || left.clipId.localeCompare(right.clipId)
+    || left.elementId.localeCompare(right.elementId)
+    || left.property.localeCompare(right.property)
+    || left.localFrame - right.localFrame)
 }
 
 function groupRows(timeline) {
@@ -262,6 +322,9 @@ export function queryTimeline(input, query = {}) {
     }))
   })
     .filter((element) => idMatches(element.id) || idMatches(element.assetId))
+  const keyframes = keyframeRows(timeline)
+    .filter((row) => (!range || (row.globalFrame >= range.startFrame && row.globalFrame < range.endFrame))
+      && (!ids.size || ids.has(row.id) || ids.has(row.clipId) || (row.elementId && ids.has(row.elementId))))
 
   const project = {
     width: timeline.width,
@@ -278,6 +341,7 @@ export function queryTimeline(input, query = {}) {
       groups: groups.length,
       scenes: scenes.length,
       elements: elements.length,
+      keyframes: keyframes.length,
     },
   }
 
@@ -286,7 +350,7 @@ export function queryTimeline(input, query = {}) {
     return { select: 'project', range, project, ...page([project]) }
   }
   if (!SELECTS.has(select)) {
-    throw new Error('query.select 不支持：' + select + '（支持：project、tracks、clips、assets、audio、subtitles、groups、scenes、elements、all）')
+    throw new Error('query.select 不支持：' + select + '（支持：project、tracks、clips、assets、audio、subtitles、groups、scenes、elements、keyframes、all）')
   }
   if (select === 'tracks') return { select, range, project, ...page(tracks) }
   if (select === 'clips') return { select, range, project, ...page(clips) }
@@ -296,6 +360,7 @@ export function queryTimeline(input, query = {}) {
   if (select === 'groups') return { select, range, project, ...page(groups) }
   if (select === 'scenes') return { select, range, project, ...page(scenes) }
   if (select === 'elements') return { select, range, project, ...page(elements) }
+  if (select === 'keyframes') return { select, range, project, ...page(keyframes) }
   return {
     select: 'all',
     range,
@@ -308,6 +373,7 @@ export function queryTimeline(input, query = {}) {
     groups: paginate(groups, source.cursor, source.limit),
     scenes: paginate(scenes, source.cursor, source.limit),
     elements: paginate(elements, source.cursor, source.limit),
+    keyframes: paginate(keyframes, source.cursor, source.limit),
   }
 }
 
@@ -328,7 +394,7 @@ function entityMap(timeline, select) {
     }
   } else if (select === 'clips') {
     for (const { track, clip } of allClipRows(timeline)) {
-      map.set(clip.id, clipView(timeline, track, clip))
+      map.set(clip.id, clipEntityView(timeline, track, clip))
     }
   } else if (select === 'audio') {
     for (const cue of timeline.audio || []) {
