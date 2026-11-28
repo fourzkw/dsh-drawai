@@ -235,6 +235,101 @@ try {
     ])
     assert.equal(inserted.durationInFrames, 210)
   })
+
+  const rippleBase = addOverlayClip(
+    addOverlayClip(normalizeTimeline({
+      version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 180,
+      shots: [
+        { id: 'ripple-a', recipeId: 'scene', file: 'scene-0.tsx', sourceDurationFrames: 90 },
+        { id: 'ripple-b', recipeId: 'scene', file: 'scene-1.tsx', sourceDurationFrames: 90 },
+      ],
+      tracks: [{
+        id: 'main', name: '主镜头', kind: 'video', role: 'main',
+        clips: [
+          { id: 'ripple-clip-a', shotId: 'ripple-a', startFrame: 0, durationFrames: 90, inOffset: 0, opacity: 1 },
+          { id: 'ripple-clip-b', shotId: 'ripple-b', startFrame: 90, durationFrames: 90, inOffset: 0, opacity: 1 },
+        ],
+      }],
+      audio: [
+        { id: 'ripple-voice', file: 'voice.wav', role: 'voice', from: 20, durationInFrames: 30 },
+        { id: 'ripple-sfx', file: 'hit.wav', role: 'sfx', from: 120, durationInFrames: 30 },
+        { id: 'ripple-bgm', file: 'music.wav', role: 'bgm', from: 0, durationInFrames: 180 },
+      ],
+      subtitles: [
+        { startFrame: 20, endFrame: 40, text: '跨越插入点' },
+        { startFrame: 100, endFrame: 120, text: '后续字幕' },
+      ],
+    }), { shotId: 'ripple-b', startFrame: 15, durationFrames: 30 }),
+    { shotId: 'ripple-b', startFrame: 120, durationFrames: 30 },
+  )
+  const rippledInsert = addClipAtPlayhead(rippleBase, {
+    shotId: 'ripple-b', role: 'main', startFrame: 30, durationFrames: 30, ripple: 'all',
+  })
+  check('主轨插入 ripple:all 会同步移动编辑点之后的叠加、声音和字幕', () => {
+    assert.deepEqual(overlayTracksOf(rippledInsert)[0].clips.map((clip) => [clip.startFrame, clip.durationFrames]),
+      [[15, 30], [150, 30]], '跨越插入点的叠加保持锚定，后续叠加整体后移')
+    assert.equal(rippledInsert.audio.find((cue) => cue.id === 'ripple-voice').from, 20,
+      '跨越插入点的旁白保持锚定')
+    assert.equal(rippledInsert.audio.find((cue) => cue.id === 'ripple-sfx').from, 150,
+      '后续音效必须后移')
+    assert.equal(rippledInsert.audio.find((cue) => cue.id === 'ripple-bgm').from, 0)
+    assert.deepEqual(rippledInsert.subtitles.map((row) => [row.startFrame, row.endFrame]),
+      [[20, 40], [130, 150]], '后续字幕必须后移，跨越插入点的字幕保持锚定')
+    assert.equal(rippledInsert.durationInFrames, 210)
+  })
+
+  check('主轨删除 ripple:all 会压缩后续内容并处理删除区间内的跨轨对象', () => {
+    const removed = removeClip(rippleBase, 'ripple-clip-a', { ripple: 'all' })
+    assert.deepEqual(mainClipsOf(removed).map((clip) => [clip.id, clip.startFrame, clip.durationFrames]),
+      [['ripple-clip-b', 0, 90]])
+    assert.deepEqual(overlayTracksOf(removed)[0].clips.map((clip) => [clip.startFrame, clip.durationFrames]),
+      [[30, 30]], '删除区间内的叠加被移除，区间后的叠加左移')
+    assert.ok(!removed.audio.some((cue) => cue.id === 'ripple-voice'), '删除区间内的旁白一并移除')
+    assert.equal(removed.audio.find((cue) => cue.id === 'ripple-sfx').from, 30)
+    const bgm = removed.audio.find((cue) => cue.id === 'ripple-bgm')
+    assert.deepEqual([bgm.from, bgm.durationInFrames, bgm.trimStart], [0, 90, 3],
+      '跨越整段删除范围的背景音乐跳到删除区间之后')
+    assert.deepEqual(removed.subtitles.map((row) => [row.startFrame, row.endFrame]), [[10, 30]])
+    assert.equal(removed.durationInFrames, 90)
+  })
+
+  const rippleMiddle = normalizeTimeline({
+    version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 180,
+    shots: [{
+      id: 'ripple-long', recipeId: 'image', kind: 'image', file: 'still.svg', sourceDurationFrames: 1,
+    }],
+    tracks: [
+      {
+        id: 'main', name: '主镜头', kind: 'video', role: 'main',
+        clips: [
+          { id: 'rm-a', shotId: 'ripple-long', startFrame: 0, durationFrames: 60, inOffset: 0, opacity: 1 },
+          { id: 'rm-b', shotId: 'ripple-long', startFrame: 60, durationFrames: 60, inOffset: 0, opacity: 1 },
+          { id: 'rm-c', shotId: 'ripple-long', startFrame: 120, durationFrames: 60, inOffset: 0, opacity: 1 },
+        ],
+      },
+      {
+        id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay',
+        clips: [{ id: 'rm-overlay', shotId: 'ripple-long', startFrame: 30, durationFrames: 120, inOffset: 0, opacity: 1 }],
+      },
+    ],
+    audio: [{ id: 'rm-audio', file: 'music.wav', role: 'bgm', from: 0, durationInFrames: 180 }],
+  })
+  check('跨轨 ripple 删除会稳定拆分跨越删除区间的片段与音频', () => {
+    const once = removeClip(rippleMiddle, 'rm-b', { ripple: 'all' })
+    const twice = removeClip(rippleMiddle, 'rm-b', { ripple: 'all' })
+    assert.deepEqual(once, twice, '拆分产生的稳定 ID 必须可重放')
+    assert.deepEqual(overlayTracksOf(once)[0].clips.map((clip) => [clip.id, clip.startFrame, clip.durationFrames]), [
+      ['rm-overlay', 30, 30],
+      ['rm-overlay--ripple-delete-120', 60, 30],
+    ])
+    assert.deepEqual(once.audio.map((cue) => [cue.id, cue.from, cue.durationInFrames, cue.trimStart]), [
+      ['rm-audio', 0, 60, 0],
+      ['rm-audio--ripple-delete-120', 60, 60, 4],
+    ])
+    assert.deepEqual(mainClipsOf(once).map((clip) => [clip.id, clip.startFrame]), [['rm-a', 0], ['rm-c', 60]])
+    assert.equal(once.durationInFrames, 120)
+  })
+
   const extended = addClipAtPlayhead(normalized, {
     shotId: 'shot-1', role: 'overlay', startFrame: 170, durationFrames: 40, opacity: 0.6,
   })

@@ -10,6 +10,7 @@
 //   - 重排 = 把片段移到新顺序后，从 0 帧重新连续排布，总长不变；
 //   - 左裁 = startFrame 右移、inOffset 同步右移；右裁 = durationFrames 缩短；
 //   - 裁剪不 ripple：保留空隙，其他片段绝对位置不动；
+//   - 主轨插入/删除可显式 ripple:'all'：同步移动/压缩叠加、音轨与字幕；
 //   - 分割 = 左段保留原 start/inOffset，右段 start=播放头、inOffset 增加分割点偏移。
 //
 // 叠加轨（role=overlay）可以有任意多条，片段可自由落点；同轨重叠按数组顺序后者盖前者。
@@ -397,6 +398,201 @@ function rippleMainTail(timeline, track, clip) {
     ...timeline.tracks.flatMap((item) => item.clips.map(clipEnd)))
 }
 
+function wantsRipple(value) {
+  return value === true || value === 'all'
+}
+
+function ripplePartId(id, phase, frame) {
+  return String(id) + '--ripple-' + phase + '-' + Math.max(0, integer(frame, 0))
+}
+
+function sortSubtitles(timeline) {
+  if (!Array.isArray(timeline.subtitles)) return
+  timeline.subtitles.sort((a, b) => Number(a.startFrame) - Number(b.startFrame))
+}
+
+/** 插入腾出时间后，所有“从编辑点开始”的跨轨内容一起后移。跨越编辑点的对象保持锚定。 */
+function rippleLaterContent(timeline, at, duration) {
+  for (const track of timeline.tracks) {
+    if (track.role === 'main') continue
+    for (const clip of track.clips) {
+      if (clip.startFrame >= at) clip.startFrame += duration
+    }
+    sortOverlayClips(track)
+  }
+  if (Array.isArray(timeline.audio)) {
+    for (const cue of timeline.audio) {
+      if (integer(cue.from, 0) >= at) cue.from = integer(cue.from, 0) + duration
+    }
+    timeline.audio.sort((a, b) => a.from - b.from)
+  }
+  if (Array.isArray(timeline.subtitles)) {
+    for (const row of timeline.subtitles) {
+      if (integer(row.startFrame, 0) >= at) {
+        row.startFrame = integer(row.startFrame, 0) + duration
+        row.endFrame = integer(row.endFrame, 0) + duration
+      }
+    }
+    sortSubtitles(timeline)
+  }
+}
+
+function removeRangeFromTrack(timeline, track, start, end) {
+  const delta = end - start
+  const keep = []
+  const added = []
+  for (const clip of track.clips) {
+    const clipStart = clip.startFrame
+    const clipFinish = clipEnd(clip)
+    if (clipFinish <= start) {
+      keep.push(clip)
+      continue
+    }
+    if (clipStart >= end) {
+      clip.startFrame -= delta
+      keep.push(clip)
+      continue
+    }
+    if (clipStart >= start && clipFinish <= end) continue
+    const source = sourceOf(timeline, clip.shotId)
+    const staticSource = isStaticSource(source)
+    if (clipStart < start && clipFinish > end) {
+      const rightDuration = clipFinish - end
+      if (rightDuration >= VIDEO_MIN_DURATION) {
+        added.push({
+          ...structuredClone(clip),
+          id: ripplePartId(clip.id, 'delete', end),
+          startFrame: start,
+          durationFrames: rightDuration,
+          inOffset: staticSource ? 0 : clip.inOffset + (end - clipStart),
+        })
+      }
+      const leftDuration = start - clipStart
+      if (leftDuration >= VIDEO_MIN_DURATION) {
+        clip.durationFrames = leftDuration
+        keep.push(clip)
+      }
+      continue
+    }
+    if (clipStart < start) {
+      const duration = start - clipStart
+      if (duration >= VIDEO_MIN_DURATION) {
+        clip.durationFrames = duration
+        keep.push(clip)
+      }
+      continue
+    }
+    const duration = clipFinish - end
+    if (duration >= VIDEO_MIN_DURATION) {
+      clip.startFrame = start
+      clip.durationFrames = duration
+      clip.inOffset = staticSource ? 0 : clip.inOffset + (end - clipStart)
+      keep.push(clip)
+    }
+  }
+  track.clips = keep.concat(added)
+  sortOverlayClips(track)
+}
+
+function removeRangeFromAudio(timeline, start, end) {
+  const delta = end - start
+  const fps = Number(timeline.fps) || 30
+  const keep = []
+  const added = []
+  for (const cue of timeline.audio || []) {
+    const from = integer(cue.from, 0)
+    const duration = Math.max(1, integer(cue.durationInFrames, 1))
+    const finish = from + duration
+    if (finish <= start) {
+      keep.push(cue)
+      continue
+    }
+    if (from >= end) {
+      keep.push({ ...cue, from: from - delta })
+      continue
+    }
+    if (from >= start && finish <= end) continue
+    if (from < start && finish <= end) {
+      const leftDuration = start - from
+      if (leftDuration >= 1) keep.push({ ...cue, durationInFrames: leftDuration, fadeOut: 0 })
+      continue
+    }
+    if (from >= start) {
+      const rightDuration = finish - end
+      if (rightDuration >= 1) {
+        keep.push({
+          ...cue,
+          from: start,
+          durationInFrames: rightDuration,
+          trimStart: Math.max(0, Number(cue.trimStart) || 0) + (end - from) / fps,
+          fadeIn: 0,
+        })
+      }
+      continue
+    }
+    const leftDuration = start - from
+    const rightDuration = finish - end
+    if (leftDuration >= 1) {
+      keep.push({
+        ...cue,
+        durationInFrames: leftDuration,
+        trimStart: Math.max(0, Number(cue.trimStart) || 0),
+        fadeOut: 0,
+      })
+    }
+    if (rightDuration >= 1) {
+      added.push({
+        ...structuredClone(cue),
+        id: ripplePartId(cue.id, 'delete', end),
+        from: start,
+        durationInFrames: rightDuration,
+        trimStart: Math.max(0, Number(cue.trimStart) || 0) + (end - from) / fps,
+        fadeIn: 0,
+      })
+    }
+  }
+  timeline.audio = keep.concat(added)
+  timeline.audio.sort((a, b) => a.from - b.from)
+}
+
+function removeRangeFromSubtitles(timeline, start, end) {
+  const delta = end - start
+  const keep = []
+  for (const row of timeline.subtitles || []) {
+    const rowStart = integer(row.startFrame, 0)
+    const rowEnd = integer(row.endFrame, 0)
+    if (rowEnd <= start) {
+      keep.push(row)
+      continue
+    }
+    if (rowStart >= end) {
+      keep.push({ ...row, startFrame: rowStart - delta, endFrame: rowEnd - delta })
+      continue
+    }
+    if (rowStart >= start && rowEnd <= end) continue
+    const nextStart = rowStart < start ? rowStart : start
+    const nextEnd = rowEnd > end ? rowEnd - delta : start
+    if (nextEnd > nextStart) keep.push({ ...row, startFrame: nextStart, endFrame: nextEnd })
+  }
+  timeline.subtitles = keep
+  sortSubtitles(timeline)
+}
+
+function rippleRemoveRange(timeline, start, end) {
+  const delta = end - start
+  for (const track of timeline.tracks) {
+    if (track.role !== 'main') removeRangeFromTrack(timeline, track, start, end)
+  }
+  removeRangeFromAudio(timeline, start, end)
+  removeRangeFromSubtitles(timeline, start, end)
+  const contentEnds = [
+    ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)),
+    ...(timeline.audio || []).map((cue) => integer(cue.from, 0) + Math.max(1, integer(cue.durationInFrames, 1))),
+    ...(timeline.subtitles || []).map((row) => integer(row.endFrame, 0)),
+  ]
+  timeline.durationInFrames = Math.max(1, timeline.durationInFrames - delta, ...contentEnds)
+}
+
 export function addOverlayClip(timeline, { shotId, startFrame, durationFrames, inOffset = 0, opacity = 1, clipId = '', trackId = '' }) {
   const next = normalizeTimeline(timeline)
   const source = sourceOf(next, shotId)
@@ -418,9 +614,10 @@ export function addOverlayClip(timeline, { shotId, startFrame, durationFrames, i
 /** 把素材添加到播放头。主轨会为插入点腾出时长；叠加轨直接叠在播放头。 */
 export function addClipAtPlayhead(timeline, {
   shotId, role = 'overlay', startFrame, durationFrames, inOffset = 0, opacity = 1,
-  clipId = '', splitRightClipId = '', trackId = '',
+  clipId = '', splitRightClipId = '', trackId = '', ripple = 'none',
 }) {
   const next = normalizeTimeline(timeline)
+  const previousDuration = next.durationInFrames
   const source = sourceOf(next, shotId)
   if (!isPlayableSource(source)) throw new Error('这个素材不能直接上轨：' + source.id)
   const sourceDuration = sourceDurationOf(source)
@@ -463,8 +660,11 @@ export function addClipAtPlayhead(timeline, {
     opacity: Math.min(1, Math.max(0, Number(opacity) || 1)), transform: clipTransformOf() })
   clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
   main.clips = clips
+  if (wantsRipple(ripple)) rippleLaterContent(next, start, duration)
   const ends = next.tracks.flatMap((track) => track.clips.map(clipEnd))
-  next.durationInFrames = Math.max(next.durationInFrames, start + duration, ...ends)
+  next.durationInFrames = wantsRipple(ripple)
+    ? Math.max(previousDuration + duration, start + duration, ...ends)
+    : Math.max(next.durationInFrames, start + duration, ...ends)
   return next
 }
 
@@ -642,9 +842,22 @@ export function replaceClipSource(timeline, clipId, shotId) {
   return next
 }
 
-export function removeClip(timeline, clipId) {
+export function removeClip(timeline, clipId, options = {}) {
   const next = normalizeTimeline(timeline)
-  for (const track of next.tracks) track.clips = track.clips.filter((clip) => clip.id !== clipId)
+  const hit = clipById(next, clipId)
+  if (!hit) return next
+  if (hit.track.role === 'main' && wantsRipple(options.ripple)) {
+    const start = hit.clip.startFrame
+    const end = clipEnd(hit.clip)
+    hit.track.clips = hit.track.clips.filter((clip) => clip.id !== clipId)
+    for (const clip of hit.track.clips) {
+      if (clip.startFrame >= end) clip.startFrame -= end - start
+    }
+    rippleRemoveRange(next, start, end)
+    assertMainTrack(hit.track)
+  } else {
+    for (const track of next.tracks) track.clips = track.clips.filter((clip) => clip.id !== clipId)
+  }
   return next
 }
 

@@ -7762,7 +7762,7 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取和编辑当前画布对应剪辑工程的时间线。get 返回轨道、片段、素材与 revision；apply 按顺序执行一批 L1 命令并作为一次事务写盘；validate 做结构校验。支持 insert_clip、split_clip、trim_clip、move_clip、reorder_main_clip、update_clip、replace_clip_asset、delete_clip、delete_asset、move_track_layer。apply 必须带 get 返回的 baseRevision，先 dryRun 可只看结果不落盘；任一操作失败时整批不写入。',
+    description: '读取和编辑当前画布对应剪辑工程的时间线。get 返回轨道、片段、素材与 revision；apply 按顺序执行一批 L1 命令并作为一次事务写盘；validate 做结构校验。支持 insert_clip、split_clip、trim_clip、move_clip、reorder_main_clip、update_clip、replace_clip_asset、delete_clip、delete_asset、move_track_layer。主轨 insert_clip / delete_clip 可传 ripple:"all"，同步顺延或压缩后面的叠加、音频与字幕；默认 none 不联动跨轨内容。apply 必须带 get 返回的 baseRevision，先 dryRun 可只看结果不落盘；任一操作失败时整批不写入。',
     parameters: {
       action: { type: 'string', enum: ['get', 'apply', 'validate'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7770,7 +7770,7 @@ function sanitizeNewName(raw) {
       baseRevision: { type: 'string', description: 'apply 必填：get 返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"insert_clip",shotId:"source-y",role:"overlay",startFrame:45,durationFrames:30}]。帧号均为整数；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）。',
+        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"insert_clip",shotId:"source-y",role:"overlay",startFrame:45,durationFrames:30}]。帧号均为整数；主轨 insert_clip / delete_clip 可传 ripple:"all" 或 "none"，默认 "none"；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）。',
       },
       dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
       includeTimeline: { type: 'boolean', description: 'get：同时返回规范化后的完整 timeline；默认只返回轻量视图' },

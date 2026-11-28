@@ -44,6 +44,11 @@ function commandWithStableIds(timeline, operation) {
   } else if (['trim_clip', 'move_clip', 'update_clip'].includes(prepared.op)) {
     prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
   }
+  if (prepared.op === 'insert_clip' && prepared.role === 'main' && prepared.ripple === undefined) prepared.ripple = 'all'
+  if (prepared.op === 'delete_clip' && prepared.ripple === undefined) {
+    const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
+    if (track?.role === 'main') prepared.ripple = 'all'
+  }
   return prepared
 }
 

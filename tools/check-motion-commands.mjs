@@ -87,6 +87,26 @@ check('批量执行按顺序生效，主轨插入会带波纹', () => {
   assert.deepEqual(result.warnings, [])
 })
 
+check('主轨插入和删除可显式联动后续叠加与音频', () => {
+  const source = applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 120, durationFrames: 20, clipId: 'ripple-overlay' },
+  ]).timeline
+  const inserted = applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'video', role: 'main', startFrame: 30, durationFrames: 15,
+      clipId: 'ripple-main', splitRightClipId: 'ripple-main-right', ripple: 'all' },
+  ]).timeline
+  assert.equal(clip(inserted, 'ripple-overlay').startFrame, 135, '编辑点之后的叠加要一起后移')
+  assert.equal(inserted.audio.find((cue) => cue.id === 'bgm').from, 0, '跨越编辑点的背景音乐保持锚定')
+
+  const removed = applyTimelineCommands(inserted, [
+    { op: 'delete_clip', clipId: 'ripple-main', ripple: 'all' },
+  ]).timeline
+  assert.equal(clip(removed, 'ripple-overlay').startFrame, 120, 'ripple 删除要把后续叠加收回')
+  assert.throws(() => applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'still', role: 'main', ripple: 'bad' },
+  ]), /ripple 只能是/)
+})
+
 check('叠加片段可插入、修改变换与透明度、替换源并移动', () => {
   const source = fixture()
   const result = applyTimelineCommands(source, [

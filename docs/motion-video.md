@@ -136,12 +136,12 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 
 「添加到播放头」的规则：
 
-- **主轨**：在播放头插入；跨过播放头的现有片段会拆开并后移，后续内容顺延。
+- **主轨**：在播放头插入；跨过播放头的现有片段会拆开并后移，后续内容顺延。工作台的主轨插入默认同时移动从插入点开始的叠加片段、音频和字幕；跨越插入点的对象保持原位。
 - **叠加轨**：从播放头开始叠加，优先放入有空位的叠加轨；全部冲突时自动新建，不会悄悄覆盖同轨画面。必要时延长工程总时长。
 - **同一素材重复上轨**：每次创建独立片段，互不影响时长、裁入点、透明度和变换。
 - **主动替换版本**：只改当前片段的来源引用，保留位置、长度、裁入点、透明度和变换。
 
-工作台可保存草稿、撤销/重做、拖动重排、拖两端裁剪、按 `S` 在播放头分割、删除片段和调整叠放。播放头、选中片段、时间轴缩放和剪辑撤销历史都属于工作台，不写进画布文档。
+工作台可保存草稿、撤销/重做、拖动重排、拖两端裁剪、按 `S` 在播放头分割、删除片段和调整叠放。工作台删除主轨片段时默认波纹删除：后续主轨、叠加片段、音频和字幕一起左移，跨越删除区间的叠加片段/音频会拆分保留删除区间外的部分；删除叠加片段只移除该片段。播放头、选中片段、时间轴缩放和剪辑撤销历史都属于工作台，不写进画布文档。
 
 ## 镜头卡与风格卡
 
@@ -172,7 +172,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开；首次 `create` 始终打开，后续更新传 `reveal:false` 才关闭 |
-| `motion_edit` | `action: get\|apply\|validate`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、素材和 revision；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`validate` 检查断引用、片段越界、视频超长、音轨越界和字幕重叠 |
+| `motion_edit` | `action: get\|apply\|validate`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、素材和 revision；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；主轨 `insert_clip` / `delete_clip` 可传 `ripple:"all"` 联动跨轨内容；`validate` 检查断引用、片段越界、视频超长、音轨越界和字幕重叠 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
 | `motion_qa` | `action: inspect\|report`、`file`、`freezeSeconds` | 检查最新整片或指定文件：帧数、黑场、静止、空画面、闪烁、顶边和响度 |
@@ -201,7 +201,7 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 }
 ```
 
-支持 `insert_clip`、`split_clip`、`trim_clip`、`move_clip`、`reorder_main_clip`、`update_clip`、`replace_clip_asset`、`delete_clip`、`delete_asset`、`move_track_layer`。一次最多 200 项；任一项失败，整批不写盘。`dryRun:true` 只返回将产生的时间线摘要。写盘后 revision 变化，已打开的工作台会自动刷新预览。
+支持 `insert_clip`、`split_clip`、`trim_clip`、`move_clip`、`reorder_main_clip`、`update_clip`、`replace_clip_asset`、`delete_clip`、`delete_asset`、`move_track_layer`。主轨插入本来就会拆开跨点片段并顺延后续主轨；`insert_clip` / `delete_clip` 再传 `ripple:"all"` 时，叠加片段、音频和字幕也会从编辑点一起后移或压缩，跨越编辑点的对象按原位置拆分保留。默认 `ripple:"none"`，只改主轨，不联动跨轨内容；裁剪、移动和重排本期不波纹。一次最多 200 项；任一项失败，整批不写盘。`dryRun:true` 只返回将产生的时间线摘要。写盘后 revision 变化，已打开的工作台会自动刷新预览。
 
 工作台的插入、分割、裁剪、移动、重排、替换和删除也通过 `src/motion/commands.js` 执行；AI 与人类操作共享同一套结构校验，而不是各自维护一套时间线语义。工作台本地仍保留撤销栈，保存普通片段编辑时优先把这段命令日志作为变更集提交给宿主：宿主在工程锁内按 `baseRevision` 重新读取磁盘时间轴、重放命令、统一校验后原子写盘。若 revision 已变化，整批不写并保留本地草稿。
 
