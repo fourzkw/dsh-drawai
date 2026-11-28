@@ -446,6 +446,67 @@ try {
       transform: sourceBeforeReplace.transform,
     })
   })
+  const replaceBounds = normalizeTimeline({
+    version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 260,
+    shots: [
+      { id: 'replace-long', recipeId: 'video', kind: 'video', file: 'long.mp4', sourceDurationFrames: 300 },
+      { id: 'replace-short', recipeId: 'video', kind: 'video', file: 'short.mp4', sourceDurationFrames: 45 },
+      { id: 'replace-edge', recipeId: 'video', kind: 'video', file: 'edge.mp4', sourceDurationFrames: 20 },
+      { id: 'replace-still', recipeId: 'image', kind: 'image', file: 'still.svg', sourceDurationFrames: 1 },
+    ],
+    tracks: [
+      {
+        id: 'main', name: '主镜头', kind: 'video', role: 'main',
+        clips: [
+          {
+            id: 'replace-main', shotId: 'replace-long', startFrame: 30, durationFrames: 180, inOffset: 12, opacity: 1,
+            transform: { x: 4, y: -3, scale: 1.2, rotation: 6, fit: 'cover' },
+          },
+          { id: 'replace-next', shotId: 'replace-long', startFrame: 210, durationFrames: 50, inOffset: 0, opacity: 1 },
+        ],
+      },
+      {
+        id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay',
+        clips: [{ id: 'replace-overlay', shotId: 'replace-long', startFrame: 20, durationFrames: 150, inOffset: 40, opacity: 0.65 }],
+      },
+    ],
+    audio: [],
+  })
+  check('替换为较短视频时把主轨与叠加片段夹在素材可用范围内', () => {
+    const mainReplaced = replaceClipSource(replaceBounds, 'replace-main', 'replace-short')
+    const mainReplacement = mainReplaced.tracks[0].clips.find((clip) => clip.id === 'replace-main')
+    assert.deepEqual({
+      shotId: mainReplacement.shotId,
+      startFrame: mainReplacement.startFrame,
+      durationFrames: mainReplacement.durationFrames,
+      inOffset: mainReplacement.inOffset,
+      transform: mainReplacement.transform,
+    }, {
+      shotId: 'replace-short',
+      startFrame: 30,
+      durationFrames: 33,
+      inOffset: 12,
+      transform: { x: 4, y: -3, scale: 1.2, rotation: 6, fit: 'cover' },
+    })
+    assert.ok(mainReplacement.inOffset + mainReplacement.durationFrames <= 45, '主轨替换后不能读到新素材范围之外')
+    assert.equal(mainReplaced.tracks[0].clips.find((clip) => clip.id === 'replace-next').startFrame, 210,
+      '替换变短后保留后续片段的原位置')
+
+    const overlayReplaced = replaceClipSource(replaceBounds, 'replace-overlay', 'replace-short')
+    const overlayReplacement = overlayReplaced.tracks[1].clips.find((clip) => clip.id === 'replace-overlay')
+    assert.deepEqual([overlayReplacement.startFrame, overlayReplacement.durationFrames, overlayReplacement.inOffset,
+      overlayReplacement.opacity], [20, 5, 40, 0.65])
+
+    const edgeReplaced = replaceClipSource(replaceBounds, 'replace-overlay', 'replace-edge')
+    const edgeReplacement = edgeReplaced.tracks[1].clips.find((clip) => clip.id === 'replace-overlay')
+    assert.equal(edgeReplacement.inOffset + edgeReplacement.durationFrames <= 20, true,
+      '裁入点夹紧后仍要为新素材留下最短片段所需帧数')
+
+    const staticReplaced = replaceClipSource(replaceBounds, 'replace-main', 'replace-still')
+    const staticReplacement = staticReplaced.tracks[0].clips.find((clip) => clip.id === 'replace-main')
+    assert.deepEqual([staticReplacement.durationFrames, staticReplacement.inOffset], [180, 0],
+      '静态素材可保持片段长度，并把视频裁入点归零')
+  })
   check('删除片段与 editShots 视图', () => {
     const id = mainClipsOf(split)[1].id
     assert.equal(mainClipsOf(removeClip(split, id)).length, 2)

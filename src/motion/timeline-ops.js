@@ -854,7 +854,7 @@ export function moveOverlayTrackLayer(timeline, trackId, direction) {
   return next
 }
 
-/** 主动换掉片段的来源，保留片段在时间轴上的位置、长度、裁入与变换。 */
+/** 主动换掉片段的来源，在源素材可用范围内尽量保留位置、长度、裁入与变换。 */
 export function replaceClipSource(timeline, clipId, shotId) {
   const next = normalizeTimeline(timeline)
   const hit = clipById(next, clipId)
@@ -862,7 +862,8 @@ export function replaceClipSource(timeline, clipId, shotId) {
   const source = sourceOf(next, shotId)
   if (!isPlayableSource(source)) throw new Error('目标不是可上轨素材：' + shotId)
   hit.clip.shotId = shotId
-  const maxOffset = Math.max(0, sourceDurationOf(source) - 1)
+  // 最短片段为 2 帧；裁入点再靠后就不够读完新素材，不能只夹到最后一帧。
+  const maxOffset = isStaticSource(source) ? 0 : Math.max(0, sourceDurationOf(source) - VIDEO_MIN_DURATION)
   hit.clip.inOffset = isStaticSource(source) ? 0 : Math.min(Number(hit.clip.inOffset) || 0, maxOffset)
   hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset))
   if (hit.track.role === 'overlay') placeOverlayClip(next, hit)
