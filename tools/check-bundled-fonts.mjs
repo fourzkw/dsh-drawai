@@ -7,7 +7,7 @@ import { createProject, registerProject, buildComposition } from '../lib/motion/
 const tempRoot = tmpdir()
 const dir = mkdtempSync(join(tempRoot, 'drawai-font-selection-'))
 try {
-  createProject(dir, { spec: { width: 256, height: 256, fps: 12, duration: 2 }, segments: 1 })
+  await createProject(dir, { spec: { width: 256, height: 256, fps: 12, duration: 2 }, segments: 1 })
   const fonts = join(dir, 'assets', 'fonts')
   assert.ok(existsSync(join(fonts, 'NotoSansSC-VF.ttf')))
   assert.ok(existsSync(join(fonts, 'NotoSerifSC-VF.ttf')))

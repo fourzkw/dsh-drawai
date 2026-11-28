@@ -13,7 +13,7 @@ mkdirSync('.tmp', { recursive: true })
 const dir = mkdtempSync(resolve('.tmp/motion-json-bom-'))
 const save = (file, value) => { mkdirSync(resolve(file, '..'), { recursive: true }); writeFileSync(file, '\ufeff' + JSON.stringify(value), 'utf8') }
 try {
-  createProject(dir, { spec: { width: 960, height: 540, fps: 25, duration: 4 }, segments: 1 })
+  await createProject(dir, { spec: { width: 960, height: 540, fps: 25, duration: 4 }, segments: 1 })
   const timelineFile = join(dir, 'timeline.json'), original = JSON.parse(readFileSync(timelineFile, 'utf8'))
   save(timelineFile, original)
   assert.equal(readTimeline(dir).width, 960)

@@ -11,7 +11,7 @@ import { ffmpegBinary } from '../lib/video-export.js'
 
 const dir = mkdtempSync(resolve('.tmp/media-render-'))
 try {
-  createProject(dir, { spec: { width:256, height:256, fps:12, duration:2 }, segments:1 })
+  await createProject(dir, { spec: { width:256, height:256, fps:12, duration:2 }, segments:1 })
   const list = listMediaLibrary()
   const image = await importMediaLibrary(dir, list.find(x => x.category === 'paper').id)
   const sound = await importMediaLibrary(dir, list.find(x => x.category === 'piano').id)

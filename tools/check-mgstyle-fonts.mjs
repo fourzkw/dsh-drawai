@@ -28,7 +28,7 @@ for (const [slug, expected] of [
   const tempRoot = tmpdir(), dir = mkdtempSync(join(tempRoot, 'drawai-style-font-'))
   try {
     const style = mgStyleKit({ slug })
-    createProject(dir, { style, spec: { width: 256, height: 256, fps: 12, duration: 2 }, segments: 1 })
+    await createProject(dir, { style, spec: { width: 256, height: 256, fps: 12, duration: 2 }, segments: 1 })
     const theme = readFileSync(join(dir, 'theme.ts'), 'utf8')
     const plan = buildComposition(dir)
     for (const name of expected) {

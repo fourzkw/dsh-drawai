@@ -1,9 +1,9 @@
 // 时间线唯一提交入口：文档锁、revision 检查、结构校验和原子写盘在同一段临界区完成。
 // 调用方只描述“要写什么”，不再各自复制锁与冲突处理。
 
-import { withCanvasProjectLock } from './canvas-project.js'
+import { withCanvasProjectLock } from './project-lock.js'
 import { applyTimelineCommands, validateProjectTimeline } from './commands.js'
-import { readTimeline, writeTimeline } from './project.js'
+import { readTimeline, timelineExists, writeTimeline } from './timeline-store.js'
 import { normalizeTimeline, timelineRevision } from './timeline.js'
 
 function validationError(report) {
@@ -38,6 +38,7 @@ function mergeWarnings(...groups) {
  * - operations: 执行一批 L1 命令。
  * - timeline: 提交整份规范化时间线。
  * - mutate(current): 读取当前值后返回新时间线，适合音频/旁白等领域操作。
+ * - createIfMissing: 文件不存在时创建；已存在时只读取并返回，不覆盖。
  * - afterCommit(saved, context): 时间线写入成功后的同锁副作用。
  * - dryRun: 只校验并返回结果，不写盘。
  * - assumeLock: 调用方已经持有同一文档锁；只供包住多步素材处理的内部入口使用。
@@ -48,8 +49,25 @@ export async function commitTimeline(dir, options = {}) {
 }
 
 async function commitTimelineUnlocked(dir, options) {
-  const current = readTimeline(dir)
-  const previousRevision = timelineRevision(current)
+  const missing = !timelineExists(dir)
+  if (missing && options.createIfMissing !== true) readTimeline(dir)
+  let current = missing ? null : readTimeline(dir)
+  const previousRevision = current ? timelineRevision(current) : null
+
+  if (missing && options.createIfMissing === true) {
+    current = null
+  } else if (!missing && options.createIfMissing === true) {
+    return {
+      conflict: false,
+      created: false,
+      previousRevision,
+      revision: previousRevision,
+      current,
+      timeline: current,
+      applied: [],
+      warnings: [],
+    }
+  }
 
   if (options.requireBase === true && (typeof options.baseRevision !== 'string' || !options.baseRevision)) {
     const error = new Error('本次修改需要 baseRevision：请先读取当前工程 revision')
@@ -73,11 +91,13 @@ async function commitTimelineUnlocked(dir, options) {
   let applied = []
   let commandWarnings = []
   if (Array.isArray(options.operations)) {
+    if (!current) throw new Error('工程还没有时间线，不能执行命令集')
     const result = applyTimelineCommands(current, options.operations)
     next = result.timeline
     applied = result.applied
     commandWarnings = result.warnings
   } else if (typeof options.mutate === 'function') {
+    if (!current) throw new Error('工程还没有时间线，不能执行增量修改')
     next = await options.mutate(current)
   } else if (options.timeline && typeof options.timeline === 'object') {
     next = options.timeline
@@ -110,6 +130,7 @@ async function commitTimelineUnlocked(dir, options) {
     return {
       conflict: false,
       dryRun: true,
+      created: Boolean(missing && options.createIfMissing === true),
       previousRevision,
       revision: nextRevision,
       timeline: next,
@@ -124,6 +145,7 @@ async function commitTimelineUnlocked(dir, options) {
   }
   return {
     conflict: false,
+    created: Boolean(missing && options.createIfMissing === true),
     previousRevision,
     revision: timelineRevision(saved),
     timeline: saved,

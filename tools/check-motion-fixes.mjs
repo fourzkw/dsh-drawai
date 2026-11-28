@@ -82,7 +82,7 @@ console.log('4) 同一音效放两次')
 console.log('5) 建工程与分镜表')
 {
   rmSync(root, { recursive: true, force: true })
-  const created = createProject(root, {
+  const created = await createProject(root, {
     spec: { width: 1080, height: 1920, fps: 30, duration: 9.3 },
     segments: 3,
     storyboard: ['开场定调', { intent: '数字铺开', onScreen: '点阵', copy: '30,000' }, '收束'],
@@ -124,7 +124,7 @@ console.log('7) 分镜表决定段数（不再按卡片/默认值静默开段）
   }))
   const withRows = 'tmp/check-motion-storyboard'
   rmSync(withRows, { recursive: true, force: true })
-  const created = createProject(withRows, { spec, storyboard: rows })
+  const created = await createProject(withRows, { spec, storyboard: rows })
   // 实测踩过：6 行分镜配上 3 张卡，create 按卡开了 4 段且一个字都不提示，人只能自己数帧才发现。
   assert.equal(created.timeline.shots.length, 6, '6 行分镜应该开 6 段')
   assert.deepEqual(created.timeline.shots.map((shot) => shot.durationFrames), [50, 40, 60, 50, 55, 45], '表里的帧区间应被采用')
@@ -133,7 +133,7 @@ console.log('7) 分镜表决定段数（不再按卡片/默认值静默开段）
 
   const mixedDir = 'tmp/check-motion-storyboard-mixed'
   rmSync(mixedDir, { recursive: true, force: true })
-  const mixed = createProject(mixedDir, { spec, cards: [{ cardId: 'a', styleKey: 'a' }, { cardId: 'b', styleKey: 'b' }], storyboard: rows })
+  const mixed = await createProject(mixedDir, { spec, cards: [{ cardId: 'a', styleKey: 'a' }, { cardId: 'b', styleKey: 'b' }], storyboard: rows })
   assert.equal(mixed.timeline.shots.length, 2, '卡片在场时仍按卡开段')
   assert.equal(mixed.warnings.length, 1, '行数与段数对不上必须 warning')
   assert.ok(mixed.warnings[0].includes('分镜表 6 行'), 'warning 要说清行数与段数')

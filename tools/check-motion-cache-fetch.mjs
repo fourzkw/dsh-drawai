@@ -7,7 +7,7 @@ import {bundleKey} from '../lib/motion/render.js'
 
 const dir=mkdtempSync(resolve('.tmp/motion-cache-')),originalFetch=globalThis.fetch
 try {
-  createProject(dir,{theme:'vintage-kraft'})
+  await createProject(dir,{theme:'vintage-kraft'})
   const file=join(dir,'assets','sample.txt');writeFileSync(file,'AAAA')
   const key=()=>bundleKey(buildComposition(dir),dir)
   const first=key(),firstAssets=assetsHash(dir)
