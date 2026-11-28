@@ -153,6 +153,8 @@ FFmpeg 按显式路径、系统 PATH、缓存及自动下载的顺序查找，�
 | [剪辑工作台发展规划与优化方案](docs/motion-workbench-roadmap.md) | 产品边界、目标架构、分阶段路线与验收标准 |
 | [剪辑工程架构与代码地图](docs/motion-architecture.md) | 模块职责、关键不变量、技术债与整理顺序 |
 | [剪辑工程 S0 基线与差距审计](docs/motion-s0-baseline-audit.md) | S0 代码基线、S1 提交边界、验收证据与遗留项 |
+| [剪辑工程 S3 验收记录](docs/motion-s3-acceptance.md) | AI 查询、批量事务、撤销/重做与观察接口 |
+| [剪辑工程 S4 验收记录](docs/motion-s4-acceptance.md) | 镜头语义、独立字幕、元素级动画与人工作业面 |
 | [声音制作说明](docs/motion-audio.md) | 音轨、音效、旁白和节拍 |
 | [设计与安装细节](docs/design.md) | 宿主集成、本地开发与实现设计 |
 | [发布说明](docs/release.md) | 版本记录与素材包发布 |

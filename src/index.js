@@ -7719,15 +7719,27 @@ function sanitizeNewName(raw) {
         const imageMedia = only && !videoMeta ? only.data?.mediaClip || '' : ''
         const labelNode = selected.find((node) => String(node.label || '').trim())
         const label = labelNode ? String(labelNode.label).trim().split('\n')[0].slice(0, 80) : '画布选区'
+        const elements = selectionDoc.nodes.map((node) => ({
+          id: String(node.id),
+          type: node.data?.mediaKind || (node.style?.includes('text') ? 'text' : node.style?.includes('image') ? 'image' : 'shape'),
+          label: String(node.label || '').split('\n')[0].slice(0, 120),
+          bounds: {
+            x: Number(node.x) || 0,
+            y: Number(node.y) || 0,
+            width: Math.max(1, Number(node.w) || 1),
+            height: Math.max(1, Number(node.h) || 1),
+          },
+        }))
         const common = { page: loaded.pageIndex, revision: loaded.doc.revision, projectId: project.projectId,
-          nodeIds: [...selectedSet], width: built.width, height: built.height }
+          nodeIds: [...selectedSet], width: built.width, height: built.height,
+          elements: elements.slice(0, 200) }
         let items
         if (videoMeta?.kind === 'raster') {
           items = [{ ...common, type: 'video', label, mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip }]
         } else if (only && imageMedia) {
           items = [{ ...common, type: 'image', label, mediaClip: imageMedia, originKey: 'media:' + imageMedia }]
         } else if (only && /^data:image\//i.test(String(imageData || ''))) {
-          items = [{ ...common, type: 'image', label, dataUri: imageData, originKey: 'image:' + only.id }]
+          items = [{ ...common, type: 'image', label, dataUri: imageData, elements, originKey: 'image:' + only.id }]
         } else if (only && isShotCardNode(only)) {
           items = [{ ...common, type: 'shotcard', label: (only.label || only.data.shotCardId || '镜头卡').split('\n')[0],
             snapshot: built.svg, cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }]
@@ -7736,7 +7748,7 @@ function sanitizeNewName(raw) {
             snapshot: built.svg, slug: only.data.mgStyleSlug }]
         } else {
           items = [{ ...common, type: 'static', label, snapshot: built.svg,
-            originKey: 'selection:' + ids.slice().sort().join('|') }]
+            elements, originKey: 'selection:' + ids.slice().sort().join('|') }]
         }
         const imported = await importCanvasSources({ projectDir: dir, drawioAbs: loaded.absolute, items,
           lockKey: project.lockKey, baseRevision: typeof args.baseRevision === 'string' ? args.baseRevision : undefined })
@@ -7797,7 +7809,7 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取、查询和编辑当前画布对应剪辑工程。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/elements，也可读取 render（渲染任务）、qa（最近帧检）和 history（事务历史）；apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation，缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。',
+    description: '读取、查询和编辑当前画布对应剪辑工程。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/elements，也可读取 render（渲染任务）、qa（最近帧检）和 history（事务历史）；apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、delete_scene、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、apply_animation_preset。时间轴仍是播放与导出的唯一权威，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画只接受素材导入时登记过 elements 的 SVG，keyframes 使用片段局部帧并支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation，缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。',
     parameters: {
       action: { type: 'string', enum: ['get', 'query', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7826,7 +7838,7 @@ function sanitizeNewName(raw) {
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"overwrite_clip",shotId:"still",startFrame:30,durationFrames:20,role:"main"},{op:"set_keyframes",clipId:"clip-x",keyframes:[{frame:0,property:"opacity",value:0,easing:"easeIn"},{frame:30,property:"opacity",value:1}]},{op:"update_track",trackId:"main",patch:{locked:true}}]。帧号均为整数；group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
+        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，delete_scene 用 sceneId；add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
       },
       dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
       description: { type: 'string', description: 'apply：事务说明，写入持久历史，便于多轮修改追溯' },

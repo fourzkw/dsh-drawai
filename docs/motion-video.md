@@ -175,7 +175,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开；首次 `create` 始终打开，后续更新传 `reveal:false` 才关闭 |
-| `motion_edit` | `action: get\|apply\|validate`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材和 revision；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；支持 `group_clips`、`ungroup_clips`、`move_group`、`delete_group`；主轨 `insert_clip` / `delete_clip` / `delete_group` 可传 `ripple:"all"` 联动跨轨内容；`validate` 检查断引用、片段越界、视频超长、音轨越界和字幕重叠 |
+| `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
 | `motion_qa` | `action: inspect\|report`、`file`、`freezeSeconds` | 检查最新整片或指定文件：帧数、黑场、静止、空画面、闪烁、顶边和响度 |
@@ -205,7 +205,17 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 }
 ```
 
-支持 `insert_clip`、`split_clip`、`trim_clip`、`move_clip`、`move_group`、`reorder_main_clip`、`update_clip`、`replace_clip_asset`、`group_clips`、`ungroup_clips`、`delete_clip`、`delete_group`、`delete_asset`、`move_track_layer`。`group_clips` 至少需要 2 个片段并写入持久 `groupId`，分割继承分组；`ungroup_clips` 用 `groupId` 解除。`move_group` 只适用于纯叠加轨分组，以 `anchorClipId` 为目标起点，保持成员相对间距整体平移；含主轨片段的分组会拒绝自由移动。`delete_group` 删除全部成员，含主轨成员再传 `ripple:"all"` 时按主轨删除区间联动叠加、音频和字幕。主轨插入本来就会拆开跨点片段并顺延后续主轨；`insert_clip` / `delete_clip` 再传 `ripple:"all"` 时，叠加片段、音频和字幕也会从编辑点一起后移或压缩，跨越编辑点的对象按原位置拆分保留。默认 `ripple:"none"`，只改主轨，不联动跨轨内容；裁剪、移动和重排本期不波纹。一次最多 200 项；任一项失败，整批不写盘。`dryRun:true` 只返回将产生的时间线摘要。写盘后 revision 变化，已打开的工作台会自动刷新预览。
+基础命令支持 `insert_clip`、`split_clip`、`trim_clip`、`move_clip`、`move_group`、`reorder_main_clip`、`update_clip`、`replace_clip_asset`、`group_clips`、`ungroup_clips`、`delete_clip`、`delete_group`、`delete_asset`、`move_track_layer`、`update_track`、`overwrite_clip`、`set_keyframes`、`add_audio`、`update_audio`、`delete_audio`。S4 增加 `create_scene`、`update_scene`、`set_scene_style`、`delete_scene`、`add_caption`、`update_caption`、`delete_caption`、`sync_captions`、`set_element_keyframes`、`apply_animation_preset`。`group_clips` 至少需要 2 个片段并写入持久 `groupId`，分割继承分组；`ungroup_clips` 用 `groupId` 解除。`move_group` 只适用于纯叠加轨分组，以 `anchorClipId` 为目标起点，保持成员相对间距整体平移；含主轨片段的分组会拒绝自由移动。`delete_group` 删除全部成员，含主轨成员再传 `ripple:"all"` 时按主轨删除区间联动叠加、音频和字幕。主轨插入本来就会拆开跨点片段并顺延后续主轨；`insert_clip` / `delete_clip` 再传 `ripple:"all"` 时，叠加片段、音频和字幕也会从编辑点一起后移或压缩，跨越编辑点的对象按原位置拆分保留。默认 `ripple:"none"`，只改主轨，不联动跨轨内容；裁剪、移动和重排本期不波纹。一次最多 200 项；任一项失败，整批不写盘。`dryRun:true` 只返回将产生的时间线摘要。写盘后 revision 变化，已打开的工作台会自动刷新预览。
+
+### 镜头、字幕与元素动画
+
+时间轴仍是播放与导出的唯一权威。Scene 是镜头语义层，通过 `clipIds`（写盘后落到片段的 `sceneId`）关联一个或多个轨道片段；修改片段边界后，Scene 的 `startFrame/endFrame` 由绑定片段重新推导，不在两处维护播放时间。Scene 可记录 `purpose`、`script`、`sourceCardId`、`sourceAssetId`、`styleSlug` 和局部 `style`，镜头卡或风格卡只作为来源引用，后续卡片变化不会静默覆盖工程。
+
+字幕是独立可编辑对象，保存全片整数帧 `startFrame/endFrame`、文本、样式、可选 `audioCueId`、`shot`、`sceneId` 和词时间戳。`sync_captions` 可按字幕现有 `audioCueId`、显式 `cueId` 或 `shotId` 重新对齐旁白；`words[].offsetFrames/durationFrames` 相对该字幕起点。TTS 提供词时间戳时标 `wordTimingSource:"provider"`；没有时按字符估算并标 `"estimated"`，允许人工修正。
+
+从画布导入 SVG/静态选区时，来源会登记最多 200 个带稳定节点 ID、类型、标签和边界的元素；导出 SVG 的节点组使用 `data-node-id`。`set_element_keyframes` 只接受这些已登记元素，关键帧使用片段局部帧，支持 `opacity`、`transform.x/y/scale/rotation`。分割、左裁、右裁、覆盖和波纹删除会重映射元素关键帧，避免动画在剪辑后错位。`apply_animation_preset` 提供 `fade_in`、`slide_in_left`、`slide_in_right`、`rise_in`、`pop_in`、`pulse`、`highlight`。
+
+工作台时间轴显示只读的镜头语义轨和可编辑字幕轨：字幕可在时间轴上拖动、裁剪、添加和删除，在属性面板修改文字、起止帧、字号、颜色、高亮色、对齐和最大宽度；选中 SVG 片段时属性面板显示已挂元素动画数量。
 
 工作台的插入、分割、裁剪、移动、重排、替换和删除也通过 `src/motion/commands.js` 执行；AI 与人类操作共享同一套结构校验，而不是各自维护一套时间线语义。工作台本地仍保留撤销栈，保存普通片段编辑时优先把这段命令日志作为变更集提交给宿主：宿主在工程锁内按 `baseRevision` 重新读取磁盘时间轴、重放命令、统一校验后原子写盘。若 revision 已变化，整批不写并保留本地草稿。
 

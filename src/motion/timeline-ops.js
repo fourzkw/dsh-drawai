@@ -18,6 +18,7 @@
 
 import { projectFrameAt, sourceFrameAt } from './timeline-time.js'
 import { keyframesForRange, normalizeKeyframes } from './keyframes.js'
+import { normalizeNativeProduction } from './native-production.js'
 
 export { clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt } from './timeline-time.js'
 export { KEYFRAME_EASINGS, KEYFRAME_PROPERTIES, clipKeyframeValue, keyframeValueAt, keyframesForRange, normalizeKeyframes } from './keyframes.js'
@@ -110,6 +111,10 @@ function normalizeClip(raw, track, timeline, index) {
     ...(typeof raw.referenceSourceId === 'string' && raw.referenceSourceId ? { referenceSourceId: raw.referenceSourceId } : {}),
     ...(raw.reference && typeof raw.reference === 'object' ? { reference: structuredClone(raw.reference) } : {}),
     ...(typeof raw.groupId === 'string' && raw.groupId.trim() ? { groupId: raw.groupId.trim() } : {}),
+    ...(typeof raw.sceneId === 'string' && raw.sceneId.trim() ? { sceneId: raw.sceneId.trim() } : {}),
+    ...(raw.elementKeyframes && typeof raw.elementKeyframes === 'object' && !Array.isArray(raw.elementKeyframes)
+      ? { elementKeyframes: structuredClone(raw.elementKeyframes) }
+      : {}),
     ...(keyframes.length ? { keyframes } : {}),
   }
 }
@@ -277,7 +282,7 @@ export function normalizeTimeline(input) {
     }
   }
   if (!Array.isArray(timeline.audio)) timeline.audio = []
-  return timeline
+  return normalizeNativeProduction(timeline)
 }
 
 export function mainTrackOf(timeline) {
@@ -323,6 +328,21 @@ export function clipEnd(clip) {
 function assignKeyframes(clip, keyframes) {
   if (Array.isArray(keyframes) && keyframes.length) clip.keyframes = keyframes
   else delete clip.keyframes
+}
+
+function assignElementKeyframes(clip, elementKeyframes) {
+  if (elementKeyframes && Object.keys(elementKeyframes).length) clip.elementKeyframes = elementKeyframes
+  else delete clip.elementKeyframes
+}
+
+function elementKeyframesForRange(raw, fromFrame, durationFrames) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const result = {}
+  for (const [elementId, rows] of Object.entries(raw)) {
+    const next = keyframesForRange(rows, fromFrame, durationFrames)
+    if (next.length) result[elementId] = next
+  }
+  return result
 }
 
 /** 主镜头轨的“剪辑视图”：每个片段带上场景来源字段，供 QA / 导出 / 旁白按时间定位。 */
@@ -500,6 +520,7 @@ function removeRangeFromTrack(timeline, track, start, end) {
     const clipStart = clip.startFrame
     const clipFinish = clipEnd(clip)
     const originalKeyframes = clip.keyframes
+    const originalElementKeyframes = clip.elementKeyframes
     if (clipFinish <= start) {
       keep.push(clip)
       continue
@@ -523,12 +544,14 @@ function removeRangeFromTrack(timeline, track, start, end) {
           inOffset: sourceFrameAt(clip, end, { staticSource }),
         }
         assignKeyframes(right, keyframesForRange(originalKeyframes, end - clipStart, rightDuration))
+        assignElementKeyframes(right, elementKeyframesForRange(originalElementKeyframes, end - clipStart, rightDuration))
         added.push(right)
       }
       const leftDuration = start - clipStart
       if (leftDuration >= VIDEO_MIN_DURATION) {
         clip.durationFrames = leftDuration
         assignKeyframes(clip, keyframesForRange(originalKeyframes, 0, leftDuration))
+        assignElementKeyframes(clip, elementKeyframesForRange(originalElementKeyframes, 0, leftDuration))
         keep.push(clip)
       }
       continue
@@ -538,6 +561,7 @@ function removeRangeFromTrack(timeline, track, start, end) {
       if (duration >= VIDEO_MIN_DURATION) {
         clip.durationFrames = duration
         assignKeyframes(clip, keyframesForRange(originalKeyframes, 0, duration))
+        assignElementKeyframes(clip, elementKeyframesForRange(originalElementKeyframes, 0, duration))
         keep.push(clip)
       }
       continue
@@ -549,6 +573,7 @@ function removeRangeFromTrack(timeline, track, start, end) {
       clip.durationFrames = duration
       clip.inOffset = inOffset
       assignKeyframes(clip, keyframesForRange(originalKeyframes, end - clipStart, duration))
+      assignElementKeyframes(clip, elementKeyframesForRange(originalElementKeyframes, end - clipStart, duration))
       keep.push(clip)
     }
   }
@@ -746,6 +771,7 @@ function replaceRangeInTrack(timeline, track, start, end) {
     const clipStart = clip.startFrame
     const clipFinish = clipEnd(clip)
     const originalKeyframes = clip.keyframes
+    const originalElementKeyframes = clip.elementKeyframes
     if (clipFinish <= start || clipStart >= end) {
       keep.push(clip)
       continue
@@ -757,6 +783,7 @@ function replaceRangeInTrack(timeline, track, start, end) {
       if (leftDuration >= VIDEO_MIN_DURATION) {
         clip.durationFrames = leftDuration
         assignKeyframes(clip, keyframesForRange(originalKeyframes, 0, leftDuration))
+        assignElementKeyframes(clip, elementKeyframesForRange(originalElementKeyframes, 0, leftDuration))
         keep.push(clip)
       }
     }
@@ -772,6 +799,7 @@ function replaceRangeInTrack(timeline, track, start, end) {
           inOffset: sourceFrameAt(clip, end, { staticSource }),
         }
         assignKeyframes(right, keyframesForRange(originalKeyframes, cut, rightDuration))
+        assignElementKeyframes(right, elementKeyframesForRange(originalElementKeyframes, cut, rightDuration))
         added.push(right)
       }
     }
@@ -875,8 +903,11 @@ export function splitClipAt(timeline, clipId, frame, rightClipId = '') {
     inOffset: sourceFrameAt(hit.clip, at, { staticSource: isStaticSource(source) }),
   }
   const originalKeyframes = hit.clip.keyframes
+  const originalElementKeyframes = hit.clip.elementKeyframes
   assignKeyframes(hit.clip, keyframesForRange(originalKeyframes, 0, local))
   assignKeyframes(right, keyframesForRange(originalKeyframes, local, right.durationFrames))
+  assignElementKeyframes(hit.clip, elementKeyframesForRange(originalElementKeyframes, 0, local))
+  assignElementKeyframes(right, elementKeyframesForRange(originalElementKeyframes, local, right.durationFrames))
   hit.clip.durationFrames = local
   const index = hit.track.clips.indexOf(hit.clip)
   hit.track.clips.splice(index + 1, 0, right)
@@ -914,11 +945,13 @@ export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
     if (!isStaticSource(source) && sourceFrameAt(hit.clip, start) >= sourceDuration) throw new Error('左裁超出场景素材长度')
     const nextOffset = sourceFrameAt(hit.clip, start, { staticSource: isStaticSource(source) })
     const originalKeyframes = hit.clip.keyframes
+    const originalElementKeyframes = hit.clip.elementKeyframes
     const trimmedFrom = start - hit.clip.startFrame
     hit.clip.startFrame = start
     hit.clip.durationFrames = duration
     hit.clip.inOffset = nextOffset
     assignKeyframes(hit.clip, keyframesForRange(originalKeyframes, trimmedFrom, duration))
+    assignElementKeyframes(hit.clip, elementKeyframesForRange(originalElementKeyframes, trimmedFrom, duration))
   } else {
     const staticSource = isStaticSource(source)
     const sourceEnd = staticSource ? Infinity : projectFrameAt(hit.clip, sourceDuration)
@@ -928,6 +961,7 @@ export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
     const duration = end - hit.clip.startFrame
     hit.clip.durationFrames = duration
     assignKeyframes(hit.clip, keyframesForRange(hit.clip.keyframes, 0, duration))
+    assignElementKeyframes(hit.clip, elementKeyframesForRange(hit.clip.elementKeyframes, 0, duration))
     next.durationInFrames = Math.max(next.durationInFrames, clipEnd(hit.clip))
   }
   if (hit.track.role === 'main') assertMainTrack(hit.track)
@@ -971,6 +1005,7 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
     const duration = Math.max(VIDEO_MIN_DURATION, integer(patch.durationFrames, hit.clip.durationFrames))
     hit.clip.durationFrames = Math.min(duration, maxClipDurationFor(source, hit.clip.inOffset))
     assignKeyframes(hit.clip, keyframesForRange(hit.clip.keyframes, 0, hit.clip.durationFrames))
+    assignElementKeyframes(hit.clip, elementKeyframesForRange(hit.clip.elementKeyframes, 0, hit.clip.durationFrames))
     if (hit.track.role === 'main') rippleMainTail(next, hit.track, hit.clip)
   }
   if (patch.startFrame !== undefined) {
@@ -982,6 +1017,10 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
   if (patch.reference !== undefined) {
     if (patch.reference === null) delete hit.clip.reference
     else hit.clip.reference = structuredClone(patch.reference)
+  }
+  if (patch.sceneId !== undefined) {
+    if (patch.sceneId) hit.clip.sceneId = String(patch.sceneId)
+    else delete hit.clip.sceneId
   }
   if (hit.track.role === 'main') {
     hit.track.clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
@@ -1395,6 +1434,7 @@ export function snapTargetsOf(timeline, options = {}) {
   const excludedClips = new Set([excludeClipId, ...(Array.isArray(options.excludeClipIds) ? options.excludeClipIds : [])]
     .map(preferredId).filter(Boolean))
   const excludeCueId = preferredId(options.excludeCueId)
+  const excludeSubtitleId = preferredId(options.excludeSubtitleId)
   const targets = new Set([0, normalized.durationInFrames])
   if (Number.isFinite(Number(options.playhead))) targets.add(integer(options.playhead, 0))
   for (const track of normalized.tracks) {
@@ -1410,6 +1450,7 @@ export function snapTargetsOf(timeline, options = {}) {
     targets.add(integer(cue.from, 0) + Math.max(1, integer(cue.durationInFrames, 1)))
   }
   for (const row of normalized.subtitles || []) {
+    if (row.id === excludeSubtitleId) continue
     targets.add(integer(row.startFrame, 0))
     targets.add(integer(row.endFrame, 0))
   }
@@ -1536,6 +1577,11 @@ export function workbenchPlanOf(timeline, fontFaces = []) {
         opacity: track.kind === 'video' ? (clip.opacity === undefined ? 1 : clip.opacity) : 1,
         transform: clipTransformOf(clip.transform),
         ...(Array.isArray(clip.keyframes) && clip.keyframes.length ? { keyframes: clip.keyframes } : {}),
+        ...(clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
+          ? { elementKeyframes: structuredClone(clip.elementKeyframes) }
+          : {}),
+        ...(Array.isArray(source.elements) && source.elements.length ? { elements: structuredClone(source.elements) } : {}),
+        ...(clip.sceneId ? { sceneId: clip.sceneId } : {}),
         ...(clip.referenceSourceId ? { referenceSourceId: clip.referenceSourceId } : {}),
         ...(clip.reference ? { reference: clip.reference } : {}),
         trackId: track.id,
@@ -1578,6 +1624,9 @@ export function workbenchPlanOf(timeline, fontFaces = []) {
     fontFaces,
     shots,
     audio,
+    subtitles: normalized.subtitles || [],
+    scenes: normalized.scenes || [],
+    narration: normalized.narration || null,
     render: normalized.render || {},
   }
 }

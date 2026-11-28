@@ -226,13 +226,41 @@ export function queryTimeline(input, query = {}) {
     text: text(row.text),
     ...(row.shot ? { shotId: row.shot } : {}),
     ...(row.sceneId ? { sceneId: row.sceneId } : {}),
+    ...(row.audioCueId ? { audioCueId: row.audioCueId } : {}),
+    ...(row.narrationId ? { narrationId: row.narrationId } : {}),
+    ...(row.style ? { style: structuredClone(row.style) } : {}),
+    ...(Array.isArray(row.words) && row.words.length ? { wordCount: row.words.length, words: structuredClone(row.words) } : {}),
+    ...(row.wordTimingSource ? { wordTimingSource: row.wordTimingSource } : {}),
   })).filter((row) => idMatches(row.id) && overlaps(range, row.startFrame, row.endFrame))
   const groups = groupRows(timeline)
     .filter((group) => idMatches(group.id) && overlaps(range, group.startFrame, group.endFrame))
   const scenes = sceneRows(timeline)
     .filter((scene) => idMatches(scene.id) && (!range || !scene.range || overlaps(range, scene.range.startFrame, scene.range.endFrame)))
-  const elements = timeline.shots.flatMap((asset) => (Array.isArray(asset.elements) ? asset.elements : [])
-    .map((element) => ({ assetId: asset.id, ...structuredClone(element) })))
+  const elementClips = new Map()
+  for (const { track, clip } of allClipRows(timeline)) {
+    for (const elementId of Object.keys(clip.elementKeyframes || {})) {
+      const rows = elementClips.get(elementId) || []
+      rows.push({
+        clipId: clip.id,
+        trackId: track.id,
+        sceneId: clip.sceneId || '',
+        keyframeCount: clip.elementKeyframes[elementId].length,
+      })
+      elementClips.set(elementId, rows)
+    }
+  }
+  const elements = timeline.shots.flatMap((asset) => {
+    const listed = Array.isArray(asset.elements) && asset.elements.length
+      ? asset.elements
+      : Object.keys(elementClips)
+        .filter((id) => allClipRows(timeline).some(({ clip }) => clip.shotId === asset.id && clip.elementKeyframes?.[id]))
+        .map((id) => ({ id }))
+    return listed.map((element) => ({
+      assetId: asset.id,
+      ...structuredClone(element),
+      ...(elementClips.has(element.id) ? { animations: elementClips.get(element.id) } : {}),
+    }))
+  })
     .filter((element) => idMatches(element.id) || idMatches(element.assetId))
 
   const project = {
@@ -328,12 +356,20 @@ function entityMap(timeline, select) {
         text: row.text,
         shotId: row.shot || '',
         sceneId: row.sceneId || '',
+        audioCueId: row.audioCueId || '',
+        wordCount: Array.isArray(row.words) ? row.words.length : 0,
+        style: row.style || {},
       })
     }
   } else if (select === 'groups') {
     for (const group of groupRows(timeline)) map.set(group.id, group)
   } else if (select === 'scenes') {
     for (const scene of sceneRows(timeline)) map.set(scene.id, scene)
+  } else if (select === 'elements') {
+    for (const element of timeline.shots.flatMap((asset) => (Array.isArray(asset.elements) ? asset.elements : [])
+      .map((item) => ({ assetId: asset.id, ...structuredClone(item) })))) {
+      map.set(element.assetId + ':' + element.id, element)
+    }
   }
   return map
 }
@@ -364,6 +400,7 @@ export function diffTimelines(beforeInput, afterInput) {
     subtitles: changed('subtitles', before, after),
     groups: changed('groups', before, after),
     scenes: changed('scenes', before, after),
+    elements: changed('elements', before, after),
   }
   let timeRange = null
   const include = (startFrame, endFrame) => {

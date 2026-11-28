@@ -260,6 +260,7 @@ export async function importCanvasSources({ projectDir, drawioAbs, items, atFram
           width: entry.width || null, height: entry.height || null,
           sourceNodeId: item.nodeIds?.[0] || '', previewFile: entry.file,
           previewKind: entry.kind === 'vector' ? 'vector' : 'image',
+          ...(Array.isArray(item.elements) && item.elements.length ? { elements: item.elements.slice(0, 200) } : {}),
           ...versionFields(item, entry.sha256),
         }
       } else if (item.type === 'image' && item.dataUri) {
@@ -274,6 +275,7 @@ export async function importCanvasSources({ projectDir, drawioAbs, items, atFram
           width: entry.width || item.width || null, height: entry.height || item.height || null,
           sourceNodeId: item.nodeIds?.[0] || '', previewFile: entry.file,
           previewKind: entry.kind === 'vector' ? 'vector' : 'image',
+          ...(Array.isArray(item.elements) && item.elements.length ? { elements: item.elements.slice(0, 200) } : {}),
           ...versionFields(item, entry.sha256),
         }
       } else {
@@ -284,6 +286,7 @@ export async function importCanvasSources({ projectDir, drawioAbs, items, atFram
           width: item.width || null, height: item.height || null,
           sourceNodeId: item.nodeIds?.[0] || '', sourceNodeIds: Array.isArray(item.nodeIds) ? item.nodeIds.slice(0, 200) : [],
           previewFile: entry.file, previewKind: 'vector',
+          ...(Array.isArray(item.elements) && item.elements.length ? { elements: item.elements.slice(0, 200) } : {}),
           ...versionFields(item, entry.sha256),
         }
       }

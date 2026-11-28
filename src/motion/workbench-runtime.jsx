@@ -291,8 +291,8 @@ function cueColor(role) {
 const css = `
 *{box-sizing:border-box}
 html,body,#root{height:100%;margin:0}
-:root{color-scheme:dark;--wb-bg:var(--wb-host-bg,#141519);--wb-bg-elev:var(--wb-host-panel,#191a20);--wb-bg-panel:var(--wb-host-panel,#18191f);--wb-bg-control:var(--wb-host-button,#23252c);--wb-bg-control-hover:color-mix(in srgb,var(--wb-bg-control) 82%,var(--wb-text));--wb-bg-input:color-mix(in srgb,var(--wb-bg-panel) 86%,var(--wb-text) 14%);--wb-bg-stage:#0b0c0f;--wb-bg-timeline:color-mix(in srgb,var(--wb-bg) 86%,var(--wb-bg-panel) 14%);--wb-bg-track-head:var(--wb-bg-panel);--wb-bg-lane-a:#191b21;--wb-bg-lane-b:#17191e;--wb-bg-lane-main-a:#1b1d24;--wb-bg-lane-main-b:#181a20;--wb-bg-clip-a:#2b2f3a;--wb-bg-clip-b:#242833;--wb-bg-overlay-a:#1d1a25;--wb-bg-overlay-b:#191720;--wb-bg-audio-a:#20312c;--wb-bg-audio-b:#1d2926;--wb-bg-voice-a:#1d2838;--wb-bg-voice-b:#1a2331;--wb-bg-bgm-a:#271f38;--wb-bg-bgm-b:#211b2f;--wb-text:var(--wb-host-text,#e8e9ee);--wb-text-strong:#fff;--wb-muted:var(--wb-host-muted,#a4a7b2);--wb-dim:#767a86;--wb-faint:#717582;--wb-border:var(--wb-host-border,#2a2c33);--wb-border-strong:#353842;--wb-border-input:color-mix(in srgb,var(--wb-border) 73%,var(--wb-text));--wb-accent:var(--wb-host-accent,#7d6ae0);--wb-accent-soft:#a18cff;--wb-accent-bg:color-mix(in srgb,var(--wb-accent) 84%,#000);--wb-danger:#ffb4bd;--wb-warn:#ffcf7a;--wb-warn-bg:#2a2317;--wb-warn-border:#5b4826;--wb-danger-bg:#2b1a1d;--wb-danger-border:#5d2a31;--wb-toast:#2a2c35;--wb-playhead:#ff5d6c;--wb-shadow:0 10px 30px #0007}
-:root[data-drawai-theme=light]{color-scheme:light;--wb-bg:var(--wb-host-bg,#f7f8fa);--wb-bg-elev:var(--wb-host-panel,#fff);--wb-bg-panel:var(--wb-host-panel,#f2f3f5);--wb-bg-control:var(--wb-host-button,#fff);--wb-bg-control-hover:#eef1f5;--wb-bg-input:#fff;--wb-bg-stage:#e9ebef;--wb-bg-timeline:#fafbfc;--wb-bg-track-head:#f2f3f5;--wb-bg-lane-a:#fff;--wb-bg-lane-b:#f7f8fa;--wb-bg-lane-main-a:#f4f6f9;--wb-bg-lane-main-b:#eef1f5;--wb-bg-clip-a:#e8edf5;--wb-bg-clip-b:#dfe6ef;--wb-bg-overlay-a:#f2edf9;--wb-bg-overlay-b:#ebe4f5;--wb-bg-audio-a:#e6f3ee;--wb-bg-audio-b:#dcece5;--wb-bg-voice-a:#e7effb;--wb-bg-voice-b:#dce7f7;--wb-bg-bgm-a:#eee8fb;--wb-bg-bgm-b:#e6def7;--wb-text:var(--wb-host-text,#282c35);--wb-text-strong:#111318;--wb-muted:var(--wb-host-muted,#737a86);--wb-dim:#8a919c;--wb-faint:#9aa0aa;--wb-border:var(--wb-host-border,#e1e3e8);--wb-border-strong:#cfd4dc;--wb-border-input:#d5dae2;--wb-accent:var(--wb-host-accent,#2f6fed);--wb-accent-soft:#2f6fed;--wb-accent-bg:#2f6fed;--wb-danger:#b42318;--wb-warn:#8a5a00;--wb-warn-bg:#fff7e6;--wb-warn-border:#f0d49a;--wb-danger-bg:#fff2f0;--wb-danger-border:#f2b8b5;--wb-toast:#fff;--wb-playhead:#e5484d;--wb-shadow:0 10px 30px #1b23330f}
+:root{color-scheme:dark;--wb-bg:var(--wb-host-bg,#141519);--wb-bg-elev:var(--wb-host-panel,#191a20);--wb-bg-panel:var(--wb-host-panel,#18191f);--wb-bg-control:var(--wb-host-button,#23252c);--wb-bg-control-hover:color-mix(in srgb,var(--wb-bg-control) 82%,var(--wb-text));--wb-bg-input:color-mix(in srgb,var(--wb-bg-panel) 86%,var(--wb-text) 14%);--wb-bg-stage:#0b0c0f;--wb-bg-timeline:color-mix(in srgb,var(--wb-bg) 86%,var(--wb-bg-panel) 14%);--wb-bg-track-head:var(--wb-bg-panel);--wb-bg-lane-a:#191b21;--wb-bg-lane-b:#17191e;--wb-bg-lane-main-a:#1b1d24;--wb-bg-lane-main-b:#181a20;--wb-bg-clip-a:#2b2f3a;--wb-bg-clip-b:#242833;--wb-bg-overlay-a:#1d1a25;--wb-bg-overlay-b:#191720;--wb-bg-audio-a:#20312c;--wb-bg-audio-b:#1d2926;--wb-bg-voice-a:#1d2838;--wb-bg-voice-b:#1a2331;--wb-bg-bgm-a:#271f38;--wb-bg-bgm-b:#211b2f;--wb-bg-caption-a:#3a301c;--wb-bg-caption-b:#2c2618;--wb-text:var(--wb-host-text,#e8e9ee);--wb-text-strong:#fff;--wb-muted:var(--wb-host-muted,#a4a7b2);--wb-dim:#767a86;--wb-faint:#717582;--wb-border:var(--wb-host-border,#2a2c33);--wb-border-strong:#353842;--wb-border-input:color-mix(in srgb,var(--wb-border) 73%,var(--wb-text));--wb-accent:var(--wb-host-accent,#7d6ae0);--wb-accent-soft:#a18cff;--wb-accent-bg:color-mix(in srgb,var(--wb-accent) 84%,#000);--wb-danger:#ffb4bd;--wb-warn:#ffcf7a;--wb-warn-bg:#2a2317;--wb-warn-border:#5b4826;--wb-danger-bg:#2b1a1d;--wb-danger-border:#5d2a31;--wb-toast:#2a2c35;--wb-playhead:#ff5d6c;--wb-shadow:0 10px 30px #0007}
+:root[data-drawai-theme=light]{color-scheme:light;--wb-bg:var(--wb-host-bg,#f7f8fa);--wb-bg-elev:var(--wb-host-panel,#fff);--wb-bg-panel:var(--wb-host-panel,#f2f3f5);--wb-bg-control:var(--wb-host-button,#fff);--wb-bg-control-hover:#eef1f5;--wb-bg-input:#fff;--wb-bg-stage:#e9ebef;--wb-bg-timeline:#fafbfc;--wb-bg-track-head:#f2f3f5;--wb-bg-lane-a:#fff;--wb-bg-lane-b:#f7f8fa;--wb-bg-lane-main-a:#f4f6f9;--wb-bg-lane-main-b:#eef1f5;--wb-bg-clip-a:#e8edf5;--wb-bg-clip-b:#dfe6ef;--wb-bg-overlay-a:#f2edf9;--wb-bg-overlay-b:#ebe4f5;--wb-bg-audio-a:#e6f3ee;--wb-bg-audio-b:#dcece5;--wb-bg-voice-a:#e7effb;--wb-bg-voice-b:#dce7f7;--wb-bg-bgm-a:#eee8fb;--wb-bg-bgm-b:#e6def7;--wb-bg-caption-a:#fff4dc;--wb-bg-caption-b:#f8ead0;--wb-text:var(--wb-host-text,#282c35);--wb-text-strong:#111318;--wb-muted:var(--wb-host-muted,#737a86);--wb-dim:#8a919c;--wb-faint:#9aa0aa;--wb-border:var(--wb-host-border,#e1e3e8);--wb-border-strong:#cfd4dc;--wb-border-input:#d5dae2;--wb-accent:var(--wb-host-accent,#2f6fed);--wb-accent-soft:#2f6fed;--wb-accent-bg:#2f6fed;--wb-danger:#b42318;--wb-warn:#8a5a00;--wb-warn-bg:#fff7e6;--wb-warn-border:#f0d49a;--wb-danger-bg:#fff2f0;--wb-danger-border:#f2b8b5;--wb-toast:#fff;--wb-playhead:#e5484d;--wb-shadow:0 10px 30px #1b23330f}
 body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
 .wb-root{height:100%;display:flex;flex-direction:column;background:var(--wb-bg)}
 .wb-root:focus{outline:none}
@@ -398,6 +398,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-inspector-backdrop{display:none}
 .wb-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;color:var(--wb-muted)}
 .wb-field input,.wb-field select{height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 8px;font:inherit;font-size:12px;min-width:0}
+.wb-field textarea{min-height:64px;resize:vertical;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:7px 8px;font:inherit;font-size:12px;line-height:1.5;min-width:0}
 .wb-field input[type=range]{height:22px;padding:0;accent-color:var(--wb-accent)}
 .wb-field .row{display:flex;gap:6px}
 .wb-field .row>*{flex:1}
@@ -416,6 +417,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-track-lock[aria-pressed=true]{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
 .wb-track-row{display:flex;border-bottom:1px solid var(--wb-border);min-height:48px}
 .wb-track-row.audio{min-height:38px}
+.wb-track-row.caption{min-height:36px}
 .wb-track-row.locked .wb-lane{opacity:.68}
 .wb-track-row.locked .wb-clip{cursor:not-allowed;border-style:dashed}
 .wb-lane{position:relative;flex:1;min-width:0;background:linear-gradient(180deg,var(--wb-bg-lane-a),var(--wb-bg-lane-b))}
@@ -447,6 +449,9 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-clip.audio{border-left-color:#28b487;background:linear-gradient(180deg,var(--wb-bg-audio-a),var(--wb-bg-audio-b));cursor:grab}
 .wb-clip.audio.voice{border-left-color:#3f8cff;background:linear-gradient(180deg,var(--wb-bg-voice-a),var(--wb-bg-voice-b))}
 .wb-clip.audio.bgm{border-left-color:#9b7bff;background:linear-gradient(180deg,var(--wb-bg-bgm-a),var(--wb-bg-bgm-b))}
+.wb-clip.caption{border-left-color:#e4b64f;background:linear-gradient(180deg,var(--wb-bg-caption-a),var(--wb-bg-caption-b));cursor:grab}
+.wb-scene-band{position:absolute;top:4px;bottom:4px;border:1px dashed color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border));border-radius:5px;background:color-mix(in srgb,var(--wb-accent) 9%,transparent);color:var(--wb-muted);font-size:10.5px;padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
+.wb-scene-band strong{color:var(--wb-text);font-weight:600;margin-right:5px}
 .wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
 .wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
 .wb-bound{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e0a94b;z-index:4;pointer-events:none}
@@ -508,6 +513,10 @@ function ErrorBoundary({ children }) {
 
 function editCue(timeline, cueId, patch) {
   return runCommand(timeline, { op: 'update_audio', cueId, patch })
+}
+
+function editCaption(timeline, subtitleId, patch) {
+  return runCommand(timeline, { op: 'update_caption', subtitleId, patch })
 }
 
 function clipDisplayName(clip, sources) {
@@ -715,6 +724,7 @@ function App({ scenes }) {
       return next.length === list.length ? list : next
     })
     if (selected?.kind === 'clip' && !valid.has(selected.id)) setSelected(null)
+    if (selected?.kind === 'caption' && !(timeline.subtitles || []).some((row) => row.id === selected.id)) setSelected(null)
   }, [timeline, selected])
 
   React.useEffect(() => {
@@ -811,6 +821,11 @@ function App({ scenes }) {
     setSelectedClipIds([])
   }, [])
 
+  const selectCaption = React.useCallback((subtitleId) => {
+    setSelected({ kind: 'caption', id: subtitleId })
+    setSelectedClipIds([])
+  }, [])
+
   const selectClip = React.useCallback((clipId, additive = false) => {
     const hit = clipInTimeline(timelineRef.current, clipId)
     if (!hit) return
@@ -861,7 +876,7 @@ function App({ scenes }) {
   }, [apply, selected, snapshot])
 
   const splitSelected = React.useCallback(() => {
-    if (!selected) return
+    if (!selected || selected.kind !== 'clip') return
     run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playhead }))
   }, [playhead, run, selected])
 
@@ -869,12 +884,29 @@ function App({ scenes }) {
     if (!selected) return
     run((current) => {
       if (selected.kind === 'audio') return runCommand(current, { op: 'delete_audio', cueId: selected.id })
+      if (selected.kind === 'caption') return runCommand(current, { op: 'delete_caption', subtitleId: selected.id })
       const hit = clipInTimeline(current, selected.id)
       if (hit?.clip.groupId) return runCommand(current, { op: 'delete_group', groupId: hit.clip.groupId })
       return runCommand(current, { op: 'delete_clip', clipId: selected.id })
     })
     clearSelection()
   }, [clearSelection, run, selected])
+
+  const addCaptionAtPlayhead = React.useCallback(() => {
+    try {
+      snapshot()
+      const id = 'caption-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+      const startFrame = Math.min(playhead, Math.max(0, total - 1))
+      const endFrame = Math.min(total, startFrame + Math.max(1, Math.round(fps * 2.5)))
+      const next = runCommand(timelineRef.current, {
+        op: 'add_caption', subtitleId: id, text: '新字幕', startFrame, endFrame,
+      })
+      apply(next)
+      setSelected({ kind: 'caption', id })
+      setSelectedClipIds([])
+      setMessage('已在播放头添加字幕')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, fps, playhead, snapshot, total])
 
   const save = React.useCallback(async (force = false) => {
     if (saving) return false
@@ -1326,6 +1358,9 @@ function App({ scenes }) {
         if (current.kind === 'clip') {
           return next.tracks.some((track) => track.clips.some((clip) => clip.id === current.id)) ? current : null
         }
+        if (current.kind === 'caption') {
+          return (next.subtitles || []).some((row) => row.id === current.id) ? current : null
+        }
         return (next.audio || []).some((cue) => cue.id === current.id) ? current : null
       })
       setPlayhead((frame) => clamp(frame, 0, Math.max(0, durationOf(next) - 1)))
@@ -1467,6 +1502,7 @@ function App({ scenes }) {
     return null
   }, [selected, timeline])
   const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
+  const selectedCaption = React.useMemo(() => selected?.kind === 'caption' ? (timeline.subtitles || []).find((row) => row.id === selected.id) : null, [selected, timeline])
   const selectedGroupId = selectedClip?.clip.groupId || ''
   const overlays = overlayTracksOf(timeline)
   const main = mainTrackOf(timeline)
@@ -1481,7 +1517,7 @@ function App({ scenes }) {
           <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
           {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
         </div>
-        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
+        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{(timeline.subtitles || []).length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}{(timeline.scenes || []).length ? ' · ' + timeline.scenes.length + ' Scene' : ''}{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
           title="展开或收起剪辑素材" onClick={() => {
@@ -1575,10 +1611,16 @@ function App({ scenes }) {
               timeline={timeline} cue={selectedCue} resolution={resolution}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
             />
+          ) : selectedCaption ? (
+            <CaptionInspector
+              timeline={timeline} caption={selectedCaption}
+              onBegin={snapshot} onApply={apply} onMessage={setMessage} onRemove={removeSelected}
+            />
           ) : (
             <div className="wb-empty">
               选中时间轴上的片段查看轨道、裁入点和透明度。按住 Ctrl/⌘ 或 Shift 可多选，随后在时间轴工具栏「编组」。<br /><br />
               主镜头轨：拖动片段重排，拖两端裁剪，按 S 在播放头处分割。<br />
+              字幕轨：拖动或裁剪时间，在属性面板改文字、颜色和词级高亮。<br />
               剪辑素材：从素材区把图表、图片、视频或动画场景添加到播放头，主轨与叠加轨可各放一份。<br />
               音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。<br />
               分组：点任一成员会选中整组；纯叠加轨分组可整体拖动，主轨分组可整体删除但不能自由平移。
@@ -1601,7 +1643,8 @@ function App({ scenes }) {
       <TimelinePanel
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
-        onSelectClip={selectClip} onSelectAudio={selectAudio} onClearSelection={clearSelection}
+        onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
+        onAddCaption={addCaptionAtPlayhead}
         onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
         main={main} overlays={overlays} drag={drag} setDrag={setDrag}
@@ -1691,6 +1734,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const [replaceId, setReplaceId] = React.useState('')
   const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
   const keyframes = Array.isArray(clip.keyframes) ? clip.keyframes : []
+  const elementAnimations = Object.entries(clip.elementKeyframes || {}).map(([elementId, rows]) => ({
+    elementId, count: Array.isArray(rows) ? rows.length : 0,
+  }))
   const localFrame = playhead - clip.startFrame
   const versions = sources.filter((item) => item.id !== source?.id && isPlayableSource(item) &&
     (!source?.originKey || item.originKey === source.originKey))
@@ -1769,6 +1815,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
+      {elementAnimations.length ? <div className="wb-pill" title={elementAnimations.map((row) => row.elementId + ' · ' + row.count + ' 关键帧').join('\n')}>
+        元素动画 · {elementAnimations.length} 个元素
+      </div> : null}
       <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
       <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
       <div className="wb-field">
@@ -1893,6 +1942,55 @@ function CueInspector({ timeline, cue, resolution, onBegin, onApply, onMessage }
       </div></div>
       <div className="wb-field"><label><input type="checkbox" checked={cue.duck === true} onChange={(event) => edit({ duck: event.target.checked })} /> 旁白避让（仅配乐）</label></div>
       <div className="wb-hint">旁白避让与淡入淡出沿用原语义。音效的落点若被卡点绑定，先调整绑定再移动；音量始终可调。</div>
+    </div>
+  )
+}
+
+function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRemove }) {
+  const style = caption.style || {}
+  const [draft, setDraft] = React.useState(caption.text || '')
+  React.useEffect(() => { setDraft(caption.text || '') }, [caption.id, caption.text])
+  const edit = (patch) => {
+    try { onApply(runCommand(clone(timeline), { op: 'update_caption', subtitleId: caption.id, patch })) } catch (error) { onMessage(error.message) }
+  }
+  const editStyle = (patch) => edit({ style: patch })
+  const commitText = () => {
+    const value = String(draft || '').trim()
+    if (!value) { onMessage('字幕文字不能为空'); setDraft(caption.text || ''); return }
+    if (value !== caption.text) edit({ text: value })
+  }
+  return (
+    <div>
+      <div className="wb-pill">字幕</div>
+      {caption.audioCueId ? <div className="wb-pill" title={caption.audioCueId}>🔗 {caption.audioCueId}</div> : null}
+      {caption.wordTimingSource ? <div className="wb-pill">{caption.wordTimingSource === 'provider' ? '词级时间戳' : '按字估算'}</div> : null}
+      <div className="wb-field"><label>文字</label><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commitText} /></div>
+      <div className="wb-field"><label>起始帧 / 结束帧</label><div className="row">
+        <input type="number" min={0} max={durationOf(timeline) - 1} value={caption.startFrame} onFocus={onBegin}
+          onChange={(event) => edit({ startFrame: Number(event.target.value) })} />
+        <input type="number" min={1} max={durationOf(timeline)} value={caption.endFrame} onFocus={onBegin}
+          onChange={(event) => edit({ endFrame: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>字号 / 底部距离</label><div className="row">
+        <input type="number" min={12} max={160} value={style.fontSize} onFocus={onBegin}
+          onChange={(event) => editStyle({ fontSize: Number(event.target.value) })} />
+        <input type="number" min={0} value={style.bottom} onFocus={onBegin}
+          onChange={(event) => editStyle({ bottom: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>文字 / 高亮颜色</label><div className="row">
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.color || '') ? style.color : '#ffffff'} onFocus={onBegin}
+          onChange={(event) => editStyle({ color: event.target.value })} />
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.highlightColor || '') ? style.highlightColor : '#ffd66b'} onFocus={onBegin}
+          onChange={(event) => editStyle({ highlightColor: event.target.value })} />
+      </div></div>
+      <div className="wb-field"><label>对齐</label><select value={style.align} onFocus={onBegin}
+        onChange={(event) => editStyle({ align: event.target.value })}>
+        <option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+      </select></div>
+      <div className="wb-field"><label>最大宽度</label><input type="number" min={120} max={4096} value={style.maxWidth} onFocus={onBegin}
+        onChange={(event) => editStyle({ maxWidth: Number(event.target.value) })} /></div>
+      <div className="wb-hint">拖动字幕块调整时间，拖两端裁剪。词级高亮由 words 时间戳驱动；没有 provider 时间戳时保留按字估算标记，方便后续人工校正。</div>
+      <button className="wb-btn danger" onClick={onRemove}>删除字幕</button>
     </div>
   )
 }
@@ -2114,7 +2212,7 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
 }
 
 function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onClearSelection, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -2152,6 +2250,7 @@ function TimelinePanel(props) {
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
         <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selectionLocked}>删除</button>
+        <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
         <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
         <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>
         {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
@@ -2175,6 +2274,22 @@ function TimelinePanel(props) {
             </div>
           </div>
 
+          {(timeline.scenes || []).length ? (
+            <div className="wb-track-row caption">
+              <div className="wb-track-head"><span>镜头语义</span><small>{timeline.scenes.length}</small></div>
+              <div className="wb-lane" style={{ width: contentW }}>
+                {timeline.scenes.map((scene) => (
+                  <div key={scene.id} className="wb-scene-band"
+                    style={{ left: scene.startFrame * ppf, width: Math.max(10, (scene.endFrame - scene.startFrame) * ppf) }}
+                    title={[scene.purpose, scene.script, scene.styleSlug].filter(Boolean).join('\n')}
+                    onPointerDown={() => seek(scene.startFrame)}>
+                    <strong>{scene.name || scene.id}</strong>{((scene.endFrame - scene.startFrame) / fps).toFixed(1)}s
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {overlays.slice().reverse().map((track) => (
             <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
               selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
@@ -2189,6 +2304,18 @@ function TimelinePanel(props) {
                 op: 'reorder_main_clip', clipId, toIndex: OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId),
               }))
             } catch (error) { message(error.message) } }} label="主镜头" />
+
+          <div className="wb-track-row caption">
+            <div className="wb-track-head"><span>字幕</span><small>{(timeline.subtitles || []).length}</small></div>
+            <div className="wb-lane" style={{ width: contentW }}
+              onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
+              {(timeline.subtitles || []).map((caption) => (
+                <CaptionBlock key={caption.id} caption={caption} ppf={ppf} total={total} fps={fps} playhead={playhead}
+                  selected={selected?.kind === 'caption' && selected.id === caption.id}
+                  onSelect={() => onSelectCaption(caption.id)} snapshot={snapshot} apply={apply} message={message} />
+              ))}
+            </div>
+          </div>
 
           {lanes.map((lane) => (
             <div className="wb-track-row audio" key={lane.role}>
@@ -2414,6 +2541,60 @@ function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect,
       onPointerDown={onBodyDown} title={cue.file}>
       <div className="label">{cue.role === 'voice' ? '旁白' : cue.role === 'bgm' ? '配乐' : '音效'} · {cue.file?.split('/').pop()}</div>
       <div className="meta">{(cue.durationInFrames / fps).toFixed(2)}s · {Number(cue.gainDb || 0).toFixed(0)}dB {bound ? '🔒' : ''}</div>
+      <div className="trim l" onPointerDown={onTrimDown('left')} />
+      <div className="trim r" onPointerDown={onTrimDown('right')} />
+    </div>
+  )
+}
+
+function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, snapshot, apply, message }) {
+  const duration = Math.max(1, caption.endFrame - caption.startFrame)
+  const onBodyDown = (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    onSelect()
+    snapshot()
+    const startX = event.clientX
+    const origin = caption.startFrame
+    const move = (ev) => {
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const snapped = OPS.snapClipStart(rawFrame, duration,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+      const startFrame = clamp(snapped, 0, total - duration)
+      try {
+        apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame, endFrame: startFrame + duration }))
+      } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const onTrimDown = (edge) => (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    onSelect()
+    snapshot()
+    const startX = event.clientX
+    const origin = edge === 'left' ? caption.startFrame : caption.endFrame
+    const move = (ev) => {
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const snapped = OPS.snapFrameToTargets(rawFrame,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+      try {
+        if (edge === 'left') apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame: clamp(snapped, 0, caption.endFrame - 1) }))
+        else apply(editCaption(LIVE_TIMELINE, caption.id, { endFrame: clamp(snapped, caption.startFrame + 1, total) }))
+      } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className={'wb-clip caption' + (selected ? ' selected' : '')}
+      style={{ left: caption.startFrame * ppf, width: Math.max(10, duration * ppf) }}
+      onPointerDown={onBodyDown}
+      title={(caption.text || '空字幕') + (caption.audioCueId ? '\n旁白：' + caption.audioCueId : '')}>
+      <div className="label">{caption.text || '空字幕'}</div>
+      <div className="meta">{(duration / fps).toFixed(2)}s · #{caption.startFrame}–{caption.endFrame}{caption.audioCueId ? ' · 🔗' : ''}</div>
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />
     </div>

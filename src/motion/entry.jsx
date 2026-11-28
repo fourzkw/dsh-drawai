@@ -1,7 +1,8 @@
 import React from 'react'
 import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, Img, OffthreadVideo, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
-import { clipKeyframeValue } from './keyframes.js'
+import { clipKeyframeValue, keyframeValueAt } from './keyframes.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
+const svgCache = new Map()
 
 // 音频条目的增益曲线：dB → 线性，再叠淡入淡出。
 // volume 回调收到的是"本条 Audio 自己的局部帧"（从 0 开始）。
@@ -57,6 +58,68 @@ function clipOpacityAt(clip, localFrame) {
   return Math.max(0, Math.min(1, clipKeyframeValue(clip, 'opacity', localFrame, clip.opacity === undefined ? 1 : Number(clip.opacity))))
 }
 
+function xmlAttr(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}
+
+function safeSvgMarkup(markup) {
+  return String(markup || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<script\b[^>]*\/>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, '')
+}
+
+function svgWithElementAnimations(markup, elementKeyframes, localFrame, fit) {
+  const animation = elementKeyframes && typeof elementKeyframes === 'object' ? elementKeyframes : {}
+  let svg = safeSvgMarkup(markup)
+  const fitMode = fit === 'cover' ? 'xMidYMid slice' : fit === 'fill' ? 'none' : 'xMidYMid meet'
+  svg = svg.replace(/<svg\b([^>]*)>/i, (_open, attrs) => {
+    const cleaned = String(attrs).replace(/\s(width|height|preserveAspectRatio)="[^"]*"/gi, '')
+    return '<svg' + cleaned + ' width="100%" height="100%" preserveAspectRatio="' + fitMode + '">'
+  })
+  for (const [elementId, rows] of Object.entries(animation)) {
+    if (!Array.isArray(rows) || !rows.length) continue
+    const id = String(elementId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = new RegExp('<g\\b([^>]*\\bdata-node-id="' + id + '"[^>]*)>', 'i')
+    svg = svg.replace(pattern, (_tag, attrs) => {
+      const opacity = Math.max(0, Math.min(1, keyframeValueAt(rows, 'opacity', localFrame, 1)))
+      const x = keyframeValueAt(rows, 'transform.x', localFrame, 0)
+      const y = keyframeValueAt(rows, 'transform.y', localFrame, 0)
+      const scale = Math.max(0.01, keyframeValueAt(rows, 'transform.scale', localFrame, 1))
+      const rotation = keyframeValueAt(rows, 'transform.rotation', localFrame, 0)
+      const style = 'opacity:' + opacity + ';transform:translate(' + x + 'px,' + y + 'px) scale(' + scale + ') rotate(' + rotation + 'deg);transform-box:fill-box;transform-origin:center;'
+      const cleaned = String(attrs).replace(/\sstyle="[^"]*"/gi, '')
+      return '<g' + cleaned + ' style="' + xmlAttr(style) + '">'
+    })
+  }
+  return svg
+}
+
+function AnimatedElementImage({ clip, localFrame, transform }) {
+  const [markup, setMarkup] = React.useState(() => svgCache.get(clip.file) || '')
+  const [wait] = React.useState(() => svgCache.has(clip.file) ? null : delayRender('加载结构化 SVG 素材'))
+  React.useEffect(() => {
+    if (markup || wait === null) return
+    let live = true
+    fetch(staticFile(clip.file))
+      .then((response) => {
+        if (!response.ok) throw new Error('读取 SVG 失败：' + response.status)
+        return response.text()
+      })
+      .then((value) => {
+        svgCache.set(clip.file, value)
+        if (live) setMarkup(value)
+        continueRender(wait)
+      })
+      .catch((error) => cancelRender(error))
+    return () => { live = false }
+  }, [clip.file, markup, wait])
+  if (!markup) return null
+  const animated = svgWithElementAnimations(markup, clip.elementKeyframes, localFrame, transform.fit)
+  return <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+    dangerouslySetInnerHTML={{ __html: animated }} />
+}
+
 function MediaClip({ clip, localFrame }) {
   const transform = mediaTransformOf(clip, localFrame)
   const style = { width: '100%', height: '100%', objectFit: transform.fit, display: 'block' }
@@ -65,10 +128,59 @@ function MediaClip({ clip, localFrame }) {
       <AbsoluteFill style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`, transformOrigin: 'center' }}>
         {clip.recipeId === 'video'
           ? <OffthreadVideo src={staticFile(clip.file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} style={style} />
-          : <Img src={staticFile(clip.file)} style={style} />}
+          : clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
+            ? <AnimatedElementImage key={clip.file} clip={clip} localFrame={localFrame} transform={transform} />
+            : <Img src={staticFile(clip.file)} style={style} />}
       </AbsoluteFill>
     </AbsoluteFill>
   )
+}
+
+function SubtitleText({ row }) {
+  const frame = useCurrentFrame()
+  const style = row.style || {}
+  const words = Array.isArray(row.words) ? row.words : []
+  const textStyle = {
+    fontSize: Math.max(12, Number(style.fontSize) || 42),
+    color: style.color || '#fff',
+    fontWeight: Math.max(100, Number(style.fontWeight) || 600),
+    lineHeight: 1.35,
+    textAlign: ['left', 'center', 'right'].includes(style.align) ? style.align : 'center',
+    whiteSpace: 'pre-wrap',
+  }
+  const boxStyle = {
+    position: 'absolute', left: '6%', right: '6%', bottom: Math.max(0, Number(style.bottom) || 72) + 'px',
+    display: 'flex', justifyContent: style.align === 'left' ? 'flex-start' : style.align === 'right' ? 'flex-end' : 'center',
+    pointerEvents: 'none',
+  }
+  const innerStyle = {
+    maxWidth: Math.max(120, Number(style.maxWidth) || 1120) + 'px',
+    color: textStyle.color, background: style.backgroundColor || 'rgba(0,0,0,0.62)',
+    borderRadius: 8, padding: '10px 18px', fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
+    fontSize: textStyle.fontSize + 'px', fontWeight: textStyle.fontWeight, lineHeight: textStyle.lineHeight,
+    textAlign: textStyle.textAlign, whiteSpace: textStyle.whiteSpace,
+  }
+  return (
+    <AbsoluteFill style={boxStyle}>
+      <div style={innerStyle}>
+        {words.length
+          ? words.map((word, index) => {
+            const active = frame >= Number(word.offsetFrames || 0) && frame < Number(word.offsetFrames || 0) + Math.max(1, Number(word.durationFrames) || 1)
+            return <span key={index} style={active ? { color: style.highlightColor || '#ffd66b' } : undefined}>{word.text}</span>
+          })
+          : row.text}
+      </div>
+    </AbsoluteFill>
+  )
+}
+
+function SubtitleTrack({ subtitles }) {
+  return (Array.isArray(subtitles) ? subtitles : []).map((row) => (
+    <Sequence key={row.id || row.startFrame + ':' + row.text} from={Math.max(0, Number(row.startFrame) || 0)}
+      durationInFrames={Math.max(1, (Number(row.endFrame) || Number(row.startFrame) + 1) - (Number(row.startFrame) || 0))}>
+      <SubtitleText row={row} />
+    </Sequence>
+  ))
 }
 
 /**
@@ -134,6 +246,7 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
           </Sequence>
         )
       })}
+      <SubtitleTrack subtitles={plan.subtitles} />
       {audio.map((cue) => {
         const local = cue.duck ? voices.map((window) => ({ from: window.from - cue.from, to: window.to - cue.from })) : []
         return (
