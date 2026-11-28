@@ -12,6 +12,7 @@ import {
   mainClipsOf, overlayTracksOf, cueBindingsOf, workbenchPlanOf, validateTimeline,
   maxClipDurationFor, moveOverlayTrackLayer, recipeOfSource,
   groupClips, ungroupClips, moveGroupAt, removeGroup,
+  clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, buildComposition } from '../src/motion/project.js'
 import { commitTimeline } from '../src/motion/timeline-commit.js'
@@ -51,6 +52,21 @@ try {
     assert.equal(normalized.shots[0].sourceDurationFrames, 90)
     assert.equal(normalized.shots[0].anchors.hit, 20)
   })
+  check('工程时间与来源时间映射可逆，区间端点按开区间处理', () => {
+    const clip = { startFrame: 30, durationFrames: 20, inOffset: 7 }
+    assert.deepEqual(clipRangeOf(clip), { startFrame: 30, endFrame: 50, durationFrames: 20 })
+    assert.deepEqual(clipSourceRangeOf(clip), { startFrame: 7, endFrame: 27, durationFrames: 20 })
+    assert.equal(sourceFrameAt(clip, 30), 7)
+    assert.equal(sourceFrameAt(clip, 49), 26)
+    assert.equal(sourceFrameAt(clip, 20), -3)
+    assert.equal(projectFrameAt(clip, 7), 30)
+    assert.equal(projectFrameAt(clip, 26), 49)
+    assert.equal(containsProjectFrame(clip, 30), true)
+    assert.equal(containsProjectFrame(clip, 49), true)
+    assert.equal(containsProjectFrame(clip, 50), false)
+    assert.equal(sourceFrameAt(clip, 50, { staticSource: true }), 0)
+    assert.equal(projectFrameAt(clip, 999, { staticSource: true }), 30)
+  })
 
   const split = splitClipAt(normalized, 'clip-shot-1', 30)
   check('90 帧场景在第 30 帧分割，右段从源第 30 帧接着播', () => {
@@ -86,6 +102,14 @@ try {
     assert.equal(clip.startFrame, 45)
     assert.equal(clip.inOffset, 45)
     assert.equal(clip.startFrame + clip.durationFrames, 90)
+  })
+  check('分割和左裁共用同一套源时间映射', () => {
+    const original = mainClipsOf(normalized)[0]
+    const right = mainClipsOf(split)[1]
+    const trimmed = mainClipsOf(leftTrim)[1]
+    assert.equal(right.inOffset, sourceFrameAt(original, right.startFrame))
+    assert.equal(trimmed.inOffset, sourceFrameAt(right, trimmed.startFrame))
+    assert.equal(projectFrameAt(trimmed, trimmed.inOffset), trimmed.startFrame)
   })
   const rightTrim = trimClipAt(split, mainClipsOf(split)[1].id, 'right', 70)
   check('右裁缩短片段，左端与源偏移不动', () => {
