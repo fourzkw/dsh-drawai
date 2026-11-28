@@ -1,0 +1,236 @@
+// 统一时间线命令层：批量事务、操作语义与结构化校验。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  TIMELINE_COMMANDS,
+  applyTimelineCommands,
+  commandTimelineData,
+  summarizeTimeline,
+  validateProjectTimeline,
+} from '../src/motion/commands.js'
+import { normalizeTimeline, mainClipsOf, overlayTracksOf } from '../src/motion/timeline.js'
+import { timelineRevision } from '../src/motion/timeline.js'
+
+let passed = 0
+function check(name, fn) {
+  try {
+    fn()
+    passed += 1
+    console.log('PASS ' + name)
+  } catch (error) {
+    console.error('FAIL ' + name)
+    throw error
+  }
+}
+
+function fixture() {
+  return normalizeTimeline({
+    version: 2,
+    width: 1280,
+    height: 720,
+    fps: 30,
+    durationInFrames: 210,
+    shots: [
+      { id: 'scene-a', recipeId: 'scene', file: 'scene-0.tsx', sourceDurationFrames: 90 },
+      { id: 'scene-b', recipeId: 'scene', file: 'scene-1.tsx', sourceDurationFrames: 120 },
+      { id: 'video', recipeId: 'video', kind: 'video', file: 'clip.mp4', sourceDurationFrames: 60 },
+      { id: 'still', recipeId: 'image', kind: 'image', file: 'still.svg', sourceDurationFrames: 1 },
+      { id: 'unused', recipeId: 'image', kind: 'image', file: 'unused.png', sourceDurationFrames: 1 },
+    ],
+    tracks: [
+      {
+        id: 'main',
+        name: '主镜头',
+        kind: 'video',
+        role: 'main',
+        clips: [
+          { id: 'a', shotId: 'scene-a', startFrame: 0, durationFrames: 90, inOffset: 0, opacity: 1 },
+          { id: 'b', shotId: 'scene-b', startFrame: 90, durationFrames: 120, inOffset: 0, opacity: 1 },
+        ],
+      },
+      { id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay', clips: [] },
+    ],
+    audio: [
+      { id: 'bgm', file: 'music.mp3', role: 'bgm', from: 0, durationInFrames: 210, gainDb: -10 },
+    ],
+  })
+}
+
+function clip(timeline, id) {
+  return timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === id)
+}
+
+check('命令目录稳定且覆盖人类基础剪辑操作', () => {
+  assert.deepEqual(TIMELINE_COMMANDS, [
+    'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'reorder_main_clip',
+    'update_clip', 'replace_clip_asset', 'delete_clip', 'delete_asset', 'move_track_layer',
+  ])
+})
+
+check('批量执行按顺序生效，主轨插入会带波纹', () => {
+  const source = fixture()
+  const result = applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'video', role: 'main', startFrame: 30, durationFrames: 15, inOffset: 5 },
+    { op: 'split_clip', clipId: 'b', frame: 150 },
+  ])
+  const main = mainClipsOf(result.timeline)
+  assert.equal(main.length, 5)
+  assert.deepEqual(main.map((item) => [item.shotId, item.startFrame, item.durationFrames, item.inOffset]), [
+    ['scene-a', 0, 30, 0],
+    ['video', 30, 15, 5],
+    ['scene-a', 45, 60, 30],
+    ['scene-b', 105, 45, 0],
+    ['scene-b', 150, 75, 45],
+  ])
+  assert.equal(result.applied.length, 2)
+  assert.equal(result.applied[1].clipId, 'b')
+  assert.deepEqual(result.warnings, [])
+})
+
+check('叠加片段可插入、修改变换与透明度、替换源并移动', () => {
+  const source = fixture()
+  const result = applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 20, durationFrames: 45, opacity: 0.8 },
+  ])
+  const overlay = overlayTracksOf(result.timeline)[0].clips[0]
+  const changed = applyTimelineCommands(result.timeline, [
+    { op: 'update_clip', clipId: overlay.id, patch: { opacity: 0.4, transform: { x: 20, y: -10, scale: 1.2, rotation: 8, fit: 'cover' } } },
+    { op: 'replace_clip_asset', clipId: overlay.id, shotId: 'video' },
+    { op: 'move_clip', clipId: overlay.id, startFrame: 60 },
+  ])
+  const moved = clip(changed.timeline, overlay.id)
+  assert.equal(moved.startFrame, 60)
+  assert.equal(moved.shotId, 'video')
+  assert.equal(moved.durationFrames, 45)
+  assert.equal(moved.opacity, 0.4)
+  assert.deepEqual(moved.transform, { x: 20, y: -10, scale: 1.2, rotation: 8, fit: 'cover' })
+})
+
+check('update_clip 的 transform 是局部合并，不重置未提供的字段', () => {
+  const source = fixture()
+  const inserted = applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 20, durationFrames: 45 },
+  ]).timeline
+  const overlay = overlayTracksOf(inserted)[0].clips[0]
+  const result = applyTimelineCommands(inserted, [
+    { op: 'update_clip', clipId: overlay.id, patch: { transform: { x: 20, scale: 1.4, fit: 'cover' } } },
+    { op: 'update_clip', clipId: overlay.id, patch: { transform: { y: -12 } } },
+  ])
+  assert.deepEqual(clip(result.timeline, overlay.id).transform, {
+    x: 20, y: -12, scale: 1.4, rotation: 0, fit: 'cover',
+  })
+})
+
+check('操作别名不改变语义', () => {
+  const source = fixture()
+  const inserted = applyTimelineCommands(source, [
+    { op: 'add_clip', shotId: 'still', role: 'overlay', startFrame: 10, durationFrames: 20 },
+  ]).timeline
+  const overlayId = overlayTracksOf(inserted)[0].clips[0].id
+  const result = applyTimelineCommands(inserted, [
+    { op: 'replace_clip_source', clipId: overlayId, shotId: 'video' },
+  ]).timeline
+  assert.equal(result.tracks[1].clips[0].shotId, 'video')
+})
+
+check('失败批次不修改原时间线，不留下半成品', () => {
+  const source = fixture()
+  const before = JSON.stringify(source)
+  assert.throws(() => applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 0, durationFrames: 12 },
+    { op: 'split_clip', clipId: 'missing', frame: 4 },
+  ]), /找不到片段/)
+  assert.equal(JSON.stringify(source), before)
+})
+
+check('未知命令、空命令、非法字段与非法操作数都会明确报错', () => {
+  const source = fixture()
+  assert.throws(() => applyTimelineCommands(source, []), /非空数组/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'teleport_clip' }]), /不支持 op/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_clip', clipId: 'a', patch: { speed: 2 } }]), /不支持字段/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_clip', clipId: 'a', patch: {} }]), /不能为空/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'delete_clip', clipId: 'missing' }]), /找不到片段/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'trim_clip', clipId: 'a', edge: 'middle', frame: 10 }]), /left 或 right/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'move_track_layer', trackId: 'overlay-1', direction: 2 }]), /1 或 -1/)
+  assert.throws(() => applyTimelineCommands(source, Array.from({ length: 201 }, () => ({ op: 'delete_clip', clipId: 'missing' }))), /最多执行 200/)
+})
+
+check('主轨只能重排，叠加轨才能自由移动', () => {
+  const source = fixture()
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'move_clip', clipId: 'a', startFrame: 30 }]), /主镜头轨请用重排/)
+  const reordered = applyTimelineCommands(source, [{ op: 'reorder_main_clip', clipId: 'b', toIndex: 0 }]).timeline
+  assert.deepEqual(mainClipsOf(reordered).map((item) => [item.id, item.startFrame, item.durationFrames]), [
+    ['b', 0, 120], ['a', 120, 90],
+  ])
+})
+
+check('删除未引用素材成功，删除在用素材失败', () => {
+  const source = fixture()
+  const removed = applyTimelineCommands(source, [{ op: 'delete_asset', sourceId: 'unused' }]).timeline
+  assert.ok(!removed.shots.some((item) => item.id === 'unused'))
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'delete_asset', sourceId: 'scene-a' }]), /时间轴/)
+})
+
+check('叠加轨层级操作只交换轨道顺序', () => {
+  let timeline = fixture()
+  timeline = applyTimelineCommands(timeline, [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 0, durationFrames: 20 },
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 0, durationFrames: 20 },
+  ]).timeline
+  const before = overlayTracksOf(timeline).map((track) => track.id)
+  const moved = applyTimelineCommands(timeline, [{ op: 'move_track_layer', trackId: before[0], direction: 1 }]).timeline
+  assert.deepEqual(overlayTracksOf(moved).map((track) => track.id), [before[1], before[0]])
+})
+
+check('结构校验能定位视频超长、断引用与字幕问题', () => {
+  const broken = fixture()
+  broken.shots.push({ id: 'video-2', recipeId: 'video', kind: 'video', file: 'short.mp4', sourceDurationFrames: 30 })
+  broken.tracks.push({
+    id: 'overlay-2', name: '画面叠加 2', kind: 'video', role: 'overlay',
+    clips: [{ id: 'long-video', shotId: 'video-2', startFrame: 190, durationFrames: 60, inOffset: 0 }],
+  })
+  broken.durationInFrames = 270
+  broken.subtitles = [
+    { startFrame: 0, endFrame: 30, text: '第一句' },
+    { startFrame: 20, endFrame: 50, text: '第二句' },
+  ]
+  broken.audio[0].from = 200
+  const result = validateProjectTimeline(broken)
+  assert.ok(result.errors.some((item) => item.code === 'video_clip_too_long'))
+  assert.ok(result.warnings.some((item) => item.code === 'subtitle_overlap'))
+  assert.ok(result.warnings.some((item) => item.code === 'audio_out_of_range'))
+  const missing = structuredClone(broken)
+  missing.tracks[0].clips[1].shotId = 'missing'
+  assert.equal(validateProjectTimeline(missing).errors[0].code, 'invalid_timeline')
+})
+
+check('轻量视图只返回 AI 编辑需要的标识与时间，不含场景源码', () => {
+  const summary = summarizeTimeline(fixture())
+  assert.equal(summary.trackCount, 2)
+  assert.equal(summary.clipCount, 2)
+  assert.equal(summary.sourceCount, 5)
+  assert.equal(summary.durationSeconds, 7)
+  assert.equal(summary.tracks[0].clips[0].id, 'a')
+  assert.equal(summary.tracks[0].clips[0].endFrame, 90)
+  assert.equal(JSON.stringify(summary).includes('export default'), false)
+})
+
+check('写盘数据去掉 revision 等派生字段', () => {
+  const data = commandTimelineData({ ...fixture(), revision: 'stale' })
+  assert.equal(data.revision, undefined)
+  assert.equal(typeof timelineRevision(data), 'string')
+})
+
+check('工作台 UI 通过同一命令层修改时间线，不直接调用底层片段操作', () => {
+  const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
+  assert.match(runtime, /import \* as COMMANDS from '\.\/commands\.gen\.js'/)
+  assert.match(runtime, /COMMANDS\.applyTimelineCommands/)
+  for (const name of [
+    'addClipAtPlayhead', 'splitClipAt', 'trimClipAt', 'moveClipAt', 'reorderMainClip',
+    'updateClipAt', 'replaceClipSource', 'removeClip', 'moveOverlayTrackLayer',
+  ]) {
+    assert.equal(runtime.includes('OPS.' + name), false, name + ' 不应绕过 commands.js')
+  }
+})
+
+console.log('Motion command checks passed: ' + passed)

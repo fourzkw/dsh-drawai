@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client'
 import { Player } from '@remotion/player'
 import { MotionMovie } from './entry.gen.jsx'
 import * as OPS from './timeline-ops.gen.js'
+import * as COMMANDS from './commands.gen.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -24,6 +25,11 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 const frameOf = (value) => Math.round(Number(value) || 0)
 const fpsOf = (timeline) => Number(timeline?.fps) || 30
 const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
+
+/** 工作台和 AI 都从这一层执行同一条 L1 命令；返回值只取新时间线。 */
+function runCommand(timeline, operation) {
+  return COMMANDS.applyTimelineCommands(timeline, [operation]).timeline
+}
 
 function takeRestoredUiState() {
   try {
@@ -657,11 +663,7 @@ function App({ scenes }) {
 
   const splitSelected = React.useCallback(() => {
     if (!selected) return
-    run((current) => {
-      const next = OPS.splitClipAt(current, selected.id, playhead)
-      if (!next) throw new Error('播放头不在所选片段内部')
-      return next
-    })
+    run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playhead }))
   }, [playhead, run, selected])
 
   const removeSelected = React.useCallback(() => {
@@ -672,7 +674,7 @@ function App({ scenes }) {
         next.audio = (next.audio || []).filter((cue) => cue.id !== selected.id)
         return next
       }
-      return OPS.removeClip(current, selected.id)
+      return runCommand(current, { op: 'delete_clip', clipId: selected.id })
     })
     setSelected(null)
   }, [run, selected])
@@ -890,7 +892,7 @@ function App({ scenes }) {
     }
     try {
       snapshot()
-      const next = OPS.addClipAtPlayhead(timelineRef.current, { shotId: source.id, role, startFrame: playhead })
+      const next = runCommand(timelineRef.current, { op: 'insert_clip', shotId: source.id, role, startFrame: playhead })
       apply(next)
       setMessage('已把「' + sourceLabel(source) + '」添加到' + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
     } catch (error) { setMessage(error.message || String(error)) }
@@ -1005,13 +1007,17 @@ function App({ scenes }) {
       setMessage('先在主轨放一个画面片段，再选择它作为参考目标')
       return
     }
-    run((current) => OPS.updateClipAt(current, clipId, {
-      referenceSourceId: source.id,
-      reference: {
-        sourceId: source.id,
-        cardId: source.cardId || '',
-        styleKey: source.styleKey || '',
-        label: sourceLabel(source),
+    run((current) => runCommand(current, {
+      op: 'update_clip',
+      clipId,
+      patch: {
+        referenceSourceId: source.id,
+        reference: {
+          sourceId: source.id,
+          cardId: source.cardId || '',
+          styleKey: source.styleKey || '',
+          label: sourceLabel(source),
+        },
       },
     }))
     setMessage('已把镜头卡设为指定片段的动效参考')
@@ -1019,7 +1025,7 @@ function App({ scenes }) {
 
   const replaceSelectedSource = React.useCallback((clipId, sourceId) => {
     if (!clipId || !sourceId) return
-    run((current) => OPS.replaceClipSource(current, clipId, sourceId))
+    run((current) => runCommand(current, { op: 'replace_clip_asset', clipId, shotId: sourceId }))
     setMessage('片段已换到所选素材版本；旧片段仍保留原版本引用')
   }, [run])
 
@@ -1444,7 +1450,6 @@ function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onI
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace }) {
-  const { updateClipAt } = OPS
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
   const sourceLimited = Number.isFinite(maxDuration)
   const isMain = track.role === 'main'
@@ -1461,14 +1466,15 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const edit = (fn) => {
     try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
   }
+  const updateClip = (patch) => edit((current) => runCommand(current, { op: 'update_clip', clipId: clip.id, patch }))
   const moveLayer = (direction) => {
     try {
       onBegin()
-      onApply(OPS.moveOverlayTrackLayer(clone(timeline), track.id, direction))
+      onApply(runCommand(clone(timeline), { op: 'move_track_layer', trackId: track.id, direction }))
       onMessage(direction > 0 ? '叠加轨已上移一层' : '叠加轨已下移一层')
     } catch (error) { onMessage(error.message) }
   }
-  const editTransform = (patch) => edit((current) => updateClipAt(current, clip.id, { transform: { ...transform, ...patch } }))
+  const editTransform = (patch) => updateClip({ transform: patch })
   return (
     <div>
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
@@ -1481,14 +1487,14 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
         <label>片段长度（帧）{sourceLimited ? '，源素材最多 ' + maxDuration : OPS.isStaticSource(source) ? '，图片可自由拉长' : '，可按剪辑拉长'}</label>
         <input type="number" min={MIN_DURATION} max={sourceLimited ? maxDuration : undefined} value={clip.durationFrames}
           onFocus={onBegin}
-          onChange={(event) => edit((current) => updateClipAt(current, clip.id, { durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) }))} />
+          onChange={(event) => updateClip({ durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) })} />
       </div>
       <div className="wb-field"><label>裁入点（源帧）</label><div>{clip.inOffset}</div></div>
       <div className="wb-field">
         <label>透明度 {Math.round((clip.opacity ?? 1) * 100)}%</label>
         <input type="range" min={0} max={100} value={Math.round((clip.opacity ?? 1) * 100)}
           onPointerDown={onBegin}
-          onChange={(event) => edit((current) => updateClipAt(current, clip.id, { opacity: Number(event.target.value) / 100 }))} />
+          onChange={(event) => updateClip({ opacity: Number(event.target.value) / 100 })} />
       </div>
       <div className="wb-field"><label>位置 X / Y</label><div className="row">
         <input type="number" step="1" value={Math.round(transform.x)} onFocus={onBegin}
@@ -1844,7 +1850,11 @@ function TimelinePanel(props) {
           ))}
           <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
-            onReorder={(clipId, frame) => { try { apply(OPS.reorderMainClip(LIVE_TIMELINE, clipId, OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId))) } catch (error) { message(error.message) } }} label="主镜头" />
+            onReorder={(clipId, frame) => { try {
+              apply(runCommand(LIVE_TIMELINE, {
+                op: 'reorder_main_clip', clipId, toIndex: OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId),
+              }))
+            } catch (error) { message(error.message) } }} label="主镜头" />
 
           {lanes.map((lane) => (
             <div className="wb-track-row audio" key={lane.role}>
@@ -1922,7 +1932,7 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart
     } else {
       const move = (ev) => {
         const frame = clamp(origin + Math.round((ev.clientX - startX) / ppf), 0, total - clip.durationFrames)
-        try { apply(OPS.moveClipAt(LIVE_TIMELINE, clip.id, frame)) } catch (error) { message(error.message) }
+        try { apply(runCommand(LIVE_TIMELINE, { op: 'move_clip', clipId: clip.id, startFrame: frame })) } catch (error) { message(error.message) }
       }
       const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
@@ -1940,7 +1950,7 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart
     const origin = edge === 'left' ? clip.startFrame : clip.startFrame + clip.durationFrames
     const move = (ev) => {
       const frame = Math.round(origin + (ev.clientX - startX) / ppf)
-      try { apply(OPS.trimClipAt(LIVE_TIMELINE, clip.id, edge, frame)) } catch (error) { message(error.message) }
+      try { apply(runCommand(LIVE_TIMELINE, { op: 'trim_clip', clipId: clip.id, edge, frame })) } catch (error) { message(error.message) }
     }
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setTrimEdge('') }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)

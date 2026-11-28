@@ -1,0 +1,365 @@
+// 统一时间线命令层：工作台和 AI 最终都应通过这里修改同一份工程。
+//
+// 这一层刻意保持纯函数：读盘、版本锁、写盘由工具入口负责。批量操作要么全部
+// 成功并返回新时间线，要么在中间任何一步失败时原样抛出，不留下半成品。
+
+import {
+  addClipAtPlayhead,
+  clipEnd,
+  mainClipsOf,
+  maxClipDurationFor,
+  moveClipAt,
+  moveOverlayTrackLayer,
+  normalizeTimeline,
+  recipeOfSource,
+  reorderMainClip,
+  replaceClipSource,
+  removeClip,
+  removeSource,
+  serializeTimeline,
+  sourceDurationOf,
+  splitClipAt,
+  trimClipAt,
+  updateClipAt,
+  validateTimeline,
+} from './timeline-ops.js'
+
+export const TIMELINE_COMMANDS = Object.freeze([
+  'insert_clip',
+  'split_clip',
+  'trim_clip',
+  'move_clip',
+  'reorder_main_clip',
+  'update_clip',
+  'replace_clip_asset',
+  'delete_clip',
+  'delete_asset',
+  'move_track_layer',
+])
+
+const ALIASES = Object.freeze({
+  add_clip: 'insert_clip',
+  replace_clip_source: 'replace_clip_asset',
+  remove_clip: 'delete_clip',
+  remove_asset: 'delete_asset',
+})
+
+const UPDATE_KEYS = new Set([
+  'durationFrames',
+  'inOffset',
+  'opacity',
+  'transform',
+  'referenceSourceId',
+  'reference',
+  'startFrame',
+])
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function operationName(raw, index) {
+  const name = typeof raw?.op === 'string' ? raw.op.trim() : ''
+  if (!name) throw new Error('operations[' + index + '] 缺少 op')
+  return ALIASES[name] || name
+}
+
+function stringField(raw, key, index, optional = false) {
+  const value = raw?.[key]
+  if ((value === undefined || value === null || value === '') && optional) return ''
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error('operations[' + index + '] ' + (raw?.op || '') + ' 缺少 ' + key)
+  }
+  return value.trim()
+}
+
+function frameField(raw, key, index, optional = false) {
+  const value = raw?.[key]
+  if ((value === undefined || value === null || value === '') && optional) return undefined
+  const number = Number(value)
+  if (!Number.isFinite(number)) throw new Error('operations[' + index + '] ' + (raw?.op || '') + '.' + key + ' 必须是数字')
+  return Math.round(number)
+}
+
+function requireDuration(value, label) {
+  const number = Number(value)
+  if (!Number.isFinite(number) || number < 1) throw new Error(label + ' 必须是不小于 1 的帧数')
+  return Math.round(number)
+}
+
+function applyOne(timeline, raw, index) {
+  if (!isObject(raw)) throw new Error('operations[' + index + '] 必须是对象')
+  const op = operationName(raw, index)
+  const where = 'operations[' + index + '] ' + op
+
+  switch (op) {
+    case 'insert_clip': {
+      const shotId = stringField(raw, 'shotId', index)
+      const role = raw.role === undefined ? 'overlay' : raw.role
+      if (!['main', 'overlay'].includes(role)) throw new Error(where + '.role 只能是 main 或 overlay')
+      const opacity = raw.opacity === undefined ? 1 : Number(raw.opacity)
+      if (!Number.isFinite(opacity)) throw new Error(where + '.opacity 必须是数字')
+      return {
+        timeline: addClipAtPlayhead(timeline, {
+          shotId,
+          role,
+          startFrame: frameField(raw, 'startFrame', index, true) ?? 0,
+          durationFrames: raw.durationFrames === undefined ? undefined : requireDuration(raw.durationFrames, where + '.durationFrames'),
+          inOffset: frameField(raw, 'inOffset', index, true) ?? 0,
+          opacity,
+        }),
+        detail: { shotId, role },
+      }
+    }
+
+    case 'split_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      const frame = frameField(raw, 'frame', index)
+      const next = splitClipAt(timeline, clipId, frame)
+      if (!next) throw new Error(where + ' 的播放头不在片段 ' + clipId + ' 内部')
+      return { timeline: next, detail: { clipId, frame } }
+    }
+
+    case 'trim_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      const edge = raw.edge
+      if (!['left', 'right'].includes(edge)) throw new Error(where + '.edge 只能是 left 或 right')
+      const frame = frameField(raw, 'frame', index)
+      return { timeline: trimClipAt(timeline, clipId, edge, frame), detail: { clipId, edge, frame } }
+    }
+
+    case 'move_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      const startFrame = frameField(raw, 'startFrame', index)
+      return { timeline: moveClipAt(timeline, clipId, startFrame), detail: { clipId, startFrame } }
+    }
+
+    case 'reorder_main_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      const toIndex = frameField(raw, 'toIndex', index)
+      if (toIndex < 0) throw new Error(where + '.toIndex 不能为负数')
+      return { timeline: reorderMainClip(timeline, clipId, toIndex), detail: { clipId, toIndex } }
+    }
+
+    case 'update_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      if (!isObject(raw.patch)) throw new Error(where + '.patch 必须是对象')
+      if (!Object.keys(raw.patch).length) throw new Error(where + '.patch 不能为空')
+      const unknown = Object.keys(raw.patch).filter((key) => !UPDATE_KEYS.has(key))
+      if (unknown.length) throw new Error(where + '.patch 不支持字段：' + unknown.join('、'))
+      const patch = {}
+      if (raw.patch.durationFrames !== undefined) patch.durationFrames = requireDuration(raw.patch.durationFrames, where + '.patch.durationFrames')
+      if (raw.patch.inOffset !== undefined) patch.inOffset = frameField(raw.patch, 'inOffset', index)
+      if (raw.patch.opacity !== undefined) {
+        const opacity = Number(raw.patch.opacity)
+        if (!Number.isFinite(opacity)) throw new Error(where + '.patch.opacity 必须是数字')
+        patch.opacity = opacity
+      }
+      if (raw.patch.startFrame !== undefined) patch.startFrame = frameField(raw.patch, 'startFrame', index)
+      if (raw.patch.transform !== undefined) {
+        if (!isObject(raw.patch.transform)) throw new Error(where + '.patch.transform 必须是对象')
+        patch.transform = { ...raw.patch.transform }
+      }
+      if (raw.patch.referenceSourceId !== undefined) patch.referenceSourceId = String(raw.patch.referenceSourceId || '')
+      if (raw.patch.reference !== undefined) {
+        if (raw.patch.reference !== null && !isObject(raw.patch.reference)) throw new Error(where + '.patch.reference 必须是对象或 null')
+        patch.reference = raw.patch.reference
+      }
+      return { timeline: updateClipAt(timeline, clipId, patch), detail: { clipId, patch: Object.keys(patch) } }
+    }
+
+    case 'replace_clip_asset': {
+      const clipId = stringField(raw, 'clipId', index)
+      const shotId = stringField(raw, 'shotId', index)
+      return { timeline: replaceClipSource(timeline, clipId, shotId), detail: { clipId, shotId } }
+    }
+
+    case 'delete_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      if (!timeline.tracks.some((track) => track.clips.some((clip) => clip.id === clipId))) {
+        throw new Error(where + ' 找不到片段：' + clipId)
+      }
+      return { timeline: removeClip(timeline, clipId), detail: { clipId } }
+    }
+
+    case 'delete_asset': {
+      const sourceId = stringField(raw, 'sourceId', index)
+      const removed = removeSource(timeline, sourceId)
+      return { timeline: removed.timeline, detail: { sourceId } }
+    }
+
+    case 'move_track_layer': {
+      const trackId = stringField(raw, 'trackId', index)
+      const direction = frameField(raw, 'direction', index)
+      if (![1, -1].includes(direction)) throw new Error(where + '.direction 只能是 1 或 -1')
+      return { timeline: moveOverlayTrackLayer(timeline, trackId, direction), detail: { trackId, direction } }
+    }
+
+    default:
+      throw new Error('operations[' + index + '] 不支持 op：' + op + '（支持：' + TIMELINE_COMMANDS.join('、') + '）')
+  }
+}
+
+/** 顺序执行一组 L1 时间线命令；任何一项失败都不返回半成品。 */
+export function applyTimelineCommands(timeline, operations) {
+  if (!Array.isArray(operations) || operations.length === 0) throw new Error('operations 必须是非空数组')
+  if (operations.length > 200) throw new Error('一次最多执行 200 个时间线操作')
+  let next = normalizeTimeline(timeline)
+  const applied = []
+  for (const [index, raw] of operations.entries()) {
+    const result = applyOne(next, raw, index)
+    next = normalizeTimeline(result.timeline)
+    applied.push({ index, op: ALIASES[raw?.op] || raw.op, ...result.detail })
+  }
+  const validation = validateProjectTimeline(next)
+  if (validation.errors.length) {
+    throw new Error('操作后的工程校验失败：' + validation.errors.map((item) => item.message).join('；'))
+  }
+  return { timeline: next, applied, warnings: validation.warnings }
+}
+
+/** 比 validateTimeline 多检查素材引用、视频源时长、音轨和字幕范围。 */
+export function validateProjectTimeline(input) {
+  const errors = []
+  const warnings = []
+  let timeline
+  try {
+    timeline = normalizeTimeline(input)
+  } catch (error) {
+    return {
+      errors: [{ code: 'invalid_timeline', message: error?.message || String(error) }],
+      warnings,
+    }
+  }
+
+  for (const message of validateTimeline(timeline)) errors.push({ code: 'timeline', message })
+
+  const sourceIds = new Set()
+  for (const [index, source] of timeline.shots.entries()) {
+    if (sourceIds.has(source.id)) errors.push({ code: 'duplicate_source', message: '素材 id 重复：' + source.id })
+    sourceIds.add(source.id)
+    const recipe = recipeOfSource(source)
+    if (['scene', 'image', 'video'].includes(recipe) && !source.file) {
+      errors.push({ code: 'missing_source_file', message: '素材 ' + source.id + ' 缺少 file' })
+    }
+  }
+
+  const trackIds = new Set()
+  const clipIds = new Set()
+  const mainTracks = timeline.tracks.filter((track) => track.role === 'main')
+  if (mainTracks.length !== 1) errors.push({ code: 'main_track_count', message: '必须恰好有一条主镜头轨，当前 ' + mainTracks.length + ' 条' })
+  if (timeline.tracks[0]?.role !== 'main') errors.push({ code: 'main_track_order', message: '主镜头轨必须是 tracks[0]' })
+
+  for (const track of timeline.tracks) {
+    if (trackIds.has(track.id)) errors.push({ code: 'duplicate_track', message: '轨道 id 重复：' + track.id })
+    trackIds.add(track.id)
+    if (track.kind !== 'video') warnings.push({ code: 'unsupported_track_kind', message: '轨道 ' + track.id + ' 当前只有视频语义' })
+    for (const clip of track.clips) {
+      if (clipIds.has(clip.id)) errors.push({ code: 'duplicate_clip', message: '片段 id 重复：' + clip.id })
+      clipIds.add(clip.id)
+      const source = timeline.shots.find((item) => item.id === clip.shotId)
+      if (!source) {
+        errors.push({ code: 'missing_clip_source', message: '片段 ' + clip.id + ' 引用了不存在的素材 ' + clip.shotId })
+        continue
+      }
+      if (clip.startFrame < 0) errors.push({ code: 'negative_clip_start', message: '片段 ' + clip.id + ' 起点为负' })
+      if (clipEnd(clip) > timeline.durationInFrames) {
+        errors.push({ code: 'clip_out_of_range', message: '片段 ' + clip.id + ' 超出片长' })
+      }
+      if (!Number.isFinite(sourceDurationOf(source)) || sourceDurationOf(source) < 1) {
+        errors.push({ code: 'invalid_source_duration', message: '素材 ' + source.id + ' 的时长无效' })
+      }
+      if (recipeOfSource(source) === 'video' && clip.durationFrames > maxClipDurationFor(source, clip.inOffset)) {
+        errors.push({ code: 'video_clip_too_long', message: '视频片段 ' + clip.id + ' 超出素材剩余时长' })
+      }
+    }
+  }
+
+  const audioIds = new Set()
+  for (const cue of timeline.audio || []) {
+    if (audioIds.has(cue.id)) errors.push({ code: 'duplicate_audio', message: '音频 id 重复：' + cue.id })
+    audioIds.add(cue.id)
+    if (typeof cue.file !== 'string' || !cue.file) errors.push({ code: 'missing_audio_file', message: '音频 ' + cue.id + ' 缺少 file' })
+    if (!Number.isFinite(Number(cue.from)) || Number(cue.from) < 0) errors.push({ code: 'invalid_audio_start', message: '音频 ' + cue.id + ' 起点无效' })
+    if (!Number.isFinite(Number(cue.durationInFrames)) || Number(cue.durationInFrames) < 1) {
+      errors.push({ code: 'invalid_audio_duration', message: '音频 ' + cue.id + ' 时长无效' })
+    } else if (Number(cue.from) + Number(cue.durationInFrames) > timeline.durationInFrames) {
+      warnings.push({ code: 'audio_out_of_range', message: '音频 ' + cue.id + ' 超出片长，导出时会被裁掉' })
+    }
+  }
+
+  const subtitles = Array.isArray(timeline.subtitles) ? timeline.subtitles : []
+  let previousEnd = -1
+  for (const [index, row] of subtitles.entries()) {
+    const start = Number(row?.startFrame)
+    const end = Number(row?.endFrame)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > timeline.durationInFrames) {
+      errors.push({ code: 'invalid_subtitle', message: '字幕第 ' + (index + 1) + ' 条时间范围无效' })
+      continue
+    }
+    if (start < previousEnd) warnings.push({ code: 'subtitle_overlap', message: '字幕第 ' + (index + 1) + ' 条与前一条重叠' })
+    previousEnd = Math.max(previousEnd, end)
+  }
+
+  if (!mainClipsOf(timeline).length) warnings.push({ code: 'empty_main_track', message: '主镜头轨还没有片段' })
+  return { errors, warnings }
+}
+
+/** 给 AI 和诊断接口用的轻量时间线视图，不把整份 timeline 塞回上下文。 */
+export function summarizeTimeline(input) {
+  const timeline = normalizeTimeline(input)
+  const sources = new Map(timeline.shots.map((source) => [source.id, source]))
+  return {
+    width: timeline.width,
+    height: timeline.height,
+    fps: timeline.fps,
+    durationFrames: timeline.durationInFrames,
+    durationSeconds: Math.round((timeline.durationInFrames / timeline.fps) * 1000) / 1000,
+    trackCount: timeline.tracks.length,
+    clipCount: timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0),
+    sourceCount: timeline.shots.length,
+    audioCount: Array.isArray(timeline.audio) ? timeline.audio.length : 0,
+    subtitleCount: Array.isArray(timeline.subtitles) ? timeline.subtitles.length : 0,
+    tracks: timeline.tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      role: track.role,
+      clips: track.clips.map((clip) => {
+        const source = sources.get(clip.shotId)
+        return {
+          id: clip.id,
+          shotId: clip.shotId,
+          label: source?.name || source?.label || source?.file || clip.shotId,
+          startFrame: clip.startFrame,
+          endFrame: clipEnd(clip),
+          durationFrames: clip.durationFrames,
+          inOffset: clip.inOffset,
+          opacity: clip.opacity,
+          ...(clip.transform ? { transform: clip.transform } : {}),
+        }
+      }),
+    })),
+    sources: timeline.shots.map((source) => ({
+      id: source.id,
+      label: source.name || source.label || source.file || source.id,
+      recipeId: recipeOfSource(source),
+      file: source.file || '',
+      sourceDurationFrames: sourceDurationOf(source),
+    })),
+    audio: (timeline.audio || []).map((cue) => ({
+      id: cue.id,
+      role: cue.role,
+      file: cue.file,
+      from: cue.from,
+      durationInFrames: cue.durationInFrames,
+    })),
+  }
+}
+
+/** 写盘前去掉派生字段，并返回规范化后的纯数据。 */
+export function commandTimelineData(timeline) {
+  return serializeTimeline(timeline)
+}
+
+/** 只用于错误信息：带操作序号的路径。 */
+export function commandCatalog() {
+  return TIMELINE_COMMANDS.slice()
+}

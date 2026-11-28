@@ -60,6 +60,7 @@ import { listMediaLibrary, importMediaLibrary } from './motion/media-catalog.js'
 import { assetsSummary, ensureAssets, installStyleFramesFromFile, requireAssets, requireStyleFrames, styleFramesSummary } from './motion/asset-pack.js'
 import { parseProjectJson } from './motion/json.js'
 import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf, removeSource } from './motion/timeline.js'
+import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summarizeTimeline, validateProjectTimeline } from './motion/commands.js'
 import { ensureWorkbenchBundle, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
 import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
 import { importCanvasSources } from './motion/canvas-import.js'
@@ -2548,7 +2549,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    需要把分镜表、风格笔记或旁白整理成画布上的文字块时，可选用 motion_spec；它只是可选的画布文字规划，不是建工程前置条件，也不影响“一画布一工程”。
 4. 从画布加入剪辑素材 — 工作台素材区可直接点「从画布添加」多选当前页元素；画布选区工具栏的「加入剪辑素材」使用同一文档工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；音频节点按节点设置和播放头直接加入对应音轨；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后画面素材出现在工作台「剪辑素材」区；已打开的工作台会轮询工程 revision，自动同步 AI 改动。无本地草稿时自动载入新时间轴；有草稿时只合并新素材/音频，结构冲突留在横幅里由用户选择载入磁盘或覆盖保存。
    普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
-5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转和适配。镜头顺序与时长完全由时间轴决定，不由画布卡片的数量或位置决定。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。
+5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转和适配。镜头顺序与时长完全由时间轴决定，不由画布卡片的数量或位置决定。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。AI 修改时间线统一走 motion_edit：先 {action:"get"} 拿 revision 和 clipId，再用 {action:"apply",baseRevision,operations:[...]} 提交一批 L1 命令；需要先看结果就传 dryRun:true。不要手改 timeline.json，也不要把一次制作拆成几百次单操作——一次事务里最多 200 个操作，任一项失败整批不写盘。
 6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
 7. 预览 — 工作台预览直接读时间轴和同一套 Remotion 合成。motion_preview 可选 frames 或 1:1 crop；第一次打包约 10–30 秒，之后复用缓存。预览与最终 MP4 共用素材、裁入点、片段时长、透明度和叠放顺序，不靠另做一份预览素材。
 8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时统一挂 <Audio>。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
@@ -2558,7 +2559,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
 
 素材工作流：用户提供的素材和品牌资源优先；需要纸纹、颗粒、胶带、敲击或乐器单音时，先用 motion_assets {action:"list"} 看当前画布工程素材，再用 {action:"library",query:"纸张"} 或 query:"钢琴" / "颗粒" 按需查插件素材库；选中后调用 {action:"use",assetId:"返回条目的 id"} 导入，只能用返回的 file。普通图片/视频要进入时间轴时优先走「加入剪辑素材」或 motion_project import；为自定义动画场景准备的素材可用 staticFile(file)，声音用 motion_audio {action:"add",file,role:"sfx",at:秒} 上时间轴。VCSL 乐器采样是短单音，不是完整背景音乐；检查电平并在时间轴预览中试听。现有素材不合适时再找其他来源。素材来源和许可见返回信息，不要将未逐项列明的许可描述为已确认。
 插件素材随安装包提供，路径由 motion_assets 管理；上游路径只是素材 id，不是工作区中的磁盘路径。不要猜测插件或上游目录、从其他工程复制同名文件，也不要手写 assets/manifest.json。使用 library 返回的 id 调 use，由工具校验原文件并登记哈希和许可；导入失败时报告具体错误，排查插件安装或环境，不要静默绕过。
-新制作流程只认当前画布对应的剪辑工程：motion_project 负责工程与素材登记，motion_preview / motion_render / motion_qa / motion_export 都按同一工程执行。motion_task 是旧视频节点任务记录，不再作为新建片子的入口，也不需要为它建空节点或连线。
+新制作流程只认当前画布对应的剪辑工程：motion_project 负责工程与素材登记，motion_edit 负责时间线细粒度编辑，motion_preview / motion_render / motion_qa / motion_export 都按同一工程执行。motion_task 是旧视频节点任务记录，不再作为新建片子的入口，也不需要为它建空节点或连线。
 
 音频素材：audio_asset search/get/import 添加音效、音乐或旁白节点；motion_audio add 也接受 file（本地 mp3/wav/m4a）或画布上的音频节点。生成音乐、TTS 与文本生成音效服务尚未接入。
 镜头卡是设计参考，**不进成片画面**，也不需要连线或连视频节点。导入工程后，在素材区把它设为某个主轨片段的动效参考；画布上的数量和位置仅用于整理。镜头的实际顺序、裁入、时长和叠放由时间轴决定。
@@ -7559,7 +7560,7 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；show 打开或聚焦对应画布并进入剪辑工作台；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照）。首次 create 建立工程时总会请求打开画布与工作台，reveal:false 也不能跳过；后续 theme/import 或更新已有工程时默认打开，传 reveal:false 可只改工程。工作台若已打开会实时同步。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；show 打开或聚焦对应画布并进入剪辑工作台；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照）。首次 create 建立工程时总会请求打开画布与工作台，reveal:false 也不能跳过；后续 theme/import 或更新已有工程时默认打开，传 reveal:false 可只改工程。工作台若已打开会实时同步。时间线细粒度编辑不要改工程 JSON，改用 motion_edit。',
     parameters: {
       action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7721,6 +7722,88 @@ function sanitizeNewName(raw) {
           (command ? '；已请求打开画布与剪辑工作台' : ''),
         details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir), theme: readTheme(dir),
           style: timeline.style || null, uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
+    },
+  })))
+
+  // 统一时间线命令层：AI 不模拟鼠标，也不直接改 timeline.json。
+  // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
+  ctx.effect(() => registerHostTool(defineTool({
+    name: 'motion_edit',
+    description: '读取和编辑当前画布对应剪辑工程的时间线。get 返回轨道、片段、素材与 revision；apply 按顺序执行一批 L1 命令并作为一次事务写盘；validate 做结构校验。支持 insert_clip、split_clip、trim_clip、move_clip、reorder_main_clip、update_clip、replace_clip_asset、delete_clip、delete_asset、move_track_layer。apply 必须带 get 返回的 baseRevision，先 dryRun 可只看结果不落盘；任一操作失败时整批不写入。',
+    parameters: {
+      action: { type: 'string', enum: ['get', 'apply', 'validate'], required: true },
+      path: { type: 'string', description: '画布路径，省略时使用当前画布' },
+      page: { type: 'number' },
+      baseRevision: { type: 'string', description: 'apply 必填：get 返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
+      operations: {
+        oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
+        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"insert_clip",shotId:"source-y",role:"overlay",startFrame:45,durationFrames:30}]。帧号均为整数；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）。',
+      },
+      dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
+      includeTimeline: { type: 'boolean', description: 'get：同时返回规范化后的完整 timeline；默认只返回轻量视图' },
+    },
+    output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
+      render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
+    async execute(args, exec) {
+      const { scope, dir, projectId, project } = await motionProjectOf(args, exec)
+      const action = String(args.action || '')
+      const timeline = readTimeline(dir)
+      const revision = timelineRevision(timeline)
+      if (action === 'get') {
+        const view = summarizeTimeline(timeline)
+        const details = { dir, projectId, revision, ...view }
+        if (args.includeTimeline === true) details.timeline = commandTimelineData(timeline)
+        return {
+          summary: '时间线 ' + view.trackCount + ' 轨 / ' + view.clipCount + ' 片段 / ' + view.durationSeconds.toFixed(2) + ' 秒 · revision ' + revision,
+          details: JSON.stringify(details),
+        }
+      }
+      if (action === 'validate') {
+        const report = validateProjectTimeline(timeline)
+        return {
+          summary: report.errors.length
+            ? '工程校验失败：' + report.errors.length + ' 个错误 / ' + report.warnings.length + ' 个提醒'
+            : '工程校验通过' + (report.warnings.length ? '（' + report.warnings.length + ' 个提醒）' : ''),
+          details: JSON.stringify({ dir, projectId, revision, ...report }),
+        }
+      }
+      if (action !== 'apply') throw new Error('motion_edit.action 只能是 get / apply / validate')
+      if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读，不能修改时间线')
+      const operations = jsonArray(args.operations)
+      if (!operations.length) throw new Error('apply 需要非空 operations')
+      if (typeof args.baseRevision !== 'string' || !args.baseRevision) throw new Error('apply 需要 baseRevision：先调用 motion_edit {action:"get"}')
+      if (operations.length > 200) throw new Error('一次最多执行 200 个时间线操作')
+
+      return withCanvasProjectLock(project.lockKey, async () => {
+        const current = readTimeline(dir)
+        const currentRevision = timelineRevision(current)
+        if (args.baseRevision !== currentRevision) {
+          throw new Error('revision conflict：baseRevision 是 ' + args.baseRevision + '，当前是 ' + currentRevision
+            + '。重新 motion_edit {action:"get"} 后再改，不能覆盖别人的修改。')
+        }
+        const result = applyTimelineCommands(current, operations)
+        const nextRevision = timelineRevision(result.timeline)
+        const baseDetails = {
+          dir, projectId, previousRevision: currentRevision, revision: nextRevision,
+          applied: result.applied, warnings: result.warnings, dryRun: args.dryRun === true,
+          timeline: summarizeTimeline(result.timeline),
+        }
+        if (args.dryRun === true) {
+          return {
+            summary: '试运行通过：' + result.applied.length + ' 个操作，未写盘 · revision ' + nextRevision,
+            details: JSON.stringify(baseDetails),
+          }
+        }
+        const saved = saveTimelineChecked(dir, result.timeline, currentRevision)
+        if (saved.conflict) {
+          throw new Error('revision conflict：保存前工程已变为 ' + saved.revision + '，本次未写入')
+        }
+        return {
+          summary: '已应用 ' + result.applied.length + ' 个时间线操作 · revision ' + saved.revision
+            + (result.warnings.length ? '（' + result.warnings.length + ' 个提醒）' : ''),
+          details: JSON.stringify({ ...baseDetails, revision: saved.revision, revisionChanged: saved.revision !== currentRevision }),
+        }
+      })
     },
   })))
 
