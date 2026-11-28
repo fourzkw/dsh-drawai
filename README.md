@@ -150,6 +150,8 @@ FFmpeg 按显式路径、系统 PATH、缓存及自动下载的顺序查找，�
 | [画布 AI 工具参考](docs/diagram-tools.md) | `diagram_read`、`diagram_apply`、`diagram_export` 和图片矢量化 |
 | [视频节点说明](docs/video-nodes.md) | 视频导入、播放、抽帧、加入剪辑素材和导出 |
 | [画布与剪辑工作台](docs/motion-video.md) | 一画布一工程、素材导入、时间轴、预览与导出 |
+| [剪辑工作台发展规划与优化方案](docs/motion-workbench-roadmap.md) | 产品边界、目标架构、分阶段路线与验收标准 |
+| [剪辑工程架构与代码地图](docs/motion-architecture.md) | 模块职责、关键不变量、技术债与整理顺序 |
 | [声音制作说明](docs/motion-audio.md) | 音轨、音效、旁白和节拍 |
 | [设计与安装细节](docs/design.md) | 宿主集成、本地开发与实现设计 |
 | [发布说明](docs/release.md) | 版本记录与素材包发布 |
