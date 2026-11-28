@@ -102,6 +102,7 @@ function normalizeClip(raw, track, timeline, index) {
     ...(track.kind === 'video' ? { opacity, transform: clipTransformOf(raw.transform) } : {}),
     ...(typeof raw.referenceSourceId === 'string' && raw.referenceSourceId ? { referenceSourceId: raw.referenceSourceId } : {}),
     ...(raw.reference && typeof raw.reference === 'object' ? { reference: structuredClone(raw.reference) } : {}),
+    ...(typeof raw.groupId === 'string' && raw.groupId.trim() ? { groupId: raw.groupId.trim() } : {}),
   }
 }
 
@@ -117,6 +118,21 @@ function normalizeTrack(raw, timeline, index) {
   }
   track.clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
   return track
+}
+
+function pruneClipGroups(tracks) {
+  const counts = new Map()
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (!clip.groupId) continue
+      counts.set(clip.groupId, (counts.get(clip.groupId) || 0) + 1)
+    }
+  }
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clip.groupId && (counts.get(clip.groupId) || 0) < 2) delete clip.groupId
+    }
+  }
 }
 
 /**
@@ -231,6 +247,7 @@ export function normalizeTimeline(input) {
     trackIds.add(id)
     trackNames.add(track.name)
   }
+  pruneClipGroups(tracks)
 
   const main = tracks[0]
   timeline.durationInFrames = Math.max(timeline.durationInFrames, repairMainTrackOverlaps(main))
@@ -278,6 +295,16 @@ export function clipById(timeline, clipId) {
     if (clip) return { track, clip }
   }
   return null
+}
+
+function groupMembersOf(timeline, groupId) {
+  const rows = []
+  for (const track of timeline.tracks) {
+    for (const clip of track.clips) {
+      if (clip.groupId === groupId) rows.push({ track, clip })
+    }
+  }
+  return rows
 }
 
 export function clipEnd(clip) {
@@ -858,6 +885,109 @@ export function removeClip(timeline, clipId, options = {}) {
   } else {
     for (const track of next.tracks) track.clips = track.clips.filter((clip) => clip.id !== clipId)
   }
+  return next
+}
+
+/** 把若干片段设成同一持久分组；选择、删除和叠加轨平移会沿用这个 ID。 */
+export function groupClips(timeline, clipIds, groupId = '') {
+  const next = normalizeTimeline(timeline)
+  if (!Array.isArray(clipIds) || clipIds.length < 2) throw new Error('编组至少需要 2 个片段')
+  const ids = []
+  for (const value of clipIds) {
+    if (typeof value !== 'string' || !value.trim()) throw new Error('编组里的片段 ID 必须是非空字符串')
+    const id = value.trim()
+    if (ids.includes(id)) throw new Error('编组里的片段 ID 不能重复：' + id)
+    ids.push(id)
+  }
+  const hits = ids.map((id) => {
+    const hit = clipById(next, id)
+    if (!hit) throw new Error('找不到片段：' + id)
+    return hit
+  })
+  const preferred = typeof groupId === 'string' ? groupId.trim() : ''
+  if (preferred) {
+    for (const track of next.tracks) {
+      for (const clip of track.clips) {
+        if (clip.groupId === preferred && !ids.includes(clip.id)) {
+          throw new Error('分组 ID 已被其他片段使用：' + preferred)
+        }
+      }
+    }
+  }
+  const actual = preferred || newClipId('group')
+  for (const hit of hits) hit.clip.groupId = actual
+  pruneClipGroups(next.tracks)
+  return next
+}
+
+export function ungroupClips(timeline, groupId) {
+  const next = normalizeTimeline(timeline)
+  const id = typeof groupId === 'string' ? groupId.trim() : ''
+  if (!id) throw new Error('缺少分组 ID')
+  const members = groupMembersOf(next, id)
+  if (!members.length) throw new Error('找不到片段分组：' + id)
+  for (const member of members) delete member.clip.groupId
+  return next
+}
+
+/** 叠加轨分组保持相对间距整体平移；主轨是磁吸轨，不在这里自由移动。 */
+export function moveGroupAt(timeline, groupId, anchorClipId, startFrame) {
+  const next = normalizeTimeline(timeline)
+  const id = typeof groupId === 'string' ? groupId.trim() : ''
+  if (!id) throw new Error('缺少分组 ID')
+  const members = groupMembersOf(next, id)
+  if (!members.length) throw new Error('找不到片段分组：' + id)
+  if (members.some((member) => member.track.role !== 'overlay')) {
+    throw new Error('包含主轨片段的分组不能自由移动；请调整主轨顺序或先解组')
+  }
+  const anchor = members.find((member) => member.clip.id === anchorClipId)
+  if (!anchor) throw new Error('分组里找不到锚点片段：' + anchorClipId)
+  const target = Math.max(0, integer(startFrame, 0))
+  const delta = target - anchor.clip.startFrame
+  if (!delta) return next
+  const moving = new Set(members.map((member) => member.clip.id))
+  const nextStarts = new Map()
+  for (const member of members) {
+    const start = member.clip.startFrame + delta
+    if (start < 0) throw new Error('分组不能移动到时间轴起点之前')
+    nextStarts.set(member.clip.id, start)
+    for (const other of member.track.clips) {
+      if (moving.has(other.id)) continue
+      if (start < clipEnd(other) && other.startFrame < start + member.clip.durationFrames) {
+        throw new Error('分组移动后会与轨道片段 ' + other.id + ' 重叠')
+      }
+    }
+  }
+  for (const member of members) member.clip.startFrame = nextStarts.get(member.clip.id)
+  const tracks = new Set(members.map((member) => member.track))
+  for (const track of tracks) sortOverlayClips(track)
+  next.durationInFrames = Math.max(next.durationInFrames,
+    ...next.tracks.flatMap((track) => track.clips.map(clipEnd)))
+  return next
+}
+
+export function removeGroup(timeline, groupId, options = {}) {
+  const next = normalizeTimeline(timeline)
+  const id = typeof groupId === 'string' ? groupId.trim() : ''
+  if (!id) throw new Error('缺少分组 ID')
+  const members = groupMembersOf(next, id)
+  if (!members.length) throw new Error('找不到片段分组：' + id)
+  const ids = new Set(members.map((member) => member.clip.id))
+  const ranges = members
+    .filter((member) => member.track.role === 'main')
+    .map((member) => [member.clip.startFrame, clipEnd(member.clip)])
+  for (const track of next.tracks) track.clips = track.clips.filter((clip) => !ids.has(clip.id))
+  if (wantsRipple(options.ripple) && ranges.length) {
+    const main = next.tracks[0]
+    ranges.sort((a, b) => b[0] - a[0])
+    for (const [start, end] of ranges) {
+      const delta = end - start
+      for (const clip of main.clips) if (clip.startFrame >= end) clip.startFrame -= delta
+      rippleRemoveRange(next, start, end)
+      assertMainTrack(main)
+    }
+  }
+  pruneClipGroups(next.tracks)
   return next
 }
 

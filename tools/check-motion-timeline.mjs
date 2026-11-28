@@ -11,6 +11,7 @@ import {
   addClipAtPlayhead, replaceClipSource, removeClip, removeSource, removeSourceLinks, moveClipAt, updateClipAt, editShotsOf, timelineRevision, serializeTimeline,
   mainClipsOf, overlayTracksOf, cueBindingsOf, workbenchPlanOf, validateTimeline,
   maxClipDurationFor, moveOverlayTrackLayer, recipeOfSource,
+  groupClips, ungroupClips, moveGroupAt, removeGroup,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition } from '../src/motion/project.js'
 import { resolveSync } from '../src/motion/sync.js'
@@ -328,6 +329,87 @@ try {
     ])
     assert.deepEqual(mainClipsOf(once).map((clip) => [clip.id, clip.startFrame]), [['rm-a', 0], ['rm-c', 60]])
     assert.equal(once.durationInFrames, 120)
+  })
+
+  const groupedMiddle = groupClips(rippleMiddle, ['rm-b', 'rm-overlay'], 'group-middle')
+  check('片段分组会持久保存，分割后两段仍留在同一组', () => {
+    assert.equal(groupedMiddle.tracks[0].clips.find((clip) => clip.id === 'rm-b').groupId, 'group-middle')
+    assert.equal(overlayTracksOf(groupedMiddle)[0].clips.find((clip) => clip.id === 'rm-overlay').groupId, 'group-middle')
+    const splitGrouped = splitClipAt(groupedMiddle, 'rm-b', 90)
+    const parts = mainClipsOf(splitGrouped).filter((clip) => clip.groupId === 'group-middle')
+    assert.equal(parts.length, 2, '分割后的左右两段都继承组 ID')
+    const reloaded = normalizeTimeline(serializeTimeline(splitGrouped))
+    assert.equal(mainClipsOf(reloaded).filter((clip) => clip.groupId === 'group-middle').length, 2)
+    const ungrouped = ungroupClips(groupedMiddle, 'group-middle')
+    assert.equal(ungrouped.tracks.flatMap((track) => track.clips).some((clip) => clip.groupId === 'group-middle'), false)
+  })
+
+  check('纯叠加轨分组可保持相对间距整体平移，主轨分组拒绝自由移动', () => {
+    const moveBase = addOverlayClip(rippleMiddle, {
+      shotId: 'ripple-long', startFrame: 160, durationFrames: 20, clipId: 'move-overlay',
+    })
+    const grouped = groupClips(moveBase, ['rm-overlay', 'move-overlay'], 'group-overlay')
+    const moved = moveGroupAt(grouped, 'group-overlay', 'rm-overlay', 40)
+    const clips = moved.tracks.flatMap((track) => track.clips)
+    assert.deepEqual(clips.filter((clip) => clip.groupId === 'group-overlay').map((clip) => [clip.id, clip.startFrame]), [
+      ['rm-overlay', 40],
+      ['move-overlay', 170],
+    ])
+    assert.throws(() => moveGroupAt(groupedMiddle, 'group-middle', 'rm-b', 30), /不能自由移动/)
+  })
+
+  check('分组删除会移除全部成员，并按主轨删除区间处理其它跨轨内容', () => {
+    const deleteBase = addOverlayClip(groupedMiddle, {
+      shotId: 'ripple-long', startFrame: 30, durationFrames: 120, clipId: 'outside-overlay',
+    })
+    const removed = removeGroup(deleteBase, 'group-middle', { ripple: 'all' })
+    const clips = removed.tracks.flatMap((track) => track.clips)
+    assert.ok(!clips.some((clip) => clip.id === 'rm-b' || clip.id === 'rm-overlay'))
+    assert.deepEqual(mainClipsOf(removed).map((clip) => [clip.id, clip.startFrame]), [['rm-a', 0], ['rm-c', 60]])
+    assert.deepEqual(clips.filter((clip) => clip.id.startsWith('outside-overlay')).map((clip) => [clip.id, clip.startFrame, clip.durationFrames]), [
+      ['outside-overlay', 30, 30],
+      ['outside-overlay--ripple-delete-120', 60, 30],
+    ])
+    assert.equal(removed.durationInFrames, 120)
+  })
+
+  check('分组含多个主轨片段时按区间倒序联动删除', () => {
+    const multiRange = normalizeTimeline({
+      version: 2, width: 1280, height: 720, fps: 30, durationInFrames: 120,
+      shots: [{
+        id: 'multi-source', recipeId: 'video', kind: 'video', file: 'clip.mp4', sourceDurationFrames: 240,
+      }],
+      tracks: [
+        {
+          id: 'main', name: '主镜头', kind: 'video', role: 'main',
+          clips: [
+            { id: 'multi-a', shotId: 'multi-source', startFrame: 0, durationFrames: 30, inOffset: 0, opacity: 1, groupId: 'multi-main' },
+            { id: 'multi-keep', shotId: 'multi-source', startFrame: 30, durationFrames: 30, inOffset: 30, opacity: 1 },
+            { id: 'multi-b', shotId: 'multi-source', startFrame: 60, durationFrames: 30, inOffset: 60, opacity: 1, groupId: 'multi-main' },
+            { id: 'multi-tail', shotId: 'multi-source', startFrame: 90, durationFrames: 30, inOffset: 90, opacity: 1 },
+          ],
+        },
+        {
+          id: 'overlay-1', name: '画面叠加', kind: 'video', role: 'overlay',
+          clips: [
+            { id: 'multi-overlay', shotId: 'multi-source', startFrame: 0, durationFrames: 120, inOffset: 0, opacity: 1 },
+          ],
+        },
+      ],
+      audio: [],
+    })
+    const removed = removeGroup(multiRange, 'multi-main', { ripple: 'all' })
+    assert.deepEqual(mainClipsOf(removed).map((clip) => [clip.id, clip.startFrame, clip.durationFrames]), [
+      ['multi-keep', 0, 30],
+      ['multi-tail', 30, 30],
+    ])
+    assert.deepEqual(overlayTracksOf(removed)[0].clips.map((clip) => [
+      clip.id, clip.startFrame, clip.durationFrames, clip.inOffset,
+    ]), [
+      ['multi-overlay', 0, 30, 30],
+      ['multi-overlay--ripple-delete-90', 30, 30, 90],
+    ])
+    assert.equal(removed.durationInFrames, 60)
   })
 
   const extended = addClipAtPlayhead(normalized, {

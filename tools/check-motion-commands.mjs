@@ -62,8 +62,9 @@ function clip(timeline, id) {
 
 check('命令目录稳定且覆盖人类基础剪辑操作', () => {
   assert.deepEqual(TIMELINE_COMMANDS, [
-    'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'reorder_main_clip',
-    'update_clip', 'replace_clip_asset', 'delete_clip', 'delete_asset', 'move_track_layer',
+    'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'move_group', 'reorder_main_clip',
+    'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
+    'delete_asset', 'move_track_layer',
   ])
 })
 
@@ -105,6 +106,43 @@ check('主轨插入和删除可显式联动后续叠加与音频', () => {
   assert.throws(() => applyTimelineCommands(fixture(), [
     { op: 'insert_clip', shotId: 'still', role: 'main', ripple: 'bad' },
   ]), /ripple 只能是/)
+})
+
+check('片段可编组、解组、整体平移和分组删除', () => {
+  const withOverlays = applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 20, durationFrames: 20, clipId: 'group-a' },
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 120, durationFrames: 20, clipId: 'group-block' },
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 120, durationFrames: 20, clipId: 'group-b', newTrackId: 'overlay-2' },
+  ]).timeline
+  const grouped = applyTimelineCommands(withOverlays, [
+    { op: 'group_clips', clipIds: ['group-a', 'group-b'], groupId: 'group-test' },
+  ]).timeline
+  assert.equal(clip(grouped, 'group-a').groupId, 'group-test')
+  assert.equal(clip(grouped, 'group-b').groupId, 'group-test')
+  assert.deepEqual(summarizeTimeline(grouped).groups, [{
+    id: 'group-test', clipIds: ['group-a', 'group-b'], trackIds: ['overlay-1', 'overlay-2'],
+    startFrame: 20, endFrame: 140, hasMain: false,
+  }])
+  const moved = applyTimelineCommands(grouped, [
+    { op: 'move_group', groupId: 'group-test', anchorClipId: 'group-a', startFrame: 30 },
+  ]).timeline
+  assert.deepEqual([clip(moved, 'group-a').startFrame, clip(moved, 'group-b').startFrame], [30, 130])
+  const ungrouped = applyTimelineCommands(moved, [
+    { op: 'ungroup_clips', groupId: 'group-test' },
+  ]).timeline
+  assert.equal([...ungrouped.tracks.flatMap((track) => track.clips)].some((item) => item.groupId), false)
+  const deleted = applyTimelineCommands(ungrouped, [
+    { op: 'group_clips', clipIds: ['b', 'group-a'], groupId: 'group-delete' },
+    { op: 'delete_group', groupId: 'group-delete', ripple: 'all' },
+  ]).timeline
+  assert.ok(!clip(deleted, 'b') && !clip(deleted, 'group-a'))
+  assert.equal(deleted.durationInFrames, 90)
+  assert.throws(() => applyTimelineCommands(withOverlays, [
+    { op: 'group_clips', clipIds: ['group-a'], groupId: 'too-small' },
+  ]), /至少需要 2 个片段/)
+  assert.throws(() => applyTimelineCommands(withOverlays, [
+    { op: 'move_group', groupId: 'missing', anchorClipId: 'group-a', startFrame: 0 },
+  ]), /找不到片段分组/)
 })
 
 check('叠加片段可插入、修改变换与透明度、替换源并移动', () => {

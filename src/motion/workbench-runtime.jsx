@@ -49,6 +49,12 @@ function commandWithStableIds(timeline, operation) {
     const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
     if (track?.role === 'main') prepared.ripple = 'all'
   }
+  if (prepared.op === 'group_clips' && !prepared.groupId) prepared.groupId = OPS.newClipId('group')
+  if (prepared.op === 'delete_group' && prepared.ripple === undefined) {
+    const hasMain = (timeline.tracks || []).some((track) => track.role === 'main' &&
+      track.clips.some((clip) => clip.groupId === prepared.groupId))
+    if (hasMain) prepared.ripple = 'all'
+  }
   return prepared
 }
 
@@ -147,6 +153,13 @@ function mainTrackOf(timeline) {
 }
 function overlayTracksOf(timeline) {
   return (timeline.tracks || []).filter((track) => track.role === 'overlay')
+}
+function clipInTimeline(timeline, clipId) {
+  for (const track of timeline?.tracks || []) {
+    const clip = track.clips.find((item) => item.id === clipId)
+    if (clip) return { track, clip }
+  }
+  return null
 }
 function sourceMapOf(timeline) {
   return new Map((timeline.shots || []).map((shot) => [shot.id, shot]))
@@ -397,6 +410,9 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-tick.major{border-color:var(--wb-border-strong);color:var(--wb-muted)}
 .wb-clip{position:absolute;top:5px;bottom:5px;border-radius:6px;border:1px solid var(--wb-border-strong);border-left:3px solid var(--wb-accent);background:linear-gradient(180deg,var(--wb-bg-clip-a),var(--wb-bg-clip-b));overflow:hidden;cursor:grab;user-select:none;min-width:10px}
 .wb-clip.selected{outline:2px solid var(--wb-accent-soft);outline-offset:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--wb-accent) 22%,transparent)}
+.wb-clip.grouped{border-left-color:#39b99a}
+.wb-group-tag{position:absolute;top:4px;right:7px;border:1px solid color-mix(in srgb,#39b99a 60%,var(--wb-border));border-radius:999px;padding:0 5px;background:color-mix(in srgb,#39b99a 16%,var(--wb-bg-panel));color:#7ee0c7;font-size:9px;line-height:15px}
+.wb-clip.grouped .label{right:38px}
 .wb-clip .label{position:absolute;inset:4px 8px auto 8px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--wb-text)}
 .wb-clip .meta{position:absolute;left:8px;bottom:3px;font-size:10px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;right:8px}
 .wb-clip .trim{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;background:color-mix(in srgb,var(--wb-text) 5%,transparent)}
@@ -516,6 +532,11 @@ function App({ scenes }) {
   const baseTimelineRef = React.useRef(clone(BOOT.timeline))
   const [bindings, setBindings] = React.useState(BOOT.bindings || {})
   const [selected, setSelected] = React.useState(RESTORED_UI?.selected || null)
+  const [selectedClipIds, setSelectedClipIds] = React.useState(() => {
+    const saved = Array.isArray(RESTORED_UI?.selectedClipIds) ? RESTORED_UI.selectedClipIds : []
+    if (saved.length) return saved
+    return RESTORED_UI?.selected?.kind === 'clip' ? [RESTORED_UI.selected.id] : []
+  })
   const [playhead, setPlayhead] = React.useState(() => clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
   const [playing, setPlaying] = React.useState(false)
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
@@ -546,7 +567,7 @@ function App({ scenes }) {
   const conflictRef = React.useRef(conflict)
   conflictRef.current = conflict
   const uiStateRef = React.useRef(null)
-  uiStateRef.current = { past, future, dirty, selected, playhead, loop, ppf, libraryOpen, inspectorOpen }
+  uiStateRef.current = { past, future, dirty, selected, selectedClipIds, playhead, loop, ppf, libraryOpen, inspectorOpen }
   const previewRefreshLock = React.useRef(false)
   const previewRetryTimer = React.useRef(null)
   const previewSuspended = React.useRef(false)
@@ -564,6 +585,40 @@ function App({ scenes }) {
   }, [timeline, bindings])
   const total = durationOf(timeline)
   const fps = fpsOf(timeline)
+  const clipGroups = React.useMemo(() => {
+    const groups = new Map()
+    for (const track of timeline.tracks || []) {
+      for (const clip of track.clips) {
+        if (!clip.groupId) continue
+        const group = groups.get(clip.groupId) || {
+          id: clip.groupId,
+          clipIds: [],
+          trackIds: [],
+          startFrame: clip.startFrame,
+          endFrame: clip.startFrame + clip.durationFrames,
+          hasMain: false,
+        }
+        group.clipIds.push(clip.id)
+        if (!group.trackIds.includes(track.id)) group.trackIds.push(track.id)
+        group.startFrame = Math.min(group.startFrame, clip.startFrame)
+        group.endFrame = Math.max(group.endFrame, clip.startFrame + clip.durationFrames)
+        group.hasMain = group.hasMain || track.role === 'main'
+        groups.set(clip.groupId, group)
+      }
+    }
+    return groups
+  }, [timeline])
+  const selectedClipIdSet = React.useMemo(() => {
+    const ids = new Set(selectedClipIds)
+    if (selected?.kind === 'clip') {
+      const hit = clipInTimeline(timeline, selected.id)
+      if (hit?.clip.groupId) {
+        const group = clipGroups.get(hit.clip.groupId)
+        if (group) for (const id of group.clipIds) ids.add(id)
+      }
+    }
+    return ids
+  }, [selectedClipIds, selected, timeline, clipGroups])
 
   React.useEffect(() => {
     const style = document.createElement('style')
@@ -642,6 +697,15 @@ function App({ scenes }) {
   }, [selected])
 
   React.useEffect(() => {
+    const valid = new Set((timeline.tracks || []).flatMap((track) => track.clips.map((clip) => clip.id)))
+    setSelectedClipIds((list) => {
+      const next = list.filter((id) => valid.has(id))
+      return next.length === list.length ? list : next
+    })
+    if (selected?.kind === 'clip' && !valid.has(selected.id)) setSelected(null)
+  }, [timeline, selected])
+
+  React.useEffect(() => {
     if (!renderJob?.id) return
     if (['done', 'failed', 'error', 'canceled', 'cancelled', 'interrupted'].includes(renderJob.status)) return
     const timer = setInterval(async () => {
@@ -693,6 +757,7 @@ function App({ scenes }) {
       LIVE_TIMELINE = previous
       setDirty(true)
       setSelected(null)
+      setSelectedClipIds([])
       return list.slice(0, -1)
     })
   }, [])
@@ -709,6 +774,7 @@ function App({ scenes }) {
       LIVE_TIMELINE = next
       setDirty(true)
       setSelected(null)
+      setSelectedClipIds([])
       return list.slice(1)
     })
   }, [])
@@ -726,6 +792,65 @@ function App({ scenes }) {
     else player.play()
   }, [])
 
+  const clearSelection = React.useCallback(() => {
+    setSelected(null)
+    setSelectedClipIds([])
+  }, [])
+
+  const selectAudio = React.useCallback((cueId) => {
+    setSelected({ kind: 'audio', id: cueId })
+    setSelectedClipIds([])
+  }, [])
+
+  const selectClip = React.useCallback((clipId, additive = false) => {
+    const hit = clipInTimeline(timelineRef.current, clipId)
+    if (!hit) return
+    const group = hit.clip.groupId ? clipGroups.get(hit.clip.groupId) : null
+    const picked = group?.clipIds || [clipId]
+    if (!additive) {
+      setSelectedClipIds(picked)
+      setSelected({ kind: 'clip', id: clipId })
+      return
+    }
+    const ids = new Set(selectedClipIdSet)
+    const removing = picked.every((id) => ids.has(id))
+    for (const id of picked) {
+      if (removing) ids.delete(id)
+      else ids.add(id)
+    }
+    const next = [...ids]
+    setSelectedClipIds(next)
+    setSelected(next.length ? { kind: 'clip', id: removing ? next[next.length - 1] : clipId } : null)
+  }, [clipGroups, selectedClipIdSet])
+
+  const groupSelected = React.useCallback(() => {
+    const clipIds = [...selectedClipIdSet]
+    if (clipIds.length < 2) {
+      setMessage('先按住 Ctrl/⌘ 或 Shift 多选至少 2 个片段，再编组')
+      return
+    }
+    try {
+      snapshot()
+      const next = runCommand(timelineRef.current, { op: 'group_clips', clipIds })
+      apply(next)
+      setMessage('已编组 ' + clipIds.length + ' 个片段')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, selectedClipIdSet, snapshot])
+
+  const ungroupSelected = React.useCallback(() => {
+    const hit = selected?.kind === 'clip' ? clipInTimeline(timelineRef.current, selected.id) : null
+    if (!hit?.clip.groupId) {
+      setMessage('当前选中的片段不在分组里')
+      return
+    }
+    try {
+      snapshot()
+      const next = runCommand(timelineRef.current, { op: 'ungroup_clips', groupId: hit.clip.groupId })
+      apply(next)
+      setMessage('已解除片段分组')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, selected, snapshot])
+
   const splitSelected = React.useCallback(() => {
     if (!selected) return
     run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playhead }))
@@ -739,10 +864,12 @@ function App({ scenes }) {
         next.audio = (next.audio || []).filter((cue) => cue.id !== selected.id)
         return next
       }
+      const hit = clipInTimeline(current, selected.id)
+      if (hit?.clip.groupId) return runCommand(current, { op: 'delete_group', groupId: hit.clip.groupId })
       return runCommand(current, { op: 'delete_clip', clipId: selected.id })
     })
-    setSelected(null)
-  }, [run, selected])
+    clearSelection()
+  }, [clearSelection, run, selected])
 
   const save = React.useCallback(async (force = false) => {
     if (saving) return false
@@ -788,7 +915,7 @@ function App({ scenes }) {
       setBindings(result.bindings || {})
       baseTimelineRef.current = clone(result.timeline)
       if (Array.isArray(result.sources)) setSourceList(result.sources)
-      setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null)
+      setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null); setSelectedClipIds([])
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
       setBundleStale(result.bundleStale === true)
@@ -848,6 +975,7 @@ function App({ scenes }) {
         future: (finalState.future || []).map((item) => mergeProjectImports(item, diskTimeline, mergeIncludeAudio)),
         dirty: finalState.dirty === true,
         selected: finalState.selected || null,
+        selectedClipIds: finalState.selectedClipIds || [],
         playhead: finalState.playhead || 0,
         loop: finalState.loop !== false,
         ppf: finalState.ppf || 3,
@@ -1323,6 +1451,7 @@ function App({ scenes }) {
     return null
   }, [selected, timeline])
   const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
+  const selectedGroupId = selectedClip?.clip.groupId || ''
   const overlays = overlayTracksOf(timeline)
   const main = mainTrackOf(timeline)
   const overlayClipCount = overlays.reduce((count, track) => count + track.clips.length, 0)
@@ -1432,10 +1561,11 @@ function App({ scenes }) {
             />
           ) : (
             <div className="wb-empty">
-              选中时间轴上的片段查看轨道、裁入点和透明度。<br /><br />
+              选中时间轴上的片段查看轨道、裁入点和透明度。按住 Ctrl/⌘ 或 Shift 可多选，随后在时间轴工具栏「编组」。<br /><br />
               主镜头轨：拖动片段重排，拖两端裁剪，按 S 在播放头处分割。<br />
               剪辑素材：从素材区把图表、图片、视频或动画场景添加到播放头，主轨与叠加轨可各放一份。<br />
-              音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。
+              音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。<br />
+              分组：点任一成员会选中整组；纯叠加轨分组可整体拖动，主轨分组可整体删除但不能自由平移。
             </div>
           )}
 
@@ -1454,7 +1584,9 @@ function App({ scenes }) {
 
       <TimelinePanel
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
-        selected={selected} setSelected={setSelected} seek={seek} resolution={resolution}
+        selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
+        onSelectClip={selectClip} onSelectAudio={selectAudio} onClearSelection={clearSelection}
+        onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
         main={main} overlays={overlays} drag={drag} setDrag={setDrag}
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
@@ -1559,6 +1691,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
+      {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
       <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
       <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
@@ -1612,10 +1745,10 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
           <button type="button" className="wb-btn" disabled={!canLayerDown} onClick={() => moveLayer(-1)}>下移一层</button>
         </div></div>
       ) : null}
-      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。</div>
+      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
         <button className="wb-btn" onClick={onSplit} disabled={playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove}>删除片段</button>
+        <button className="wb-btn danger" onClick={onRemove}>{clip.groupId ? '删除分组' : '删除片段'}</button>
       </div>
     </div>
   )
@@ -1866,7 +1999,7 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
 }
 
 function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, setSelected, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onClearSelection, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -1902,6 +2035,9 @@ function TimelinePanel(props) {
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip'}>分割</button>
         <button className="wb-btn danger" onClick={onRemove} disabled={!selected}>删除</button>
+        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2}>编组</button>
+        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId}>解组</button>
+        {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <span className="wb-spacer" />
         <button className="wb-btn" onClick={fit}>适配</button>
@@ -1923,11 +2059,13 @@ function TimelinePanel(props) {
           </div>
 
           {overlays.slice().reverse().map((track) => (
-            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
+            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps}
+              selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
               resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
               onReorder={null} label={track.name || '画面叠加'} />
           ))}
-          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} selected={selected} setSelected={setSelected}
+          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps}
+            selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
             onReorder={(clipId, frame) => { try {
               apply(runCommand(LIVE_TIMELINE, {
@@ -1942,7 +2080,7 @@ function TimelinePanel(props) {
                 {lane.cues.map((cue) => (
                   <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} selected={selected?.kind === 'audio' && selected.id === cue.id}
                     bound={resolution.sfxIds.has(cue.id) || resolution.musicCueId === cue.id}
-                    onSelect={() => setSelected({ kind: 'audio', id: cue.id })} snapshot={snapshot} apply={apply} message={message} />
+                    onSelect={() => onSelectAudio(cue.id)} snapshot={snapshot} apply={apply} message={message} />
                 ))}
               </div>
             </div>
@@ -1959,19 +2097,20 @@ function TimelinePanel(props) {
   )
 }
 
-function TrackRow({ track, sources, ppf, total, fps, selected, setSelected, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
+function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
   if (!track) return null
   return (
     <div className="wb-track-row">
       <div className="wb-track-head"><span>{label}</span><small>{track.clips.length} 段</small></div>
       <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
-        onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}>
+        onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
         {track.clips.map((clip) => (
           <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps}
             source={sources.get(clip.shotId)}
-            selected={selected?.kind === 'clip' && selected.id === clip.id}
+            selected={selectedClipIds.has(clip.id)}
+            group={clip.groupId ? clipGroups.get(clip.groupId) : null}
             boundStart={track.role === 'main' && resolution.cuts.has(clip.startFrame)} boundEnd={track.role === 'main' && resolution.cuts.has(clip.startFrame + clip.durationFrames)}
-            onSelect={() => setSelected({ kind: 'clip', id: clip.id })}
+            onSelect={(event) => onSelectClip(clip.id, event?.ctrlKey || event?.metaKey || event?.shiftKey)}
             snapshot={snapshot} apply={apply} message={message}
             drag={drag} setDrag={setDrag} onReorder={onReorder} />
         ))}
@@ -1980,14 +2119,37 @@ function TrackRow({ track, sources, ppf, total, fps, selected, setSelected, reso
   )
 }
 
-function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
+function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
   const [trimEdge, setTrimEdge] = React.useState('')
   const offset = drag && drag.clipId === clip.id ? drag.delta : 0
   const start = clip.startFrame + (track.role === 'main' ? offset : 0)
   const onBodyDown = (event) => {
     if (event.button !== 0) return
     event.stopPropagation()
-    onSelect()
+    const additive = event.ctrlKey || event.metaKey || event.shiftKey
+    onSelect(event)
+    if (additive) return
+    if (clip.groupId) {
+      if (!group || group.hasMain) {
+        message('这个分组包含主轨片段，不能整体自由拖动；请调整主轨顺序或先解组。')
+        return
+      }
+      snapshot()
+      const startX = event.clientX
+      const minDelta = -group.startFrame
+      const maxDelta = total - group.endFrame
+      const move = (ev) => {
+        const delta = clamp(Math.round((ev.clientX - startX) / ppf), minDelta, maxDelta)
+        try {
+          apply(runCommand(LIVE_TIMELINE, {
+            op: 'move_group', groupId: group.id, anchorClipId: clip.id, startFrame: clip.startFrame + delta,
+          }))
+        } catch (error) { message(error.message) }
+      }
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+      return
+    }
     if (track.role === 'main' && (boundStart || boundEnd)) {
       message('这个片段的首尾有卡点绑定，不能直接拖动重排；先调整绑定。')
       return
@@ -2024,7 +2186,7 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart
       message('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。')
       return
     }
-    onSelect(); snapshot(); setTrimEdge(edge)
+    onSelect(event); snapshot(); setTrimEdge(edge)
     const startX = event.clientX
     const origin = edge === 'left' ? clip.startFrame : clip.startFrame + clip.durationFrames
     const move = (ev) => {
@@ -2035,11 +2197,12 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, boundStart
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
   return (
-    <div className={'wb-clip' + (selected ? ' selected' : '') + (boundStart || boundEnd ? ' bound' : '')}
+    <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '')}
       style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
-      onPointerDown={onBodyDown} title={source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId}>
+      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '')}>
       <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
+      {clip.groupId ? <div className="wb-group-tag">组</div> : null}
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />
       {boundStart || boundEnd ? <div className="meta" style={{ left: 'auto', right: 8, color: '#e0a94b' }}>🔒</div> : null}

@@ -183,6 +183,24 @@ assert.match(runtime, /CanvasNodePicker/, '画布元素选择要支持多选')
 assert.match(runtime, /atFrame: playhead/, '从工作台添加音频要落在当前播放头')
 assert.match(runtime, /overlayTracksOf/, '时间轴必须渲染全部叠加轨')
 assert.match(runtime, /overlays\.slice\(\)\.reverse\(\)\.map/, '叠加轨按上层在前显示')
+assert.match(runtime, /const \[selectedClipIds, setSelectedClipIds\] = React\.useState/,
+  '时间轴必须支持多选片段')
+assert.match(runtime, /selectedClipIds: finalState\.selectedClipIds \|\| \[\]/,
+  '自动刷新预览时必须保留多选片段')
+assert.match(runtime, /event\?\.ctrlKey \|\| event\?\.metaKey \|\| event\?\.shiftKey/,
+  'Ctrl/⌘/Shift 点击应追加或取消片段选择')
+assert.match(runtime, /const additive = event\.ctrlKey \|\| event\.metaKey \|\| event\.shiftKey[\s\S]{0,120}if \(additive\) return/,
+  '修饰键多选不能同时启动片段或分组拖动')
+assert.match(runtime, /clipGroups\.get\(hit\.clip\.groupId\)/,
+  '点击已分组片段要选中整组')
+assert.match(runtime, /op: 'group_clips'/, '工作台编组必须走统一命令层')
+assert.match(runtime, /op: 'ungroup_clips'/, '工作台解组必须走统一命令层')
+assert.match(runtime, /op: 'move_group'/, '纯叠加轨分组整体拖动必须走统一命令层')
+assert.match(runtime, /op: 'delete_group'/, '删除分组必须走统一命令层')
+assert.match(runtime, />编组<\/button>/, '时间轴工具栏要有编组入口')
+assert.match(runtime, />解组<\/button>/, '时间轴工具栏要有解组入口')
+assert.match(runtime, /删除分组/, '分组片段属性要明确删除的是整组')
+assert.match(runtime, /group\.hasMain/, '主轨分组不能伪装成可自由平移的叠加分组')
 assert.match(runtime, /已阻止预览：\{previewError\}/, '无效时间轴不能把整个工作台 React 树打崩')
 assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset\)/, '属性面板要用统一时长上限')
 assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
