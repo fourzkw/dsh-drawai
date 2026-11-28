@@ -52,6 +52,7 @@ const mgStyle = mgStyleCatalog.styles.find((item) => item.slug === '01-flat-vect
 const videoFixture = join(root, 'segments.mp4')
 const imageFixture = join(root, 'overlay.png')
 const alternateImageFixture = join(root, 'alternate.png')
+const toneFixture = join(root, 'tone.wav')
 await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y',
   '-f', 'lavfi', '-i', 'color=c=0xff0000:s=640x360:r=30:d=1',
   '-f', 'lavfi', '-i', 'color=c=0x00ff00:s=640x360:r=30:d=1',
@@ -62,6 +63,9 @@ writeFileSync(imageFixture, new Resvg('<svg xmlns="http://www.w3.org/2000/svg" w
   + '<rect x="80" y="90" width="60" height="60" fill="#ff00ff"/></svg>').render().asPng())
 writeFileSync(alternateImageFixture, new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9">'
   + '<rect width="16" height="9" fill="#00ffff"/></svg>').render().asPng())
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y',
+  '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1',
+  '-c:a', 'pcm_s16le', toneFixture], { cwd: root })
 
 const chartNode = { id: 'chart', label: '图表 v1', x: 0, y: 0, w: 640, h: 360, style: '', data: {} }
 const videoNode = {
@@ -264,6 +268,25 @@ try {
   assert.equal(firstOpened.project.nodeId, undefined)
   assert.equal(firstOpened.timeline.tracks[0].clips.length, 0)
   assert.equal(firstOpened.project.projectId, documentId)
+  copyFileSync(toneFixture, join(workbench.dir, 'assets', 'tone.wav'))
+  writeFileSync(join(workbench.dir, 'scene-anim.tsx'), [
+    "import React from 'react'",
+    "import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'",
+    '',
+    'export default function Scene() {',
+    '  const frame = useCurrentFrame()',
+    '  const { durationInFrames } = useVideoConfig()',
+    '  const left = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [40, 560], {',
+    "    extrapolateLeft: 'clamp', extrapolateRight: 'clamp',",
+    '  })',
+    '  return (',
+    '    <AbsoluteFill>',
+    "      <div style={{ position: 'absolute', left, top: 40, width: 80, height: 80, background: '#0000ff' }} />",
+    '    </AbsoluteFill>',
+    '  )',
+    '}',
+    '',
+  ].join('\n'), 'utf8')
 
   const imported = await importItems([
     { type: 'static', label: '图表 v1', nodeIds: ['chart'], originKey: 'selection:chart',
@@ -324,10 +347,20 @@ try {
       transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
     { id: 'overlay-image', shotId: image.id, startFrame: 8, durationFrames: 14, inOffset: 0, opacity: 1,
       transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
+    { id: 'overlay-scene-anim', shotId: 'scene-anim', startFrame: 22, durationFrames: 8, inOffset: 0, opacity: 1,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, fit: 'contain' } },
   ]
+  draft.shots.push({ id: 'scene-anim', recipeId: 'scene', name: '程序化动画', file: 'scene-anim.tsx',
+    sourceDurationFrames: 8, startFrame: 22, durationFrames: 8 })
+  draft.audio = [{
+    id: 'tone-audio', file: 'tone.wav', role: 'bgm', from: 0, durationInFrames: 30,
+    gainDb: -10, fadeIn: 0, fadeOut: 0, trimStart: 0, loop: false, duck: true,
+  }]
   const saved = await saveTimeline(workbench, draft, current.revision)
   assert.equal(saved.timeline.tracks[0].clips[0].inOffset, 30)
-  assert.equal(saved.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 2)
+  assert.equal(saved.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 3)
+  assert.equal(saved.timeline.audio.length, 1)
+  assert.ok(saved.timeline.shots.some((source) => source.file === 'scene-anim.tsx'))
 
   const ready = await openWorkbench(workbench)
   assert.equal(ready.bundleError, '', ready.bundleError)
@@ -449,13 +482,16 @@ try {
   })
   assert.ok(filmOneBytes.equals(readFileSync(filmOne.output)), '工作台“打开成片”URL 必须返回本次 MP4')
   assertFilmProbe(filmOne.output, { width: 640, height: 360, fps: '30/1', frames: 30, duration: 1 })
-  const filmOneFrames = extractFrames(filmOne.output, [0, 10, 16, 27], join(root, 'film-v1'))
+  assertFilmAudio(filmOne.output, 1)
+  const filmOneFrames = extractFrames(filmOne.output, [0, 10, 16, 22, 27], join(root, 'film-v1'))
   assertGreen(pixelOfImage(filmOneFrames[0], 500, 300), '导出帧 0 的主轨应为裁入点后的绿色段')
   assertYellow(pixelOfImage(filmOneFrames[0], 250, 100), '导出帧 0 应显示图表 v1')
   assertMagenta(pixelOfImage(filmOneFrames[10], 110, 120), '叠加轨图像应盖住其下的图表图层')
   assertYellow(pixelOfImage(filmOneFrames[10], 250, 100), '叠加图像之外的图表应保持可见')
   assertGreen(pixelOfImage(filmOneFrames[16], 250, 100), '图表结束后的背景应恢复主轨画面')
   assertMagenta(pixelOfImage(filmOneFrames[16], 110, 120), '图片叠加片段应持续到第 22 帧')
+  assertBlue(pixelOfImage(filmOneFrames[22], 60, 60), '程序化动画应从左侧开始渲染')
+  assertBlue(pixelOfImage(filmOneFrames[27], 430, 60), '程序化动画应按时钟向右移动')
   assertGreen(pixelOfImage(filmOneFrames[27], 110, 120), '图片叠加结束后应恢复主轨画面')
 
   current = await sourcesOf(workbench)
@@ -485,10 +521,14 @@ try {
   const filmTwoFrame = extractFrames(filmTwo.output, [5], join(root, 'film-v2'))[5]
   assertRed(pixelOfImage(filmTwoFrame, 250, 100), '替换后导出的帧应显示图表 v2')
   assertYellow(pixelOfImage(filmOneFrames[0], 250, 100), '第一版成片仍保持图表 v1')
+  assertFilmAudio(filmTwo.output, 1)
 
   const reopened = await openWorkbench({ ...workbench, token: (await sessionFor('workspace/nested/renamed.drawai', 0)).token })
   assert.equal(reopened.timeline.style.slug, mgStyle.slug)
   assert.equal(reopened.timeline.tracks[0].clips[0].referenceSourceId, shot.id)
+  assert.equal(reopened.timeline.audio.length, 1, '重新打开后音轨仍在')
+  assert.ok(reopened.timeline.shots.some((source) => source.file === 'scene-anim.tsx'),
+    '重新打开后程序化动画素材仍在')
   const special = reopened.sources.filter((source) => ['shotcard', 'mgstyle'].includes(source.recipeId))
   assert.equal(special.length, 2)
   assert.ok(special.every((source) => source.previewUrl))
@@ -706,6 +746,21 @@ function assertFilmProbe(file, expected) {
   assert.ok(Math.abs(Number(stream.duration) - expected.duration) < 0.05)
 }
 
+function assertFilmAudio(file, expectedDuration) {
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0',
+    '-show_entries', 'stream=codec_type,duration', '-of', 'json', file],
+  { windowsHide: true, encoding: 'utf8' })
+  assert.equal(probe.status, 0, probe.stderr)
+  const stream = JSON.parse(probe.stdout).streams[0]
+  assert.equal(stream.codec_type, 'audio')
+  assert.ok(Math.abs(Number(stream.duration) - expectedDuration) < 0.08)
+  const level = spawnSync('ffmpeg', ['-hide_banner', '-i', file, '-map', '0:a:0',
+    '-af', 'volumedetect', '-f', 'null', '-'], { windowsHide: true, encoding: 'utf8' })
+  assert.equal(level.status, 0, level.stderr)
+  const max = /max_volume:\s*([\d.-]+) dB/.exec(level.stderr)
+  assert.ok(max && Number(max[1]) > -50, '成片音轨不应静音：' + (max ? max[1] + ' dB' : '没有音量数据'))
+}
+
 function assertGreen(rgb, message) {
   assert.ok(rgb[1] > 100 && rgb[1] > rgb[0] * 1.5 && rgb[1] > rgb[2] * 1.5, message + ' rgb=' + rgb.join(','))
 }
@@ -716,6 +771,10 @@ function assertYellow(rgb, message) {
 
 function assertMagenta(rgb, message) {
   assert.ok(rgb[0] > 120 && rgb[2] > 120 && rgb[1] < 100, message + ' rgb=' + rgb.join(','))
+}
+
+function assertBlue(rgb, message) {
+  assert.ok(rgb[2] > 120 && rgb[2] > rgb[0] * 1.5 && rgb[2] > rgb[1] * 1.5, message + ' rgb=' + rgb.join(','))
 }
 
 function assertRed(rgb, message) {
