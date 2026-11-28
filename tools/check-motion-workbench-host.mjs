@@ -483,7 +483,16 @@ try {
   assert.equal(blockedReferenceDelete.status, 400, '仍作为镜头动效参考的镜头卡不能删除')
   assert.match(blockedReferenceDelete.payload?.error || '', /动效参考/)
 
-  const styled = await call(api, { body: { action: 'style', token: firstInfo.token, sourceId: style.id } })
+  const staleStyle = await call(api, { body: {
+    action: 'style', token: firstInfo.token, sourceId: style.id, baseRevision: 'stale-revision',
+  } })
+  assert.equal(staleStyle.status, 200, staleStyle.payload?.error)
+  assert.equal(staleStyle.payload.ok, false)
+  assert.equal(staleStyle.payload.conflict, true)
+  assert.equal((await sourcesOf(firstInfo.token)).timeline.style, undefined, '风格冲突不能覆盖当前工程')
+
+  const styled = await call(api, { body: { action: 'style', token: firstInfo.token, sourceId: style.id,
+    baseRevision: referenceSaved.payload.revision } })
   assert.equal(styled.status, 200, styled.payload?.error)
   assert.equal(styled.payload.timeline.style.slug, mgStyle.slug)
   assert.ok(existsSync(join(firstInfo.dir, 'STYLE.md')))

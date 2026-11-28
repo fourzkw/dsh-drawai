@@ -13,7 +13,8 @@ import {
   maxClipDurationFor, moveOverlayTrackLayer, recipeOfSource,
   groupClips, ungroupClips, moveGroupAt, removeGroup,
 } from '../src/motion/timeline.js'
-import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition } from '../src/motion/project.js'
+import { readTimeline, writeTimeline, buildComposition } from '../src/motion/project.js'
+import { commitTimeline } from '../src/motion/timeline-commit.js'
 import { resolveSync } from '../src/motion/sync.js'
 import { prepareMotionProject } from '../src/motion-project.js'
 import { prepareWorkbenchEntry, prepareWorkbenchSources, workbenchBundleKey } from '../src/motion/workbench.js'
@@ -542,13 +543,13 @@ try {
   const draft = readTimeline(root)
   draft.tracks[1].clips[0].startFrame = 40
   const snapshot = readFileSync(join(root, 'timeline.json'), 'utf8')
-  const conflict = saveTimelineChecked(root, draft, 'stale-revision')
+  const conflict = await commitTimeline(root, { timeline: draft, baseRevision: 'stale-revision' })
   check('版本冲突不写盘，草稿由调用方保留', () => {
     assert.equal(conflict.conflict, true)
     assert.equal(conflict.revision, currentRevision)
     assert.equal(readFileSync(join(root, 'timeline.json'), 'utf8'), snapshot)
   })
-  const forced = saveTimelineChecked(root, draft, 'stale-revision', { force: true })
+  const forced = await commitTimeline(root, { timeline: draft, baseRevision: 'stale-revision', force: true })
   check('显式覆盖保存成功并更新 revision', () => {
     assert.equal(forced.conflict, false)
     assert.notEqual(forced.revision, currentRevision)

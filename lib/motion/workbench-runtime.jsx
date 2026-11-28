@@ -1109,7 +1109,12 @@ function App({ scenes }) {
         const saved = await save(false)
         if (!saved) return
       }
-      const result = await request('style', { sourceId: source.id })
+      const result = await request('style', { sourceId: source.id, baseRevision: revisionRef.current })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
+        setMessage(result.error || '工程已被其他窗口修改，请先重新载入')
+        return
+      }
       setTimeline(result.timeline)
       timelineRef.current = result.timeline
       LIVE_TIMELINE = result.timeline

@@ -50,7 +50,7 @@ import { assertEngineFidelity, assertQualityEvidence, ENGINE_LABEL, GATED_ENGINE
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, validateSpec } from './motion/spec.js'
-import { readTimeline, writeTimeline, saveTimelineChecked, buildComposition, listFiles, registerProject, applyTimelineStyle } from './motion/project.js'
+import { readTimeline, buildComposition, listFiles, registerProject, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
 import { renderProject, outputInfo } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
@@ -64,6 +64,7 @@ import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summariz
 import { ensureWorkbenchBundle, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
 import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
 import { importCanvasSources } from './motion/canvas-import.js'
+import { commitTimeline } from './motion/timeline-commit.js'
 import { analyzeBeats, snapFrame } from './motion/beats.js'
 import { resolveSync, verifySync, assetPath, filmHash } from './motion/sync.js'
 import { addCue, cuePinnedAt, describeTrack, readTrack, removeCue } from './motion/audio.js'
@@ -5473,8 +5474,8 @@ function sanitizeNewName(raw) {
         }
       }
       const project = await canvasProjectFor(sessionId, loaded)
-      const imported = await withCanvasProjectLock(project.lockKey, () =>
-        importCanvasSources({ projectDir: project.dir, drawioAbs: loaded.absolute, items, atFrame: importAtFrame }))
+      const imported = await importCanvasSources({ projectDir: project.dir, drawioAbs: loaded.absolute, items,
+        atFrame: importAtFrame, lockKey: project.lockKey })
       sendJson(res, 200, { ok: true, projectId: project.projectId, dir: project.dir,
         sources: imported.sources, added: imported.added, duplicates: imported.duplicates, cues: imported.cues })
       return
@@ -7099,27 +7100,31 @@ function sanitizeNewName(raw) {
         const sourceId = typeof body.sourceId === 'string' ? body.sourceId : ''
         if (!sourceId) throw new Error('缺少 sourceId')
         if (typeof body.baseRevision !== 'string' || !body.baseRevision) throw new Error('删除素材需要当前时间轴版本')
-        await withCanvasProjectLock(session.lockKey || session.dir, async () => {
-          const timeline = readTimeline(session.dir)
-          const revision = timelineRevision(timeline)
-          if (body.baseRevision !== revision) {
-            sendJson(res, 200, { ok: false, conflict: true, revision,
-              error: '工程已被其他窗口或 AI 修改，请先更新素材区再删除' })
-            return
-          }
-          const removed = removeSource(timeline, sourceId)
-          const saved = writeTimeline(session.dir, removed.timeline)
-          const editable = serializeTimeline(saved)
-          const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
-          sendJson(res, 200, {
-            ok: true,
-            removed: { id: removed.removed.id, name: removed.removed.name || removed.removed.label || removed.removed.id },
-            timeline: editable,
-            revision: timelineRevision(saved),
-            bindings: workbenchBindingsOf(saved),
-            sources: workbenchSourcesView(editable, mediaBase),
-            bundleStale: workbenchPreviewStale(session, saved),
-          })
+        let removed
+        const committed = await commitTimeline(session.dir, {
+          lockKey: session.lockKey || session.dir,
+          baseRevision: body.baseRevision,
+          mutate(current) {
+            removed = removeSource(current, sourceId)
+            return removed.timeline
+          },
+        })
+        if (committed.conflict) {
+          sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision,
+            error: '工程已被其他窗口或 AI 修改，请先更新素材区再删除' })
+          return
+        }
+        const saved = committed.timeline
+        const editable = serializeTimeline(saved)
+        const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
+        sendJson(res, 200, {
+          ok: true,
+          removed: { id: removed.removed.id, name: removed.removed.name || removed.removed.label || removed.removed.id },
+          timeline: editable,
+          revision: committed.revision,
+          bindings: workbenchBindingsOf(saved),
+          sources: workbenchSourcesView(editable, mediaBase),
+          bundleStale: workbenchPreviewStale(session, saved),
         })
         return
       }
@@ -7130,50 +7135,63 @@ function sanitizeNewName(raw) {
           if (!body.operations.length) throw new Error('operations 不能为空')
           if (body.operations.length > 200) throw new Error('一次最多执行 200 个时间线操作')
           if (typeof body.baseRevision !== 'string' || !body.baseRevision) throw new Error('变更集保存需要 baseRevision')
-          await withCanvasProjectLock(session.lockKey || session.dir, async () => {
-            const current = readTimeline(session.dir)
-            const revision = timelineRevision(current)
-            if (body.baseRevision !== revision) {
-              sendJson(res, 200, { ok: false, conflict: true, revision,
-                error: '工程已被其他窗口或 AI 修改，当前草稿保留' })
-              return
-            }
-            const applied = applyTimelineCommands(current, body.operations)
-            const saved = saveTimelineChecked(session.dir, applied.timeline, revision)
-            if (saved.conflict) {
-              sendJson(res, 200, { ok: false, conflict: true, revision: saved.revision,
-                error: '工程已被其他窗口或 AI 修改，当前草稿保留' })
-              return
-            }
-            const bundleStale = workbenchPreviewStale(session, saved.timeline)
-            sendJson(res, 200, {
-              ok: true,
-              applied: applied.applied.length,
-              warnings: applied.warnings,
-              revision: saved.revision,
-              timeline: serializeTimeline(saved.timeline),
-              bindings: workbenchBindingsOf(saved.timeline),
-              bundleStale,
-            })
+          const committed = await commitTimeline(session.dir, {
+            lockKey: session.lockKey || session.dir,
+            baseRevision: body.baseRevision,
+            operations: body.operations,
+          })
+          if (committed.conflict) {
+            sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision,
+              error: '工程已被其他窗口或 AI 修改，当前草稿保留' })
+            return
+          }
+          sendJson(res, 200, {
+            ok: true,
+            applied: committed.applied.length,
+            warnings: committed.warnings,
+            revision: committed.revision,
+            timeline: serializeTimeline(committed.timeline),
+            bindings: workbenchBindingsOf(committed.timeline),
+            bundleStale: workbenchPreviewStale(session, committed.timeline),
           })
           return
         }
         if (!body.timeline || typeof body.timeline !== 'object') throw new Error('缺少 timeline')
-        const result = saveTimelineChecked(session.dir, body.timeline, body.baseRevision, { force: body.force === true })
-        if (result.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: result.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }
-        const bundleStale = workbenchPreviewStale(session, result.timeline)
-        sendJson(res, 200, { ok: true, revision: result.revision, timeline: serializeTimeline(result.timeline), bindings: workbenchBindingsOf(result.timeline), bundleStale })
+        const committed = await commitTimeline(session.dir, {
+          lockKey: session.lockKey || session.dir,
+          baseRevision: body.baseRevision,
+          force: body.force === true,
+          timeline: body.timeline,
+        })
+        if (committed.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }
+        const bundleStale = workbenchPreviewStale(session, committed.timeline)
+        sendJson(res, 200, { ok: true, revision: committed.revision, timeline: serializeTimeline(committed.timeline), bindings: workbenchBindingsOf(committed.timeline), bundleStale })
         return
       }
       if (action === 'style') {
         if (readOnly()) throw new Error('当前画布是只读的，不能修改整片风格')
-        const timeline = readTimeline(session.dir)
-        const source = timeline.shots.find((item) => item.id === body.sourceId && item.recipeId === 'mgstyle')
-        if (!source) throw new Error('找不到这张风格卡')
-        const style = source.style || resolveMgStyle(mgStyleCatalog, source.styleSlug)
-        const saved = applyTimelineStyle(session.dir, style)
+        let style
+        const committed = await commitTimeline(session.dir, {
+          lockKey: session.lockKey || session.dir,
+          baseRevision: typeof body.baseRevision === 'string' && body.baseRevision ? body.baseRevision : undefined,
+          mutate(current) {
+            const source = current.shots.find((item) => item.id === body.sourceId && item.recipeId === 'mgstyle')
+            if (!source) throw new Error('找不到这张风格卡')
+            style = source.style || resolveMgStyle(mgStyleCatalog, source.styleSlug)
+            return withTimelineStyle(current, style)
+          },
+          afterCommit() {
+            writeTimelineStyleFiles(session.dir, style)
+          },
+        })
+        if (committed.conflict) {
+          sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision,
+            error: '工程已被其他窗口或 AI 修改，请先更新素材区再设置风格' })
+          return
+        }
+        const saved = committed.timeline
         const bundleStale = workbenchPreviewStale(session, saved)
-        sendJson(res, 200, { ok: true, timeline: serializeTimeline(saved), revision: timelineRevision(saved),
+        sendJson(res, 200, { ok: true, timeline: serializeTimeline(saved), revision: committed.revision,
           bindings: workbenchBindingsOf(saved), bundleStale, style: saved.style || null })
         return
       }
@@ -7598,6 +7616,7 @@ function sanitizeNewName(raw) {
       action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
+      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
       reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true；首次 create 建立工程时始终打开，之后传 false 才可只改工程；show 始终打开' },
       nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
       spec: {
@@ -7642,7 +7661,13 @@ function sanitizeNewName(raw) {
         if (readOnly()) throw new Error('当前会话为只读')
         const resolved = resolveTheme(themeTokensArg || args.theme)
         if (!resolved) throw new Error('请给 theme（主题名）或 themeTokens（一套色）。可选主题：' + listThemes().map((item) => item.name).join('、'))
-        const written = writeTheme(dir, resolved)
+        const written = await withCanvasProjectLock(project.lockKey, async () => {
+          const current = readTimeline(dir)
+          if (typeof args.baseRevision === 'string' && args.baseRevision && args.baseRevision !== timelineRevision(current)) {
+            throw new Error('revision conflict：工程已被修改，请重新 motion_project {action:"open"} 后再换主题')
+          }
+          return writeTheme(dir, resolved)
+        })
         const command = revealCommand('motion_project:theme')
         return { summary: '已换主题：' + written.name + (command ? '；已请求打开画布与剪辑工作台' : ''),
           details: JSON.stringify({ dir, projectId: project.projectId, theme: written, themes: listThemes(), uiCommand: revealed(command) }) }
@@ -7714,8 +7739,8 @@ function sanitizeNewName(raw) {
           items = [{ ...common, type: 'static', label, snapshot: built.svg,
             originKey: 'selection:' + ids.slice().sort().join('|') }]
         }
-        const imported = await withCanvasProjectLock(project.lockKey, () =>
-          importCanvasSources({ projectDir: dir, drawioAbs: loaded.absolute, items }))
+        const imported = await importCanvasSources({ projectDir: dir, drawioAbs: loaded.absolute, items,
+          lockKey: project.lockKey, baseRevision: typeof args.baseRevision === 'string' ? args.baseRevision : undefined })
         const command = revealCommand('motion_project:import')
         return { summary: '已加入剪辑素材：' + imported.sources.map((source) => source.name || source.label || source.id).join('、') +
             (command ? '；已请求打开画布与剪辑工作台' : ''),
@@ -7726,27 +7751,38 @@ function sanitizeNewName(raw) {
 
       if (readOnly()) throw new Error('当前会话为只读')
       let timeline = readTimeline(dir)
-      if (Object.keys(specArg).length) {
-        const spec = readSpec({ width: timeline.width, height: timeline.height, fps: timeline.fps,
-          duration: timeline.durationInFrames / timeline.fps, ...specArg })
-        const errors = validateSpec(spec)
-        if (errors.length) throw new Error('剪辑工程规格不合法：' + errors.join('；'))
-        timeline = { ...timeline, width: spec.width, height: spec.height, fps: spec.fps,
-          durationInFrames: spec.totalFrames }
+      const observedRevision = timelineRevision(timeline)
+      const style = styleArg ? resolveMgStyle(mgStyleCatalog, styleArg) : null
+      const resolvedTheme = themeTokensArg || args.theme ? resolveTheme(themeTokensArg || args.theme) : null
+      if ((themeTokensArg || args.theme) && !resolvedTheme) throw new Error('配色主题无效')
+      const prompt = args.prompt === undefined ? null : '# 剪辑工程\n\n' + String(args.prompt || '').slice(0, 12000) + '\n'
+      const committed = await commitTimeline(dir, {
+        lockKey: project.lockKey,
+        baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+        mutate(current) {
+          let next = current
+          if (Object.keys(specArg).length) {
+            const spec = readSpec({ width: current.width, height: current.height, fps: current.fps,
+              duration: current.durationInFrames / current.fps, ...specArg })
+            const errors = validateSpec(spec)
+            if (errors.length) throw new Error('剪辑工程规格不合法：' + errors.join('；'))
+            next = { ...next, width: spec.width, height: spec.height, fps: spec.fps,
+              durationInFrames: spec.totalFrames }
+          }
+          if (style) next = withTimelineStyle(next, style)
+          return next
+        },
+        afterCommit() {
+          if (style) writeTimelineStyleFiles(dir, style)
+          if (resolvedTheme) writeTheme(dir, resolvedTheme)
+          if (prompt !== null) writeFileSync(joinPath(dir, 'BRIEF.md'), prompt, 'utf8')
+        },
+      })
+      if (committed.conflict) {
+        throw new Error('revision conflict：baseRevision 是 ' + args.baseRevision + '，当前是 ' + committed.previousRevision
+          + '。重新 motion_project {action:"open"} 后再改，不能覆盖别人的修改。')
       }
-      if (styleArg) {
-        const style = resolveMgStyle(mgStyleCatalog, styleArg)
-        timeline = applyTimelineStyle(dir, style)
-      }
-      if (themeTokensArg || args.theme) {
-        const resolved = resolveTheme(themeTokensArg || args.theme)
-        if (!resolved) throw new Error('配色主题无效')
-        writeTheme(dir, resolved)
-      }
-      if (args.prompt !== undefined) {
-        writeFileSync(joinPath(dir, 'BRIEF.md'), '# 剪辑工程\n\n' + String(args.prompt || '').slice(0, 12000) + '\n', 'utf8')
-      }
-      timeline = writeTimeline(dir, timeline)
+      timeline = committed.timeline
       await ensureMotionAssets('初始化剪辑工程')
       registerProject(dir)
       const latest = latestDoneFilm(dir)
@@ -7807,36 +7843,32 @@ function sanitizeNewName(raw) {
       if (typeof args.baseRevision !== 'string' || !args.baseRevision) throw new Error('apply 需要 baseRevision：先调用 motion_edit {action:"get"}')
       if (operations.length > 200) throw new Error('一次最多执行 200 个时间线操作')
 
-      return withCanvasProjectLock(project.lockKey, async () => {
-        const current = readTimeline(dir)
-        const currentRevision = timelineRevision(current)
-        if (args.baseRevision !== currentRevision) {
-          throw new Error('revision conflict：baseRevision 是 ' + args.baseRevision + '，当前是 ' + currentRevision
-            + '。重新 motion_edit {action:"get"} 后再改，不能覆盖别人的修改。')
-        }
-        const result = applyTimelineCommands(current, operations)
-        const nextRevision = timelineRevision(result.timeline)
-        const baseDetails = {
-          dir, projectId, previousRevision: currentRevision, revision: nextRevision,
-          applied: result.applied, warnings: result.warnings, dryRun: args.dryRun === true,
-          timeline: summarizeTimeline(result.timeline),
-        }
-        if (args.dryRun === true) {
-          return {
-            summary: '试运行通过：' + result.applied.length + ' 个操作，未写盘 · revision ' + nextRevision,
-            details: JSON.stringify(baseDetails),
-          }
-        }
-        const saved = saveTimelineChecked(dir, result.timeline, currentRevision)
-        if (saved.conflict) {
-          throw new Error('revision conflict：保存前工程已变为 ' + saved.revision + '，本次未写入')
-        }
-        return {
-          summary: '已应用 ' + result.applied.length + ' 个时间线操作 · revision ' + saved.revision
-            + (result.warnings.length ? '（' + result.warnings.length + ' 个提醒）' : ''),
-          details: JSON.stringify({ ...baseDetails, revision: saved.revision, revisionChanged: saved.revision !== currentRevision }),
-        }
+      const committed = await commitTimeline(dir, {
+        lockKey: project.lockKey,
+        baseRevision: args.baseRevision,
+        operations,
+        dryRun: args.dryRun === true,
       })
+      if (committed.conflict) {
+        throw new Error('revision conflict：baseRevision 是 ' + args.baseRevision + '，当前是 ' + committed.previousRevision
+          + '。重新 motion_edit {action:"get"} 后再改，不能覆盖别人的修改。')
+      }
+      const baseDetails = {
+        dir, projectId, previousRevision: committed.previousRevision, revision: committed.revision,
+        applied: committed.applied, warnings: committed.warnings, dryRun: args.dryRun === true,
+        timeline: summarizeTimeline(committed.timeline),
+      }
+      if (args.dryRun === true) {
+        return {
+          summary: '试运行通过：' + committed.applied.length + ' 个操作，未写盘 · revision ' + committed.revision,
+          details: JSON.stringify(baseDetails),
+        }
+      }
+      return {
+        summary: '已应用 ' + committed.applied.length + ' 个时间线操作 · revision ' + committed.revision
+          + (committed.warnings.length ? '（' + committed.warnings.length + ' 个提醒）' : ''),
+        details: JSON.stringify({ ...baseDetails, revisionChanged: committed.revision !== committed.previousRevision }),
+      }
     },
   })))
 
@@ -8399,13 +8431,15 @@ function sanitizeNewName(raw) {
       cueId: { type: 'string', description: 'apply：把这条音轨钉到最近的拍子' },
       snap: { type: 'boolean', description: 'apply 时是否改时间轴，默认 true' },
       tolerance: { type: 'number', description: '吸附容差（帧），默认 4' },
+      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免异步分析后覆盖并发修改' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const { scope, loaded, dir } = await motionProjectOf(args, exec)
+      const { scope, loaded, dir, project } = await motionProjectOf(args, exec)
       const timeline = readTimeline(dir)
       const fps = timeline.fps
+      const observedRevision = timelineRevision(timeline)
 
       if (timeline.sync && args.action === 'apply') throw new Error('该工程已统一绑定，请通过 motion_sync bind 更新，避免旧吸附流程覆盖锚点')
       if (args.action === 'list') {
@@ -8439,17 +8473,24 @@ function sanitizeNewName(raw) {
         const gain = resolveGainDb({ explicitGain: args.gainDb, manifestGain: suggestedGainOf(readAudioManifest(dir), name), role, peakDb: probe.samplePeakDb })
         const level = cueLevel({ peakDb: probe.samplePeakDb, gainDb: gain.gainDb })
         const span = Math.round(seconds * fps)
-        const overlaps = readTrack(timeline).filter((item) => item.from < fromFrame + span && item.from + item.durationInFrames > fromFrame).length
-        const next = addCue(timeline, {
+        const cueInput = {
           file: name, role, from: fromFrame,
           durationInFrames: span, gainDb: gain.gainDb,
           fadeIn: Math.round((Number(args.fadeIn) || 0) * fps), fadeOut: Math.round((Number(args.fadeOut) || 0) * fps),
           loop: args.loop, duck: args.duck,
+        }
+        const committed = await commitTimeline(dir, {
+          lockKey: project.lockKey,
+          baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+          mutate(current) { return addCue(current, cueInput) },
         })
-        writeTimeline(dir, next)
-        const cues = readTrack(next)
+        if (committed.conflict) {
+          throw new Error('revision conflict：工程已被修改，音轨没有加入；重新 motion_audio {action:"list"} 后再试')
+        }
+        const cues = readTrack(committed.timeline)
         const cue = cues.find((item) => item.file === name && item.role === (args.role || 'sfx') && item.from === fromFrame) || cues[cues.length - 1]
         const copies = cues.filter((item) => item.file === name).length
+        const overlaps = cues.filter((item) => item.id !== cue.id && item.from < fromFrame + span && item.from + item.durationInFrames > fromFrame).length
         return { summary: '已加音轨 ' + name + ' @ ' + at.toFixed(2) + 's（' + seconds.toFixed(2) + 's），' + cue.gainDb + 'dB'
           + (copies > 1 ? '，这个文件在轴上有 ' + copies + ' 条' : ''),
           details: describeLevel({ cue, gain, level, overlaps }) + '\n' + JSON.stringify({ cue, track: cues, fps }) }
@@ -8457,9 +8498,15 @@ function sanitizeNewName(raw) {
 
       if (args.action === 'remove') {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-        const next = removeCue(timeline, args.cueId)
-        writeTimeline(dir, next)
-        return { summary: '已删除音轨 ' + args.cueId, details: describeTrack(readTrack(next), fps) }
+        const committed = await commitTimeline(dir, {
+          lockKey: project.lockKey,
+          baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+          mutate(current) { return removeCue(current, args.cueId) },
+        })
+        if (committed.conflict) {
+          throw new Error('revision conflict：工程已被修改，音轨没有删除；重新 motion_audio {action:"list"} 后再试')
+        }
+        return { summary: '已删除音轨 ' + args.cueId, details: describeTrack(readTrack(committed.timeline), fps) }
       }
 
       let file
@@ -8478,37 +8525,52 @@ function sanitizeNewName(raw) {
             : (beats.bpm ? '约 ' + beats.bpm + ' BPM 但没拟合出稳定网格（' + (beats.note || '重音不在等距网格上') + '）' : '没量到稳定节拍'),
           details: JSON.stringify({ file, ...beats, fps, beatFrames, peakLagFrames }) }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
+      let moved = []
+      let pinned = []
+      let savedTimeline = timeline
+      if (args.cueId || (args.snap !== false && beats.beats.length)) {
+        const committed = await commitTimeline(dir, {
+          lockKey: project.lockKey,
+          baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+          mutate(current) {
+            if (current.sync) throw new Error('该工程已统一绑定，请通过 motion_sync bind 更新，避免旧吸附流程覆盖锚点')
+            const next = structuredClone(current)
+            if (args.cueId) {
+              const cue = readTrack(next).find((item) => item.id === args.cueId)
+              if (!cue) throw new Error('没有这条音轨：' + args.cueId)
+              const target = snapFrame(cue.from, beats.beats.map((beat) => ({ at: beat.at, strength: beat.strength })), fps, Number(args.tolerance) || 4)
+              const pinnedFrom = cuePinnedAt(target, peakLagFrames)
+              if (pinnedFrom !== cue.from) pinned.push({ cue: cue.id, from: cue.from, to: pinnedFrom, target, peakLagFrames })
+              next.audio = readTrack(next).map((item) => item.id === cue.id ? { ...item, from: pinnedFrom } : item)
+            }
+            if (args.snap !== false && beats.beats.length) {
+              const tolerance = Number(args.tolerance) || 4
+              const clips = next.tracks[0].clips
+              let previous = 0
+              for (let index = 1; index < clips.length; index++) {
+                const clip = clips[index]
+                const limit = next.durationInFrames - (clips.length - index) * 6
+                const target = Math.max(previous + 6, Math.min(limit, snapFrame(clip.startFrame, beats.beats, fps, tolerance)))
+                if (target !== clip.startFrame) moved.push({ clip: clip.id, shot: clip.shotId, from: clip.startFrame, to: target })
+                previous = target
+                clip.startFrame = target
+              }
+              for (let index = 0; index < clips.length; index++) {
+                const end = index + 1 < clips.length ? clips[index + 1].startFrame : next.durationInFrames
+                clips[index].durationFrames = Math.max(1, end - clips[index].startFrame)
+              }
+            }
+            return next
+          },
+        })
+        if (committed.conflict) {
+          throw new Error('revision conflict：工程已被修改，拍点没有写入；重新 motion_audio {action:"list"} 后再试')
+        }
+        savedTimeline = committed.timeline
+      }
       writeFileSync(joinPath(dir, 'beats.json'), JSON.stringify({ ...beats, fps, beatFrames, peakLagFrames }, null, 2))
-      const moved = []
-      const pinned = []
-      if (args.cueId) {
-        const cue = readTrack(timeline).find((item) => item.id === args.cueId)
-        if (!cue) throw new Error('没有这条音轨：' + args.cueId)
-        const target = snapFrame(cue.from, beats.beats.map((beat) => ({ at: beat.at, strength: beat.strength })), fps, Number(args.tolerance) || 4)
-        const pinnedFrom = cuePinnedAt(target, peakLagFrames)
-        if (pinnedFrom !== cue.from) pinned.push({ cue: cue.id, from: cue.from, to: pinnedFrom, target, peakLagFrames })
-        timeline.audio = readTrack(timeline).map((item) => item.id === cue.id ? { ...item, from: pinnedFrom } : item)
-      }
-      if (args.snap !== false && beats.beats.length) {
-        const tolerance = Number(args.tolerance) || 4
-        const clips = timeline.tracks[0].clips
-        let previous = 0
-        for (let index = 1; index < clips.length; index++) {
-          const clip = clips[index]
-          const limit = timeline.durationInFrames - (clips.length - index) * 6
-          const target = Math.max(previous + 6, Math.min(limit, snapFrame(clip.startFrame, beats.beats, fps, tolerance)))
-          if (target !== clip.startFrame) moved.push({ clip: clip.id, shot: clip.shotId, from: clip.startFrame, to: target })
-          previous = target
-          clip.startFrame = target
-        }
-        for (let index = 0; index < clips.length; index++) {
-          const end = index + 1 < clips.length ? clips[index + 1].startFrame : timeline.durationInFrames
-          clips[index].durationFrames = Math.max(1, end - clips[index].startFrame)
-        }
-      }
-      if (moved.length || pinned.length) writeTimeline(dir, timeline)
       return { summary: '已写入 beats.json' + (moved.length ? '，' + moved.length + ' 个切点吸到拍子上' : '') + (pinned.length ? '，音轨钉到第 ' + pinned[0].target + ' 帧' : ''),
-        details: JSON.stringify({ bpm: beats.bpm, grid: beats.grid, confidence: beats.confidence, beats: beats.beats.length, moved, pinned, timeline: moved.length || pinned.length ? timeline : undefined }) }
+        details: JSON.stringify({ bpm: beats.bpm, grid: beats.grid, confidence: beats.confidence, beats: beats.beats.length, moved, pinned, timeline: moved.length || pinned.length ? savedTimeline : undefined }) }
     },
   })))
 
@@ -8545,28 +8607,42 @@ function sanitizeNewName(raw) {
       },
       outputOffsetSeconds:{type:'number',description:'具体渲染管线实测音轨延迟（秒），默认0；验收报告给出多点测得的偏移参考'},
       toleranceFrames:{type:'number',description:'音画及音效误差容差，默认2帧，最大3帧'},
+      baseRevision:{type:'string',description:'可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免分析期间覆盖并发修改'},
     },
     output: {schema:{type:'object',additionalProperties:false,properties:{summary:{type:'string',required:true},details:{type:'string',required:true}}},
       render:(_args,value)=>[{type:'text',text:value.summary+'\n'+value.details}]},
     async execute(args, exec) {
-      const {scope,dir}=await motionProjectOf(args,exec)
+      const {scope,dir,project}=await motionProjectOf(args,exec)
       let timeline=readTimeline(dir)
       if(args.action==='list') return {summary:'音乐同步绑定',details:JSON.stringify(timeline.sync||null)}
       if(policyFor(scope.sessionId)?.mode==='read-only')throw new Error('当前会话为只读')
-      if(args.action==='clear') {
-        delete timeline.sync
-        for(const shot of timeline.shots)delete shot.anchors
-      } else {
+      const observedRevision=timelineRevision(timeline)
+      let analysis=null
+      if(args.action!=='clear') {
         const cue=timeline.audio.find(item=>item.id===args.musicCueId)
         if(!cue)throw new Error('musicCueId 不存在；先 motion_audio add/list')
-        const analysis=await analyzeBeats(assetPath(dir,cue.file))
+        analysis=await analyzeBeats(assetPath(dir,cue.file))
         const tolerance=args.toleranceFrames??2
         if(!Number.isFinite(tolerance)||tolerance<0||tolerance>3)throw new Error('toleranceFrames 必须在0–3内')
-        timeline.sync={version:1,musicCueId:cue.id,analysis,analysisSourceHash:filmHash(assetPath(dir,cue.file)),anchors:jsonArray(args.anchors),outputOffsetSeconds:args.outputOffsetSeconds??0,toleranceFrames:tolerance}
-        timeline=resolveSync(timeline)
       }
-      writeTimeline(dir,timeline)
-      return {summary:args.action==='clear'?'已解除音乐绑定':'已绑定音乐、画面与音效；场景用 anchors.<name> 驱动动作关键帧',details:JSON.stringify(timeline.sync||{})}
+      const committed=await commitTimeline(dir,{
+        lockKey:project.lockKey,
+        baseRevision:typeof args.baseRevision==='string'&&args.baseRevision?args.baseRevision:observedRevision,
+        mutate(current){
+          if(args.action==='clear') {
+            delete current.sync
+            for(const shot of current.shots)delete shot.anchors
+            return current
+          }
+          const cue=current.audio.find(item=>item.id===args.musicCueId)
+          if(!cue)throw new Error('musicCueId 不存在；先 motion_audio add/list')
+          const tolerance=args.toleranceFrames??2
+          current.sync={version:1,musicCueId:cue.id,analysis,analysisSourceHash:filmHash(assetPath(dir,cue.file)),anchors:jsonArray(args.anchors),outputOffsetSeconds:args.outputOffsetSeconds??0,toleranceFrames:tolerance}
+          return resolveSync(current)
+        },
+      })
+      if(committed.conflict)throw new Error('revision conflict：工程已被修改，音乐绑定没有写入；重新 motion_sync {action:"list"} 后再试')
+      return {summary:args.action==='clear'?'已解除音乐绑定':'已绑定音乐、画面与音效；场景用 anchors.<name> 驱动动作关键帧',details:JSON.stringify(committed.timeline.sync||{})}
     },
   })))
 
@@ -8615,14 +8691,16 @@ function sanitizeNewName(raw) {
       fit: { type: 'string', description: 'grow（默认，镜头只增不减）| exact（按旁白收紧）| none（不动时长）' },
       gainDb: { type: 'number', description: '旁白增益，默认 0（BGM 侧有 duck 让路）' },
       force: { type: 'boolean', description: '忽略缓存重新合成' },
+      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免合成期间覆盖并发修改' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const { scope, dir } = await motionProjectOf(args, exec)
+      const { scope, dir, project } = await motionProjectOf(args, exec)
       const action = String(args.action || 'list')
       const timeline = readTimeline(dir)
       const fps = Number(timeline.fps) || 30
+      const observedRevision = timelineRevision(timeline)
 
       if (action === 'list') {
         const cues = (Array.isArray(timeline.audio) ? timeline.audio : []).filter((cue) => cue && cue.role === 'voice')
@@ -8658,11 +8736,19 @@ function sanitizeNewName(raw) {
       else throw new Error('action 只能是 list / plan / say / align')
 
       const next = planned.timeline
-      writeTimeline(dir, next)
-      const checks = checkNarration(next, planned.lines)
+      const committed = await commitTimeline(dir, {
+        lockKey: project.lockKey,
+        baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+        timeline: next,
+      })
+      if (committed.conflict) {
+        throw new Error('revision conflict：工程已被修改，旁白排期没有写入；重新 motion_voice {action:"list"} 后再试')
+      }
+      const saved = committed.timeline
+      const checks = checkNarration(saved, planned.lines)
       const before = timeline.durationInFrames / fps
-      const after = next.durationInFrames / fps
-      const grew = next.shots.filter((shot, index) => shot.durationFrames !== timeline.shots[index].durationFrames).length
+      const after = saved.durationInFrames / fps
+      const grew = saved.shots.filter((shot, index) => shot.durationFrames !== timeline.shots[index].durationFrames).length
       const speech = totalSpeechSeconds(planned.lines, fps)
       return {
         summary: '旁白 ' + planned.lines.length + ' 句 / ' + speech.toFixed(1) + 's · 片长 ' + before.toFixed(1) + 's → ' + after.toFixed(1) + 's'
@@ -8671,7 +8757,7 @@ function sanitizeNewName(raw) {
           '脚本：' + source + ' · 音色 ' + options.voice + ' · 语速 ' + options.rate + ' · 模式 ' + options.fit,
           action === 'say' ? '已合成 ' + planned.lines.filter((line) => line.measured).length + ' 句（命中的走缓存，不重复调网）' : '',
           '',
-          describeNarration(planned.lines, next.shots, fps),
+          describeNarration(planned.lines, saved.shots, fps),
           '',
           '检查：',
           ...checks.checks.map((check) => '- [' + check.level + '] ' + check.message),

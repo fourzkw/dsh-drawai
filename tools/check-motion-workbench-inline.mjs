@@ -159,7 +159,9 @@ assert.match(runtime, /request\('save', useOperations[\s\S]{0,100}operations, ba
 assert.match(runtime, /timelineRef\.current\?\.audio[\s\S]{0,160}fullSaveRequiredRef\.current = true/,
   '音频改动无法表达为 L1 命令时，必须回退整份保存')
 assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材')
-assert.match(host, /removeSource\(timeline, sourceId\)/, '宿主删除前要检查素材引用')
+assert.match(host, /removed = removeSource\(current, sourceId\)/, '宿主删除前要检查素材引用')
+assert.match(host, /commitTimeline\(session\.dir,[\s\S]{0,220}mutate\(current\)[\s\S]{0,120}removeSource\(current, sourceId\)/,
+  '删除素材必须经过统一提交边界')
 assert.match(client, /function motionImportItemForNode\(/, '画布工作台选择器要复用同一套素材分类')
 assert.match(client, /sourceNodeId: node\.id/, '每个导入项要带上真正的根节点，不能依赖数组顺序')
 assert.match(client, /type: 'audio'[\s\S]{0,120}mediaClip: node\.data\.audioClip/, '音频节点要作为音轨素材导入')
@@ -205,7 +207,7 @@ assert.match(runtime, /已阻止预览：\{previewError\}/, '无效时间轴不�
 assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset\)/, '属性面板要用统一时长上限')
 assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
 assert.match(host, /item\.settings = audioNodeSettings\(node\.data\)/, '音频导入参数必须由宿主重新读取，不信任客户端')
-assert.match(host, /items, atFrame: importAtFrame/, '工作台播放头帧要传给导入事务')
+assert.match(host, /items,[\s\S]{0,80}atFrame: importAtFrame/, '工作台播放头帧要传给导入事务')
 
 // 视频节点回到普通媒体职责：播放/预览/导入可以保留，编辑和绘制视频入口不再挂在这里。
 const videoBranchStart = client.indexOf("if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data))")
