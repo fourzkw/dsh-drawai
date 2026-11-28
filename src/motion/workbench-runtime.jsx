@@ -400,8 +400,12 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-ruler-row{display:flex;height:28px;border-bottom:1px solid var(--wb-border);position:sticky;top:0;background:var(--wb-bg-timeline);z-index:3}
 .wb-track-head{width:152px;flex-shrink:0;padding:0 10px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--wb-muted);border-right:1px solid var(--wb-border);position:sticky;left:0;background:var(--wb-bg-track-head);z-index:2}
 .wb-track-head small{color:var(--wb-faint);font-size:10.5px}
+.wb-track-lock{width:24px;height:24px;flex-shrink:0;border:1px solid var(--wb-border);border-radius:5px;background:var(--wb-bg-control);color:var(--wb-muted);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.wb-track-lock[aria-pressed=true]{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
 .wb-track-row{display:flex;border-bottom:1px solid var(--wb-border);min-height:48px}
 .wb-track-row.audio{min-height:38px}
+.wb-track-row.locked .wb-lane{opacity:.68}
+.wb-track-row.locked .wb-clip{cursor:not-allowed;border-style:dashed}
 .wb-lane{position:relative;flex:1;min-width:0;background:linear-gradient(180deg,var(--wb-bg-lane-a),var(--wb-bg-lane-b))}
 .wb-lane.main{background:linear-gradient(180deg,var(--wb-bg-lane-main-a),var(--wb-bg-lane-main-b))}
 .wb-lane.overlay{background:linear-gradient(180deg,var(--wb-bg-overlay-a),var(--wb-bg-overlay-b))}
@@ -1669,6 +1673,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
   const sourceLimited = Number.isFinite(maxDuration)
   const isMain = track.role === 'main'
+  const locked = track.locked === true
   const overlayTracks = timeline.tracks.filter((item) => item.role === 'overlay')
   const overlayIndex = overlayTracks.findIndex((item) => item.id === track.id)
   const canLayerUp = !isMain && overlayIndex >= 0 && overlayIndex < overlayTracks.length - 1
@@ -1679,11 +1684,22 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const [replaceId, setReplaceId] = React.useState('')
   const versions = sources.filter((item) => item.id !== source?.id && isPlayableSource(item) &&
     (!source?.originKey || item.originKey === source.originKey))
+  const begin = () => {
+    if (!locked) onBegin()
+  }
   const edit = (fn) => {
+    if (locked) {
+      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再修改片段。')
+      return
+    }
     try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
   }
   const updateClip = (patch) => edit((current) => runCommand(current, { op: 'update_clip', clipId: clip.id, patch }))
   const moveLayer = (direction) => {
+    if (locked) {
+      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再调整层级。')
+      return
+    }
     try {
       onBegin()
       onApply(runCommand(clone(timeline), { op: 'move_track_layer', trackId: track.id, direction }))
@@ -1696,6 +1712,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
+      {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
       <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
@@ -1703,30 +1720,30 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       <div className="wb-field">
         <label>片段长度（帧）{sourceLimited ? '，源素材最多 ' + maxDuration : OPS.isStaticSource(source) ? '，图片可自由拉长' : '，可按剪辑拉长'}</label>
         <input type="number" min={MIN_DURATION} max={sourceLimited ? maxDuration : undefined} value={clip.durationFrames}
-          onFocus={onBegin}
+          disabled={locked} onFocus={begin}
           onChange={(event) => updateClip({ durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) })} />
       </div>
       <div className="wb-field"><label>裁入点（源帧）</label><div>{clip.inOffset}</div></div>
       <div className="wb-field">
         <label>透明度 {Math.round((clip.opacity ?? 1) * 100)}%</label>
         <input type="range" min={0} max={100} value={Math.round((clip.opacity ?? 1) * 100)}
-          onPointerDown={onBegin}
+          disabled={locked} onPointerDown={begin}
           onChange={(event) => updateClip({ opacity: Number(event.target.value) / 100 })} />
       </div>
       <div className="wb-field"><label>位置 X / Y</label><div className="row">
-        <input type="number" step="1" value={Math.round(transform.x)} onFocus={onBegin}
+        <input type="number" step="1" value={Math.round(transform.x)} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ x: Number(event.target.value) })} />
-        <input type="number" step="1" value={Math.round(transform.y)} onFocus={onBegin}
+        <input type="number" step="1" value={Math.round(transform.y)} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ y: Number(event.target.value) })} />
       </div></div>
       <div className="wb-field"><label>缩放 / 旋转</label><div className="row">
-        <input type="number" min="0.01" step="0.01" value={transform.scale} onFocus={onBegin}
+        <input type="number" min="0.01" step="0.01" value={transform.scale} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ scale: Math.max(0.01, Number(event.target.value) || 1) })} />
-        <input type="number" step="1" value={transform.rotation} onFocus={onBegin}
+        <input type="number" step="1" value={transform.rotation} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ rotation: Number(event.target.value) || 0 })} />
       </div></div>
       <div className="wb-field"><label>适配</label>
-        <select value={transform.fit} onFocus={onBegin} onChange={(event) => editTransform({ fit: event.target.value })}>
+        <select value={transform.fit} disabled={locked} onFocus={begin} onChange={(event) => editTransform({ fit: event.target.value })}>
           <option value="contain">完整显示（contain）</option>
           <option value="cover">填满裁切（cover）</option>
           <option value="fill">拉伸（fill）</option>
@@ -1734,26 +1751,26 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       </div>
       <div className="wb-field">
         <label>换成本素材的新版本</label>
-        <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length}>
+        <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length || locked}>
           <option value="">{versions.length ? '选择另一版本…' : '没有同源的其他版本'}</option>
           {versions.map((item) => <option key={item.id} value={item.id}>
             {sourceLabel(item)} · {item.versionAt ? new Date(item.versionAt).toLocaleString() : item.id}
           </option>)}
         </select>
-        <button type="button" className="wb-btn" disabled={!replaceId} onClick={() => onReplace?.(clip.id, replaceId)}
+        <button type="button" className="wb-btn" disabled={!replaceId || locked} onClick={() => onReplace?.(clip.id, replaceId)}
           style={{ marginTop: 5 }}>替换片段素材</button>
       </div>
       <div className="wb-field"><label>播放头</label><div>{playhead}（片段内 {playhead - clip.startFrame}）</div></div>
       {!isMain ? (
         <div className="wb-field"><label>叠加图层顺序</label><div className="row">
-          <button type="button" className="wb-btn" disabled={!canLayerUp} onClick={() => moveLayer(1)}>上移一层</button>
-          <button type="button" className="wb-btn" disabled={!canLayerDown} onClick={() => moveLayer(-1)}>下移一层</button>
+          <button type="button" className="wb-btn" disabled={!canLayerUp || locked} onClick={() => moveLayer(1)}>上移一层</button>
+          <button type="button" className="wb-btn" disabled={!canLayerDown || locked} onClick={() => moveLayer(-1)}>下移一层</button>
         </div></div>
       ) : null}
       <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度和变换。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
-        <button className="wb-btn" onClick={onSplit} disabled={playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove}>{clip.groupId ? '删除分组' : '删除片段'}</button>
+        <button className="wb-btn" onClick={onSplit} disabled={locked || playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={locked}>{clip.groupId ? '删除分组' : '删除片段'}</button>
       </div>
     </div>
   )
@@ -2015,6 +2032,8 @@ function TimelinePanel(props) {
     { role: 'bgm', name: '配乐', cues: timeline.audio.filter((cue) => cue.role === 'bgm') },
     { role: 'sfx', name: '音效', cues: timeline.audio.filter((cue) => cue.role === 'sfx') },
   ]
+  const selectionLocked = timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
+    selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId)))
 
   const frameAt = (event, element) => {
     const rect = element.getBoundingClientRect()
@@ -2038,10 +2057,10 @@ function TimelinePanel(props) {
         <button className="wb-btn" onClick={onUndo} disabled={!canUndo}>撤销</button>
         <button className="wb-btn" onClick={onRedo} disabled={!canRedo}>重做</button>
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
-        <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip'}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove} disabled={!selected}>删除</button>
-        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2}>编组</button>
-        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId}>解组</button>
+        <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selectionLocked}>删除</button>
+        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
+        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>
         {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <span className="wb-spacer" />
@@ -2104,9 +2123,21 @@ function TimelinePanel(props) {
 
 function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
   if (!track) return null
+  const locked = track.locked === true
+  const toggleLock = () => {
+    snapshot()
+    try {
+      apply(runCommand(LIVE_TIMELINE, { op: 'update_track', trackId: track.id, patch: { locked: !locked } }))
+      message(locked ? '轨道已解锁' : '轨道已锁定；片段编辑与联动修改会先检查锁定冲突')
+    } catch (error) { message(error.message) }
+  }
   return (
-    <div className="wb-track-row">
-      <div className="wb-track-head"><span>{label}</span><small>{track.clips.length} 段</small></div>
+    <div className={'wb-track-row' + (locked ? ' locked' : '')}>
+      <div className="wb-track-head">
+        <button type="button" className="wb-track-lock" aria-pressed={locked} aria-label={locked ? '解锁轨道' : '锁定轨道'}
+          title={locked ? '解锁轨道' : '锁定轨道，防止误改'} onClick={toggleLock}>{locked ? '🔒' : '🔓'}</button>
+        <span>{label}</span><small>{track.clips.length} 段</small>
+      </div>
       <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
         onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
         {track.clips.map((clip) => (
@@ -2126,6 +2157,7 @@ function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups
 
 function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
   const [trimEdge, setTrimEdge] = React.useState('')
+  const locked = track.locked === true
   const offset = drag && drag.clipId === clip.id ? drag.delta : 0
   const start = clip.startFrame + (track.role === 'main' ? offset : 0)
   const onBodyDown = (event) => {
@@ -2133,6 +2165,10 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
     event.stopPropagation()
     const additive = event.ctrlKey || event.metaKey || event.shiftKey
     onSelect(event)
+    if (locked) {
+      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再移动片段。')
+      return
+    }
     if (additive) return
     if (clip.groupId) {
       if (!group || group.hasMain) {
@@ -2187,6 +2223,10 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
   const onTrimDown = (edge) => (event) => {
     if (event.button !== 0) return
     event.stopPropagation(); event.preventDefault()
+    if (locked) {
+      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再裁剪。')
+      return
+    }
     if ((edge === 'left' && boundStart) || (edge === 'right' && boundEnd)) {
       message('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。')
       return
@@ -2202,9 +2242,9 @@ function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, bou
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
   return (
-    <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '')}
+    <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '') + (locked ? ' locked' : '')}
       style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
-      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '')}>
+      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '') + (locked ? ' · 轨道已锁定' : '')}>
       <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
       {clip.groupId ? <div className="wb-group-tag">组</div> : null}

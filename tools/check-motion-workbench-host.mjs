@@ -597,6 +597,24 @@ try {
   assert.equal(apply.status, 400)
   assert.match(apply.payload.error, /未知工作台操作/)
 
+  const beforeLock = await sourcesOf(firstInfo.token)
+  const lockDraft = structuredClone(beforeLock.timeline)
+  lockDraft.tracks[0].locked = true
+  const lockSaved = await saveTimeline(firstInfo.token, lockDraft, beforeLock.revision)
+  assert.equal(lockSaved.payload.ok, true, lockSaved.payload?.error)
+  assert.equal(lockSaved.payload.timeline.tracks[0].locked, true, '轨道锁定必须写进工程')
+  const lockReloaded = await sourcesOf(firstInfo.token)
+  assert.equal(lockReloaded.timeline.tracks[0].locked, true, '重新读取工程仍保留轨道锁定')
+  const lockReopened = await openSession(firstInfo)
+  assert.equal(lockReopened.timeline.tracks[0].locked, true, '重开工作台仍保留轨道锁定')
+
+  const unlockDraft = structuredClone(lockReloaded.timeline)
+  unlockDraft.tracks[0].locked = false
+  const unlockSaved = await saveTimeline(firstInfo.token, unlockDraft, lockReloaded.revision)
+  assert.equal(unlockSaved.payload.ok, true, unlockSaved.payload?.error)
+  assert.equal(unlockSaved.payload.timeline.tracks[0].locked, false, '解锁也要能持久化')
+  assert.equal((await sourcesOf(firstInfo.token)).timeline.tracks[0].locked, false)
+
   console.log('Motion workbench host checks passed: document project identity, cross-page isolation, canvas imports, multi-track drafts, card references/style, independent films, and canvas immutability')
 } finally {
   try { rmSync(root, { recursive: true, force: true }) } catch { /* 文件占用不影响断言 */ }

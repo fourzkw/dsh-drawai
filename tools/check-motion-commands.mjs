@@ -64,7 +64,7 @@ check('命令目录稳定且覆盖人类基础剪辑操作', () => {
   assert.deepEqual(TIMELINE_COMMANDS, [
     'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'move_group', 'reorder_main_clip',
     'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
-    'delete_asset', 'move_track_layer',
+    'delete_asset', 'move_track_layer', 'update_track',
   ])
 })
 
@@ -106,6 +106,75 @@ check('主轨插入和删除可显式联动后续叠加与音频', () => {
   assert.throws(() => applyTimelineCommands(fixture(), [
     { op: 'insert_clip', shotId: 'still', role: 'main', ripple: 'bad' },
   ]), /ripple 只能是/)
+})
+
+check('轨道锁定阻止直接编辑，解锁后恢复且状态可读', () => {
+  const locked = applyTimelineCommands(fixture(), [
+    { op: 'update_track', trackId: 'main', patch: { locked: true } },
+  ]).timeline
+  assert.equal(locked.tracks[0].locked, true)
+  assert.equal(summarizeTimeline(locked).tracks[0].locked, true)
+  for (const operation of [
+    { op: 'insert_clip', shotId: 'still', role: 'main', startFrame: 30, durationFrames: 10 },
+    { op: 'split_clip', clipId: 'a', frame: 30 },
+    { op: 'trim_clip', clipId: 'a', edge: 'right', frame: 60 },
+    { op: 'reorder_main_clip', clipId: 'b', toIndex: 0 },
+    { op: 'update_clip', clipId: 'a', patch: { opacity: 0.5 } },
+    { op: 'replace_clip_asset', clipId: 'a', shotId: 'video' },
+    { op: 'delete_clip', clipId: 'a' },
+  ]) {
+    assert.throws(() => applyTimelineCommands(locked, [operation]), /已锁定/, operation.op + ' 必须尊重轨道锁定')
+  }
+
+  const unlocked = applyTimelineCommands(locked, [
+    { op: 'update_track', trackId: 'main', patch: { locked: false } },
+    { op: 'split_clip', clipId: 'a', frame: 30 },
+  ]).timeline
+  assert.equal(unlocked.tracks[0].locked, false)
+  assert.equal(mainClipsOf(unlocked).length, 3)
+})
+
+check('ripple 不会绕过锁定叠加轨，锁定轨道也不接收自动落点', () => {
+  const withOverlay = applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 120, durationFrames: 20, clipId: 'locked-overlay' },
+    { op: 'update_track', trackId: 'overlay-1', patch: { locked: true } },
+  ]).timeline
+  assert.throws(() => applyTimelineCommands(withOverlay, [
+    { op: 'insert_clip', shotId: 'video', role: 'main', startFrame: 30, durationFrames: 15, ripple: 'all' },
+  ]), /主轨插入联动.*锁定|已锁定.*主轨插入联动/)
+  assert.throws(() => applyTimelineCommands(withOverlay, [
+    { op: 'delete_clip', clipId: 'a', ripple: 'all' },
+  ]), /主轨删除联动.*锁定|已锁定.*主轨删除联动/)
+
+  const noRipple = applyTimelineCommands(withOverlay, [
+    { op: 'insert_clip', shotId: 'video', role: 'main', startFrame: 30, durationFrames: 15, ripple: 'none' },
+  ]).timeline
+  assert.equal(clip(noRipple, 'locked-overlay').startFrame, 120, '不联动的插入不应触碰锁定轨')
+
+  const autoPlaced = applyTimelineCommands(withOverlay, [
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 0, durationFrames: 20, clipId: 'auto-unlocked' },
+  ]).timeline
+  assert.equal(overlayTracksOf(autoPlaced).length, 2, '锁定轨不被自动落点修改，应新建轨道')
+  assert.equal(clip(autoPlaced, 'locked-overlay').startFrame, 120)
+})
+
+check('锁定片段不能编组、解组、整体移动或分组删除', () => {
+  const grouped = applyTimelineCommands(fixture(), [
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 20, durationFrames: 20, clipId: 'lock-group-a' },
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 20, durationFrames: 20, clipId: 'lock-group-b' },
+    { op: 'group_clips', clipIds: ['lock-group-a', 'lock-group-b'], groupId: 'lock-group' },
+  ]).timeline
+  const trackA = grouped.tracks.find((track) => track.clips.some((item) => item.id === 'lock-group-a'))
+  const locked = applyTimelineCommands(grouped, [
+    { op: 'update_track', trackId: trackA.id, patch: { locked: true } },
+  ]).timeline
+  for (const operation of [
+    { op: 'ungroup_clips', groupId: 'lock-group' },
+    { op: 'move_group', groupId: 'lock-group', anchorClipId: 'lock-group-a', startFrame: 30 },
+    { op: 'delete_group', groupId: 'lock-group' },
+  ]) {
+    assert.throws(() => applyTimelineCommands(locked, [operation]), /已锁定/, operation.op + ' 必须尊重锁定成员')
+  }
 })
 
 check('片段可编组、解组、整体平移和分组删除', () => {
@@ -236,6 +305,9 @@ check('未知命令、空命令、非法字段与非法操作数都会明确报�
   assert.throws(() => applyTimelineCommands(source, [{ op: 'delete_clip', clipId: 'missing' }]), /找不到片段/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'trim_clip', clipId: 'a', edge: 'middle', frame: 10 }]), /left 或 right/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'move_track_layer', trackId: 'overlay-1', direction: 2 }]), /1 或 -1/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_track', trackId: 'missing', patch: { locked: true } }]), /找不到轨道/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_track', trackId: 'main', patch: { locked: 'yes' } }]), /布尔值/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_track', trackId: 'main', patch: { name: 'x' } }]), /不支持字段/)
   assert.throws(() => applyTimelineCommands(source, Array.from({ length: 201 }, () => ({ op: 'delete_clip', clipId: 'missing' }))), /最多执行 200/)
 })
 
@@ -309,6 +381,10 @@ check('工作台 UI 通过同一命令层修改时间线，不直接调用底层
   const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
   assert.match(runtime, /import \* as COMMANDS from '\.\/commands\.gen\.js'/)
   assert.match(runtime, /COMMANDS\.applyTimelineCommands/)
+  assert.match(runtime, /op: 'update_track'/)
+  assert.match(runtime, /wb-track-lock/)
+  assert.match(runtime, /selectionLocked/)
+  assert.match(runtime, /track\.locked === true/)
   for (const name of [
     'addClipAtPlayhead', 'splitClipAt', 'trimClipAt', 'moveClipAt', 'reorderMainClip',
     'updateClipAt', 'replaceClipSource', 'removeClip', 'moveOverlayTrackLayer',

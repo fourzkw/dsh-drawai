@@ -7795,7 +7795,7 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取和编辑当前画布对应剪辑工程的时间线。get 返回轨道、片段、分组、素材与 revision；apply 按顺序执行一批 L1 命令并作为一次事务写盘；validate 做结构校验。支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer。group_clips 至少需要 2 个片段并持久保存 groupId；分割会继承分组，ungroup_clips 解除。move_group 只用于纯叠加轨分组，保持成员相对间距整体平移；含主轨片段的分组不能自由平移。delete_group 删除全部成员，含主轨成员时可传 ripple:"all" 按主轨删除区间联动叠加、音频与字幕。主轨 insert_clip / delete_clip 也可传 ripple:"all"；默认 none 不联动跨轨内容。apply 必须带 get 返回的 baseRevision，先 dryRun 可只看结果不落盘；任一操作失败时整批不写入。',
+    description: '读取和编辑当前画布对应剪辑工程的时间线。get 返回轨道、片段、分组、素材与 revision；apply 按顺序执行一批 L1 命令并作为一次事务写盘；validate 做结构校验。支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track。update_track 用 patch.locked 锁定或解锁轨道；锁定轨道拒绝直接剪辑，ripple 若会改动锁定叠加轨也会拒绝并说明冲突。group_clips 至少需要 2 个片段并持久保存 groupId；分割会继承分组，ungroup_clips 解除。move_group 只用于纯叠加轨分组，保持成员相对间距整体平移；含主轨片段的分组不能自由平移。delete_group 删除全部成员，含主轨成员时可传 ripple:"all" 按主轨删除区间联动叠加、音频与字幕。主轨 insert_clip / delete_clip 也可传 ripple:"all"；默认 none 不联动跨轨内容。apply 必须带 get 返回的 baseRevision，先 dryRun 可只看结果不落盘；任一操作失败时整批不写入。',
     parameters: {
       action: { type: 'string', enum: ['get', 'apply', 'validate'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7803,7 +7803,7 @@ function sanitizeNewName(raw) {
       baseRevision: { type: 'string', description: 'apply 必填：get 返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"group_clips",clipIds:["clip-x","overlay-y"],groupId:"group-intro"},{op:"move_group",groupId:"group-intro",anchorClipId:"overlay-y",startFrame:60}]。帧号均为整数；group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）。',
+        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"group_clips",clipIds:["clip-x","overlay-y"],groupId:"group-intro"},{op:"move_group",groupId:"group-intro",anchorClipId:"overlay-y",startFrame:60},{op:"update_track",trackId:"main",patch:{locked:true}}]。帧号均为整数；group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）；update_track 的 patch 目前只接受 locked。',
       },
       dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
       includeTimeline: { type: 'boolean', description: 'get：同时返回规范化后的完整 timeline；默认只返回轻量视图' },
