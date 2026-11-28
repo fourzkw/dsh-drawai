@@ -8154,7 +8154,7 @@ async function pollMotionUiOpen(ctx) {
     const command = result && result.command
     if (!command || !command.path) return
     try {
-      sidebar.openResource(sessionFileAddress(sessionId, command.path), { revealIfOpened: true })
+      sidebar.openResource(sessionFileAddress(sessionId, command.path), { kind: KIND, revealIfOpened: true })
     } catch (error) {
       await postMotionUiAction('motion-ui-ack', { sessionId, id: command.id, opened: false }).catch(() => {})
       throw error

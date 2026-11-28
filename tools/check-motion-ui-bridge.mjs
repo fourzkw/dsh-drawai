@@ -127,7 +127,11 @@ try {
   const client = readFileSync('src/client.js', 'utf8')
   const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
   const host = readFileSync('src/index.js', 'utf8')
-  assert.match(client, /sidebar\.openResource\(sessionFileAddress\(sessionId, command\.path\)/)
+  assert.match(
+    client,
+    /sidebar\.openResource\(sessionFileAddress\(sessionId, command\.path\), \{ kind: KIND, revealIfOpened: true \}\)/,
+    '打开 AI 目标画布时必须显式指定 DrawAI 标签类型，不能交给 editor 类型抢注',
+  )
   assert.match(client, /phase: 'workbench'/, 'CanvasTabs 必须消费工作台指令')
   assert.match(client, /motionCommand: t\.motionCommand/, '指令必须随目标标签传入 CanvasView')
   assert.match(client, /Promise\.resolve\(openMotionWorkbench\(\)\)/, 'CanvasView 收到指令后必须自动进入工作台')
