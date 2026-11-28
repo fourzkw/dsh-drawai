@@ -26,9 +26,57 @@ const frameOf = (value) => Math.round(Number(value) || 0)
 const fpsOf = (timeline) => Number(timeline?.fps) || 30
 const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
 
-/** 工作台和 AI 都从这一层执行同一条 L1 命令；返回值只取新时间线。 */
+let LIVE_COMMAND_JOURNAL = null
+
+/** 给会创建片段或轨道的命令预留稳定 ID，宿主重放时才能得到同一张时间线。 */
+function commandWithStableIds(timeline, operation) {
+  const prepared = { ...operation }
+  if (prepared.op === 'insert_clip') {
+    prepared.clipId = prepared.clipId || OPS.newClipId(prepared.role === 'main' ? 'clip' : 'overlay')
+    if (prepared.role === 'main') {
+      prepared.splitRightClipId = prepared.splitRightClipId || OPS.newClipId('clip')
+    } else {
+      prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
+    }
+  } else if (prepared.op === 'split_clip') {
+    const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
+    prepared.rightClipId = prepared.rightClipId || OPS.newClipId(track?.role === 'overlay' ? 'overlay' : 'clip')
+  } else if (['trim_clip', 'move_clip', 'update_clip'].includes(prepared.op)) {
+    prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
+  }
+  return prepared
+}
+
+/** 工作台和 AI 都从这一层执行同一条 L1 命令；成功后才记入待保存变更集。 */
 function runCommand(timeline, operation) {
-  return COMMANDS.applyTimelineCommands(timeline, [operation]).timeline
+  const journal = LIVE_COMMAND_JOURNAL
+  const prepared = journal ? commandWithStableIds(timeline, operation) : operation
+  const next = COMMANDS.applyTimelineCommands(timeline, [prepared]).timeline
+  if (journal) journal.push(prepared)
+  return next
+}
+
+function compactCommandJournal(operations) {
+  const compacted = []
+  for (const operation of operations) {
+    const previous = compacted[compacted.length - 1]
+    const geometry = ['durationFrames', 'inOffset', 'startFrame']
+    const mergeable = previous?.op === 'update_clip' && operation.op === 'update_clip'
+      && previous.clipId === operation.clipId
+      && !geometry.some((key) => previous.patch?.[key] !== undefined || operation.patch?.[key] !== undefined)
+    if (!mergeable) {
+      compacted.push(operation)
+      continue
+    }
+    const patch = { ...previous.patch, ...operation.patch }
+    if (previous.patch.transform || operation.patch.transform) {
+      patch.transform = { ...(previous.patch.transform || {}), ...(operation.patch.transform || {}) }
+    }
+    delete previous.newTrackId
+    delete operation.newTrackId
+    compacted[compacted.length - 1] = { ...previous, patch }
+  }
+  return compacted
 }
 
 function takeRestoredUiState() {
@@ -440,6 +488,11 @@ function App({ scenes }) {
   const timelineRef = React.useRef(timeline)
   timelineRef.current = timeline
   LIVE_TIMELINE = timeline
+  const commandJournalRef = React.useRef([])
+  // 预览刷新会通过 sessionStorage 恢复草稿；命令日志不在恢复内容里，
+  // 这类旧草稿只能整份保存，不能只重放刷新后的新命令。
+  const fullSaveRequiredRef = React.useRef(RESTORED_UI?.dirty === true)
+  LIVE_COMMAND_JOURNAL = commandJournalRef.current
   const [past, setPast] = React.useState(() => Array.isArray(RESTORED_UI?.past)
     ? RESTORED_UI.past.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
   const [future, setFuture] = React.useState(() => Array.isArray(RESTORED_UI?.future)
@@ -604,6 +657,9 @@ function App({ scenes }) {
   }, [])
 
   const apply = React.useCallback((next) => {
+    if (JSON.stringify(timelineRef.current?.audio || []) !== JSON.stringify(next?.audio || [])) {
+      fullSaveRequiredRef.current = true
+    }
     setTimeline(next)
     timelineRef.current = next
     LIVE_TIMELINE = next
@@ -621,6 +677,8 @@ function App({ scenes }) {
   }, [apply, snapshot])
 
   const undo = React.useCallback(() => {
+    commandJournalRef.current.length = 0
+    fullSaveRequiredRef.current = true
     setPast((list) => {
       if (!list.length) return list
       const previous = list[list.length - 1]
@@ -635,6 +693,8 @@ function App({ scenes }) {
   }, [])
 
   const redo = React.useCallback(() => {
+    commandJournalRef.current.length = 0
+    fullSaveRequiredRef.current = true
     setFuture((list) => {
       if (!list.length) return list
       const next = list[0]
@@ -683,7 +743,11 @@ function App({ scenes }) {
     if (saving) return false
     setSaving(true)
     try {
-      const result = await request('save', { timeline: timelineRef.current, baseRevision: revisionRef.current, force })
+      const operations = compactCommandJournal(commandJournalRef.current)
+      const useOperations = !force && !fullSaveRequiredRef.current && operations.length > 0 && operations.length <= 200
+      const result = await request('save', useOperations
+        ? { operations, baseRevision: revisionRef.current }
+        : { timeline: timelineRef.current, baseRevision: revisionRef.current, force })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已被其他编辑修改' })
         return null
@@ -698,7 +762,9 @@ function App({ scenes }) {
       setDirty(false)
       setConflict(null)
       setBundleStale(result.bundleStale === true)
-      setMessage('已保存')
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setMessage(useOperations ? '已保存 ' + result.applied + ' 个变更' : '已保存')
       return { revision: result.revision }
     } catch (error) {
       setMessage('保存失败：' + error.message)
@@ -718,6 +784,8 @@ function App({ scenes }) {
       baseTimelineRef.current = clone(result.timeline)
       if (Array.isArray(result.sources)) setSourceList(result.sources)
       setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
       setBundleStale(result.bundleStale === true)
       setMessage('已载入磁盘版本与最新素材')
     } catch (error) { setMessage(error.message) }
@@ -923,6 +991,8 @@ function App({ scenes }) {
       setDirty(false)
       setConflict(null)
       setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
       setMessage('已把「' + sourceLabel(source) + '」设为整片风格')
     } catch (error) { setMessage('设置整片风格失败：' + error.message) }
     finally { setStyleBusy(false) }
@@ -1061,6 +1131,8 @@ function App({ scenes }) {
       setDirty(false)
       setConflict(null)
       setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
       setMessage('已从剪辑素材中删除「' + (result.removed?.name || sourceLabel(source)) + '」；画布原件未改动')
       return true
     } catch (error) {
@@ -1109,6 +1181,8 @@ function App({ scenes }) {
       })
       setPlayhead((frame) => clamp(frame, 0, Math.max(0, durationOf(next) - 1)))
       setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
       setMessage('AI 已更新工程，时间轴与素材已同步')
       return true
     } catch (error) {

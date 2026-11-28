@@ -151,6 +151,13 @@ assert.match(runtime, /request\('remove-source'/, '删除素材要走工程 API�
 assert.match(runtime, /删除素材/, '素材卡要显示删除入口')
 assert.match(runtime, /OPS\.removeSourceLinks\(mergeProjectSources\(item, next\), source\.id\)/,
   '删除素材后要同步清掉撤销/重做快照里的断引用')
+assert.match(runtime, /journal\.push\(prepared\)/, '工作台只能在命令成功后写入待保存变更集')
+assert.match(runtime, /const useOperations = !force && !fullSaveRequiredRef\.current && operations\.length > 0 && operations\.length <= 200/,
+  '普通片段编辑保存要优先提交变更集，并保留整份保存回退条件')
+assert.match(runtime, /request\('save', useOperations[\s\S]{0,100}operations, baseRevision/,
+  '工作台保存要把命令与 baseRevision 一起提交给宿主')
+assert.match(runtime, /timelineRef\.current\?\.audio[\s\S]{0,160}fullSaveRequiredRef\.current = true/,
+  '音频改动无法表达为 L1 命令时，必须回退整份保存')
 assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材')
 assert.match(host, /removeSource\(timeline, sourceId\)/, '宿主删除前要检查素材引用')
 assert.match(client, /function motionImportItemForNode\(/, '画布工作台选择器要复用同一套素材分类')

@@ -121,6 +121,32 @@ check('update_clip 的 transform 是局部合并，不重置未提供的字段',
   })
 })
 
+check('插入、分割和碰撞换轨可使用调用方提供的稳定 ID', () => {
+  const source = fixture()
+  const result = applyTimelineCommands(source, [
+    { op: 'insert_clip', shotId: 'still', role: 'main', startFrame: 30, durationFrames: 15,
+      clipId: 'stable-main', splitRightClipId: 'stable-main-right' },
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 0, durationFrames: 20, clipId: 'stable-overlay-1' },
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 0, durationFrames: 20,
+      clipId: 'stable-overlay-2', newTrackId: 'overlay-stable' },
+    { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 5, durationFrames: 10,
+      clipId: 'stable-overlay-3', newTrackId: 'overlay-collision' },
+    { op: 'move_clip', clipId: 'stable-overlay-3', startFrame: 0, newTrackId: 'overlay-moved' },
+    { op: 'insert_clip', shotId: 'video', role: 'overlay', startFrame: 40, durationFrames: 10,
+      clipId: 'stable-overlay-4' },
+    { op: 'move_clip', clipId: 'stable-overlay-4', startFrame: 0, newTrackId: 'overlay-moved' },
+    { op: 'split_clip', clipId: 'b', frame: 150, rightClipId: 'stable-b-right' },
+  ]).timeline
+  const ids = result.tracks.flatMap((track) => track.clips.map((item) => item.id))
+  for (const id of ['stable-main', 'stable-main-right', 'stable-overlay-1', 'stable-overlay-2',
+    'stable-overlay-3', 'stable-overlay-4', 'stable-b-right']) assert.ok(ids.includes(id), '缺少稳定片段 ID ' + id)
+  assert.deepEqual(overlayTracksOf(result).map((track) => track.id),
+    ['overlay-1', 'overlay-stable', 'overlay-collision', 'overlay-moved'])
+  assert.equal(clip(result, 'stable-overlay-3').startFrame, 0)
+  const movedTrack = result.tracks.find((track) => track.clips.some((item) => item.id === 'stable-overlay-4'))
+  assert.equal(movedTrack.id, 'overlay-moved', '碰撞换轨要采用调用方预留的轨道 ID')
+})
+
 check('操作别名不改变语义', () => {
   const source = fixture()
   const inserted = applyTimelineCommands(source, [

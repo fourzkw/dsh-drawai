@@ -233,6 +233,90 @@ try {
   assert.equal(reloaded.payload.timeline.tracks.find((track) => track.role === 'overlay').clips.length, 1,
     '工作台 reload 要载入 AI 新增的叠加片段')
 
+  const operationsBase = reloaded.payload.revision
+  const beforeOperations = readFileSync(timelineFile)
+  const missingBase = await call(apiRoute, { body: { action: 'save', token,
+    operations: [{ op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.5 } }] } })
+  assert.equal(missingBase.status, 400)
+  assert.match(missingBase.payload?.error || '', /baseRevision/)
+  assert.ok(readFileSync(timelineFile).equals(beforeOperations), '变更集缺少 baseRevision 不能写盘')
+
+  const emptyOperations = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase, operations: [] } })
+  assert.equal(emptyOperations.status, 400)
+  assert.match(emptyOperations.payload?.error || '', /operations 不能为空/)
+  const malformedOperations = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase,
+    operations: { op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.5 } } } })
+  assert.equal(malformedOperations.status, 400)
+  assert.match(malformedOperations.payload?.error || '', /必须是数组/)
+  assert.ok(readFileSync(timelineFile).equals(beforeOperations), '非法变更集不能写盘')
+
+  const staleOperations = await call(apiRoute, { body: { action: 'save', token, baseRevision: 'stale-revision',
+    operations: [{ op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.3 } }] } })
+  assert.equal(staleOperations.status, 200)
+  assert.equal(staleOperations.payload.ok, false)
+  assert.equal(staleOperations.payload.conflict, true)
+  assert.equal(staleOperations.payload.revision, operationsBase)
+  assert.ok(readFileSync(timelineFile).equals(beforeOperations), '工作台变更集 revision 冲突不能覆盖磁盘')
+
+  const failedOperations = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase,
+    operations: [
+      { op: 'update_clip', clipId: 'main-b', patch: { opacity: 0.2 } },
+      { op: 'split_clip', clipId: 'missing', frame: 10 },
+    ] } })
+  assert.equal(failedOperations.status, 400)
+  assert.match(failedOperations.payload?.error || '', /找不到片段/)
+  assert.ok(readFileSync(timelineFile).equals(beforeOperations), '工作台批次中途失败不能留下第一项的半成品')
+
+  const operationsSaved = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase,
+    operations: [
+      { op: 'insert_clip', shotId: 'still', role: 'overlay', startFrame: 90, durationFrames: 10,
+        clipId: 'wb-stable-overlay', newTrackId: 'wb-overlay' },
+      { op: 'split_clip', clipId: 'main-b', frame: 90, rightClipId: 'wb-main-b-right' },
+      { op: 'update_clip', clipId: 'main-b', patch: { opacity: 0.65 } },
+    ] } })
+  assert.equal(operationsSaved.status, 200, operationsSaved.payload?.error)
+  assert.equal(operationsSaved.payload.ok, true)
+  assert.equal(operationsSaved.payload.applied, 3)
+  assert.deepEqual(operationsSaved.payload.warnings, [])
+  assert.notEqual(operationsSaved.payload.revision, operationsBase)
+  assert.ok(operationsSaved.payload.bindings && Array.isArray(operationsSaved.payload.bindings.cuts))
+  assert.equal(typeof operationsSaved.payload.bundleStale, 'boolean')
+  const savedIds = operationsSaved.payload.timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id))
+  assert.ok(savedIds.includes('wb-stable-overlay'), '变更集插入要保留调用方片段 ID')
+  assert.ok(savedIds.includes('wb-main-b-right'), '变更集分割要保留调用方右段 ID')
+  assert.ok(operationsSaved.payload.timeline.tracks.some((track) => track.id === 'wb-overlay'),
+    '变更集碰撞换轨要保留调用方轨道 ID')
+  assert.equal(operationsSaved.payload.timeline.tracks[0].clips.find((clip) => clip.id === 'main-b').opacity, 0.65)
+  const operationsDisk = readFileSync(timelineFile)
+
+  const afterOperations = await call(apiRoute, { body: { action: 'reload', token } })
+  assert.equal(afterOperations.status, 200, afterOperations.payload?.error)
+  assert.equal(afterOperations.payload.revision, operationsSaved.payload.revision)
+  assert.ok(afterOperations.payload.timeline.tracks.flatMap((track) => track.clips)
+    .some((clip) => clip.id === 'wb-main-b-right'), '工作台重新载入要看到变更集写入结果')
+
+  const lateConflict = await call(apiRoute, { body: { action: 'save', token, baseRevision: operationsBase,
+    operations: [{ op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.1 } }] } })
+  assert.equal(lateConflict.payload.conflict, true)
+  assert.ok(readFileSync(timelineFile).equals(operationsDisk), '已推进的 revision 不能再接受旧变更集')
+
+  const wholeDraft = structuredClone(operationsSaved.payload.timeline)
+  wholeDraft.tracks[0].clips[0].opacity = 0.33
+  const wholeSaved = await call(apiRoute, { body: { action: 'save', token, timeline: wholeDraft,
+    baseRevision: operationsSaved.payload.revision } })
+  assert.equal(wholeSaved.status, 200, wholeSaved.payload?.error)
+  assert.equal(wholeSaved.payload.ok, true)
+  assert.equal(wholeSaved.payload.timeline.tracks[0].clips[0].opacity, 0.33, '整份 timeline 保存回退仍然可用')
+
+  readOnly = true
+  const beforeReadOnlyOperations = readFileSync(timelineFile)
+  const readOnlySave = await call(apiRoute, { body: { action: 'save', token, baseRevision: wholeSaved.payload.revision,
+    operations: [{ op: 'update_clip', clipId: 'main-a', patch: { opacity: 0.2 } }] } })
+  assert.equal(readOnlySave.status, 400)
+  assert.match(readOnlySave.payload?.error || '', /只读/)
+  assert.ok(readFileSync(timelineFile).equals(beforeReadOnlyOperations), '只读会话不能保存变更集')
+  readOnly = false
+
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })
