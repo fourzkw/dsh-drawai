@@ -8,7 +8,7 @@ import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync,
 } from 'node:fs'
 import { once } from 'node:events'
-import { join, relative, resolve, isAbsolute } from 'node:path'
+import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
 import { clipDirFor, emptyManifest, mediaRootFor, writeManifest } from '../src/media.js'
 import { mgStyleCatalog, shotCardCatalog } from '../src/motion-library.js'
@@ -606,17 +606,26 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
     const finalState = await evaluate(send, `(() => {
       const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
       const stage = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+      const library = document.querySelector('.wb-library')?.getBoundingClientRect();
+      const preview = document.querySelector('.wb-preview-col')?.getBoundingClientRect();
+      const grid = document.querySelector('.wb-library-grid');
       return {
         ready: true,
         sources: document.querySelectorAll('.wb-source').length,
         text: document.body.innerText.slice(0, 12000),
         meta: document.querySelector('.wb-meta')?.innerText || '',
         stage: stage ? { x: stage.x, y: stage.y, width: stage.width, height: stage.height } : null,
+        library: library ? { left: library.left, right: library.right, width: library.width } : null,
+        preview: preview ? { left: preview.left, width: preview.width } : null,
+        gridColumns: grid ? getComputedStyle(grid).gridTemplateColumns.split(/\\s+/).filter(Boolean).length : 0,
       };
     })()`)
     assert.doesNotMatch(finalState.text, /刷新预览/, '工作台不能保留手动刷新预览入口')
     assert.ok(finalState.stage, '预览舞台必须有尺寸')
     assert.ok(Math.abs(finalState.stage.width / finalState.stage.height - 16 / 9) < 0.04, '预览舞台应保持 16:9')
+    assert.ok(finalState.library && finalState.library.width >= 200, '剪辑素材区必须是可用的左侧面板')
+    assert.ok(finalState.library.right <= finalState.preview.left + 1, '剪辑素材区必须位于预览左侧')
+    assert.ok(finalState.gridColumns >= 2, '剪辑素材应使用多列缩略图网格')
     const shot = await send('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
@@ -625,6 +634,10 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
         height: finalState.stage.height, scale: 1 },
     })
     writeFileSync(screenshotFile, Buffer.from(shot.data, 'base64'))
+    const workbench = await send('Page.captureScreenshot', {
+      format: 'png', fromSurface: true, captureBeyondViewport: false,
+    })
+    writeFileSync(join(root, basename(screenshotFile, '.png') + '-workbench.png'), Buffer.from(workbench.data, 'base64'))
     const compositionFile = screenshotFile.replace(/\.png$/i, '-composition.png')
     await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', screenshotFile,
       '-vf', 'scale=640:360:flags=neighbor', '-frames:v', '1', compositionFile], { cwd: root })

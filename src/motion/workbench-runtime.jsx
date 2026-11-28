@@ -228,41 +228,61 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-btn.icon{padding:5px 8px}
 .wb-save{font-variant-numeric:tabular-nums}
 .wb-save.dirty{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
-.wb-main{flex:1;min-height:0;display:flex;position:relative}
+.wb-main{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
 .wb-preview-col{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px 12px 8px;gap:8px}
-.wb-library{flex:0 0 auto;border-top:1px solid var(--wb-border);background:var(--wb-bg-elev);padding:8px 10px 9px}
-.wb-library-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:22px}
-.wb-library-head h3{margin:0;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--wb-muted)}
-.wb-library-head .count{font-size:10.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
-.wb-library-head input{height:26px;min-width:120px;max-width:240px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 8px;font:inherit;font-size:11.5px}
-.wb-library-strip{display:flex;gap:8px;overflow:auto;padding-bottom:2px;scrollbar-width:thin}
-.wb-source{width:188px;flex:0 0 188px;border:1px solid var(--wb-border);border-radius:9px;background:var(--wb-bg-panel);overflow:hidden}
+.wb-library{width:292px;flex:0 0 292px;min-height:0;display:flex;flex-direction:column;background:var(--wb-bg-elev);border-right:1px solid var(--wb-border);overflow:hidden}
+.wb-library:not(.open){display:none}
+.wb-library-head{display:flex;flex-direction:column;gap:8px;padding:12px 12px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev)}
+.wb-library-title{display:flex;align-items:center;gap:7px;min-height:22px}
+.wb-library-title h3{margin:0;font-size:13px;font-weight:650;color:var(--wb-text)}
+.wb-library-title .count{font-size:10.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
+.wb-library-close{margin-left:auto;display:none}
+.wb-library-import .wb-btn{width:100%;justify-content:center}
+.wb-library-search{position:relative;display:block}
+.wb-library-search::before{content:"⌕";position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--wb-faint);pointer-events:none}
+.wb-library-search input{width:100%;height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 9px 0 27px;font:inherit;font-size:11.5px}
+.wb-library-filters{display:flex;flex-wrap:wrap;gap:5px}
+.wb-library-filter{appearance:none;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wb-muted);padding:3px 7px;font:inherit;font-size:10.5px;cursor:pointer}
+.wb-library-filter:hover{background:var(--wb-bg-control-hover);color:var(--wb-text)}
+.wb-library-filter[aria-pressed=true]{border-color:color-mix(in srgb,var(--wb-accent) 42%,var(--wb-border));background:color-mix(in srgb,var(--wb-accent) 14%,transparent);color:var(--wb-text-strong)}
+.wb-library-filter .count{font-size:9.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
+.wb-library-filter[aria-pressed=true] .count{color:var(--wb-accent-soft)}
+.wb-library-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;align-content:start;scrollbar-width:thin}
+.wb-library-foot{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--wb-border);font-size:10.5px;color:var(--wb-faint);background:var(--wb-bg-elev)}
+.wb-library-foot strong{font-weight:550;color:var(--wb-muted);font-variant-numeric:tabular-nums}
+.wb-library-backdrop{display:none}
+.wb-source{min-width:0;border:1px solid var(--wb-border);border-radius:9px;background:var(--wb-bg-panel);overflow:hidden;display:flex;flex-direction:column}
 .wb-source.current{border-color:color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border))}
-.wb-source-preview{display:block;height:82px;background:var(--wb-bg-stage);position:relative;overflow:hidden}
+.wb-source-preview{display:block;position:relative;aspect-ratio:16/10;background:var(--wb-bg-stage);overflow:hidden;text-decoration:none}
 .wb-source-preview img{width:100%;height:100%;object-fit:contain;display:block}
 .wb-source-preview .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--wb-faint);font-size:11px}
-.wb-source-body{padding:7px 8px 8px}
-.wb-source-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wb-source-meta{font-size:10.5px;color:var(--wb-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wb-source-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
-.wb-source-tag{border:1px solid var(--wb-border);border-radius:999px;padding:1px 5px;font-size:9.5px;color:var(--wb-muted)}
+.wb-source-kind,.wb-source-new,.wb-source-duration{position:absolute;z-index:1;border-radius:4px;background:#000000b8;color:#fff;padding:2px 5px;font-size:9px;line-height:1.35;backdrop-filter:blur(4px)}
+.wb-source-kind{left:6px;top:6px;max-width:calc(100% - 58px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-new{right:6px;top:6px;background:color-mix(in srgb,var(--wb-accent-bg) 88%,#000);letter-spacing:.04em}
+.wb-source-duration{right:6px;bottom:6px;font-variant-numeric:tabular-nums}
+.wb-source-body{padding:7px;min-width:0}
+.wb-source-name{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-meta{font-size:9.5px;color:var(--wb-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-tags{display:flex;gap:3px;flex-wrap:wrap;margin-top:4px}
+.wb-source-tag{border:1px solid var(--wb-border);border-radius:999px;padding:0 4px;font-size:9px;line-height:1.5;color:var(--wb-muted)}
 .wb-source-tag.new{color:var(--wb-accent-soft);border-color:color-mix(in srgb,var(--wb-accent) 45%,var(--wb-border))}
 .wb-source-tag.old{color:var(--wb-warn);border-color:var(--wb-warn-border)}
-.wb-source-actions{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
-.wb-source-actions .wb-btn{padding:3px 6px;font-size:10.5px;border-radius:6px}
-.wb-source-actions .wb-btn.danger{color:var(--wb-danger);border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
-.wb-source-actions .wb-btn.danger:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
-.wb-source-confirm{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px;padding:6px;border:1px solid var(--wb-danger-border);border-radius:7px;background:var(--wb-danger-bg);font-size:10.5px;color:var(--wb-text)}
+.wb-source-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.wb-source-actions .wb-btn{padding:3px 4px;font-size:10px;border-radius:6px;overflow:hidden;text-overflow:ellipsis}
+.wb-source-confirm{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px;padding:6px;border:1px solid var(--wb-danger-border);border-radius:7px;background:var(--wb-danger-bg);font-size:10px;color:var(--wb-text)}
 .wb-source-confirm span{flex:1 1 100%}
-.wb-source-confirm .wb-btn{padding:3px 6px;font-size:10.5px;border-radius:6px}
-.wb-source-more{margin-top:6px;border-top:1px solid var(--wb-border);padding-top:5px;font-size:10.5px;color:var(--wb-muted)}
+.wb-source-confirm .wb-btn{padding:3px 5px;font-size:10px;border-radius:6px}
+.wb-source-more{margin-top:6px;border-top:1px solid var(--wb-border);padding-top:5px;font-size:10px;color:var(--wb-muted)}
 .wb-source-more summary{cursor:pointer;color:var(--wb-muted)}
 .wb-source-more .preview-link{display:inline-block;margin:5px 0;color:var(--wb-accent-soft)}
-.wb-source-more pre{max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:6px;padding:6px;font-size:10px;color:var(--wb-text);margin:5px 0}
-.wb-source-more select{width:100%;height:26px;margin:3px 0 5px;border:1px solid var(--wb-border-input);border-radius:6px;background:var(--wb-bg-input);color:var(--wb-text);font:inherit;font-size:10.5px}
+.wb-source-more pre{max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:6px;padding:6px;font-size:9.5px;color:var(--wb-text);margin:5px 0}
+.wb-source-more select{width:100%;height:26px;margin:3px 0 5px;border:1px solid var(--wb-border-input);border-radius:6px;background:var(--wb-bg-input);color:var(--wb-text);font:inherit;font-size:10px}
 .wb-source-more .row{display:flex;gap:4px}
-.wb-source-more .row .wb-btn{flex:1;padding:3px 5px;font-size:10.5px}
-.wb-source-empty{min-height:110px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
+.wb-source-more .row .wb-btn{flex:1;padding:3px 5px;font-size:10px}
+.wb-source-manage{display:flex;margin-top:7px;padding-top:6px;border-top:1px solid var(--wb-border)}
+.wb-source-manage .wb-btn{width:100%;padding:3px 5px;font-size:10px;color:var(--wb-danger);border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
+.wb-source-manage .wb-btn:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
+.wb-source-empty{grid-column:1/-1;min-height:150px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
 .wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 .wb-stage .player{width:100%;height:100%}
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
@@ -346,6 +366,17 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--wb-toast);border:1px solid var(--wb-border-strong);color:var(--wb-text);padding:8px 14px;border-radius:9px;font-size:12px;z-index:30;box-shadow:var(--wb-shadow);max-width:80vw}
 .wb-error{color:var(--wb-danger);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .wb-mini{font-size:10.5px;color:var(--wb-dim);line-height:1.5}
+@media (max-width:1180px){
+  .wb-library{width:264px;flex-basis:264px}
+  .wb-inspector{width:270px}
+}
+@media (max-width:980px){
+  .wb-library{position:absolute;left:0;top:0;bottom:0;width:min(330px,88%);flex-basis:auto;z-index:22;border-right:1px solid var(--wb-border);box-shadow:var(--wb-shadow);transform:translateX(-102%);transition:transform .18s ease}
+  .wb-library.open{transform:translateX(0)}
+  .wb-library:not(.open){display:flex}
+  .wb-library-close{display:inline-flex}
+  .wb-library-backdrop{display:block;position:absolute;inset:0;background:#0004;z-index:21}
+}
 @media (max-width:900px){.wb-meta{display:none}.wb-title{max-width:36vw}}
 @media (max-width:760px){
   .wb-header{gap:5px;padding:6px 8px}
@@ -438,6 +469,9 @@ function App({ scenes }) {
   const [sourceList, setSourceList] = React.useState(() => sourceEntriesOf(initial, BOOT.sources))
   const [styleBusy, setStyleBusy] = React.useState(false)
   const [sourceDeleting, setSourceDeleting] = React.useState('')
+  const [libraryOpen, setLibraryOpen] = React.useState(() => RESTORED_UI?.libraryOpen === true
+    ? true
+    : RESTORED_UI?.libraryOpen === false ? false : (typeof window === 'undefined' || window.innerWidth > 980))
   const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
   const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
@@ -448,7 +482,7 @@ function App({ scenes }) {
   const conflictRef = React.useRef(conflict)
   conflictRef.current = conflict
   const uiStateRef = React.useRef(null)
-  uiStateRef.current = { past, future, dirty, selected, playhead, loop, ppf, inspectorOpen }
+  uiStateRef.current = { past, future, dirty, selected, playhead, loop, ppf, libraryOpen, inspectorOpen }
   const previewRefreshLock = React.useRef(false)
   const previewRetryTimer = React.useRef(null)
   const previewSuspended = React.useRef(false)
@@ -742,6 +776,7 @@ function App({ scenes }) {
         playhead: finalState.playhead || 0,
         loop: finalState.loop !== false,
         ppf: finalState.ppf || 3,
+        libraryOpen: finalState.libraryOpen === true,
         inspectorOpen: finalState.inspectorOpen === true,
       })) throw new Error('当前工作台状态无法暂存，已停止自动刷新；请保存时间轴后重新打开工作台')
       setBundleUrl(result.bundleUrl)
@@ -1218,11 +1253,21 @@ function App({ scenes }) {
         </div>
         <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
         <div className="wb-spacer" />
+        <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
+          title="展开或收起剪辑素材" onClick={() => {
+            const next = !libraryOpen
+            setLibraryOpen(next)
+            if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setInspectorOpen(false)
+          }}>素材</button>
         <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
         <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
         <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => save()} disabled={readOnly || saving || !dirty}
           title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
-        <button type="button" className="wb-btn inspector-toggle" onClick={() => setInspectorOpen((open) => !open)} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
+        <button type="button" className="wb-btn inspector-toggle" onClick={() => {
+          const next = !inspectorOpen
+          setInspectorOpen(next)
+          if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
+        }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn primary" onClick={startRender} disabled={readOnly || renderBusy || someActive}>{someActive ? '渲染中…' : '导出成片'}</button>
       </header>
 
@@ -1241,6 +1286,14 @@ function App({ scenes }) {
       {!bundleUrl ? <div className="wb-banner error"><span>预览场景没有打包成功。{BOOT.bundleError ? ' ' + BOOT.bundleError : ' 预览环境恢复后会自动重试。'}</span></div> : null}
 
       <div className="wb-main">
+        {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
+        <SourceLibrary
+          open={libraryOpen} onClose={() => setLibraryOpen(false)}
+          sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
+          readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
+          onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
+          onPickCanvas={openCanvasPicker}
+        />
         <div className="wb-preview-col">
           <div className="wb-stage">
             {bundleUrl && fontsReady && plan ? (
@@ -1313,13 +1366,6 @@ function App({ scenes }) {
           </div>
         </aside>
       </div>
-
-      <SourceLibrary
-        sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
-        readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
-        onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
-        onPickCanvas={openCanvasPicker}
-      />
 
       <TimelinePanel
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
@@ -1564,6 +1610,8 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
         : '从剪辑素材中删除；画布原件不受影响'
   const isCurrentStyle = source.styleSlug && timeline.style?.slug === source.styleSlug
   const isLatest = latest.has(source.id)
+  const versionKey = source.originKey || source.id
+  const versionCount = (timeline.shots || []).filter((item) => (item.originKey || item.id) === versionKey).length
   const versionTime = source.versionAt ? new Date(source.versionAt) : null
   const versionLabel = versionTime && !Number.isNaN(versionTime.getTime()) ? versionTime.toLocaleString() : source.id
   const preview = source.previewUrl || ''
@@ -1589,29 +1637,29 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
       <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
         {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} /> : null}
         {!preview ? <span className="placeholder">{sourceTypeLabel(source)}</span> : null}
+        <span className="wb-source-kind">{sourceTypeLabel(source)}</span>
+        {isLatest && versionCount > 1 ? <span className="wb-source-new">NEW</span> : null}
+        <span className="wb-source-duration">{sourceDurationLabel(source, fps)}</span>
       </a>
       <div className="wb-source-body">
         <div className="wb-source-name" title={sourceLabel(source)}>{sourceLabel(source)}</div>
-        <div className="wb-source-meta">{sourceTypeLabel(source)} · {sourceDurationLabel(source, fps)}{source.width && source.height ? ' · ' + source.width + '×' + source.height : ''}</div>
+        <div className="wb-source-meta">{sourceTypeLabel(source)}{source.width && source.height ? ' · ' + source.width + '×' + source.height : ''}</div>
         <div className="wb-source-tags">
-          <span className="wb-source-tag">{playable ? '可上轨' : '仅参考'}</span>
-          {isLatest ? <span className="wb-source-tag new">最新版本</span> : <span className="wb-source-tag old">旧版本</span>}
+          {!playable ? <span className="wb-source-tag">仅参考</span> : null}
+          {!isLatest ? <span className="wb-source-tag old">旧版</span> : null}
           {isCurrentStyle ? <span className="wb-source-tag new">整片风格</span> : null}
           {usedByClips.length ? <span className="wb-source-tag">时间轴 {usedByClips.length} 段</span> : null}
           {referencedBy.length ? <span className="wb-source-tag">参考 {referencedBy.length} 段</span> : null}
         </div>
 
-        <div className="wb-source-actions">
-          {playable ? <>
+        {playable ? (
+          <div className="wb-source-actions">
             <button type="button" className="wb-btn primary" onClick={() => onAdd(source, 'main')}
-              title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>主轨</button>
+              title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>＋ 主轨</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
-              title={'叠加到播放头第 ' + playhead + ' 帧'}>叠加轨</button>
-          </> : null}
-          <button type="button" className="wb-btn danger" disabled={readOnly || deleteBlocked || deleting}
-            title={deleteTitle} aria-label={'删除素材 ' + sourceLabel(source)}
-            onClick={() => setConfirmDelete(true)}>{deleting ? '删除中…' : '删除'}</button>
-        </div>
+              title={'叠加到播放头第 ' + playhead + ' 帧'}>＋ 叠加</button>
+          </div>
+        ) : null}
         {confirmDelete && !deleteBlocked ? (
           <div className="wb-source-confirm" role="alert">
             <span>从剪辑素材中删除「{sourceLabel(source)}」？画布原件不会改动。</span>
@@ -1625,9 +1673,9 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
           </div>
         ) : null}
 
-        {type === 'shotcard' ? (
-          <details className="wb-source-more">
-            <summary>预览、配方与镜头参考</summary>
+        <details className="wb-source-more">
+          <summary>{type === 'shotcard' ? '镜头参考与配方' : type === 'mgstyle' ? '色板、字体与风格' : '素材详情'}</summary>
+          {type === 'shotcard' ? <>
             {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
             <pre>{detailText}</pre>
             {mainClips.length ? (
@@ -1646,11 +1694,7 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
             ) : <div>先在主轨放一个画面片段，再把镜头卡设为它的动效参考。</div>}
             {source.recipe ? <><div>配方</div><pre>{String(source.recipe)}</pre></> : null}
             {source.demoSource ? <><div>示例源码</div><pre>{String(source.demoSource)}</pre></> : null}
-            <div>导入版本：{versionLabel}</div>
-          </details>
-        ) : type === 'mgstyle' ? (
-          <details className="wb-source-more">
-            <summary>色板、字体与整片风格</summary>
+          </> : type === 'mgstyle' ? <>
             {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
             <pre>{detailText}</pre>
             <div className="row">
@@ -1658,16 +1702,17 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
                 {isCurrentStyle ? '已是整片风格' : styleBusy ? '设置中…' : '设为整片风格'}
               </button>
             </div>
-            <div>导入版本：{versionLabel}</div>
-          </details>
-        ) : (
-          <details className="wb-source-more">
-            <summary>素材信息</summary>
+          </> : <>
             <div>素材 ID：{source.id}</div>
-            <div>导入版本：{versionLabel}</div>
             {source.file ? <div>工程文件：assets/{source.file}</div> : null}
-          </details>
-        )}
+          </>}
+          <div>导入版本：{versionLabel}</div>
+          <div className="wb-source-manage">
+            <button type="button" className="wb-btn" disabled={readOnly || deleteBlocked || deleting}
+              title={deleteTitle} aria-label={'删除素材 ' + sourceLabel(source)}
+              onClick={() => setConfirmDelete(true)}>{deleting ? '删除中…' : '从工程删除素材'}</button>
+          </div>
+        </details>
       </div>
     </article>
   )
@@ -1677,36 +1722,61 @@ function sourcesGetSafe(timeline, shotId) {
   return (timeline.shots || []).find((source) => source.id === shotId) || null
 }
 
-function SourceLibrary({ sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas }) {
+function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas }) {
   const [query, setQuery] = React.useState('')
+  const [category, setCategory] = React.useState('all')
   const needle = query.trim().toLowerCase()
-  const filtered = needle
-    ? sources.filter((source) => [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
-        .filter(Boolean).join('\n').toLowerCase().includes(needle))
-    : sources
+  const categories = [
+    { id: 'all', label: '全部', match: () => true },
+    { id: 'media', label: '媒体', match: isPlayableSource },
+    { id: 'shotcard', label: '镜头卡', match: (source) => recipeOf(source) === 'shotcard' },
+    { id: 'mgstyle', label: '风格卡', match: (source) => recipeOf(source) === 'mgstyle' },
+  ]
+  const activeCategory = categories.find((item) => item.id === category) || categories[0]
+  const filtered = sources.filter((source) => {
+    if (!activeCategory.match(source)) return false
+    if (!needle) return true
+    return [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
+      .filter(Boolean).join('\n').toLowerCase().includes(needle)
+  })
   return (
-    <section className="wb-library" aria-label="剪辑素材">
+    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} aria-label="剪辑素材">
       <div className="wb-library-head">
-        <h3>剪辑素材</h3>
-        <span className="count">{sources.length} 项</span>
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="筛选名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
-        <span className="wb-spacer" />
-        <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
-          title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
-        <span className="wb-mini">当前播放头 {playhead} 帧</span>
+        <div className="wb-library-title">
+          <h3>剪辑素材</h3>
+          <span className="count">{filtered.length === sources.length ? sources.length + ' 项' : filtered.length + ' / ' + sources.length}</span>
+          <button type="button" className="wb-btn icon wb-library-close" onClick={onClose} aria-label="收起剪辑素材">收起</button>
+        </div>
+        <div className="wb-library-import">
+          <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
+            title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
+        </div>
+        <label className="wb-library-search">
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
+        </label>
+        <div className="wb-library-filters" role="group" aria-label="素材分类">
+          {categories.map((item) => {
+            const count = sources.filter(item.match).length
+            return (
+              <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
+                onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
+            )
+          })}
+        </div>
       </div>
-      <div className="wb-library-strip">
+      <div className="wb-library-grid">
         {filtered.length ? filtered.map((source) => (
           <SourceCard key={source.id} source={source} timeline={timeline} fps={fps} playhead={playhead} latest={latest}
             readOnly={readOnly} onAdd={onAdd} onStyle={onStyle} onReference={onReference} onDelete={onDelete}
             deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
         )) : (
           <div className="wb-source-empty">
-            {sources.length ? '没有匹配的素材。' : '还没有剪辑素材。点上方「从画布添加」选择当前页元素；也可以返回画布选中后点「加入剪辑素材」。'}
+            {sources.length ? '没有匹配的素材。换个分类或清除搜索后再试。' : '还没有剪辑素材。点上方「从画布添加」选择当前页元素；也可以返回画布选中后点「加入剪辑素材」。'}
           </div>
         )}
       </div>
-    </section>
+      <div className="wb-library-foot"><span>播放头</span><strong>{timecode(playhead, fps)}</strong><span className="wb-spacer" /><span>{filtered.length} 项</span></div>
+    </aside>
   )
 }
 
