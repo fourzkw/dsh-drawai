@@ -1,8 +1,8 @@
 # 剪辑工程 S3 验收记录
 
-> 验收日期：2026-11-28 · 分支：`feat/s3-ai-operation-loop` · 基线：本地 `develop` @ `d94c138`
+> 验收日期：2026-11-28 · 合并后复验：2026-11-29 · 当前主线：`develop` @ `5d027b7`
 
-> 状态：本分支实现与验收已通过；按仓库规则，只有合并进 `develop` 并复验后才视为 S3 完成，完成状态以 `develop` 提交历史为准。
+> 状态：实现已合并进 `develop`，并在合并后重新执行操作闭环专项验收；S3 完成。
 
 ## 1. 验收范围
 
@@ -59,6 +59,13 @@
 | `node tools/check-motion-edit-host.mjs` | 通过 |
 | `node tools/check-package.mjs` | 通过，`src/` 与 `lib/` 同步 |
 | `npm test` | 通过（已纳入 `check-motion-operation-loop.mjs`） |
+
+2026-11-29 在 `develop` @ `5d027b7` 重新执行 `node tools/check-motion-operation-loop.mjs`，输出：
+
+```text
+Motion operation loop checks passed: scoped queries, transaction receipts,
+persistent undo/redo, stale-write protection, render and QA observation
+```
 
 ## 6. 后续依赖
 
