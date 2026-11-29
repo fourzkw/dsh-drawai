@@ -14,7 +14,7 @@ import {
   groupClips, ungroupClips, moveGroupAt, removeGroup,
   clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt,
   overwriteClipAt, setClipKeyframesAt, updateAudioCue, snapTargetsOf, snapFrameToTargets, snapClipStart,
-  keyframeValueAt, keyframesForRange, normalizeKeyframes, clipKeyframeValue,
+  keyframeValueAt, keyframesForRange, normalizeKeyframes, clipKeyframeValue, audioLanesOf,
 } from '../src/motion/timeline.js'
 import { readTimeline, writeTimeline, buildComposition } from '../src/motion/project.js'
 import { commitTimeline } from '../src/motion/timeline-commit.js'
@@ -45,6 +45,20 @@ try {
     audio: [{ id: 'bgm', file: 'music.mp3', role: 'bgm', from: 0, durationInFrames: 180, gainDb: -10 }],
   }
   const normalized = normalizeTimeline(legacy)
+  check('重叠音效自动分轨，首尾相邻的片段复用空轨', () => {
+    const cues = [
+      { id: 'next', from: 30, durationInFrames: 6 },
+      { id: 'long', from: 0, durationInFrames: 30 },
+      { id: 'hit', from: 5, durationInFrames: 3 },
+      { id: 'double', from: 5, durationInFrames: 3 },
+      { id: 'tail', from: 8, durationInFrames: 9 },
+    ]
+    const laneIds = (clips) => audioLanesOf(clips).map((lane) => lane.map((cue) => cue.id))
+    assert.deepEqual(laneIds(cues), [['long', 'next'], ['hit', 'tail'], ['double']])
+    assert.equal(cues[0].id, 'next', '排轨不能修改工程中的素材顺序')
+    assert.deepEqual(laneIds(cues.filter((cue) => cue.id !== 'double')), [['long', 'next'], ['hit', 'tail']])
+    assert.deepEqual(audioLanesOf([]), [[]])
+  })
   check('旧工程映射成主镜头轨 + 空叠加轨，不动来源时长', () => {
     assert.equal(normalized.version, 2)
     assert.equal(normalized.tracks.length, 2)

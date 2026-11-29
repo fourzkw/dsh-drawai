@@ -2219,10 +2219,17 @@ function TimelinePanel(props) {
   const ticks = []
   for (let sec = 0; sec <= total / fps + stepSec; sec += stepSec / 2) ticks.push({ sec, major: Math.round((sec / stepSec) * 2) % 2 === 0 })
   const lanes = [
-    { role: 'voice', name: '旁白', cues: timeline.audio.filter((cue) => cue.role === 'voice') },
-    { role: 'bgm', name: '配乐', cues: timeline.audio.filter((cue) => cue.role === 'bgm') },
-    { role: 'sfx', name: '音效', cues: timeline.audio.filter((cue) => cue.role === 'sfx') },
-  ]
+    { role: 'voice', name: '旁白' },
+    { role: 'bgm', name: '配乐' },
+    { role: 'sfx', name: '音效' },
+  ].flatMap(({ role, name }) => {
+    const rows = OPS.audioLanesOf(timeline.audio.filter((cue) => cue.role === role))
+    return rows.map((cues, index) => ({
+      id: role + '-' + index,
+      name: rows.length > 1 ? name + ' ' + (index + 1) : name,
+      cues,
+    }))
+  })
   const selectionLocked = timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
     selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId)))
 
@@ -2318,7 +2325,7 @@ function TimelinePanel(props) {
           </div>
 
           {lanes.map((lane) => (
-            <div className="wb-track-row audio" key={lane.role}>
+            <div className="wb-track-row audio" key={lane.id}>
               <div className="wb-track-head"><span>{lane.name}</span><small>{lane.cues.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {lane.cues.map((cue) => (
