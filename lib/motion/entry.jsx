@@ -161,7 +161,7 @@ function SubtitleText({ row }) {
     textAlign: textStyle.textAlign, whiteSpace: textStyle.whiteSpace,
   }
   return (
-    <AbsoluteFill style={boxStyle}>
+    <div style={boxStyle}>
       <div style={innerStyle}>
         {words.length
           ? words.map((word, index) => {
@@ -170,7 +170,7 @@ function SubtitleText({ row }) {
           })
           : row.text}
       </div>
-    </AbsoluteFill>
+    </div>
   )
 }
 

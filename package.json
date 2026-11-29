@@ -24,6 +24,7 @@
     "test:motion-operation-loop": "node tools/check-motion-operation-loop.mjs",
     "test:motion-qa": "node tools/check-motion-qa.mjs",
     "test:motion-quality": "node tools/check-motion-quality.mjs",
+    "test:motion-s4s5-e2e": "node tools/check-motion-s4s5-e2e.mjs",
     "test:bundle-cache": "node tools/check-motion-bundle-cache.mjs",
     "test:sfx": "node tools/check-sfx-download.mjs",
     "test:motion-film-ui": "node tools/check-motion-film-ui.mjs",

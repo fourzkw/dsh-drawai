@@ -1,5 +1,6 @@
 // S4 原生制作：60 秒镜头语义、旁白字幕词时间戳、元素级动画与人工可编辑回执。
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   applyTimelineCommands,
   summarizeTimeline,
@@ -259,5 +260,13 @@ assert.equal(normalizeElementKeyframesMap({
 assert.equal(TOTAL, 1800, '验收样例必须是 60 秒 / 30fps')
 assert.equal(new Set(timeline.scenes.map((scene) => scene.id)).size, 10)
 assert.equal(timeline.tracks[0].clips.reduce((sum, clip) => sum + clip.durationFrames, 0), TOTAL)
+
+const entrySource = readFileSync(new URL('../src/motion/entry.jsx', import.meta.url), 'utf8')
+const subtitleStart = entrySource.indexOf('function SubtitleText')
+const subtitleEnd = entrySource.indexOf('function SubtitleTrack', subtitleStart)
+assert.ok(subtitleStart >= 0 && subtitleEnd > subtitleStart, 'subtitle renderer not found')
+const subtitleSource = entrySource.slice(subtitleStart, subtitleEnd)
+assert.match(subtitleSource, /<div style=\{boxStyle\}>/, 'subtitle must not inherit AbsoluteFill height')
+assert.doesNotMatch(subtitleSource, /<AbsoluteFill style=\{boxStyle\}>/, 'subtitle bottom is overridden by AbsoluteFill height')
 
 console.log('Motion native production checks passed: 60s / 10-scene structure, scenes, captions, word timings, element animation, presets, split remapping and query views')
