@@ -1,8 +1,7 @@
 import React from 'react'
-import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, Img, OffthreadVideo, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
-import { clipKeyframeValue, keyframeValueAt } from './keyframes.js'
+import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
+import { MotionPicture } from './motion-picture.jsx'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
-const svgCache = new Map()
 
 // 音频条目的增益曲线：dB → 线性，再叠淡入淡出。
 // volume 回调收到的是"本条 Audio 自己的局部帧"（从 0 开始）。
@@ -26,114 +25,6 @@ function duckFactor(local, windows, depthDb, ramp) {
     }
   }
   return factor
-}
-
-/**
- * 片段可见窗口。外层 Sequence 按**源时长**铺开，所以 useVideoConfig().durationInFrames
- * 仍是整个场景的长度——右裁之后，场景自己的收尾动画不会提前；裁剪只在这里隐藏画面。
- * useCurrentFrame() 是源局部帧：时间轴起点对应 inOffset。
- */
-function ClipGate({ clip, sourceLocal = false, children }) {
-  const frame = useCurrentFrame()
-  const inOffset = Math.max(0, Number(clip.inOffset) || 0)
-  const duration = Math.max(1, Number(clip.durationFrames) || 1)
-  if (sourceLocal ? (frame < inOffset || frame >= inOffset + duration) : frame >= duration) return null
-  const localFrame = sourceLocal ? frame - inOffset : frame
-  return children(localFrame)
-}
-
-function mediaTransformOf(clip, localFrame = 0) {
-  const transform = clip && typeof clip.transform === 'object' ? clip.transform : {}
-  const number = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback
-  return {
-    x: clipKeyframeValue(clip, 'transform.x', localFrame, number(transform.x, 0)),
-    y: clipKeyframeValue(clip, 'transform.y', localFrame, number(transform.y, 0)),
-    scale: Math.max(0.01, clipKeyframeValue(clip, 'transform.scale', localFrame, number(transform.scale, 1))),
-    rotation: clipKeyframeValue(clip, 'transform.rotation', localFrame, number(transform.rotation, 0)),
-    fit: ['contain', 'cover', 'fill'].includes(transform.fit) ? transform.fit : 'contain',
-  }
-}
-
-function clipOpacityAt(clip, localFrame) {
-  return Math.max(0, Math.min(1, clipKeyframeValue(clip, 'opacity', localFrame, clip.opacity === undefined ? 1 : Number(clip.opacity))))
-}
-
-function xmlAttr(value) {
-  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-}
-
-function safeSvgMarkup(markup) {
-  return String(markup || '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\/>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, '')
-}
-
-function svgWithElementAnimations(markup, elementKeyframes, localFrame, fit) {
-  const animation = elementKeyframes && typeof elementKeyframes === 'object' ? elementKeyframes : {}
-  let svg = safeSvgMarkup(markup)
-  const fitMode = fit === 'cover' ? 'xMidYMid slice' : fit === 'fill' ? 'none' : 'xMidYMid meet'
-  svg = svg.replace(/<svg\b([^>]*)>/i, (_open, attrs) => {
-    const cleaned = String(attrs).replace(/\s(width|height|preserveAspectRatio)="[^"]*"/gi, '')
-    return '<svg' + cleaned + ' width="100%" height="100%" preserveAspectRatio="' + fitMode + '">'
-  })
-  for (const [elementId, rows] of Object.entries(animation)) {
-    if (!Array.isArray(rows) || !rows.length) continue
-    const id = String(elementId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const pattern = new RegExp('<g\\b([^>]*\\bdata-node-id="' + id + '"[^>]*)>', 'i')
-    svg = svg.replace(pattern, (_tag, attrs) => {
-      const opacity = Math.max(0, Math.min(1, keyframeValueAt(rows, 'opacity', localFrame, 1)))
-      const x = keyframeValueAt(rows, 'transform.x', localFrame, 0)
-      const y = keyframeValueAt(rows, 'transform.y', localFrame, 0)
-      const scale = Math.max(0.01, keyframeValueAt(rows, 'transform.scale', localFrame, 1))
-      const rotation = keyframeValueAt(rows, 'transform.rotation', localFrame, 0)
-      const style = 'opacity:' + opacity + ';transform:translate(' + x + 'px,' + y + 'px) scale(' + scale + ') rotate(' + rotation + 'deg);transform-box:fill-box;transform-origin:center;'
-      const cleaned = String(attrs).replace(/\sstyle="[^"]*"/gi, '')
-      return '<g' + cleaned + ' style="' + xmlAttr(style) + '">'
-    })
-  }
-  return svg
-}
-
-function AnimatedElementImage({ clip, localFrame, transform }) {
-  const [markup, setMarkup] = React.useState(() => svgCache.get(clip.file) || '')
-  const [wait] = React.useState(() => svgCache.has(clip.file) ? null : delayRender('加载结构化 SVG 素材'))
-  React.useEffect(() => {
-    if (markup || wait === null) return
-    let live = true
-    fetch(staticFile(clip.file))
-      .then((response) => {
-        if (!response.ok) throw new Error('读取 SVG 失败：' + response.status)
-        return response.text()
-      })
-      .then((value) => {
-        svgCache.set(clip.file, value)
-        if (live) setMarkup(value)
-        continueRender(wait)
-      })
-      .catch((error) => cancelRender(error))
-    return () => { live = false }
-  }, [clip.file, markup, wait])
-  if (!markup) return null
-  const animated = svgWithElementAnimations(markup, clip.elementKeyframes, localFrame, transform.fit)
-  return <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-    dangerouslySetInnerHTML={{ __html: animated }} />
-}
-
-function MediaClip({ clip, localFrame }) {
-  const transform = mediaTransformOf(clip, localFrame)
-  const style = { width: '100%', height: '100%', objectFit: transform.fit, display: 'block' }
-  return (
-    <AbsoluteFill style={{ opacity: clipOpacityAt(clip, localFrame) }}>
-      <AbsoluteFill style={{ transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`, transformOrigin: 'center' }}>
-        {clip.recipeId === 'video'
-          ? <OffthreadVideo src={staticFile(clip.file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} style={style} />
-          : clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
-            ? <AnimatedElementImage key={clip.file} clip={clip} localFrame={localFrame} transform={transform} />
-            : <Img src={staticFile(clip.file)} style={style} />}
-      </AbsoluteFill>
-    </AbsoluteFill>
-  )
 }
 
 function SubtitleText({ row }) {
@@ -204,48 +95,7 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
   return (
     <AbsoluteFill>
       {plan.bundledFonts && <style>{(plan.fontFaces || []).map(face => `@font-face{font-family:${JSON.stringify(face.family)};src:url(${JSON.stringify(staticFile('fonts/' + face.file))}) format("truetype");font-weight:${face.weight};font-style:${face.style};font-display:block}`).join('\n')}</style>}
-      {plan.shots.map((clip) => {
-        const sourceId = clip.sourceId || clip.id
-        const Component = scenes[sourceId]
-        if (clip.recipeId === 'image' || clip.recipeId === 'video') {
-          return (
-            <Sequence key={clip.id} from={clip.startFrame} durationInFrames={Math.max(1, Number(clip.durationFrames) || 1)}>
-              <ClipGate clip={clip}>
-                {(localFrame) => <MediaClip clip={clip} localFrame={localFrame} />}
-              </ClipGate>
-            </Sequence>
-          )
-        }
-        if (clip.recipeId !== 'scene' || !Component) throw new Error('场景组件缺失：' + sourceId)
-        const allowed = Object.fromEntries((clip.referenceIds || []).map((id) => [id, assets[id] || []]))
-        const duration = Math.max(1, Number(clip.durationFrames) || 1)
-        const inOffset = Math.max(0, Number(clip.inOffset) || 0)
-        const sceneDuration = Math.max(Number(clip.sceneDurationFrames) || 0, Number(clip.sourceDurationFrames) || duration, inOffset + duration)
-        // 场景看到的 shot.durationFrames 是**源时间语义**（右裁仍保留原收尾、拉长按新长度），
-        // 片段在时间轴上的长度另给 clipDurationFrames。
-        const shot = { ...clip, id: sourceId, clipId: clip.id, durationFrames: sceneDuration,
-          sourceDurationFrames: Number(clip.sourceDurationFrames) || sceneDuration,
-          clipDurationFrames: duration, inOffset, anchors: clip.anchors || {} }
-        return (
-          <Sequence key={clip.id} from={clip.startFrame - inOffset} durationInFrames={sceneDuration}>
-            <ClipGate clip={clip} sourceLocal>
-              {(localFrame) => {
-                const clipTransform = mediaTransformOf(clip, localFrame)
-                return (
-                  <AbsoluteFill style={{ opacity: clipOpacityAt(clip, localFrame) }}>
-                    <AbsoluteFill style={{
-                      transform: `translate(${clipTransform.x}px, ${clipTransform.y}px) scale(${clipTransform.scale}) rotate(${clipTransform.rotation}deg)`,
-                      transformOrigin: 'center',
-                    }}>
-                      <Component shot={shot} anchors={clip.anchors || {}} assets={allowed} render={plan.render || {}} />
-                    </AbsoluteFill>
-                  </AbsoluteFill>
-                )
-              }}
-            </ClipGate>
-          </Sequence>
-        )
-      })}
+      <MotionPicture plan={plan} assets={assets} scenes={scenes} />
       <SubtitleTrack subtitles={plan.subtitles} />
       {audio.map((cue) => {
         const local = cue.duck ? voices.map((window) => ({ from: window.from - cue.from, to: window.to - cue.from })) : []

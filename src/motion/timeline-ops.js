@@ -19,6 +19,8 @@
 import { projectFrameAt, sourceFrameAt } from './timeline-time.js'
 import { keyframesForRange, normalizeKeyframes } from './keyframes.js'
 import { normalizeNativeProduction } from './native-production.js'
+import { resolveTimelineStyles } from './style-resolver.js'
+import { moveOutgoingTransitions, normalizeTransitions, transitionRowsOf } from './transitions.js'
 
 export { clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt } from './timeline-time.js'
 export { KEYFRAME_EASINGS, KEYFRAME_PROPERTIES, clipKeyframeValue, keyframeValueAt, keyframesForRange, normalizeKeyframes } from './keyframes.js'
@@ -112,6 +114,10 @@ function normalizeClip(raw, track, timeline, index) {
     ...(raw.reference && typeof raw.reference === 'object' ? { reference: structuredClone(raw.reference) } : {}),
     ...(typeof raw.groupId === 'string' && raw.groupId.trim() ? { groupId: raw.groupId.trim() } : {}),
     ...(typeof raw.sceneId === 'string' && raw.sceneId.trim() ? { sceneId: raw.sceneId.trim() } : {}),
+    ...(typeof raw.styleSlug === 'string' && raw.styleSlug.trim() ? { styleSlug: raw.styleSlug.trim() } : {}),
+    ...(raw.style && typeof raw.style === 'object' && !Array.isArray(raw.style) && Object.keys(raw.style).length
+      ? { style: structuredClone(raw.style) }
+      : {}),
     ...(raw.elementKeyframes && typeof raw.elementKeyframes === 'object' && !Array.isArray(raw.elementKeyframes)
       ? { elementKeyframes: structuredClone(raw.elementKeyframes) }
       : {}),
@@ -282,6 +288,7 @@ export function normalizeTimeline(input) {
     }
   }
   if (!Array.isArray(timeline.audio)) timeline.audio = []
+  if (timeline.transitions !== undefined) timeline.transitions = normalizeTransitions(timeline.transitions, timeline)
   return normalizeNativeProduction(timeline)
 }
 
@@ -744,8 +751,12 @@ export function addClipAtPlayhead(timeline, {
     const leftDuration = start - clip.startFrame
     const rightDuration = end - start
     if (leftDuration >= VIDEO_MIN_DURATION) clips.push({ ...clip, durationFrames: leftDuration })
-    if (rightDuration >= VIDEO_MIN_DURATION) clips.push({ ...clip, id: preferredId(splitRightClipId) || newClipId('clip'), startFrame: start + duration,
-      durationFrames: rightDuration, inOffset: sourceFrameAt(clip, start, { staticSource: isStaticSource(sourceOf(next, clip.shotId)) }) })
+    if (rightDuration >= VIDEO_MIN_DURATION) {
+      const id = preferredId(splitRightClipId) || newClipId('clip')
+      clips.push({ ...clip, id, startFrame: start + duration, durationFrames: rightDuration,
+        inOffset: sourceFrameAt(clip, start, { staticSource: isStaticSource(sourceOf(next, clip.shotId)) }) })
+      moveOutgoingTransitions(next, clip.id, id)
+    }
   }
   clips.push({ id: preferredId(clipId) || newClipId('clip'), shotId, startFrame: start, durationFrames: duration, inOffset: offset,
     opacity: Math.min(1, Math.max(0, Number.isFinite(Number(opacity)) ? Number(opacity) : 1)), transform: clipTransformOf() })
@@ -800,6 +811,7 @@ function replaceRangeInTrack(timeline, track, start, end) {
         }
         assignKeyframes(right, keyframesForRange(originalKeyframes, cut, rightDuration))
         assignElementKeyframes(right, elementKeyframesForRange(originalElementKeyframes, cut, rightDuration))
+        if (track.role === 'main') moveOutgoingTransitions(timeline, clip.id, right.id)
         added.push(right)
       }
     }
@@ -912,6 +924,7 @@ export function splitClipAt(timeline, clipId, frame, rightClipId = '') {
   const index = hit.track.clips.indexOf(hit.clip)
   hit.track.clips.splice(index + 1, 0, right)
   if (hit.track.role === 'main') {
+    moveOutgoingTransitions(next, hit.clip.id, right.id)
     hit.track.clips.sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
     assertMainTrack(hit.track)
   } else sortOverlayClips(hit.track)
@@ -1566,8 +1579,9 @@ export function cueBindingsOf(bindings) {
  * 离线预览与正式渲染共用的镜头实例清单。
  * 字段必须和 buildComposition() 对齐：入口组件按同一份 plan 排版，预览才不是另一条片子。
  */
-export function workbenchPlanOf(timeline, fontFaces = []) {
+export function workbenchPlanOf(timeline, fontFaces = [], legacyTheme) {
   const normalized = normalizeTimeline(timeline)
+  const styles = resolveTimelineStyles(normalized, legacyTheme)
   const sources = new Map((normalized.shots || []).map((shot) => [shot.id, shot]))
   const shots = []
   for (const [layer, track] of (normalized.tracks || []).entries()) {
@@ -1598,6 +1612,7 @@ export function workbenchPlanOf(timeline, fontFaces = []) {
           : {}),
         ...(Array.isArray(source.elements) && source.elements.length ? { elements: structuredClone(source.elements) } : {}),
         ...(clip.sceneId ? { sceneId: clip.sceneId } : {}),
+        ...styles.clip(clip),
         ...(clip.referenceSourceId ? { referenceSourceId: clip.referenceSourceId } : {}),
         ...(clip.reference ? { reference: clip.reference } : {}),
         trackId: track.id,
@@ -1642,6 +1657,7 @@ export function workbenchPlanOf(timeline, fontFaces = []) {
     audio,
     subtitles: normalized.subtitles || [],
     scenes: normalized.scenes || [],
+    transitions: transitionRowsOf(normalized).filter((row) => !row.problem),
     narration: normalized.narration || null,
     render: normalized.render || {},
   }

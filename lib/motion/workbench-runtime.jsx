@@ -12,6 +12,8 @@ import { Player } from '@remotion/player'
 import { MotionMovie } from './entry.gen.jsx'
 import * as OPS from './timeline-ops.gen.js'
 import * as COMMANDS from './commands.gen.js'
+import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
+import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -46,6 +48,8 @@ function commandWithStableIds(timeline, operation) {
     prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
   }
   if (prepared.op === 'add_audio') prepared.cueId = prepared.cueId || OPS.newClipId('cue')
+  if (prepared.op === 'create_scene') prepared.sceneId = prepared.sceneId || OPS.newClipId('scene')
+  if (prepared.op === 'add_transition') prepared.transitionId = prepared.transitionId || OPS.newClipId('transition')
   if (prepared.op === 'insert_clip' && prepared.role === 'main' && prepared.ripple === undefined) prepared.ripple = 'all'
   if (prepared.op === 'delete_clip' && prepared.ripple === undefined) {
     const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
@@ -452,6 +456,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-clip.caption{border-left-color:#e4b64f;background:linear-gradient(180deg,var(--wb-bg-caption-a),var(--wb-bg-caption-b));cursor:grab}
 .wb-scene-band{position:absolute;top:4px;bottom:4px;border:1px dashed color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border));border-radius:5px;background:color-mix(in srgb,var(--wb-accent) 9%,transparent);color:var(--wb-muted);font-size:10.5px;padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
 .wb-scene-band strong{color:var(--wb-text);font-weight:600;margin-right:5px}
+.wb-scene-band[aria-pressed=true]{border-style:solid;background:color-mix(in srgb,var(--wb-accent) 22%,var(--wb-panel))}
 .wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
 .wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
 .wb-bound{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e0a94b;z-index:4;pointer-events:none}
@@ -655,7 +660,8 @@ function App({ scenes }) {
     const style = document.createElement('style')
     style.textContent = faces.map((face) => '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(mediaBase + '/fonts/' + face.file) + ') format("truetype");font-weight:' + face.weight + ';font-style:' + face.style + ';font-display:block}').join('\n')
     document.head.appendChild(style)
-    Promise.all(faces.slice(0, 8).map((face) => document.fonts.load('400 16px ' + JSON.stringify(face.family)).catch(() => null)))
+    Promise.all(['Noto Sans SC', 'Noto Serif SC'].filter((family) => faces.some((face) => face.family === family))
+      .map((family) => document.fonts.load('400 16px ' + JSON.stringify(family)).catch(() => null)))
       .then(() => document.fonts.ready).then(() => setFontsReady(true)).catch(() => setFontsReady(true))
     return () => style.remove()
   }, [])
@@ -725,6 +731,7 @@ function App({ scenes }) {
     })
     if (selected?.kind === 'clip' && !valid.has(selected.id)) setSelected(null)
     if (selected?.kind === 'caption' && !(timeline.subtitles || []).some((row) => row.id === selected.id)) setSelected(null)
+    if (selected?.kind === 'scene' && !(timeline.scenes || []).some((row) => row.id === selected.id)) setSelected(null)
   }, [timeline, selected])
 
   React.useEffect(() => {
@@ -1109,7 +1116,7 @@ function App({ scenes }) {
       }
       setRenderJob(result.job)
       setJobs((list) => [result.job, ...list.filter((item) => item.id !== result.job.id)])
-      setMessage('已提交渲染：' + result.job.id)
+      setMessage('已提交渲染：' + result.job.id + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
     } catch (error) {
       setMessage('渲染启动失败：' + error.message)
     } finally { setRenderBusy(false) }
@@ -1481,7 +1488,7 @@ function App({ scenes }) {
 
   const planState = React.useMemo(() => {
     try {
-      return { plan: OPS.workbenchPlanOf(timeline, BOOT.fontFaces || []), error: '' }
+      return { plan: OPS.workbenchPlanOf(timeline, BOOT.fontFaces || [], BOOT.projectTheme), error: '' }
     } catch (error) {
       return { plan: null, error: error?.message || String(error) }
     }
@@ -1504,6 +1511,23 @@ function App({ scenes }) {
   const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
   const selectedCaption = React.useMemo(() => selected?.kind === 'caption' ? (timeline.subtitles || []).find((row) => row.id === selected.id) : null, [selected, timeline])
   const selectedGroupId = selectedClip?.clip.groupId || ''
+  const selectedScene = selected?.kind === 'scene' ? timeline.scenes?.find((scene) => scene.id === selected.id) : null
+  const selectScene = (scene) => {
+    setSelected({ kind: 'scene', id: scene.id })
+    setSelectedClipIds([])
+    setInspectorOpen(true)
+    seek(scene.startFrame)
+  }
+  const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, BOOT.projectTheme), [timeline])
+  const editNative = (operation) => run((current) => runCommand(current, operation))
+  const createSceneFor = (clip, source) => {
+    const sceneId = OPS.newClipId('scene')
+    run((current) => {
+      const next = runCommand(current, { op: 'create_scene', sceneId, name: sourceLabel(source) || clip.id, clipIds: [clip.id] })
+      selectScene(next.scenes.find((scene) => scene.id === sceneId))
+      return next
+    })
+  }
   const overlays = overlayTracksOf(timeline)
   const main = mainTrackOf(timeline)
   const overlayClipCount = overlays.reduce((count, track) => count + track.clips.length, 0)
@@ -1605,7 +1629,17 @@ function App({ scenes }) {
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
               sources={sourceList} onReplace={replaceSelectedSource}
+              readOnly={readOnly} styleResolver={styleResolver} onCommand={editNative} onCreateScene={createSceneFor}
             />
+          ) : selectedScene ? (
+            <div>
+              <h4>{selectedScene.name}</h4>
+              {selectedScene.purpose ? <p>{selectedScene.purpose}</p> : null}
+              <StylePicker label="场景风格" assignment={selectedScene} inherited="继承整片风格"
+                resolved={styleResolver.scene(selectedScene.id)} disabled={readOnly || timeline.tracks.some((track) =>
+                  track.locked && track.clips.some((clip) => clip.sceneId === selectedScene.id))}
+                onChange={(styleSlug) => editNative({ op: 'set_scene_style', sceneId: selectedScene.id, styleSlug, replace: true })} />
+            </div>
           ) : selectedCue ? (
             <CueInspector
               timeline={timeline} cue={selectedCue} resolution={resolution}
@@ -1644,6 +1678,7 @@ function App({ scenes }) {
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
         onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
+        onSelectScene={selectScene}
         onAddCaption={addCaptionAtPlayhead}
         onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
@@ -1719,7 +1754,106 @@ function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onI
   )
 }
 
-function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace }) {
+function StylePicker({ label, assignment, inherited, resolved, disabled, onChange }) {
+  const slug = assignment.styleSlug || ''
+  const custom = !builtinMotionStyles.some((style) => style.slug === slug) && (slug || Object.keys(assignment.style || {}).length)
+  const value = custom ? '__custom' : slug
+  return (
+    <>
+      <label className="wb-field">
+        <span>{label}</span>
+        <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{inherited}</option>
+          {custom ? <option value="__custom" disabled>{slug || '局部参数'}</option> : null}
+          {builtinMotionStyles.map((style) => <option key={style.slug} value={style.slug}>{style.name}</option>)}
+        </select>
+      </label>
+      {resolved?.name && resolved.slug !== slug ? <div className="wb-mini">当前生效 · {resolved.name}</div> : null}
+    </>
+  )
+}
+
+const TRANSITION_LABELS = { crossfade: '叠化', wipe: '遮罩擦除', color_morph: '颜色插值', shared_element: '共享元素' }
+const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部', down: '从顶部' }
+
+function TransitionInspector({ transition, from, to, fromSource, toSource, fps, disabled, onCommand }) {
+  const [draft, setDraft] = React.useState(() => ({
+    type: transition?.type || 'crossfade',
+    durationFrames: transition?.durationFrames ?? Math.min(from.durationFrames * 2 + 1, to.durationFrames * 2, Math.max(2, Math.round(fps / 2))),
+    easing: transition?.easing || 'linear',
+    direction: transition?.direction || 'left',
+    elements: transition?.elements || [{ fromElementId: '', toElementId: '' }],
+  }))
+  const supportedElements = (source) => (source?.elements || []).filter((element) => sharedElementBounds(source, element.id))
+  const sourceElements = supportedElements(fromSource)
+  const targetElements = supportedElements(toSource)
+  const shared = draft.type === 'shared_element'
+  const update = (patch) => setDraft((current) => ({ ...current, ...patch }))
+  const setPair = (index, patch) => update({ elements: draft.elements.map((item, at) => at === index ? { ...item, ...patch } : item) })
+  const saveTransition = (event) => {
+    event.preventDefault()
+    const patch = { type: draft.type, durationFrames: Number(draft.durationFrames), easing: draft.easing,
+      ...(draft.type === 'wipe' ? { direction: draft.direction } : {}),
+      ...(shared ? { elements: draft.elements } : {}) }
+    onCommand(transition ? { op: 'update_transition', transitionId: transition.id, patch }
+      : { op: 'add_transition', fromClipId: from.id, toClipId: to.id, ...patch })
+  }
+  const elementSelect = (label, rows, value, onChange) => (
+    <label className="wb-field">
+      <span>{label}</span>
+      <select value={value} required disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        <option value="">选择元素</option>
+        {rows.map((item) => <option key={item.id} value={item.id}>{item.label || item.id}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <form onSubmit={saveTransition} className="wb-field">
+      <strong>转场至 {sourceLabel(toSource) || to.id}</strong>
+      {transition?.problem ? <div className="wb-mini">暂停应用 · {transition.problem}</div> : null}
+      <label className="wb-field"><span>类型</span>
+        <select value={draft.type} disabled={disabled} onChange={(event) => update({ type: event.target.value })}>
+          {TRANSITION_TYPES.map((type) => <option key={type} value={type}
+            disabled={type === 'shared_element' && !(sourceElements.length && targetElements.length)}>{TRANSITION_LABELS[type]}</option>)}
+        </select>
+      </label>
+      <label className="wb-field"><span>时长（帧）</span>
+        <input type="number" min={2} step={1} required value={draft.durationFrames} disabled={disabled}
+          onChange={(event) => update({ durationFrames: event.target.value })} />
+      </label>
+      <label className="wb-field"><span>缓动</span>
+        <select value={draft.easing} disabled={disabled} onChange={(event) => update({ easing: event.target.value })}>
+          {OPS.KEYFRAME_EASINGS.map((easing) => <option key={easing} value={easing}>{easing}</option>)}
+        </select>
+      </label>
+      {draft.type === 'wipe' ? <label className="wb-field"><span>揭示方向</span>
+        <select value={draft.direction} disabled={disabled} onChange={(event) => update({ direction: event.target.value })}>
+          {WIPE_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{DIRECTION_LABELS[direction]}</option>)}
+        </select>
+      </label> : null}
+      {shared ? draft.elements.map((pair, index) => (
+        <div key={index} className="row">
+          {elementSelect('起始元素', sourceElements, pair.fromElementId, (fromElementId) => setPair(index, { fromElementId }))}
+          {elementSelect('目标元素', targetElements, pair.toElementId, (toElementId) => setPair(index, { toElementId }))}
+          {draft.elements.length > 1 ? <button type="button" className="wb-btn" disabled={disabled}
+            onClick={() => update({ elements: draft.elements.filter((_, at) => index !== at) })}>移除配对</button> : null}
+        </div>
+      )) : null}
+      {shared && draft.elements.length < Math.min(sourceElements.length, targetElements.length) ? (
+        <button type="button" className="wb-btn" disabled={disabled}
+          onClick={() => update({ elements: [...draft.elements, { fromElementId: '', toElementId: '' }] })}>添加元素配对</button>
+      ) : null}
+      <div className="row">
+        <button type="submit" className="wb-btn" disabled={disabled}>{transition ? '更新转场' : '添加转场'}</button>
+        {transition ? <button type="button" className="wb-btn" disabled={disabled}
+          onClick={() => onCommand({ op: 'delete_transition', transitionId: transition.id })}>移除转场</button> : null}
+      </div>
+    </form>
+  )
+}
+
+function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
+  readOnly, styleResolver, onCommand, onCreateScene }) {
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
   const sourceLimited = Number.isFinite(maxDuration)
   const isMain = track.role === 'main'
@@ -1730,6 +1864,12 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
   const canLayerDown = !isMain && overlayIndex > 0
   const boundStart = isMain && resolution.cuts.has(clip.startFrame)
   const boundEnd = isMain && resolution.cuts.has(clip.startFrame + clip.durationFrames)
+  const nextClip = isMain ? track.clips[track.clips.findIndex((item) => item.id === clip.id) + 1] : null
+  const outgoing = isMain ? transitionRowsOf(timeline).filter((row) => row.fromClipId === clip.id) : []
+  const transitionTargets = outgoing.map((row) => ({ transition: row, to: track.clips.find((item) => item.id === row.toClipId) }))
+  if (nextClip?.startFrame === clip.startFrame + clip.durationFrames && !outgoing.some((row) => row.toClipId === nextClip.id)) {
+    transitionTargets.push({ transition: null, to: nextClip })
+  }
   const transform = OPS.clipTransformOf(clip.transform)
   const [replaceId, setReplaceId] = React.useState('')
   const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
@@ -1813,6 +1953,18 @@ function ClipInspector({ timeline, track, clip, source, resolution, playhead, on
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
+      <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
+        resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
+        onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />
+      {!clip.sceneId && !locked && !readOnly ? (
+        <button type="button" className="wb-btn" onClick={() => onCreateScene(clip, source)}>为片段创建场景</button>
+      ) : null}
+      {transitionTargets.map(({ transition, to }) => (
+        <TransitionInspector key={transition ? JSON.stringify(transition) : clip.id + ':' + to.id}
+          transition={transition} from={clip} to={to} fromSource={source}
+          toSource={sources.find((item) => item.id === to.shotId)} fps={timeline.fps}
+          disabled={readOnly || locked} onCommand={onCommand} />
+      ))}
       {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
       {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
       {elementAnimations.length ? <div className="wb-pill" title={elementAnimations.map((row) => row.elementId + ' · ' + row.count + ' 关键帧').join('\n')}>
@@ -2212,7 +2364,7 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
 }
 
 function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -2286,12 +2438,12 @@ function TimelinePanel(props) {
               <div className="wb-track-head"><span>镜头语义</span><small>{timeline.scenes.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {timeline.scenes.map((scene) => (
-                  <div key={scene.id} className="wb-scene-band"
+                  <button type="button" key={scene.id} className="wb-scene-band" aria-pressed={selected?.kind === 'scene' && selected.id === scene.id}
                     style={{ left: scene.startFrame * ppf, width: Math.max(10, (scene.endFrame - scene.startFrame) * ppf) }}
                     title={[scene.purpose, scene.script, scene.styleSlug].filter(Boolean).join('\n')}
-                    onPointerDown={() => seek(scene.startFrame)}>
+                    onClick={() => onSelectScene(scene)}>
                     <strong>{scene.name || scene.id}</strong>{((scene.endFrame - scene.startFrame) / fps).toFixed(1)}s
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

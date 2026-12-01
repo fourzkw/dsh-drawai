@@ -46,7 +46,7 @@ import { shotCardCatalog, enforceMotionCards, motionCardContract, mgStyleCatalog
 import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from './shotcard-core.js'
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
-import { assertEngineFidelity, assertQualityEvidence, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
+import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, validateSpec } from './motion/spec.js'
@@ -81,6 +81,7 @@ import { runFrameQa, readQaReport, qaDir } from './motion/qa.js'
 import { auditTimelineQuality, readQualityReport, recordQualityAudit } from './motion/quality.js'
 import { exportPackage, listExports } from './motion/export.js'
 import { listThemes, resolveTheme, writeTheme, readTheme } from './motion/theme.js'
+import { builtinFontForPreview, fontFaces as builtinMotionFontFaces } from './motion/fonts.js'
 import { VOICE_CHOICES, VOICE_DEFAULTS, alignNarration, checkNarration, describeNarration, edgeAvailable, parseScript, planNarration, readScript, sayNarration, totalSpeechSeconds } from './motion/voice.js'
 import { motionSessionNotice } from './motion-session.js'
 import { decodeRaster } from './raster.js'
@@ -2555,6 +2556,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
 5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨，或用素材卡的「覆盖」只替换播放头之后的目标区间、不移动后续片段。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转、适配和关键帧。拖动片段、裁剪、移动/裁剪音频会在片段、音频、字幕边界和播放头附近吸附，底层仍保存整数帧。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。片段可按住 Ctrl/⌘/Shift 多选后编组；点任一成员会选中整组，分割继承分组，纯叠加轨分组可整体平移，含主轨片段的分组可整组删除但不能自由平移。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。AI 修改时间线统一走 motion_edit：先 {action:"get"} 拿 revision 和 clipId，再用 {action:"apply",baseRevision,operations:[...]} 提交一批 L1 命令；需要先看结果就传 dryRun:true。不要手改 timeline.json，也不要把一次制作拆成几百次单操作——一次事务里最多 200 个操作，任一项失败整批不写盘。
 6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
+   局部风格用 motion_edit 的 set_scene_style 或 set_clip_style。场景组件从 style prop 读取色板、字体与配方。相邻主轨片段可用 add_transition 添加叠化、遮罩、颜色插值或共享 SVG 元素转场，改完检查切点前后帧。
 7. 预览 — 工作台预览直接读时间轴和同一套 Remotion 合成。motion_preview 可选 frames 或 1:1 crop；第一次打包约 10–30 秒，之后复用缓存。预览与最终 MP4 共用素材、裁入点、片段时长、透明度和叠放顺序，不靠另做一份预览素材。
 8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时统一挂 <Audio>。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
 9. 预览、导出与打开成片 — motion_render {action:"start"} 立刻返回 jobId，用 status 查进度；range 出样片（pilot），不传 range 出整片（film）。预览和导出使用同一时间轴与渲染器；交付前先用 motion_qa {action:"audit"} 查工程与素材引用，再在出片后用 {action:"inspect"} 查帧数、黑场、静止、空画面、闪烁、安全区、响度和像素问题；每条问题带稳定 issueId、对象和帧范围，阅读 report.md 后通过 motion_edit apply 局部修复并复检。完成后在工作台任务卡查看进度、历史成片并「打开成片」；没有 apply/回填，也不会新增节点。画布节点不因导出而增删或改写。若用户要求先把样片放回画布查看，应明确说明本期不再自动回填，可由用户主动把成片文件作为普通视频素材导入画布。
@@ -7039,7 +7041,7 @@ function sanitizeNewName(raw) {
       timeline: editable, revision, bindings, sources,
       mediaBase,
       bundleUrl, bundleKey, bundleError,
-      fontFaces: composition.fontFaces || [], jobs,
+      fontFaces: bundleUrl ? builtinMotionFontFaces() : composition.fontFaces || [], projectTheme: readTheme(dir), jobs,
       jobsRevision: workbenchJobsRevision(dir),
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
     }
@@ -7219,30 +7221,21 @@ function sanitizeNewName(raw) {
         if (running) throw new Error('这个工程已有渲染任务在跑：' + running.id)
         await assertMotionEnvironment(undefined)
         await ensureMotionAssets('渲染视频')
-        const savedStyle = timeline.style
-        const styleForGate = savedStyle ? (() => {
-          const entry = mgStyleCatalog.styles.find((item) => item.slug === savedStyle.slug)
-          return { ...savedStyle, engine: savedStyle.engine || entry?.engine || null,
-            engines: savedStyle.engines?.length ? savedStyle.engines : (entry?.engines || []),
-            engineNote: savedStyle.engineNote || entry?.engineNote || '',
-            engineFiles: savedStyle.engineFiles?.length ? savedStyle.engineFiles : (entry?.engineFiles || []) }
-        })() : null
-        assertEngineFidelity(session.dir, styleForGate)
-        assertQualityEvidence(session.dir, styleForGate)
+        const styleGate = assertTimelineStyleQuality(session.dir, timeline)
         const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
         mkdirSync(dirnamePath(output), { recursive: true })
         motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
         let handle
         try {
-          handle = workbenchRenderProject(session.dir, { operation: 'full', output,
+          handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output,
             onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
         } catch (error) {
           motionJobs.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: messageOf(error) })
           throw error
         }
         motionJobs.attach(job, handle)
-        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token) })
+        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token), warnings: styleGate.warnings })
         return
       }
       if (action === 'job') {
@@ -7289,6 +7282,9 @@ function sanitizeNewName(raw) {
     const relative = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
     try {
       const session = workbenchSession(token)
+      const font = relative.startsWith('fonts/') ? relative.slice('fonts/'.length) : ''
+      const fontDirectory = font && builtinFontForPreview(font)
+      if (fontDirectory && !existsSync(joinPath(session.dir, 'assets', 'fonts', font))) return serveWorkbenchFile(req, res, fontDirectory, font)
       return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative)
     } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found') }
   }}), 'drawai: workbench media')
@@ -7782,6 +7778,7 @@ function sanitizeNewName(raw) {
               durationInFrames: spec.totalFrames }
           }
           if (style) next = withTimelineStyle(next, style)
+          if (resolvedTheme) next = { ...next, theme: resolvedTheme }
           return next
         },
         afterCommit() {
@@ -7810,7 +7807,7 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取、查询和编辑当前画布对应剪辑工程。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、delete_scene、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、apply_animation_preset。时间轴仍是播放与导出的唯一权威，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画只接受素材导入时登记过 elements 的 SVG，keyframes 使用片段局部帧并支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation，缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
+    description: '读取、查询和编辑当前画布对应剪辑工程。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、apply_animation_preset。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画只接受素材导入时登记过 elements 的 SVG，keyframes 使用片段局部帧并支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation，缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
     parameters: {
       action: { type: 'string', enum: ['get', 'query', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
@@ -7820,7 +7817,7 @@ function sanitizeNewName(raw) {
         type: 'object',
         additionalProperties: true,
         properties: {
-          select: { type: 'string', enum: ['project', 'tracks', 'clips', 'assets', 'audio', 'subtitles', 'groups', 'scenes', 'elements', 'keyframes', 'all', 'render', 'qa', 'quality', 'history'] },
+          select: { type: 'string', enum: ['project', 'tracks', 'clips', 'assets', 'audio', 'subtitles', 'groups', 'scenes', 'transitions', 'elements', 'keyframes', 'all', 'render', 'qa', 'quality', 'history'] },
           range: {
             type: 'object',
             additionalProperties: false,
@@ -7839,7 +7836,7 @@ function sanitizeNewName(raw) {
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，delete_scene 用 sceneId；add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
+        description: 'apply：按数组顺序执行，最多 200 项。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
       },
       dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
       description: { type: 'string', description: 'apply：事务说明，写入持久历史，便于多轮修改追溯' },
@@ -7904,7 +7901,7 @@ function sanitizeNewName(raw) {
             details: JSON.stringify(details),
           }
         }
-        const result = queryTimeline(timeline, query)
+        const result = queryTimeline(timeline, query, readTheme(dir))
         const details = { dir, projectId, revision, ...result }
         return {
           summary: '查询 ' + result.select + '：' + result.total + ' 项'
@@ -8300,27 +8297,18 @@ function sanitizeNewName(raw) {
       // 缺素材时渲染会在「字体没注册」那里炸，说不清原因；先确保素材包，报错才说得明白。
       await ensureMotionAssets('渲染视频')
       // 引擎保真：样片和成片都要用风格上游那一套引擎，不许「简化实现」骗过静帧。
-      const styleForGate = (() => {
-        const saved = readTimeline(dir).style
-        if (!saved) return null
-        const entry = mgStyleCatalog.styles.find((item) => item.slug === saved.slug)
-        return { ...saved,
-          engine: saved.engine || entry?.engine || null,
-          engines: saved.engines?.length ? saved.engines : (entry?.engines || []),
-          engineNote: saved.engineNote || entry?.engineNote || '',
-          engineFiles: saved.engineFiles?.length ? saved.engineFiles : (entry?.engineFiles || []) }
-      })()
-      const engineGate = kind === 'still' ? null : assertEngineFidelity(dir, styleForGate)
-      // 质量证据门：字体没注册直接拒渲；后处理/累积缺席带 warning 一起报出来。
-      const qualityGate = kind === 'still' ? null : assertQualityEvidence(dir, styleForGate)
-      const gateWarnings = [engineGate?.warning, ...(qualityGate?.warnings || [])].filter(Boolean)
+      const timeline = readTimeline(dir)
+      const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)
+      const engineGate = styleGate?.engine
+      const qualityGate = styleGate?.quality
+      const gateWarnings = styleGate?.warnings || []
       const job = motionJobs.create({ kind, dir, nodeId: projectId })
       const output = jobOutputPath(dir, job.id, outputName)
       mkdirSync(dirnamePath(output), { recursive: true })
-      motionJobs.update(job, { timelineRevision: timelineRevision(readTimeline(dir)), output, outputOwned: true })
+      motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
       let handle
       try {
-        handle = renderProject(dir, { operation, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
+        handle = renderProject(dir, { operation, timeline, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
           output,
           onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
       } catch (error) {
@@ -8335,6 +8323,7 @@ function sanitizeNewName(raw) {
           ...(handle.render ? { render: handle.render } : {}),
           ...(engineGate ? { engine: { required: engineGate.required, detected: engineGate.detected, missing: engineGate.missing, deviation: engineGate.deviation, warning: engineGate.warning } } : {}),
           ...(qualityGate ? { quality: { fonts: qualityGate.fonts, warnings: qualityGate.warnings } } : {}),
+          ...(styleGate?.scopes.length ? { styleScopes: styleGate.scopes } : {}),
           next: kind === 'pilot'
             ? '用 jobId 查 status；样片只保留在工程历史，不会写回画布。'
             : '用 jobId 查 status；完成后在剪辑工作台打开成片，画布不会被改写。' }) }

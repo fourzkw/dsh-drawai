@@ -13,6 +13,7 @@ import { prepareMotionProject } from '../motion-project.js'
 import { videoRuntimeRequire, videoRuntimeDirectory } from './video-runtime.js'
 import { BUNDLE_KEY_FILE, bundleCacheIsReusable, resetBundleDirectory } from './bundle-cache.js'
 import { uniqueSources } from './timeline.js'
+import { mgStyleCatalog } from './style-catalog.js'
 
 const RUNTIME = fileURLToPath(new URL('./workbench-runtime.jsx', import.meta.url))
 const OPS = fileURLToPath(new URL('./timeline-ops.js', import.meta.url))
@@ -20,6 +21,7 @@ const COMMANDS = fileURLToPath(new URL('./commands.js', import.meta.url))
 const NATIVE = fileURLToPath(new URL('./native-production.js', import.meta.url))
 const KEYFRAMES = fileURLToPath(new URL('./keyframes.js', import.meta.url))
 const TIMELINE_TIME = fileURLToPath(new URL('./timeline-time.js', import.meta.url))
+const STYLE_RESOLVER = fileURLToPath(new URL('./style-resolver.js', import.meta.url))
 const GENERATED = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 const ENTRY = 'workbench-entry.gen.jsx'
 // 工作台 bundle 协议版本：改了入口生成规则或运行时契约就 +1。
@@ -52,6 +54,8 @@ export function workbenchBundleKey(dir, timeline) {
   hash.update(readFileSync(NATIVE))
   hash.update(readFileSync(KEYFRAMES))
   hash.update(readFileSync(TIMELINE_TIME))
+  hash.update(readFileSync(STYLE_RESOLVER))
+  hash.update(JSON.stringify(mgStyleCatalog))
   hash.update(JSON.stringify(sources.map((source) => [source.id, source.recipeId, source.file, source.assetFile || '', source.sha256 || ''])))
   hash.update(JSON.stringify({ width: timeline.width, height: timeline.height, fps: timeline.fps }))
   if (existsSync(dir)) {
@@ -96,8 +100,8 @@ export function prepareWorkbenchSources(dir, composition, options = {}) {
   writeGenerated(join(dir, 'workbench-runtime.gen.jsx'), readFileSync(RUNTIME, 'utf8'))
   writeGenerated(join(dir, 'timeline-ops.gen.js'), readFileSync(OPS, 'utf8'))
   writeGenerated(join(dir, 'native-production.js'), readFileSync(NATIVE, 'utf8'))
-  writeGenerated(join(dir, 'keyframes.js'), readFileSync(KEYFRAMES, 'utf8'))
-  writeGenerated(join(dir, 'timeline-time.js'), readFileSync(TIMELINE_TIME, 'utf8'))
+  writeGenerated(join(dir, 'style-resolver.js'), readFileSync(STYLE_RESOLVER, 'utf8'))
+  writeGenerated(join(dir, 'style-catalog.js'), 'export const mgStyleCatalog = ' + JSON.stringify(mgStyleCatalog) + '\n')
   const commandSource = readFileSync(COMMANDS, 'utf8')
   if (!commandSource.includes("from './timeline-ops.js'")) {
     throw new Error('commands.js 必须从 ./timeline-ops.js 引入纯编辑操作，才能生成工作台副本')

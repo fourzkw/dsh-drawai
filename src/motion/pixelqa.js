@@ -103,14 +103,13 @@ export function sourceText(dir, limit = 800000) {
   return text
 }
 
-export function checkFonts(dir) {
-  const sources = readSources(dir)
+export function fontEvidenceReader(dir) {
+  const projectSources = readSources(dir)
   const familyPattern = /(?:fontFamily|font-family)\s*[:=]\s*['"`]([^'"`]+)['"`]|(?:loadFont|FontFace)\(\s*['"`]([^'"`]+)['"`]/g
-  const declared = new Set()
   const registered = new Set()
   const facePattern = /@font-face\s*\{([\s\S]*?)\}/g
   const faceFamily = /font-family\s*:\s*['"]?([^'";}]+)/i
-  for (const { text } of sources) {
+  for (const { text } of projectSources) {
     for (const match of text.matchAll(facePattern)) {
       const family = faceFamily.exec(match[1])
       if (family) registered.add(family[1].trim().toLowerCase())
@@ -133,33 +132,30 @@ export function checkFonts(dir) {
   walk(dir, 0)
   const normalize = (value) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
 
-  for (const { file, text } of sources) {
-    for (const match of text.matchAll(familyPattern)) {
-      const family = (match[1] || match[2] || '').trim()
-      if (!family) continue
-      for (const single of family.split(',')) {
+  return ({ sources = projectSources, extraFamilies = [], availableFamilies = new Set(), styleFile = 'timeline.json' } = {}) => {
+    const declared = new Map()
+    const declare = (stack, file) => {
+      for (const single of stack.split(',')) {
         const name = single.trim().replace(/^['"`]|['"`]$/g, '').trim()
-        if (!name) continue
-        // 模板字面量（`${FAMILY}`）、CSS 变量、继承关键字都不是字体名：
-        // 把它们当"没注册的字体"会让字体门禁误拒，实测踩过。
-        if (/[${}()]/.test(name) || /^(?:inherit|initial|unset|revert|var|ui-)\b/i.test(name)) continue
         const lower = name.toLowerCase()
-        if (GENERIC_FAMILIES.has(lower)) continue
-        declared.add(JSON.stringify({ name, file }))
+        // CSS variables, template expressions and generic fallback families are not font files.
+        if (!name || /[${}()]/.test(name) || /^ui-/i.test(name) || GENERIC_FAMILIES.has(lower)) continue
+        if (!declared.has(lower)) declared.set(lower, { family: name, file })
       }
     }
+    for (const { file, text } of sources) {
+      for (const match of text.matchAll(familyPattern)) declare(match[1] || match[2], file)
+    }
+    for (const family of extraFamilies) declare(family, styleFile)
+    const missing = [...declared].filter(([name]) => !registered.has(name) && !availableFamilies.has(name)
+      && !fontFiles.some((font) => normalize(font).includes(normalize(name)) || normalize(name).includes(normalize(font.replace(/\.[a-z0-9]+$/, '')))))
+      .map(([, declaration]) => declaration)
+    return { families: [...declared.keys()], missing, fontFiles, registered: [...registered] }
   }
-  const missing = []
-  const families = []
-  for (const entry of declared) {
-    const { name, file } = JSON.parse(entry)
-    const lower = name.toLowerCase()
-    if (families.includes(lower)) continue
-    families.push(lower)
-    const known = registered.has(lower) || fontFiles.some((font) => normalize(font).includes(normalize(name)) || normalize(name).includes(normalize(font.replace(/\.[a-z0-9]+$/, ''))))
-    if (!known) missing.push({ family: name, file })
-  }
-  return { families, missing, fontFiles, registered: [...registered] }
+}
+
+export function checkFonts(dir) {
+  return fontEvidenceReader(dir)()
 }
 
 export async function pixelQuality({ source, work, timeline, dir, samples = 3, timeoutMs }) {

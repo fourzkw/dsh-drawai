@@ -15,7 +15,7 @@ import { prepareMotionProject } from '../motion-project.js'
 import { DEFAULT_SPEC, readSpec, validateSpec } from './spec.js'
 import { timelineFromCards } from './cards.js'
 import { describeTrack, readTrack } from './audio.js'
-import { resolveTheme, writeTheme } from './theme.js'
+import { readTheme, resolveTheme, writeTheme } from './theme.js'
 import { ENGINE_GUIDANCE, ENGINE_LABEL } from './style-engine.js'
 import { writeSceneKit } from './scene-kit.js'
 import { writeDelivery } from './delivery.js'
@@ -24,6 +24,8 @@ import { writeBundledFonts, hasBundledFonts, availableBundledFontFaces } from '.
 import { timelineRevision, sourceDurationOf, recipeOfSource, clipTransformOf } from './timeline.js'
 import { commitTimeline } from './timeline-commit.js'
 import { TIMELINE_FILE, readTimeline } from './timeline-store.js'
+import { resolveTimelineStyles, timelineStyleFontFamilies } from './style-resolver.js'
+import { transitionRowsOf } from './transitions.js'
 
 export { readTimeline, writeTimeline } from './timeline-store.js'
 
@@ -42,15 +44,15 @@ function sceneStub(shot, spec, theme) {
     '// 时长一律用 useVideoConfig()：旁白重排或改时间轴之后，收尾动作会自动跟着挪；',
     '// 写死一个 DUR 常量的话，镜头一变长，最后那段就是静止的（旁白接上就会踩到）。',
     '// anchors.<动作名> 是音乐绑定后的本镜局部帧，用作动效关键帧。',
-    'export default function Scene({ anchors = {} }) {',
+    'export default function Scene({ anchors = {}, style }) {',
     '  const frame = useCurrentFrame()',
     '  const { durationInFrames } = useVideoConfig()',
     '  const opacity = interpolate(frame, [0, 12], [0, 1], { extrapolateRight: \'clamp\' })',
     '  const settle = interpolate(frame, [durationInFrames - 10, durationInFrames], [1, 0.97], { extrapolateLeft: \'clamp\' })',
     '  return (',
-    '    <AbsoluteFill style={{ background: ' + (theme ? 'PAPER' : "'#111'") + ', opacity: opacity * settle }}>',
+    '    <AbsoluteFill style={{ background: style?.palette?.page ?? ' + (theme ? 'PAPER' : "'#111'") + ', opacity: opacity * settle }}>',
     '      <AbsoluteFill style={{ alignItems: \'center\', justifyContent: \'center\' }}>',
-    '        <div style={{ color: ' + (theme ? 'INK' : "'#eee'") + ', fontSize: ' + (theme ? 40 : 64) + ', fontFamily: ' + (theme ? 'SERIF' : "'sans-serif'") + ' }}>' + shot.id + '</div>',
+    '        <div style={{ color: style?.palette?.text ?? ' + (theme ? 'INK' : "'#eee'") + ', fontSize: ' + (theme ? 40 : 64) + ', fontFamily: style?.fonts?.display ?? ' + (theme ? 'SERIF' : "'sans-serif'") + ' }}>' + shot.id + '</div>',
     '      </AbsoluteFill>',
     '    </AbsoluteFill>',
     '  )',
@@ -64,7 +66,7 @@ function sceneStub(shot, spec, theme) {
 // brief 全文进 STYLE.md，不进 timeline.json —— 时间轴是给程序读的，不是给人读的。
 function withStyle(timeline, style) {
   if (!style) return timeline
-  return { ...timeline, style: { slug: style.slug, name: style.name, commit: style.commit,
+  return { ...timeline, theme: null, style: { slug: style.slug, name: style.name, commit: style.commit,
     palette: style.palette, fonts: style.fonts, rhythm: style.rhythm, signature: style.signature,
     engine: style.engine || null, engines: style.engines || [], engineNote: style.engineNote || '', engineFiles: style.engineFiles || [],
     motion: style.motion || null } }
@@ -169,7 +171,11 @@ export function withTimelineStyle(timeline, style) {
 /** 风格的时间线字段与施工文件分开写：前者进统一提交，后者作为同锁副作用落盘。 */
 export function writeTimelineStyleFiles(dir, style) {
   if (!style || typeof style !== 'object') throw new Error('缺少整片风格')
-  writeFileSync(join(dir, 'STYLE.md'), styleMarkdown(style), 'utf8')
+  const file = join(dir, 'STYLE.md')
+  const scopedDeviations = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/)
+    .filter((line) => /偏离：.*\[(?:scene|clip):[^\]]+\]/.test(line)) : []
+  const localNotes = scopedDeviations.length ? '\n## 局部风格偏离\n\n' + scopedDeviations.join('\n') + '\n' : ''
+  writeFileSync(file, styleMarkdown(style) + localNotes, 'utf8')
   if (style.palette) {
     const theme = resolveTheme({ ...style.palette, name: style.name || style.slug || 'style' })
     if (theme) writeTheme(dir, theme, style.fonts ? {
@@ -234,6 +240,10 @@ export async function createProject(dir, options = {}) {
   const style = options.style && typeof options.style === 'object' ? options.style : null
   const theme = options.theme ? resolveTheme(options.theme) : style?.palette ? resolveTheme({ ...style.palette, name: style.name }) : null
   const fonts = { ...(style?.fonts ? { serif: style.fonts.display || style.fonts.text, sans: style.fonts.text || style.fonts.display, mono: style.fonts.mono } : {}), ...(options.fonts || {}) }
+  const runtimeFonts = Object.fromEntries([['display', options.fonts?.serif], ['text', options.fonts?.sans], ['mono', options.fonts?.mono]]
+    .filter(([, value]) => typeof value === 'string' && value))
+  const runtimeTheme = { ...(options.theme && theme), ...(Object.keys(runtimeFonts).length ? { fonts: runtimeFonts } : {}) }
+  const themePatch = Object.keys(runtimeTheme).length ? { theme: runtimeTheme } : {}
   if (theme) {
     writeTheme(dir, theme, fonts)
     options.themeName = theme.name
@@ -251,7 +261,8 @@ export async function createProject(dir, options = {}) {
       : defaultTimeline(spec, Number(options.segments) || 4)
   let timeline = existsSync(join(dir, TIMELINE_FILE))
     ? readTimeline(dir)
-    : (await commitTimeline(dir, { createIfMissing: true, timeline: withStyle(planned, style) })).timeline
+    : (await commitTimeline(dir, { createIfMissing: true,
+      timeline: { ...withStyle(planned, style), ...themePatch } })).timeline
   if (storyRows.length > 0 && timeline.shots.length !== storyRows.length) {    warnings.push('分镜表 ' + storyRows.length + ' 行，时间轴是 ' + timeline.shots.length + ' 段'
       + (cards.length ? '（按 ' + cards.length + ' 张镜头卡排布）' : '')
       + '：多出的分镜行不会自动开段。要么把表收敛到 ' + timeline.shots.length + ' 行，'
@@ -265,7 +276,7 @@ export async function createProject(dir, options = {}) {
   if (style && !timeline.style?.slug) {
     const committed = await commitTimeline(dir, {
       baseRevision: timelineRevision(timeline),
-      timeline: withStyle(timeline, style),
+      timeline: { ...withStyle(timeline, style), ...themePatch },
     })
     timeline = committed.timeline
   }
@@ -278,7 +289,7 @@ export async function createProject(dir, options = {}) {
   if (storyboard.length) writeFileSync(join(dir, 'storyboard.md'), storyboardMarkdown(timeline, storyboard), 'utf8')
   writeFileSync(join(dir, 'BRIEF.md'), brief(timeline, options, storyboard), 'utf8')
   // 主题与场景已经写出后，再按其中实际引用的字体补齐项目资源。
-  writeBundledFonts(dir)
+  writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
   return { dir, timeline, storyboard, theme: theme ? theme.name : null, files: listFiles(dir), warnings }
 }
 
@@ -338,7 +349,7 @@ function brief(timeline, options, storyboard = []) {
     '- 需要纹理或乐器单音时，先看用户素材和 motion_assets {action:"list",nodeId}，再用 {action:"library",nodeId,query:"纸张"} 或 query:"钢琴" 搜索插件库；{action:"use",nodeId,assetId:id} 导入所选条目。图片用返回的 file 调 staticFile，声音须另用 motion_audio {action:"add",nodeId,file,role:"sfx",at:秒} 放入时间轴；先查看来源和许可，试听确认电平。单音不是完整配乐。',
     '- 插件素材随安装包提供，素材 ID 不是工作区路径。不要猜路径、从其他工程拷贝素材或手写 manifest.json；使用 library 返回的 ID 调 use，失败时报告具体错误。',
     '- 一场景一文件，单文件不超过 120 行；共享元素放 components/。',
-    '- 场景组件 default export，签名 ({ shot, anchors, assets, render }) => ReactNode；时间用 useCurrentFrame()，相对本段起点。',
+    '- 场景组件 default export，签名 ({ shot, anchors, assets, render, style }) => ReactNode；时间用 useCurrentFrame()，相对本段起点。style 提供合成时解析的 palette（page/text/accent 等）、fonts、rhythm 与风格配方。DOM 可读 CSS 变量 --drawai-style-page、--drawai-style-text、--drawai-style-accent 等；Canvas / WebGL 直接读取 style.palette。',
     '- scene-kit/ 是场景层脚手架：det.ts（确定性随机 + Halton 抖动，禁 Math.random）、grow.ts（弹簧/落体/生长曲线闭式解）、look.tsx（SSAA/软阴影/色调映射/颗粒/暗角）。要画质就先看这三件，别在场景里另写一套。',
     '- 累积采样数与快门时长从 render.samples / render.shutter 读，不要写死数字。',
     '- 改完先渲染 3 帧看图（motion_preview），确认后再跑全片（motion_render）。',
@@ -372,8 +383,8 @@ export function listFiles(dir) {
 // shots 是**片段实例**（不是场景来源）：同一场景分割/重复使用会得到多个实例，
 // 每个实例有自己的 id（clipId）、startFrame、durationFrames、inOffset、opacity。
 // 场景组件按 sourceId 定位，prepareMotionProject 也按场景文件去重 import —— 重排不会导错文件。
-export function buildComposition(dir) {
-  const timeline = readTimeline(dir)
+export function buildComposition(dir, timeline = readTimeline(dir)) {
+  const styles = resolveTimelineStyles(timeline, readTheme(dir))
   const sources = new Map(timeline.shots.map((shot) => [shot.id, shot]))
   const shots = []
   for (const [layer, track] of timeline.tracks.entries()) {
@@ -406,6 +417,7 @@ export function buildComposition(dir) {
           : {}),
         ...(Array.isArray(source.elements) && source.elements.length ? { elements: structuredClone(source.elements) } : {}),
         ...(clip.sceneId ? { sceneId: clip.sceneId } : {}),
+        ...styles.clip(clip),
         ...(clip.referenceSourceId ? { referenceSourceId: clip.referenceSourceId } : {}),
         ...(clip.reference ? { reference: clip.reference } : {}),
         trackId: track.id,
@@ -432,6 +444,7 @@ export function buildComposition(dir) {
     audio: readTrack(timeline),
     subtitles: timeline.subtitles || [],
     scenes: timeline.scenes || [],
+    transitions: transitionRowsOf(timeline).filter((row) => !row.problem),
     narration: timeline.narration || null,
     sync: timeline.sync,
     revision: timelineRevision(timeline),
@@ -445,7 +458,8 @@ export function buildComposition(dir) {
 
 // 让 Remotion 认这个工程：入口 index.jsx + shotcraft 别名。
 export function registerProject(dir) {
-  writeBundledFonts(dir)
-  const composition = buildComposition(dir)
+  const timeline = readTimeline(dir)
+  writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
+  const composition = buildComposition(dir, timeline)
   return prepareMotionProject(composition, dir, { preserveSources: true, refreshEntry: true })
 }

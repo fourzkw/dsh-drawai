@@ -17,11 +17,12 @@ import { normalizeMix } from './audiomix.js'
 import { writeBundledFonts } from './fonts.js'
 import { syncRevision, filmHash } from './sync.js'
 import { resolveRenderSettings, timeoutFor, describeRenderSettings } from './render-settings.js'
+import { styleFontFamilies, timelineStyleFontFamilies } from './style-resolver.js'
+import { motionRuntimeFiles } from '../motion-project.js'
 
 const WORKER = fileURLToPath(new URL('../motion-render-worker.js', import.meta.url))
 // entry.jsx 是打包入口：它改了（比如加了 <Audio>）也必须重建 bundle，
 // 否则会拿旧缓存渲染出一条没有声音的片子。
-const ENTRY = fileURLToPath(new URL('./entry.jsx', import.meta.url))
 
 export function outputPath(dir, name = 'film.mp4') {
   return join(dir, '.out', name)
@@ -64,14 +65,14 @@ export function bundleKey(composition, projectDir) {
     }
     walk()
   }
-  hash.update(readFileSync(ENTRY))
+  for (const [, file] of motionRuntimeFiles) hash.update(readFileSync(file))
   hash.update(videoRuntimeDirectory())
   return hash.digest('hex')
 }
 
-function prepare(dir, options) {
-  writeBundledFonts(dir)
-  const composition = options.composition || buildComposition(dir)
+function prepare(dir, options, timeline) {
+  writeBundledFonts(dir, options.composition ? styleFontFamilies(options.composition.shots.map((shot) => shot.resolvedStyle)) : timelineStyleFontFamilies(timeline))
+  const composition = options.composition || buildComposition(dir, timeline)
   if (!options.composition) composition.bundledFonts = true
   const outDirectory = join(dir, '.out')
   mkdirSync(outDirectory, { recursive: true })
@@ -82,8 +83,8 @@ function prepare(dir, options) {
 // 起一个 render worker。返回 { promise, cancel }：
 // promise 在 done/error/exit 时结算，不阻塞调用方。
 export function renderProject(dir, options = {}) {
-  const { composition, outDirectory, publicDir } = prepare(dir, options)
-  const timeline = readTimeline(dir)
+  const timeline = options.timeline || readTimeline(dir)
+  const { composition, outDirectory, publicDir } = prepare(dir, options, timeline)
   const syncReceipt = timeline.sync ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
   const operation = options.operation || 'still'
   // 预览永远按 1× 渲：我们要看的是构图和字，不是锯齿；超采样留给成片。
@@ -184,9 +185,7 @@ export function renderProject(dir, options = {}) {
   const promise = rendered.then(async (result) => {
     if (operation !== 'full' || options.frameRange) return result
     if (!(composition.audio || []).length) return result
-    let config = {}
-    try { config = { ...(readTimeline(dir).audioMix || {}) } } catch { config = {} }
-    config = { ...config, ...(options.mix || {}) }
+    const config = { ...timeline.audioMix, ...options.mix }
     if (config.normalize === false) return result
     options.onProgress?.({ type: 'progress', phase: 'mixing', progress: 0.97 })
     try {

@@ -73,7 +73,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 ```text
 <工作区>/.drawai-motion/v2/canvas-<文档 project.id>/
   canvas-project.json   文档 ID 与工程格式标记
-  timeline.json         素材来源、主轨/叠加轨、音频和工程设置
+  timeline.json         素材来源、主轨/叠加轨、音频、转场和工程设置
   BRIEF.md              当前工程的制作说明
   STYLE.md              设为整片风格后写入的施工说明（可选）
   theme.ts              风格或主题色板、字体（可选）
@@ -170,6 +170,27 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 
 设置会写入 `timeline.json`、`STYLE.md` 和 `theme.ts`；重新打开工程仍能查看。渲染前仍会执行引擎与质量检查。
 
+### 场景和片段风格
+
+在时间轴点击「镜头语义」里的 Scene，或选中某个片段，在属性面板选择内置风格。没有 Scene 时，可以从片段属性「为片段创建场景」。切换到「继承」会清除该级的风格选择和局部参数。工作台会立即更新预览，按「保存」把改动写进工程。
+
+解析顺序为整片、Scene、Clip，后一层覆盖前一层的同名色板、字体和节奏参数。指定不同的风格 slug 会选用它自己的引擎与动效配方。用 `mg_style` 读取对应 slug 的施工包。
+
+程序化场景从组件的 `style` prop 读取 `palette`、`fonts`、`rhythm` 和配方。色板用 `page`、`text`、`accent` 等角色。DOM 也可以通过 `var(--drawai-style-accent)` 和 `var(--drawai-style-font-text)` 使用参数。已有场景写死的颜色或材质需要接入这些参数。图片和视频的风格可作用于片段底色，源画面像素按素材渲染。
+
+### 切点转场
+
+选中有相邻后段的主轨片段，在属性面板添加转场。切点两侧分别渲染，窗口以原切点为中心，向片段外取样时保持该侧最近的有效帧。窗口应落在两段之内，且相邻转场的窗口不能重叠。移位或裁剪使切点暂不可用时，属性面板和审计会列出原因，恢复有效切点后再次应用。
+
+| 类型 | 合成效果 |
+|---|---|
+| `crossfade` 叠化 | 两侧画面按透明度混合 |
+| `wipe` 遮罩擦除 | 从一侧逐步揭示目标画面，方向为 `left`、`right`、`up`、`down` |
+| `color_morph` 颜色插值 | 两侧先共享插值后的同名色板角色，再混合画面 |
+| `shared_element` 共享元素 | 将两份结构化 SVG 中匹配的元素移动并缩放到共同位置，同时混合其外观 |
+
+共享元素需从画布导入带元素 ID 和边界的 SVG，可配对不同 ID。字幕、叠加轨和独立音轨按原时间线播放。
+
 ## 工具
 
 | 工具 | 参数 | 说明 |
@@ -188,6 +209,19 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 | `motion_task` | `action: list\|status\|cancel\|focus\|remove` | 仅保留旧视频节点任务记录，不再作为新制作入口 |
 
 ### AI 时间线编辑
+
+局部风格和转场通过同一个 `motion_edit apply` 批次保存，可以撤销、重做或先用 `dryRun` 预检。`query` 的 `scenes` 和 `clips` 结果提供 `resolvedStyle`，`transitions` 返回切点、合成窗口与暂停原因。
+
+```json
+[
+  { "op": "set_scene_style", "sceneId": "scene-intro", "styleSlug": "23-ink-wash" },
+  { "op": "set_clip_style", "clipId": "clip-a", "style": { "palette": { "accent": "#C4281E" } } },
+  { "op": "add_transition", "transitionId": "intro-out", "fromClipId": "clip-a", "toClipId": "clip-b",
+    "type": "wipe", "direction": "left", "durationFrames": 16, "easing": "easeInOut" }
+]
+```
+
+设置局部风格时，`styleSlug: null` 配合 `replace: true` 恢复继承。`update_transition` 传 `transitionId` 和 `patch`，`delete_transition` 只传 `transitionId`。共享元素转场还需 `elements: [{fromElementId, toElementId}]`。
 
 AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，再用一个批次提交原子操作：
 
@@ -215,7 +249,7 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 从画布导入 SVG/静态选区时，来源会登记最多 200 个带稳定节点 ID、类型、标签和边界的元素；导出 SVG 的节点组使用 `data-node-id`。`set_element_keyframes` 只接受这些已登记元素，关键帧使用片段局部帧，支持 `opacity`、`transform.x/y/scale/rotation`。分割、左裁、右裁、覆盖和波纹删除会重映射元素关键帧，避免动画在剪辑后错位。`apply_animation_preset` 提供 `fade_in`、`slide_in_left`、`slide_in_right`、`rise_in`、`pop_in`、`pulse`、`highlight`。
 
-工作台时间轴显示只读的镜头语义轨和可编辑字幕轨：字幕可在时间轴上拖动、裁剪、添加和删除，在属性面板修改文字、起止帧、字号、颜色、高亮色、对齐和最大宽度；选中 SVG 片段时属性面板显示已挂元素动画数量。
+工作台时间轴显示镜头语义轨和字幕轨。选择镜头可编辑其风格。字幕可在时间轴上拖动、裁剪、添加和删除，在属性面板修改文字、起止帧、字号、颜色、高亮色、对齐和最大宽度。选中 SVG 片段时属性面板显示已挂元素动画数量。
 
 工作台的插入、分割、裁剪、移动、重排、替换和删除也通过 `src/motion/commands.js` 执行；AI 与人类操作共享同一套结构校验，而不是各自维护一套时间线语义。工作台本地仍保留撤销栈，保存普通片段编辑时优先把这段命令日志作为变更集提交给宿主：宿主在工程锁内按 `baseRevision` 重新读取磁盘时间轴、重放命令、统一校验后原子写盘。若 revision 已变化，整批不写并保留本地草稿。
 
@@ -242,6 +276,8 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 ## 质量闭环与剪映导出
 
 `motion_qa {action:"audit"}` 不要求先渲染，读取当前时间轴并检查结构、断引用、素材文件、Scene/字幕/旁白绑定和元素动画。`motion_qa {action:"inspect"}` 再对最新完成整片执行帧检（帧数、黑场、静止、空画面、闪烁、安全区、像素和响度），并自动把视觉/音频发现归并到同一份质量报告。报告写入 `.out/qa/quality/report.json`、同目录 `report.md`，并镜像到 `.out/qa/report.json` 的 `quality` 字段。
+
+使用局部风格时，审计和导出按场景源码及它的本地依赖检查引擎、字体和质量证据。报告包含 Scene、Clip 和帧区间。需要记录特定局部偏离时，在 `STYLE.md` 标明对象，例如 `偏离：引擎 [scene:scene-intro] canvas2d 改为 DOM，因为该段使用字体排版`。片段偏离使用 `[clip:clip-id]`。
 
 每条问题包含 `issueId`、`severity`、`objectType/objectId`、可定位时的 `sceneId/clipId/elementId`、`range`、`evidence`、`recommendation` 和 `confidence`。同一工程 revision 重复审计不增加轮次；每变化一次 revision 记一轮，最多 3 轮，仍未通过则标记 `exhausted`，需要人工介入。工具不会自动修改时间线：AI 应用 `motion_edit query keyframes/quality` 定位，再以 `motion_edit apply` 携带 `baseRevision` 做局部修复；回执中的 `affected` 用来核对无关片段、字幕和音轨没有被改动。
 

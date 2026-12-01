@@ -66,7 +66,8 @@ check('命令目录稳定且覆盖人类基础剪辑操作', () => {
     'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
     'delete_asset', 'move_track_layer', 'update_track', 'overwrite_clip', 'set_keyframes',
     'add_audio', 'update_audio', 'delete_audio',
-    'create_scene', 'update_scene', 'set_scene_style', 'delete_scene',
+    'create_scene', 'update_scene', 'set_scene_style', 'set_clip_style', 'delete_scene',
+    'add_transition', 'update_transition', 'delete_transition',
     'add_caption', 'update_caption', 'delete_caption', 'sync_captions',
     'set_element_keyframes', 'apply_animation_preset',
   ])

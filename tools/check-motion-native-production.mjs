@@ -13,7 +13,7 @@ import {
   splitClipAt,
   workbenchPlanOf,
 } from '../src/motion/timeline-ops.js'
-import { queryTimeline } from '../src/motion/operation-loop.js'
+import { diffTimelines, queryTimeline } from '../src/motion/operation-loop.js'
 import { planNarration } from '../src/motion/voice.js'
 
 const FPS = 30
@@ -268,5 +268,56 @@ assert.ok(subtitleStart >= 0 && subtitleEnd > subtitleStart, 'subtitle renderer 
 const subtitleSource = entrySource.slice(subtitleStart, subtitleEnd)
 assert.match(subtitleSource, /<div style=\{boxStyle\}>/, 'subtitle must not inherit AbsoluteFill height')
 assert.doesNotMatch(subtitleSource, /<AbsoluteFill style=\{boxStyle\}>/, 'subtitle bottom is overridden by AbsoluteFill height')
+
+const styled = applyTimelineCommands({ ...fixture(), style: { slug: '03-isometric' } }, [
+  { op: 'create_scene', sceneId: 'scene-styled', clipIds: ['clip-1', 'clip-2'], styleSlug: '23-ink-wash' },
+  { op: 'set_scene_style', sceneId: 'scene-styled', style: { palette: { background: '#F5F0E6' } } },
+  { op: 'set_clip_style', clipId: 'clip-1', style: { palette: { accent: '#202020' }, fonts: { mono: 'monospace' } } },
+  { op: 'set_clip_style', clipId: 'clip-1', style: { palette: { text: '#123456' } } },
+]).timeline
+const resolved = queryTimeline(styled, { select: 'clips', ids: ['clip-1', 'clip-2', 'clip-3'] }).items
+assert.equal(resolved[0].styleScope, 'clip')
+assert.equal(resolved[0].resolvedStyle.palette.page, '#F5F0E6')
+assert.equal(resolved[0].resolvedStyle.palette.accent, '#202020')
+assert.equal(resolved[0].resolvedStyle.palette.text, '#123456')
+assert.equal(resolved[0].resolvedStyle.fonts.mono, 'monospace')
+assert.deepEqual(resolved[1].resolvedStyle.engines, ['canvas2d'])
+assert.deepEqual(resolved[2].resolvedStyle.engines, ['three'])
+const inherited = applyTimelineCommands(styled, [
+  { op: 'set_clip_style', clipId: 'clip-1', styleSlug: null, replace: true },
+  { op: 'set_scene_style', sceneId: 'scene-styled', styleSlug: null, replace: true },
+]).timeline
+assert.ok(workbenchPlanOf(inherited).shots.slice(0, 3).every((clip) => clip.resolvedStyle.slug === '03-isometric'))
+
+const addTransition = { op: 'add_transition', transitionId: 'cut-1', fromClipId: 'clip-1', toClipId: 'clip-2',
+  type: 'crossfade', durationFrames: 24 }
+const withTransition = applyTimelineCommands(styled, [addTransition]).timeline
+const transition = queryTimeline(withTransition, { select: 'transitions', range: { startFrame: 175, endFrame: 185 } }).items[0]
+assert.equal(transition.cutFrame, 180)
+assert.deepEqual([transition.startFrame, transition.endFrame], [168, 192])
+assert.deepEqual(withTransition.tracks, styled.tracks)
+assert.deepEqual(serializeTimeline(withTransition).transitions, withTransition.transitions)
+assert.deepEqual(diffTimelines(styled, withTransition).timeRange, { startFrame: 168, endFrame: 192 })
+assert.throws(() => applyTimelineCommands(styled, [{ ...addTransition, toClipId: 'clip-3' }]), /相邻/)
+assert.throws(() => applyTimelineCommands(styled, [
+  { ...addTransition, durationFrames: 300 },
+  { ...addTransition, transitionId: 'cut-2', fromClipId: 'clip-2', toClipId: 'clip-3', durationFrames: 300 },
+]), /不能重叠/)
+assert.throws(() => applyTimelineCommands(styled, [{ ...addTransition, type: 'shared_element',
+  elements: [{ fromElementId: 'a', toElementId: 'b' }],
+}]), /对应元素及其边界/)
+
+const updated = applyTimelineCommands(withTransition, [
+  { op: 'update_transition', transitionId: 'cut-1', patch: { type: 'wipe', direction: 'right' } },
+  { op: 'split_clip', clipId: 'clip-1', rightClipId: 'clip-1-right', frame: 90 },
+]).timeline
+assert.equal(updated.transitions[0].fromClipId, 'clip-1-right')
+assert.equal(workbenchPlanOf(updated).transitions[0].direction, 'right')
+const trimmed = applyTimelineCommands(updated, [
+  { op: 'trim_clip', clipId: 'clip-1-right', edge: 'right', frame: 170 },
+]).timeline
+assert.ok(queryTimeline(trimmed, { select: 'transitions' }).items[0].problem)
+assert.equal(workbenchPlanOf(trimmed).transitions.length, 0)
+assert.equal(applyTimelineCommands(trimmed, [{ op: 'delete_transition', transitionId: 'cut-1' }]).timeline.transitions.length, 0)
 
 console.log('Motion native production checks passed: 60s / 10-scene structure, scenes, captions, word timings, element animation, presets, split remapping and query views')

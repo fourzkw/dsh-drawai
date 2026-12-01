@@ -504,6 +504,39 @@ try {
         const value = await evaluate(send, `({ frame: document.querySelector('.wb-mini')?.innerText || '' })`)
         return /帧 5/.test(value.frame) ? value : null
       }, 5000, '无法把播放头恢复到首个预览帧')
+
+      await evaluate(send, `(() => {
+        const clip = document.querySelector('.wb-lane.main .wb-clip');
+        clip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 }));
+        window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+        return true;
+      })()`)
+      const setPreset = async (label, value) => waitFor(() => evaluate(send, `(() => {
+        const field = [...document.querySelectorAll('label.wb-field')]
+          .find((item) => item.firstElementChild?.textContent === ${JSON.stringify(label)});
+        const select = field?.querySelector('select');
+        if (!select || select.disabled) return false;
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`), 5000, '找不到风格选择器 ' + label)
+      await setPreset('片段风格', '02-line-art')
+      await evaluate(send, `(() => {
+        [...document.querySelectorAll('button')].find((button) => button.textContent === '为片段创建场景').click();
+        return true;
+      })()`)
+      await setPreset('场景风格', '23-ink-wash')
+      await evaluate(send, `(() => { document.querySelector('.wb-save').click(); return true; })()`)
+      await waitFor(async () => {
+        const { timeline } = await sourcesOf(workbench)
+        const clip = timeline.tracks[0].clips[0]
+        return clip.styleSlug === '02-line-art' && timeline.scenes.some((scene) => scene.id === clip.sceneId && scene.styleSlug === '23-ink-wash')
+      }, 10000, '工作台没有保存场景和片段的风格')
+      await evaluate(send, `(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: false, bubbles: true }));
+        return true;
+      })()`)
+      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage video')"), 30000, '局部风格保存后预览未就绪')
     },
   })
   assert.ok(previewV1.state.sources >= 6, '素材区应显示画布导入的素材与两个图表版本')
@@ -585,6 +618,8 @@ try {
 
   const reopened = await openWorkbench({ ...workbench, token: (await sessionFor('workspace/nested/renamed.drawai', 0)).token })
   assert.equal(reopened.timeline.style.slug, mgStyle.slug)
+  assert.equal(reopened.timeline.tracks[0].clips[0].styleSlug, '02-line-art')
+  assert.ok(reopened.timeline.scenes.some((scene) => scene.styleSlug === '23-ink-wash'))
   assert.equal(reopened.timeline.tracks[0].clips[0].referenceSourceId, shot.id)
   assert.equal(reopened.timeline.audio.length, 1, '重新打开后音轨仍在')
   assert.ok(reopened.timeline.shots.some((source) => source.file === 'scene-anim.tsx'),
