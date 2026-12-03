@@ -61,6 +61,9 @@ try {
   const host = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const hostSource = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')
   check('lib/index.js 含 src/index.js', host.includes(hostSource))
+  const recorderSrc = readFileSync(new URL('../src/screen-capture-recorder.py', import.meta.url))
+  const recorderLib = readFileSync(new URL('../lib/screen-capture-recorder.py', import.meta.url))
+  check('录屏脚本随构建产物一起发布且与源码一致', recorderSrc.equals(recorderLib))
   for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches']) {
     const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
     const built = readFileSync(new URL('../lib/' + name + '.js', import.meta.url), 'utf8')
@@ -231,21 +234,26 @@ console.log('\n[4] 内嵌技能：换了电脑、只装了插件时模型怎么�
     threw = error && error.message ? error.message : String(error)
   }
   check('装了 skill 注册表时 apply 不抛错', threw === null, String(threw))
-  // 两个技能：画布（diagram_*）与视频（motion_*）。合成一份时正文近三万字，而目录里只有一句简介，
-  // 用户说"做个宣传片"会先被"读写画布"那句挡住 —— 所以这里盯的是"两条都在、且各自对口"。
-  check('注册了恰好两个技能', skills.length === 2, '实际 ' + skills.length)
+  // 三个技能：画布（diagram_*）、视频（motion_*）与 Windows 真实界面录制（gdigrab/user32）。
+  // 录屏单独一条，避免把平台限定的合成输入塞进跨平台视频正文。
+  check('注册了恰好三个技能', skills.length === 3, '实际 ' + skills.length)
   const names = skills.map((skill) => skill.name).sort()
   check(
-    '两个技能名各是 kebab-case 且不重复',
-    names.length === 2 && new Set(names).size === 2 && names.every((name) => typeof name === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)),
+    '三个技能名各是 kebab-case 且不重复',
+    names.length === 3 && new Set(names).size === 3 && names.every((name) => typeof name === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)),
     JSON.stringify(names),
   )
-  check('技能名就是约定的那两个', JSON.stringify(names) === JSON.stringify(['drawai-canvas', 'drawai-video']), JSON.stringify(names))
+  check(
+    '技能名就是约定的那三个',
+    JSON.stringify(names) === JSON.stringify(['drawai-canvas', 'drawai-screen-capture', 'drawai-video']),
+    JSON.stringify(names),
+  )
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
   const canvasSkill = byName.get('drawai-canvas') || {}
   const videoSkill = byName.get('drawai-video') || {}
+  const screenSkill = byName.get('drawai-screen-capture') || {}
   const bodyOf = (skill) => (typeof skill.content === 'string' ? skill.content : '')
-  for (const skill of [canvasSkill, videoSkill]) {
+  for (const skill of [canvasSkill, videoSkill, screenSkill]) {
     const who = '（' + skill.name + '）'
     check('技能有简介（目录里显示这一段）' + who, typeof skill.description === 'string' && skill.description.length > 20, String(skill.description).slice(0, 40))
     check('技能有 whenToUse（什么时候该取它）' + who, typeof skill.whenToUse === 'string' && skill.whenToUse.length > 10, String(skill.whenToUse).slice(0, 40))
@@ -256,23 +264,30 @@ console.log('\n[4] 内嵌技能：换了电脑、只装了插件时模型怎么�
   }
   // 关键字是"这份说明有没有随插件一起发出去"的最低保证：换了电脑、只装了 lib/ 时，
   // 模型能依仗的就只有它。新增能力（比如选区、乐观锁）必须在这里留一条，否则删掉了也没人发现。
-  // 两个技能各管一摊：画布讲的 op 一条都不能少，视频讲的流程与工具族一条都不能少。
+  // 每个技能各管一摊：画布讲的 op、视频讲的流程、录屏讲的采集与安全约束，一条都不能少。
   const canvasBody = bodyOf(canvasSkill)
   for (const needle of ['.drawio', 'diagram_read', 'diagram_apply', 'addNode', 'addEdge', 'setStyle', 'remove', 'move', 'highlight', 'fromPoint', 'canRevert', 'layout', 'pinned', 'from === to', 'layers', '无损', '别直接改', 'selection', 'expectRevision', 'created', 'as', 'setEdge', 'setLabelPos', 'order', 'duplicate', 'addLayer', 'setLayer', 'export', 'revertSteps', '纸张', 'filtered', 'fontColor', 'render:true']) {
     check('画布技能讲了 ' + needle, canvasBody.indexOf(needle) >= 0)
   }
   const videoBody = bodyOf(videoSkill)
-  for (const needle of ['motion_setup', 'motion_project', 'motion_render', 'motion_preview', 'motion_qa', 'motion_audio', 'motion_assets', 'motion_spec', 'shotcraft_search', 'mg_style', '分镜表', '样片', 'STYLE.md', '踩点', 'drawai-canvas', 'diagram_apply']) {
+  for (const needle of ['motion_setup', 'motion_project', 'motion_render', 'motion_preview', 'motion_qa', 'motion_audio', 'motion_assets', 'motion_spec', 'shotcraft_search', 'mg_style', '分镜表', '样片', 'STYLE.md', '踩点', 'drawai-canvas', 'drawai-screen-capture', 'diagram_apply']) {
     check('视频技能讲了 ' + needle, videoBody.indexOf(needle) >= 0)
   }
+  const screenBody = bodyOf(screenSkill)
+  for (const needle of ['Windows', 'gdigrab', 'ffmpeg', 'SetProcessDPIAware', '--expect-title', '--allow-dialog', '前台', '截图', '抽帧', '2–3 秒', 'drawai-video', '不是通用 UI 自动化', '不是真人手操', 'screen-capture-recorder.py']) {
+    check('录屏技能讲了 ' + needle, screenBody.indexOf(needle) >= 0)
+  }
+  check('录屏技能内嵌了完整录制器', screenBody.includes('def require_foreground') && screenBody.includes('def run_recording'))
+  const recorderText = readFileSync(new URL('../src/screen-capture-recorder.py', import.meta.url), 'utf8').replace(/\s+$/, '')
+  check('录屏技能内嵌的就是当前录制器源码', screenBody.includes(recorderText))
   // 拆分靠的就是这条边界：视频流程跑进画布技能，说明有人把两段又粘回去了。
   check('画布技能里没有 motion_*（拆分的边界）', canvasBody.indexOf('motion_') < 0, canvasBody.indexOf('motion_') < 0 ? 'ok' : '偏移 ' + canvasBody.indexOf('motion_'))
   check('视频技能自带画布最小集（单独加载也不会写错 op）', videoBody.indexOf('画布最小集') >= 0 && videoBody.indexOf('from / to 必须是已存在的节点 id') >= 0)
-  check('注册走的是 Cordis effect（能被卸载）', disposed === 0 && skills.length === 2, 'disposer 还没被调用')
+  check('注册走的是 Cordis effect（能被卸载）', disposed === 0 && skills.length === 3, 'disposer 还没被调用')
   const skillDispose = effectDisposers[effectDisposers.length - 1]
   check('技能注册返回了组合 disposer', typeof skillDispose === 'function', typeof skillDispose)
   if (typeof skillDispose === 'function') skillDispose()
-  check('卸载时两条注册一起撤掉', disposed === 2, '实际 ' + disposed)
+  check('卸载时三条注册一起撤掉', disposed === 3, '实际 ' + disposed)
 }
 
 console.log('\n[5] tools 服务晚于 apply 就绪（issue #8 的现场：apply 跑了、工具全没）')

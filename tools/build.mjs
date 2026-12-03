@@ -48,6 +48,15 @@ HOST_ONLY_MODULES.push('src/motion-capture.js', 'src/motion-film-review.js', 'sr
 // 宿主侧导出（diagram_export）：要 node:fs 与 @resvg/resvg-js，绝不能进客户端 bundle。
 HOST_ONLY_MODULES.push('src/svg-export.js')
 
+/**
+ * 随宿主半边一起分发的非 JS 资源。
+ *
+ * screen-capture-recorder.py 是 drawai-screen-capture 技能里那份录制器的源文件。
+ * 技能正文在运行时读它并嵌进上下文，因此它必须和 lib/index.js 一起装进包；
+ * 复制时不能加 JS 生成横幅，否则 Python shebang / 编码声明会被挤到第二行。
+ */
+const HOST_RESOURCES = ['src/screen-capture-recorder.py']
+
 
 /**
  * 客户端 bundle body 的起点：**内核的第一行**（哨兵）。
@@ -278,6 +287,10 @@ export function buildAll() {
     assertBackticksBalanced(source, text)
     const out = source.replace(/^src\//, 'lib/')
     writeFileSync(out, GENERATED + text, 'utf8')
+  }
+
+  for (const source of HOST_RESOURCES) {
+    cpSync(source, source.replace(/^src\//, 'lib/'))
   }
 
   const body = composeClientBody()
