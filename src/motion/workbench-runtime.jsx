@@ -700,9 +700,10 @@ function App({ scenes }) {
   React.useEffect(() => {
     if (renderJob?.status !== 'done' || !renderJob.id || notifiedJobsRef.current.has(renderJob.id)) return
     notifiedJobsRef.current.add(renderJob.id)
-    setMessage('导出完成：' + (renderJob.outputUrl ? '可在任务卡打开成片' : '成片文件已保留'))
+    setMessage(renderJob.kind === 'jianying' ? '剪映草稿已生成，可在任务卡查看目录'
+      : '导出完成：' + (renderJob.outputUrl ? '可在任务卡打开成片' : '成片文件已保留'))
     postToParent({ type: 'drawai-workbench-exported', jobId: renderJob.id, projectId: BOOT.project?.projectId || '' })
-  }, [renderJob?.id, renderJob?.status, renderJob?.outputUrl])
+  }, [renderJob?.id, renderJob?.status, renderJob?.kind, renderJob?.outputUrl])
 
   React.useEffect(() => {
     if (!dirty) return
@@ -1099,7 +1100,7 @@ function App({ scenes }) {
     }
   }, [checkPreviewFreshness])
 
-  const startRender = React.useCallback(async () => {
+  const startRender = React.useCallback(async (format = 'film') => {
     if (renderBusy) return
     setRenderBusy(true)
     try {
@@ -1109,14 +1110,14 @@ function App({ scenes }) {
         if (!saved) return
         baseRevision = saved.revision
       }
-      const result = await request('render', { baseRevision })
+      const result = await request('render', { baseRevision, format })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
         return
       }
       setRenderJob(result.job)
       setJobs((list) => [result.job, ...list.filter((item) => item.id !== result.job.id)])
-      setMessage('已提交渲染：' + result.job.id + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
+      setMessage('已提交导出：' + result.job.id + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
     } catch (error) {
       setMessage('渲染启动失败：' + error.message)
     } finally { setRenderBusy(false) }
@@ -1558,7 +1559,8 @@ function App({ scenes }) {
           setInspectorOpen(next)
           if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
-        <button className="wb-btn primary" onClick={startRender} disabled={readOnly || renderBusy || someActive}>{someActive ? '渲染中…' : '导出成片'}</button>
+        <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
+        <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>
 
       {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
@@ -1663,8 +1665,8 @@ function App({ scenes }) {
 
           <div className="wb-render">
             <div className="wb-inspector-head" style={{ marginBottom: 4 }}>
-              <h3 style={{ margin: 0 }}>渲染任务与成片</h3>
-              <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新历史成片">刷新</button>
+              <h3 style={{ margin: 0 }}>导出任务</h3>
+              <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新导出任务">刷新</button>
             </div>
             {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender} active /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
             {jobs.filter((job) => job.id !== renderJob?.id).slice(0, 6).map((job) => (
@@ -2152,9 +2154,10 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   const done = job.status === 'done'
   const percent = Math.round((Number(job.progress) || 0) * 100)
   const stale = job.timelineRevision && currentRevision && job.timelineRevision !== currentRevision
+  const jianying = job.kind === 'jianying'
   return (
     <div className="wb-job">
-      <div><strong>{job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status}{job.phase ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
+      <div><strong>{jianying ? '剪映草稿' : job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status}{job.phase ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
       {!terminal ? <div className="wb-progress"><div style={{ width: percent + '%' }} /></div> : null}
       {job.message ? <div>{job.message}</div> : null}
       {job.timelineRevision ? <div className={stale ? 'stale' : ''}>{stale ? '结果对应旧版本 ' : '版本 '}{job.timelineRevision}{stale ? '（已保存版本 ' + currentRevision + '）' : ''}</div> : null}
@@ -2162,7 +2165,8 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
       {job.error ? <div className="wb-error">{job.error}</div> : null}
       {!terminal && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
       {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
-      {done && !job.outputUrl && job.output ? <div className="wb-output-path">成片文件：{job.output}</div> : null}
+      {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? '草稿目录：' : '成片文件：'}{job.output}</div> : null}
+      {done && jianying ? <div className="wb-mini">按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。</div> : null}
       {done && job.kind === 'pilot' ? <div className="wb-mini">样片作为历史成片保留，不写回画布。</div> : null}
       {done && job.kind === 'film' ? <div className="wb-mini">导出不会增删或改写画布节点。</div> : null}
     </div>

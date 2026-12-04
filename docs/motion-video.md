@@ -200,7 +200,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
 | `motion_qa` | `action: audit\|inspect\|report`、`file`、`freezeSeconds` | `audit` 合并确定性工程校验、素材/引用检查和已有帧检；`inspect` 对最新整片或指定文件做帧检后再审计；`report` 优先返回质量报告。问题带稳定 ID、对象、帧范围、证据和建议 |
-| `motion_export` | `action: run\|list`、`name`、`draft`、`subtitles`、`file` | 按时间轴导出剪映继续剪素材包 |
+| `motion_export` | `action: run\|list`、`format: materials\|jianying-project`、`name`、`subtitles`、`draft`、`file` | 导出剪映多轨草稿或逐镜素材包 |
 | `motion_assets` | `action: list\|library\|use\|capture\|gather\|collect\|fetch\|crop\|palette\|page` 等 | 当前工程素材库、捕获与采集 |
 | `motion_audio` | `action: list\|add\|remove\|analyze\|apply`、`file` 或 `audioNodeId`、`at`、`role` 等 | 声音上轨、旁白避让、节拍分析 |
 | `shotcraft_search` | `query`、`category`、`cardId`、`styleKey`、`limit`、`offset` | 搜索镜头卡；指定卡和样式时返回配方与示例源码 |
@@ -281,7 +281,11 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 每条问题包含 `issueId`、`severity`、`objectType/objectId`、可定位时的 `sceneId/clipId/elementId`、`range`、`evidence`、`recommendation` 和 `confidence`。同一工程 revision 重复审计不增加轮次；每变化一次 revision 记一轮，最多 3 轮，仍未通过则标记 `exhausted`，需要人工介入。工具不会自动修改时间线：AI 应用 `motion_edit query keyframes/quality` 定位，再以 `motion_edit apply` 携带 `baseRevision` 做局部修复；回执中的 `affected` 用来核对无关片段、字幕和音轨没有被改动。
 
-`motion_export {action:"run"}` 按时间轴拆出逐片段无声视频、分轨音频、清单、README 和可选字幕；`draft:true` 另写剪映草稿结构。切镜会重编码而不是 `-c copy`，避免切点落不到关键帧。
+工作台的「导出剪映草稿」与 `motion_export {action:"run", format:"jianying-project"}` 从已保存的时间线生成工程，工具返回任务 ID，用 `motion_render status` 查看结果。草稿按原落点保留主轨、画面叠加、配音、BGM、音效和可编辑字幕，重叠的同类音效自动分轨。普通视频保留素材裁入点，SVG 转为透明 PNG，程序化场景和转场渲染为单独片段，动态叠加用带透明通道的 MOV。
+
+导出目录包含草稿 JSON、`Resources/`、安装脚本和 `drawai-export.json`。在剪映专业版设置中找到「草稿位置」，在导出目录运行 `node ./install-jianying-draft.mjs "剪映草稿位置的绝对路径"`，再从剪映首页的「本地草稿」打开。安装时会创建独立草稿，时间线和素材面板均使用草稿自带的文件。换电脑时，把完整导出目录复制到目标电脑再安装。清单中会记录预渲染、关键帧缓动、音频处理和字幕样式的差异。
+
+`motion_export {action:"run"}` 默认导出素材包，按整片拆出逐镜无声视频、独立音频文件、清单和可选 SRT。这个模式以已有成片作为画面来源。
 
 ## 渲染规格与主题
 
