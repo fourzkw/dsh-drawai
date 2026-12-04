@@ -331,6 +331,30 @@ try {
   assert.ok(readFileSync(timelineFile).equals(beforeReadOnlyOperations), '只读会话不能保存变更集')
   readOnly = false
 
+  const register = (args) => projectTool.execute({ path: 'edit.drawai', action: 'register_scene', reveal: false, ...args }, exec)
+  const sceneFile = join(dir, 'scene-intro.tsx')
+  writeFileSync(sceneFile, 'export default function Intro() { return <div>开场</div> }\n', 'utf8')
+  const scene = detailsOf(await register({ file: 'scene-intro.tsx', name: '片头', durationFrames: 90 }))
+  assert.equal(scene.source.recipeId, 'scene')
+  assert.equal(scene.source.id, scene.sourceId)
+  const placed = detailsOf(await edit({ action: 'apply', baseRevision: scene.revision, operations: [
+    { op: 'insert_clip', shotId: scene.sourceId, role: 'overlay', clipId: 'intro-test', startFrame: 20, durationFrames: 90 },
+  ] }))
+  const beforeUpdate = (await call(apiRoute, { body: { action: 'sources', token } })).payload
+  const clip = beforeUpdate.timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === 'intro-test')
+  writeFileSync(sceneFile, 'export default function Intro() { return <div>新版开场</div> }\n', 'utf8')
+  await assert.rejects(register({ file: 'scene-intro.tsx', baseRevision: scene.revision }), /revision conflict/)
+  const updatedScene = detailsOf(await register({ file: 'scene-intro.tsx', baseRevision: placed.revision }))
+  assert.equal(updatedScene.sourceId, scene.sourceId)
+  assert.notEqual(updatedScene.source.sha256, scene.source.sha256)
+  const afterUpdate = (await call(apiRoute, { body: { action: 'sources', token } })).payload
+  assert.equal(afterUpdate.timeline.shots.filter((source) => source.file === 'scene-intro.tsx').length, 1)
+  assert.deepEqual(afterUpdate.timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === clip.id), clip)
+  writeFileSync(join(dir, 'scene-invalid.tsx'), 'export const Invalid = null\n', 'utf8')
+  await assert.rejects(register({ file: 'scene-invalid.tsx' }), /默认导出/)
+  await assert.rejects(register({ file: '../scene-external.tsx' }), /工程根目录/)
+  assert.equal(detailsOf(await edit({ action: 'get' })).revision, updatedScene.revision)
+
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })

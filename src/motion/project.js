@@ -9,8 +9,10 @@
 //
 // 这里不启动任何 LLM：模板只是文件，写代码的是主对话 agent。
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { join, dirname } from 'node:path'
+import { parse } from '@babel/parser'
 import { prepareMotionProject } from '../motion-project.js'
 import { DEFAULT_SPEC, readSpec, validateSpec } from './spec.js'
 import { timelineFromCards } from './cards.js'
@@ -375,6 +377,52 @@ export function listFiles(dir) {
   }
   walk(dir, '')
   return out.sort()
+}
+
+/** 将工程内已有的 TSX 注册为可上轨的素材。用同一来源 ID 更新源码时保留片段实例。 */
+export async function registerSceneSource(dir, { file, name, sourceId, durationFrames, lockKey, baseRevision }) {
+  if (typeof file !== 'string' || !/^scene-[\p{L}\p{N}_-]+\.tsx$/u.test(file)) {
+    throw new Error('场景文件应为工程根目录中的 scene-<名称>.tsx')
+  }
+  if (durationFrames !== undefined && (!Number.isSafeInteger(durationFrames) || durationFrames < 1)) {
+    throw new Error('durationFrames 必须是正整数帧数')
+  }
+  let registered
+  const committed = await commitTimeline(dir, {
+    lockKey,
+    baseRevision,
+    mutate(timeline) {
+      const absolute = join(dir, file)
+      if (!existsSync(absolute) || !lstatSync(absolute).isFile()) throw new Error('找不到场景文件：' + file)
+      const bytes = readFileSync(absolute)
+      const { program } = parse(bytes.toString('utf8'), { sourceType: 'module', plugins: ['typescript', 'jsx'] })
+      const hasDefault = program.body.some((node) => node.type === 'ExportDefaultDeclaration'
+        || node.specifiers?.some((specifier) => (specifier.exported?.name ?? specifier.exported?.value) === 'default'))
+      if (!hasDefault) throw new Error('场景文件必须默认导出 React 组件：' + file)
+
+      const byFile = timeline.shots.find((source) => recipeOfSource(source) === 'scene'
+        && source.file.toLowerCase() === file.toLowerCase())
+      const existing = sourceId ? timeline.shots.find((source) => source.id === sourceId) : byFile
+      if (sourceId && (!existing || recipeOfSource(existing) !== 'scene')) throw new Error('找不到场景来源：' + sourceId)
+      if (byFile && byFile.id !== existing?.id) throw new Error('场景文件已被另一个来源登记：' + file)
+      const label = typeof name === 'string' && name.trim() ? name.trim() : existing?.name || file.slice(6, -4)
+      registered = {
+        ...existing,
+        id: existing?.id || 'scene-source-' + randomUUID(),
+        recipeId: 'scene',
+        kind: 'scene',
+        name: label,
+        label,
+        file,
+        sourceDurationFrames: durationFrames ?? existing?.sourceDurationFrames ?? Math.round(timeline.fps * 5),
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      }
+      return { ...timeline, shots: existing
+        ? timeline.shots.map((source) => source.id === existing.id ? registered : source)
+        : [...timeline.shots, registered] }
+    },
+  })
+  return { ...committed, source: registered }
 }
 
 // 把磁盘上的工程读成 Remotion 需要的 composition：

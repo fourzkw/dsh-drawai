@@ -129,7 +129,7 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 - 同一素材可以放在多个位置，也可以同时出现在主轨和叠加轨。
 - 删除/替换画布原件不会改动已有来源；重新导入只新增版本。
 
-本期仍可读取并上轨工程里**已经存在的动画场景来源**（`recipeId: "scene"`）。旧视频节点工程由用户后续统一迁移，不在本期自动迁移。
+程序化动画一镜一文件。把默认导出 React 组件的 `scene-<名称>.tsx` 放到工程根目录，公用组件放 `components/`。调用 `motion_project {action:"register_scene", file:"scene-intro.tsx", name:"开场", durationFrames:120}` 登记，再把返回的 `sourceId` 作为 `shotId` 上轨。编辑同一文件并重新登记可更新素材，多个片段继续引用原 ID，保留各自的剪辑点。工作台会检测场景和组件源码变化并重建预览。
 
 ## 素材区与时间轴
 

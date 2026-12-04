@@ -50,7 +50,7 @@ import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motio
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, readWorkbenchSpec } from './motion/spec.js'
-import { readTimeline, buildComposition, listFiles, registerProject, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
+import { readTimeline, buildComposition, listFiles, registerProject, registerSceneSource, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
 import { renderProject, outputInfo } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
@@ -2557,6 +2557,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
 5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨，或用素材卡的「覆盖」只替换播放头之后的目标区间、不移动后续片段。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转、适配和关键帧。拖动片段、裁剪、移动/裁剪音频会在片段、音频、字幕边界和播放头附近吸附，底层仍保存整数帧。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。片段可按住 Ctrl/⌘/Shift 多选后编组；点任一成员会选中整组，分割继承分组，纯叠加轨分组可整体平移，含主轨片段的分组可整组删除但不能自由平移。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。AI 修改时间线统一走 motion_edit：先 {action:"get"} 拿 revision 和 clipId，再用 {action:"apply",baseRevision,operations:[...]} 提交一批 L1 命令；需要先看结果就传 dryRun:true。不要手改 timeline.json，也不要把一次制作拆成几百次单操作——一次事务里最多 200 个操作，任一项失败整批不写盘。
 6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
+   新写的动画逐镜保存为工程根目录的 scene-<名称>.tsx（默认导出组件），共享逻辑放 components/。用 motion_project {action:"register_scene",file:"scene-intro.tsx",name:"开场",durationFrames:120} 登记，拿返回的 sourceId 作为 motion_edit insert_clip 的 shotId 上轨。更新同一文件后重新登记，源 ID 和已有剪辑点会保留。
    局部风格用 motion_edit 的 set_scene_style 或 set_clip_style。场景组件从 style prop 读取色板、字体与配方。相邻主轨片段可用 add_transition 添加叠化、遮罩、颜色插值或共享 SVG 元素转场，改完检查切点前后帧。
 7. 预览 — 工作台预览直接读时间轴和同一套 Remotion 合成。motion_preview 可选 frames 或 1:1 crop；第一次打包约 10–30 秒，之后复用缓存。预览与最终 MP4 共用素材、裁入点、片段时长、透明度和叠放顺序，不靠另做一份预览素材。
 8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时统一挂 <Audio>。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
@@ -7749,14 +7750,18 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档只有一个工程，所有画布页共用；工程按文档持久 ID 定位，翻页、改名、同工作区移动或关闭后重开都会回到原工程，不按视频节点定位，也不需要先建空视频节点或给镜头卡连线。create 初始化/更新工程规格、主题和风格但不会清空已有时间轴；open 读工程；show 打开或聚焦对应画布并进入剪辑工作台；theme 换配色；import 把当前页的 nodeIds 选区登记成剪辑素材（视频/图片优先原文件，图表/文字/形状/成组元素按选区透明快照）。首次 create 建立工程时总会请求打开画布与工作台，reveal:false 也不能跳过；后续 theme/import 或更新已有工程时默认打开，传 reveal:false 可只改工程。工作台若已打开会实时同步。时间线细粒度编辑不要改工程 JSON，改用 motion_edit。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格；open 读工程与文件目录；show 打开剪辑工作台；theme 换配色；import 把当前页选区登记为素材。register_scene 登记工程内的独立 scene-*.tsx 源码，返回可用作 shotId 的 sourceId，重复登记保留剪辑实例。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import', 'register_scene'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
       reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true；首次 create 建立工程时始终打开，之后传 false 才可只改工程；show 始终打开' },
       nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
+      file: { type: 'string', description: 'register_scene：工程根目录中的 scene-<名称>.tsx 文件，默认导出 React 组件' },
+      name: { type: 'string', description: '素材显示名称' },
+      sourceId: { type: 'string', description: 'register_scene：要更新的既有场景素材 ID，省略则按文件查找' },
+      durationFrames: { type: 'number', description: 'register_scene：场景来源的默认上轨时长（帧），首次省略时为 5 秒' },
       spec: {
         type: 'object',
         additionalProperties: true,
@@ -7826,6 +7831,20 @@ function sanitizeNewName(raw) {
           details: JSON.stringify({ dir, projectId: project.projectId, page: loaded.pageIndex + 1,
             timeline, files: listFiles(dir), theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null,
             uiCommand: revealed(command) }) }
+      }
+
+      if (args.action === 'register_scene') {
+        if (readOnly()) throw new Error('当前会话为只读')
+        workspacePath(scope, dir)
+        const committed = await registerSceneSource(dir, {
+          file: args.file, name: args.name, sourceId: args.sourceId, durationFrames: args.durationFrames,
+          lockKey: project.lockKey, baseRevision: args.baseRevision,
+        })
+        if (committed.conflict) throw new Error('revision conflict：重新读取工程后再登记场景')
+        const command = revealCommand('motion_project:register_scene')
+        return { summary: '场景素材已登记：' + committed.source.name,
+          details: JSON.stringify({ dir, projectId: project.projectId, revision: committed.revision,
+            sourceId: committed.source.id, source: committed.source, uiCommand: revealed(command) }) }
       }
 
       if (args.action === 'import') {
