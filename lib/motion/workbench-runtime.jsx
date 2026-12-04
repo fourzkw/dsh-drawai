@@ -1542,6 +1542,12 @@ function App({ scenes }) {
           {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
         </div>
         <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{(timeline.subtitles || []).length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}{(timeline.scenes || []).length ? ' · ' + timeline.scenes.length + ' Scene' : ''}{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
+        <button type="button" className="wb-btn optional" aria-pressed={selected?.kind === 'project'} onClick={() => {
+          setSelected({ kind: 'project' })
+          setSelectedClipIds([])
+          setInspectorOpen(true)
+          if (window.innerWidth <= 980) setLibraryOpen(false)
+        }}>工程规格</button>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
           title="展开或收起剪辑素材" onClick={() => {
@@ -1622,7 +1628,10 @@ function App({ scenes }) {
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
         <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} aria-label="片段属性">
           <div className="wb-inspector-head"><h3>属性</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label="收起片段属性">收起</button></div>
-          {selectedClip ? (
+          {selected?.kind === 'project' ? (
+            <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
+              timeline={timeline} readOnly={readOnly} onCommand={editNative} />
+          ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
               resolution={resolution} playhead={playhead}
@@ -1775,6 +1784,31 @@ function StylePicker({ label, assignment, inherited, resolved, disabled, onChang
 
 const TRANSITION_LABELS = { crossfade: '叠化', wipe: '遮罩擦除', color_morph: '颜色插值', shared_element: '共享元素' }
 const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部', down: '从顶部' }
+
+function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
+  const values = { width: timeline.width, height: timeline.height, fps: timeline.fps,
+    duration: timeline.durationInFrames / timeline.fps }
+  const fields = [['width', '宽度（像素）'], ['height', '高度（像素）'], ['fps', '帧率'], ['duration', '时长（秒）']]
+  const submit = (event) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const spec = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))])
+      .filter(([key, value]) => value !== values[key]))
+    if (Object.keys(spec).length) onCommand({ op: 'set_project_spec', spec })
+  }
+  return (
+    <form onSubmit={submit}>
+      <h4>工程规格</h4>
+      {fields.map(([key, label]) => (
+        <label key={key} className="wb-field">{label}
+          <input type="number" name={key} defaultValue={values[key]} step={key === 'duration' ? 'any' : 1}
+            required disabled={readOnly} />
+        </label>
+      ))}
+      <button type="submit" className="wb-btn" disabled={readOnly}>应用规格</button>
+    </form>
+  )
+}
 
 function TransitionInspector({ transition, from, to, fromSource, toSource, fps, disabled, onCommand }) {
   const [draft, setDraft] = React.useState(() => ({

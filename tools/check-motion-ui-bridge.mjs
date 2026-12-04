@@ -81,7 +81,7 @@ try {
   assert.ok(project.parameters.properties.action.enum.includes('show'), 'motion_project 必须支持 show')
 
   const fresh = await project.execute({
-    action: 'create', path: 'fresh.drawai', reveal: false,
+    action: 'create', path: 'fresh.drawai', reveal: false, spec: { width: 1920, height: 1080, fps: 30, duration: 230 },
   }, { agent: { id: 's' } })
   assert.match(fresh.summary, /已请求打开画布与剪辑工作台/, '首次创建工程不能因 reveal:false 跳过打开')
   const freshDetails = JSON.parse(fresh.details)
@@ -92,8 +92,11 @@ try {
   await call({ action: 'motion-ui-ack', sessionId: 's', id: freshDetails.uiCommand.id, ok: true })
 
   const updated = await project.execute({
-    action: 'create', path: 'fresh.drawai', reveal: false,
+    action: 'create', path: 'fresh.drawai', reveal: false, spec: { width: 1280, height: 720 },
   }, { agent: { id: 's' } })
+  const resized = JSON.parse(updated.details).timeline
+  assert.deepEqual([resized.width, resized.height, resized.fps, resized.durationInFrames], [1280, 720, 30, 6900],
+    '长工程留白时只改分辨率也必须保留原帧数')
   assert.equal(JSON.parse(updated.details).uiCommand, null, '工程已存在时 reveal:false 仍可关闭自动打开')
   const noUpdatedOpen = await call({ action: 'motion-ui-pending', sessionId: 's', phase: 'open' })
   assert.equal(noUpdatedOpen.payload.command, null)

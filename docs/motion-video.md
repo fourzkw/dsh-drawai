@@ -285,7 +285,8 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 ## 渲染规格与主题
 
-- 2–60 秒、12–30 fps、边长 256–1920；默认 1920×1080 / 30fps。
+- 剪辑工作台可在「工程规格」里直接设置片长。AI 可在 `motion_project create` 传 `spec.duration`，或用 `motion_edit` 的 `set_project_spec` 设置。时长按整数帧存储，支持 230 秒等长片。仅改尺寸或帧率时保留原帧数，缩短时若现有内容会越界则拒绝。
+- 规格支持 12–30 fps、偶数边长 256–1920，默认 1920×1080 / 30fps。旧短动画规格仍为 2–60 秒。
 - `timeline.json` 的 `render` 控制编码与采样，默认 `crf 14 / preset slow / bt709 / scale 1 / samples 1`。`scale² × samples` 预算不超过 8。
 - `motion_project create` 的 `theme` / `themeTokens` 写入 `theme.ts`；风格卡会把自身色板和字体合入主题。
 - 已有动画场景从 `theme.ts` 读取色板与字体；换主题不会改写手写十六进制。

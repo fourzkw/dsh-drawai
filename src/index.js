@@ -49,7 +49,7 @@ import { captureStyleFrames } from './motion/style-frames.js'
 import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
-import { readSpec, validateSpec } from './motion/spec.js'
+import { readSpec, readWorkbenchSpec } from './motion/spec.js'
 import { readTimeline, buildComposition, listFiles, registerProject, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
 import { renderProject, outputInfo } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
@@ -60,7 +60,7 @@ import { listMediaLibrary, importMediaLibrary } from './motion/media-catalog.js'
 import { assetsSummary, ensureAssets, installStyleFramesFromFile, requireAssets, requireStyleFrames, styleFramesSummary } from './motion/asset-pack.js'
 import { parseProjectJson } from './motion/json.js'
 import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf, removeSource } from './motion/timeline.js'
-import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summarizeTimeline, validateProjectTimeline } from './motion/commands.js'
+import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summarizeTimeline, updateProjectSpec, validateProjectTimeline } from './motion/commands.js'
 import { diffTimelines, normalizeQueryRange, queryTimeline } from './motion/operation-loop.js'
 import { appendTransaction, markTransactionUndone, transactionById, transactionHistoryView, undoRedoCandidates } from './motion/transaction-history.js'
 import { ensureWorkbenchBundle, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
@@ -7911,14 +7911,7 @@ function sanitizeNewName(raw) {
         baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
         mutate(current) {
           let next = current
-          if (Object.keys(specArg).length) {
-            const spec = readSpec({ width: current.width, height: current.height, fps: current.fps,
-              duration: current.durationInFrames / current.fps, ...specArg })
-            const errors = validateSpec(spec)
-            if (errors.length) throw new Error('剪辑工程规格不合法：' + errors.join('；'))
-            next = { ...next, width: spec.width, height: spec.height, fps: spec.fps,
-              durationInFrames: spec.totalFrames }
-          }
+          if (Object.keys(specArg).length) next = updateProjectSpec(next, specArg)
           if (style) next = withTimelineStyle(next, style)
           if (resolvedTheme) next = { ...next, theme: resolvedTheme }
           return next
@@ -8226,11 +8219,13 @@ function sanitizeNewName(raw) {
       const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
       const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : null
       if (args.nodeId && !node) throw new Error('找不到规格块锚点节点 ' + args.nodeId)
-      const spec = readSpec({
+      const defaults = readSpec({
         width: 1280, height: 720, fps: 30, duration: 5,
         ...(node?.data?.motion || {}),
-        ...jsonObject(args.spec),
       })
+      const patch = readWorkbenchSpec(jsonObject(args.spec), defaults)
+      const fps = patch.fps ?? defaults.fps
+      const spec = { ...defaults, ...patch, fps, totalFrames: patch.durationInFrames ?? Math.round(defaults.duration * fps) }
       if (args.action === 'scaffold') {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         const built = scaffoldOps(loaded.doc, { videoNode: node, storyboard: jsonValue(args.storyboard), style: jsonValue(args.style),

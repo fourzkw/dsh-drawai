@@ -49,8 +49,10 @@ import {
   updateSubtitle,
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
+import { readWorkbenchSpec } from './spec.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
+  'set_project_spec',
   'insert_clip',
   'split_clip',
   'trim_clip',
@@ -110,6 +112,21 @@ const UPDATE_KEYS = new Set([
 ])
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+export function updateProjectSpec(timeline, patch) {
+  const spec = readWorkbenchSpec(patch, timeline)
+  if (spec.durationInFrames < timeline.durationInFrames) {
+    const lastFrame = Math.max(0,
+      ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)),
+      ...(timeline.audio || []).map((cue) => cue.from + cue.durationInFrames),
+      ...(timeline.subtitles || []).map((row) => row.endFrame),
+      ...(timeline.scenes || []).map((scene) => scene.endFrame))
+    if (spec.durationInFrames < lastFrame) {
+      throw new Error('片长不能短于现有内容的结束帧 ' + lastFrame)
+    }
+  }
+  return { ...timeline, ...spec }
+}
 
 function operationName(raw, index) {
   const name = typeof raw?.op === 'string' ? raw.op.trim() : ''
@@ -173,6 +190,11 @@ function applyOne(timeline, raw, index) {
   const where = 'operations[' + index + '] ' + op
 
   switch (op) {
+    case 'set_project_spec': {
+      if (!isObject(raw.spec)) throw new Error(where + '.spec 必须是对象')
+      return { timeline: updateProjectSpec(timeline, raw.spec), detail: { spec: raw.spec } }
+    }
+
     case 'insert_clip': {
       const shotId = stringField(raw, 'shotId', index)
       const role = raw.role === undefined ? 'overlay' : raw.role
