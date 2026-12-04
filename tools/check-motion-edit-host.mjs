@@ -355,6 +355,32 @@ try {
   await assert.rejects(register({ file: '../scene-external.tsx' }), /工程根目录/)
   assert.equal(detailsOf(await edit({ action: 'get' })).revision, updatedScene.revision)
 
+  const longTimeline = writeTimeline(dir, {
+    ...afterUpdate.timeline, durationInFrames: 6900,
+    shots: [...afterUpdate.timeline.shots, { id: 'short-video', recipeId: 'video', file: 'short.mp4', sourceDurationFrames: 150 }],
+  })
+  const reserve = await call(apiRoute, { body: { action: 'save', token, baseRevision: timelineRevision(longTimeline), operations: [
+    { op: 'insert_clip', role: 'main', shotId: scene.sourceId, clipId: 'long-tail', startFrame: 6450, durationFrames: 450 },
+    { op: 'add_placeholder', placeholderId: 'montage', name: '多风格混剪', startFrame: 2520, endFrame: 3270,
+      script: '就像这样——', notes: '混剪和拉远', aspectRatio: '16:9', framing: '全屏', annotations: '工作台时间线' },
+  ] } })
+  assert.equal(reserve.payload.ok, true, reserve.payload?.error)
+  assert.equal(reserve.payload.timeline.placeholders[0].script, '就像这样——')
+  const fill = detailsOf(await edit({ action: 'apply', baseRevision: reserve.payload.revision, operations: [
+    { op: 'fill_placeholder', placeholderId: 'montage', shotId: 'short-video', clipId: 'montage-take' },
+  ] }))
+  const [placeholder] = detailsOf(await edit({ action: 'query', query: { select: 'placeholders' } })).items
+  assert.equal(placeholder.status, 'partial')
+  assert.deepEqual(placeholder.remaining, [{ startFrame: 2670, endFrame: 3270 }])
+  assert.equal(fill.affected.placeholders[0].id, 'montage')
+  const filled = (await call(apiRoute, { body: { action: 'reload', token } })).payload.timeline
+  assert.equal(filled.durationInFrames, 6900)
+  assert.equal(filled.tracks[0].clips.find((item) => item.id === 'long-tail').startFrame, 6450)
+  assert.equal(filled.tracks[0].clips.find((item) => item.id === 'montage-take').durationFrames, 150)
+  await assert.rejects(edit({ action: 'apply', baseRevision: fill.revision,
+    operations: [{ op: 'update_placeholder', placeholderId: 'montage', patch: { endFrame: 6901 } }],
+  }), /范围必须位于片长内/)
+
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })

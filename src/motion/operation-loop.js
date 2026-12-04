@@ -12,6 +12,7 @@ import {
 } from './timeline.js'
 import { resolveTimelineStyles } from './style-resolver.js'
 import { transitionRowsOf } from './transitions.js'
+import { placeholderRowsOf } from './placeholders.js'
 
 const SELECTS = new Set([
   'project',
@@ -22,6 +23,7 @@ const SELECTS = new Set([
   'subtitles',
   'groups',
   'scenes',
+  'placeholders',
   'transitions',
   'elements',
   'keyframes',
@@ -303,6 +305,8 @@ export function queryTimeline(input, query = {}, legacyTheme) {
   const scenes = sceneRows(timeline)
     .filter((scene) => idMatches(scene.id) && (!range || !scene.range || overlaps(range, scene.range.startFrame, scene.range.endFrame)))
     .map((scene) => ({ ...scene, resolvedStyle: styles.scene(scene.id) }))
+  const placeholders = placeholderRowsOf(timeline)
+    .filter((row) => idMatches(row.id) && overlaps(range, row.startFrame, row.endFrame))
   const transitions = transitionRowsOf(timeline)
     .filter((row) => (idMatches(row.id) || idMatches(row.fromClipId) || idMatches(row.toClipId))
       && (!range || (row.cutFrame != null && overlaps(range, row.startFrame ?? row.cutFrame, row.endFrame ?? (row.cutFrame + 1)))))
@@ -351,6 +355,7 @@ export function queryTimeline(input, query = {}, legacyTheme) {
       subtitles: (timeline.subtitles || []).length,
       groups: groups.length,
       scenes: scenes.length,
+      placeholders: placeholders.length,
       transitions: transitions.length,
       elements: elements.length,
       keyframes: keyframes.length,
@@ -371,6 +376,7 @@ export function queryTimeline(input, query = {}, legacyTheme) {
   if (select === 'subtitles') return { select, range, project, ...page(subtitles) }
   if (select === 'groups') return { select, range, project, ...page(groups) }
   if (select === 'scenes') return { select, range, project, ...page(scenes) }
+  if (select === 'placeholders') return { select, range, project, ...page(placeholders) }
   if (select === 'transitions') return { select, range, project, ...page(transitions) }
   if (select === 'elements') return { select, range, project, ...page(elements) }
   if (select === 'keyframes') return { select, range, project, ...page(keyframes) }
@@ -385,6 +391,7 @@ export function queryTimeline(input, query = {}, legacyTheme) {
     subtitles: paginate(subtitles, source.cursor, source.limit),
     groups: paginate(groups, source.cursor, source.limit),
     scenes: paginate(scenes, source.cursor, source.limit),
+    placeholders: paginate(placeholders, source.cursor, source.limit),
     transitions: paginate(transitions, source.cursor, source.limit),
     elements: paginate(elements, source.cursor, source.limit),
     keyframes: paginate(keyframes, source.cursor, source.limit),
@@ -445,6 +452,8 @@ function entityMap(timeline, select) {
     for (const group of groupRows(timeline)) map.set(group.id, group)
   } else if (select === 'scenes') {
     for (const scene of sceneRows(timeline)) map.set(scene.id, scene)
+  } else if (select === 'placeholders') {
+    for (const row of placeholderRowsOf(timeline)) map.set(row.id, row)
   } else if (select === 'transitions') {
     for (const transition of transitionRowsOf(timeline)) map.set(transition.id, transition)
   } else if (select === 'elements') {
@@ -482,6 +491,7 @@ export function diffTimelines(beforeInput, afterInput) {
     subtitles: changed('subtitles', before, after),
     groups: changed('groups', before, after),
     scenes: changed('scenes', before, after),
+    placeholders: changed('placeholders', before, after),
     transitions: changed('transitions', before, after),
     elements: changed('elements', before, after),
   }
@@ -508,7 +518,7 @@ export function diffTimelines(beforeInput, afterInput) {
     if (row.after) include(row.after.startFrame, row.after.endFrame)
     if (row.value) include(row.value.startFrame, row.value.endFrame)
   }
-  for (const row of [...result.scenes, ...result.transitions]) {
+  for (const row of [...result.scenes, ...result.transitions, ...result.placeholders]) {
     for (const value of [row.before, row.after, row.value].filter(Boolean)) {
       const start = value.startFrame ?? value.range?.startFrame ?? value.cutFrame
       const end = value.endFrame ?? value.range?.endFrame ?? (value.cutFrame != null ? value.cutFrame + 1 : null)

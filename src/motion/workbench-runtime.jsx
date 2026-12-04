@@ -49,6 +49,8 @@ function commandWithStableIds(timeline, operation) {
   }
   if (prepared.op === 'add_audio') prepared.cueId = prepared.cueId || OPS.newClipId('cue')
   if (prepared.op === 'create_scene') prepared.sceneId = prepared.sceneId || OPS.newClipId('scene')
+  if (prepared.op === 'add_placeholder') prepared.placeholderId = prepared.placeholderId || OPS.newClipId('placeholder')
+  if (prepared.op === 'fill_placeholder') prepared.clipId = prepared.clipId || OPS.newClipId('clip')
   if (prepared.op === 'add_transition') prepared.transitionId = prepared.transitionId || OPS.newClipId('transition')
   if (prepared.op === 'insert_clip' && prepared.role === 'main' && prepared.ripple === undefined) prepared.ripple = 'all'
   if (prepared.op === 'delete_clip' && prepared.ripple === undefined) {
@@ -457,6 +459,8 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-scene-band{position:absolute;top:4px;bottom:4px;border:1px dashed color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border));border-radius:5px;background:color-mix(in srgb,var(--wb-accent) 9%,transparent);color:var(--wb-muted);font-size:10.5px;padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
 .wb-scene-band strong{color:var(--wb-text);font-weight:600;margin-right:5px}
 .wb-scene-band[aria-pressed=true]{border-style:solid;background:color-mix(in srgb,var(--wb-accent) 22%,var(--wb-panel))}
+.wb-placeholder-band{border-color:var(--wb-warn-border);background:var(--wb-warn-bg);color:var(--wb-warn)}
+.wb-placeholder-band.filled{border-style:solid;background:var(--wb-bg-control);color:var(--wb-muted)}
 .wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
 .wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
 .wb-bound{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e0a94b;z-index:4;pointer-events:none}
@@ -732,6 +736,7 @@ function App({ scenes }) {
     if (selected?.kind === 'clip' && !valid.has(selected.id)) setSelected(null)
     if (selected?.kind === 'caption' && !(timeline.subtitles || []).some((row) => row.id === selected.id)) setSelected(null)
     if (selected?.kind === 'scene' && !(timeline.scenes || []).some((row) => row.id === selected.id)) setSelected(null)
+    if (selected?.kind === 'placeholder' && !(timeline.placeholders || []).some((row) => row.id === selected.id)) setSelected(null)
   }, [timeline, selected])
 
   React.useEffect(() => {
@@ -888,16 +893,17 @@ function App({ scenes }) {
   }, [playhead, run, selected])
 
   const removeSelected = React.useCallback(() => {
-    if (!selected) return
+    if (!selected || selected.kind === 'project' || selected.kind === 'placeholder' && readOnly) return
     run((current) => {
       if (selected.kind === 'audio') return runCommand(current, { op: 'delete_audio', cueId: selected.id })
       if (selected.kind === 'caption') return runCommand(current, { op: 'delete_caption', subtitleId: selected.id })
+      if (selected.kind === 'placeholder') return runCommand(current, { op: 'delete_placeholder', placeholderId: selected.id })
       const hit = clipInTimeline(current, selected.id)
       if (hit?.clip.groupId) return runCommand(current, { op: 'delete_group', groupId: hit.clip.groupId })
       return runCommand(current, { op: 'delete_clip', clipId: selected.id })
     })
     clearSelection()
-  }, [clearSelection, run, selected])
+  }, [clearSelection, readOnly, run, selected])
 
   const addCaptionAtPlayhead = React.useCallback(() => {
     try {
@@ -1512,6 +1518,27 @@ function App({ scenes }) {
   const selectedCaption = React.useMemo(() => selected?.kind === 'caption' ? (timeline.subtitles || []).find((row) => row.id === selected.id) : null, [selected, timeline])
   const selectedGroupId = selectedClip?.clip.groupId || ''
   const selectedScene = selected?.kind === 'scene' ? timeline.scenes?.find((scene) => scene.id === selected.id) : null
+  const placeholders = React.useMemo(() => OPS.placeholderRowsOf(timeline), [timeline])
+  const selectedPlaceholder = selected?.kind === 'placeholder' ? placeholders.find((row) => row.id === selected.id) : null
+  const selectPlaceholder = (row) => {
+    setSelected({ kind: 'placeholder', id: row.id })
+    setSelectedClipIds([])
+    setInspectorOpen(true)
+    if (window.innerWidth <= 980) setLibraryOpen(false)
+    seek(row.startFrame)
+  }
+  const addPlaceholder = () => {
+    const existing = placeholders.find((row) => row.startFrame <= playhead && playhead < row.endFrame)
+    if (existing) { selectPlaceholder(existing); return }
+    const id = OPS.newClipId('placeholder')
+    const nextStart = placeholders.find((row) => row.startFrame > playhead)?.startFrame ?? total
+    const endFrame = Math.min(nextStart, playhead + fps * 3)
+    run((current) => {
+      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: '待补素材', startFrame: playhead, endFrame })
+      selectPlaceholder(next.placeholders.find((row) => row.id === id))
+      return next
+    })
+  }
   const selectScene = (scene) => {
     setSelected({ kind: 'scene', id: scene.id })
     setSelectedClipIds([])
@@ -1631,6 +1658,9 @@ function App({ scenes }) {
           {selected?.kind === 'project' ? (
             <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
               timeline={timeline} readOnly={readOnly} onCommand={editNative} />
+          ) : selectedPlaceholder ? (
+            <PlaceholderInspector key={JSON.stringify(selectedPlaceholder)} row={selectedPlaceholder} fps={fps}
+              sources={sourceList} readOnly={readOnly} locked={main.locked === true} onCommand={editNative} />
           ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
@@ -1687,7 +1717,8 @@ function App({ scenes }) {
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
         onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
-        onSelectScene={selectScene}
+        onSelectScene={selectScene} placeholders={placeholders} onSelectPlaceholder={selectPlaceholder}
+        onAddPlaceholder={addPlaceholder} readOnly={readOnly}
         onAddCaption={addCaptionAtPlayhead}
         onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
         dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
@@ -1807,6 +1838,51 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
       ))}
       <button type="submit" className="wb-btn" disabled={readOnly}>应用规格</button>
     </form>
+  )
+}
+
+const PLACEHOLDER_STATUS = { pending: '待补', partial: '部分填入', filled: '已填入' }
+
+function PlaceholderInspector({ row, fps, sources, readOnly, locked, onCommand }) {
+  const fillable = row.remaining.some((range) => range.endFrame - range.startFrame >= OPS.VIDEO_MIN_DURATION)
+  const playable = sources.filter(OPS.isPlayableSource)
+  const save = (event) => {
+    event.preventDefault()
+    const patch = Object.fromEntries(new FormData(event.currentTarget))
+    patch.startFrame = Number(patch.startFrame)
+    patch.endFrame = Number(patch.endFrame)
+    onCommand({ op: 'update_placeholder', placeholderId: row.id, patch })
+  }
+  const fill = (event) => {
+    event.preventDefault()
+    const shotId = new FormData(event.currentTarget).get('shotId')
+    onCommand({ op: 'fill_placeholder', placeholderId: row.id, shotId })
+  }
+  return (
+    <div>
+      <h4>素材占位 · {PLACEHOLDER_STATUS[row.status]}</h4>
+      <div className="wb-mini">{timecode(row.startFrame, fps)} – {timecode(row.endFrame, fps)} · 待补 {(row.remainingFrames / fps).toFixed(2)} 秒</div>
+      <form onSubmit={save}>
+        <label className="wb-field">素材名称<input name="name" required defaultValue={row.name} disabled={readOnly} /></label>
+        <label className="wb-field">起始帧<input type="number" name="startFrame" required min={0} defaultValue={row.startFrame} disabled={readOnly} /></label>
+        <label className="wb-field">结束帧（不含）<input type="number" name="endFrame" required min={1} defaultValue={row.endFrame} disabled={readOnly} /></label>
+        <label className="wb-field">对应口播<textarea name="script" defaultValue={row.script} disabled={readOnly} /></label>
+        <label className="wb-field">录制内容<textarea name="notes" defaultValue={row.notes} disabled={readOnly} /></label>
+        <label className="wb-field">画面比例<input name="aspectRatio" placeholder="16:9" defaultValue={row.aspectRatio} disabled={readOnly} /></label>
+        <label className="wb-field">景别或取景<input name="framing" placeholder="全屏、局部特写或窗口" defaultValue={row.framing} disabled={readOnly} /></label>
+        <label className="wb-field">操作标注<textarea name="annotations" defaultValue={row.annotations} disabled={readOnly} /></label>
+        <button type="submit" className="wb-btn" disabled={readOnly}>应用占位</button>
+      </form>
+      <form onSubmit={fill} className="wb-render">
+        <label className="wb-field">填入主轨素材
+          <select name="shotId" required defaultValue="" disabled={readOnly || locked || !fillable}>
+            <option value="">选择已导入素材</option>
+            {playable.map((source) => <option key={source.id} value={source.id}>{sourceLabel(source)}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="wb-btn" disabled={readOnly || locked || !fillable || !playable.length}>填入空档</button>
+      </form>
+    </div>
   )
 }
 
@@ -2399,6 +2475,7 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
 
 function TimelinePanel(props) {
   const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { readOnly, placeholders, onSelectPlaceholder, onAddPlaceholder } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
   const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
@@ -2431,8 +2508,10 @@ function TimelinePanel(props) {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
   const fit = () => {
-    const width = scrollerRef.current?.clientWidth
-    if (width) setPpf(clamp((width - HEADER_W - 90) / total, 0.3, 10))
+    const scroller = scrollerRef.current
+    if (!scroller?.clientWidth) return
+    setPpf(clamp((scroller.clientWidth - HEADER_W - 90) / total, 0.02, 9))
+    scroller.scrollLeft = 0
   }
 
   return (
@@ -2442,8 +2521,9 @@ function TimelinePanel(props) {
         <button className="wb-btn" onClick={onRedo} disabled={!canRedo}>重做</button>
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selectionLocked}>删除</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selected.kind === 'project' || selectionLocked || readOnly && selected.kind === 'placeholder'}>删除</button>
         <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
+        <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
         <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
         <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>
         {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
@@ -2451,7 +2531,7 @@ function TimelinePanel(props) {
         <span className="wb-spacer" />
         <button className="wb-btn" onClick={fit}>适配</button>
         <span className="wb-mini">缩放</span>
-        <input type="range" min={0.4} max={9} step={0.1} value={ppf} onChange={(event) => setPpf(Number(event.target.value))} style={{ width: 110, accentColor: '#7d6ae0' }} />
+        <input type="range" min={0.02} max={9} step={0.01} value={ppf} onChange={(event) => setPpf(Number(event.target.value))} style={{ width: 110, accentColor: '#7d6ae0' }} />
         <span className="wb-mini">{dirty ? '未保存' : '已保存'}</span>
       </div>
       <div className="wb-tl-scroll" ref={scrollerRef}>
@@ -2477,6 +2557,23 @@ function TimelinePanel(props) {
                     title={[scene.purpose, scene.script, scene.styleSlug].filter(Boolean).join('\n')}
                     onClick={() => onSelectScene(scene)}>
                     <strong>{scene.name || scene.id}</strong>{((scene.endFrame - scene.startFrame) / fps).toFixed(1)}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {placeholders.length ? (
+            <div className="wb-track-row caption">
+              <div className="wb-track-head"><span>素材占位</span><small>{placeholders.length}</small></div>
+              <div className="wb-lane" style={{ width: contentW }}>
+                {placeholders.map((row) => (
+                  <button type="button" key={row.id} className={'wb-scene-band wb-placeholder-band ' + row.status}
+                    aria-pressed={selected?.kind === 'placeholder' && selected.id === row.id}
+                    style={{ left: row.startFrame * ppf, width: Math.max(10, (row.endFrame - row.startFrame) * ppf) }}
+                    title={[row.name, PLACEHOLDER_STATUS[row.status], row.notes].filter(Boolean).join('\n')}
+                    onClick={() => onSelectPlaceholder(row)}>
+                    <strong>{row.name}</strong>{PLACEHOLDER_STATUS[row.status]}
                   </button>
                 ))}
               </div>

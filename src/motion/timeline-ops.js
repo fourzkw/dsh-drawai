@@ -21,9 +21,11 @@ import { keyframesForRange, normalizeKeyframes } from './keyframes.js'
 import { normalizeNativeProduction } from './native-production.js'
 import { resolveTimelineStyles } from './style-resolver.js'
 import { moveOutgoingTransitions, normalizeTransitions, transitionRowsOf } from './transitions.js'
+import { normalizePlaceholders } from './placeholders.js'
 
 export { clipRangeOf, clipSourceRangeOf, containsProjectFrame, projectFrameAt, sourceFrameAt } from './timeline-time.js'
 export { KEYFRAME_EASINGS, KEYFRAME_PROPERTIES, clipKeyframeValue, keyframeValueAt, keyframesForRange, normalizeKeyframes } from './keyframes.js'
+export { placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_VERSION = 2
 export const MAIN_TRACK_ID = 'main'
@@ -289,6 +291,7 @@ export function normalizeTimeline(input) {
   }
   if (!Array.isArray(timeline.audio)) timeline.audio = []
   if (timeline.transitions !== undefined) timeline.transitions = normalizeTransitions(timeline.transitions, timeline)
+  if (timeline.placeholders !== undefined) timeline.placeholders = normalizePlaceholders(timeline.placeholders, timeline.durationInFrames)
   return normalizeNativeProduction(timeline)
 }
 
@@ -517,6 +520,12 @@ function rippleLaterContent(timeline, at, duration) {
     }
     sortSubtitles(timeline)
   }
+  for (const row of timeline.placeholders || []) {
+    if (row.startFrame >= at) {
+      row.startFrame += duration
+      row.endFrame += duration
+    }
+  }
 }
 
 function removeRangeFromTrack(timeline, track, start, end) {
@@ -679,10 +688,17 @@ function rippleRemoveRange(timeline, start, end) {
   }
   removeRangeFromAudio(timeline, start, end)
   removeRangeFromSubtitles(timeline, start, end)
+  if (timeline.placeholders) {
+    const collapse = (frame) => frame <= start ? frame : Math.max(start, frame - delta)
+    timeline.placeholders = timeline.placeholders.map((row) => ({
+      ...row, startFrame: collapse(row.startFrame), endFrame: collapse(row.endFrame),
+    })).filter((row) => row.endFrame > row.startFrame)
+  }
   const contentEnds = [
     ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)),
     ...(timeline.audio || []).map((cue) => integer(cue.from, 0) + Math.max(1, integer(cue.durationInFrames, 1))),
     ...(timeline.subtitles || []).map((row) => integer(row.endFrame, 0)),
+    ...(timeline.placeholders || []).map((row) => row.endFrame),
   ]
   timeline.durationInFrames = Math.max(1, timeline.durationInFrames - delta, ...contentEnds)
 }
@@ -1482,6 +1498,10 @@ export function snapTargetsOf(timeline, options = {}) {
     if (row.id === excludeSubtitleId) continue
     targets.add(integer(row.startFrame, 0))
     targets.add(integer(row.endFrame, 0))
+  }
+  for (const row of normalized.placeholders || []) {
+    targets.add(row.startFrame)
+    targets.add(row.endFrame)
   }
   return [...targets].filter((frame) => Number.isFinite(frame) && frame >= 0).sort((a, b) => a - b)
 }

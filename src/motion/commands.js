@@ -33,6 +33,7 @@ import {
   updateAudioCue,
   updateTrackAt,
   validateTimeline,
+  VIDEO_MIN_DURATION,
 } from './timeline-ops.js'
 import {
   addSubtitle,
@@ -50,9 +51,14 @@ import {
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
 import { readWorkbenchSpec } from './spec.js'
+import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
   'set_project_spec',
+  'add_placeholder',
+  'update_placeholder',
+  'delete_placeholder',
+  'fill_placeholder',
   'insert_clip',
   'split_clip',
   'trim_clip',
@@ -120,7 +126,8 @@ export function updateProjectSpec(timeline, patch) {
       ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)),
       ...(timeline.audio || []).map((cue) => cue.from + cue.durationInFrames),
       ...(timeline.subtitles || []).map((row) => row.endFrame),
-      ...(timeline.scenes || []).map((scene) => scene.endFrame))
+      ...(timeline.scenes || []).map((scene) => scene.endFrame),
+      ...(timeline.placeholders || []).map((row) => row.endFrame))
     if (spec.durationInFrames < lastFrame) {
       throw new Error('片长不能短于现有内容的结束帧 ' + lastFrame)
     }
@@ -193,6 +200,46 @@ function applyOne(timeline, raw, index) {
     case 'set_project_spec': {
       if (!isObject(raw.spec)) throw new Error(where + '.spec 必须是对象')
       return { timeline: updateProjectSpec(timeline, raw.spec), detail: { spec: raw.spec } }
+    }
+
+    case 'add_placeholder': {
+      const id = optionalIdField(raw, 'placeholderId', index) || newClipId('placeholder')
+      const row = { ...raw, id, name: stringField(raw, 'name', index),
+        startFrame: frameField(raw, 'startFrame', index), endFrame: frameField(raw, 'endFrame', index) }
+      const placeholders = normalizePlaceholders([...(timeline.placeholders || []), row], timeline.durationInFrames)
+      return { timeline: { ...timeline, placeholders }, detail: { placeholderId: id } }
+    }
+
+    case 'update_placeholder':
+    case 'delete_placeholder': {
+      const id = stringField(raw, 'placeholderId', index)
+      const rows = timeline.placeholders || []
+      if (!rows.some((row) => row.id === id)) throw new Error('找不到素材占位：' + id)
+      if (op === 'update_placeholder' && !isObject(raw.patch)) throw new Error(where + '.patch 必须是对象')
+      const placeholders = op === 'delete_placeholder' ? rows.filter((row) => row.id !== id)
+        : normalizePlaceholders(rows.map((row) => row.id === id ? { ...row, ...raw.patch, id } : row), timeline.durationInFrames)
+      return { timeline: { ...timeline, placeholders }, detail: { placeholderId: id } }
+    }
+
+    case 'fill_placeholder': {
+      const id = stringField(raw, 'placeholderId', index)
+      const shotId = stringField(raw, 'shotId', index)
+      const clipId = optionalIdField(raw, 'clipId', index) || newClipId('clip')
+      const placeholder = placeholderRowsOf(timeline).find((row) => row.id === id)
+      if (!placeholder) throw new Error('找不到素材占位：' + id)
+      const gap = placeholder.remaining.find((range) => range.endFrame - range.startFrame >= VIDEO_MIN_DURATION)
+      if (!gap) throw new Error('该占位没有足够的主轨空档：' + placeholder.name)
+      const source = timeline.shots.find((item) => item.id === shotId)
+      if (!source || !['image', 'video', 'scene'].includes(recipeOfSource(source))) throw new Error('找不到可上轨素材：' + shotId)
+      const inOffset = frameField(raw, 'inOffset', index, true) ?? 0
+      if (inOffset < 0 || (recipeOfSource(source) === 'video' && sourceDurationOf(source) - inOffset < VIDEO_MIN_DURATION)) {
+        throw new Error('素材裁入点之后没有足够帧数')
+      }
+      const durationFrames = Math.min(gap.endFrame - gap.startFrame, maxClipDurationFor(source, inOffset))
+      return {
+        timeline: overwriteClipAt(timeline, { shotId, clipId, startFrame: gap.startFrame, durationFrames, inOffset }),
+        detail: { placeholderId: id, shotId, clipId, startFrame: gap.startFrame, durationFrames },
+      }
     }
 
     case 'insert_clip': {
@@ -752,6 +799,7 @@ export function summarizeTimeline(input) {
     audioCount: Array.isArray(timeline.audio) ? timeline.audio.length : 0,
     subtitleCount: Array.isArray(timeline.subtitles) ? timeline.subtitles.length : 0,
     sceneCount: Array.isArray(timeline.scenes) ? timeline.scenes.length : 0,
+    placeholderCount: timeline.placeholders?.length || 0,
     transitionCount: timeline.transitions?.length || 0,
     styleSlug: timeline.style?.slug || '',
     tracks: timeline.tracks.map((track) => ({

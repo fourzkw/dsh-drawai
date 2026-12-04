@@ -62,6 +62,7 @@ function clip(timeline, id) {
 
 check('命令目录稳定且覆盖人类基础剪辑操作', () => {
   assert.deepEqual(TIMELINE_COMMANDS, [
+    'set_project_spec', 'add_placeholder', 'update_placeholder', 'delete_placeholder', 'fill_placeholder',
     'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'move_group', 'reorder_main_clip',
     'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
     'delete_asset', 'move_track_layer', 'update_track', 'overwrite_clip', 'set_keyframes',
