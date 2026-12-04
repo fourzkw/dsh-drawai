@@ -129,9 +129,10 @@ const save = routes[routes.length - 1]
 assert.ok(exactPage && api && media && output && bundle, '工作台页面、API、素材、成片与 bundle 路由都要注册')
 assert.equal(save.path, '/drawai/api/save', '写回路由必须最后注册')
 
-async function call(route, { method = 'POST', body, url = route.path, headers = {} } = {}) {
+async function call(route, { method = 'POST', body, raw, url = route.path, headers = {} } = {}) {
   const listeners = {}
   const req = { method, url, headers: { host: '127.0.0.1:3000', ...headers },
+    async *[Symbol.asyncIterator]() { if (raw) yield raw },
     on(event, fn) { listeners[event] = fn; return this } }
   const chunks = []
   let status
@@ -142,7 +143,7 @@ async function call(route, { method = 'POST', body, url = route.path, headers = 
     write(chunk) { if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); return true },
     end(value) { if (value !== undefined) chunks.push(Buffer.isBuffer(value) ? value : Buffer.from(String(value))) },
   }
-  if (method === 'POST') queueMicrotask(() => { listeners.data?.(Buffer.from(JSON.stringify(body || {}))); listeners.end?.() })
+  if (method === 'POST' && raw === undefined) queueMicrotask(() => { listeners.data?.(Buffer.from(JSON.stringify(body || {}))); listeners.end?.() })
   await route.handler(req, res)
   const buffer = Buffer.concat(chunks)
   const text = buffer.toString('utf8')
@@ -638,6 +639,30 @@ try {
   assert.equal(unlockSaved.payload.ok, true, unlockSaved.payload?.error)
   assert.equal(unlockSaved.payload.timeline.tracks[0].locked, false, '解锁也要能持久化')
   assert.equal((await sourcesOf(firstInfo.token)).timeline.tracks[0].locked, false)
+
+  const bytes = readFileSync(videoFixture)
+  const upload = (raw, headers = {}) => call(api, {
+    url: api.path + '/import-video?name=' + encodeURIComponent('操作演示.mp4'), raw,
+    headers: { 'x-drawai-workbench-token': otherInfo.token, 'content-length': String(raw.length), ...headers },
+  })
+  const uploadReply = await upload(bytes)
+  assert.equal(uploadReply.status, 200, uploadReply.payload?.error)
+  const localVideo = uploadReply.payload.source
+  assert.deepEqual([localVideo.recipeId, localVideo.width, localVideo.height, localVideo.fps, localVideo.seconds], ['video', 320, 180, 30, 2])
+  assert.ok(readFileSync(join(otherInfo.dir, 'assets', localVideo.file)).equals(bytes))
+  assert.ok(existsSync(join(otherInfo.dir, 'assets', localVideo.previewFile)))
+  const duplicate = await upload(bytes)
+  assert.equal(duplicate.payload.duplicate, true)
+  assert.equal(duplicate.payload.source.id, localVideo.id)
+  const aiImport = tools.find((item) => item.name === 'motion_project')
+  const fromTool = await aiImport.execute({ action: 'import_video', path: 'other.drawai',
+    file: basename(videoFixture), name: '操作演示.mp4', reveal: false }, { agent: { id: 's' } })
+  assert.equal(JSON.parse(fromTool.details).sourceId, localVideo.id)
+  assert.equal((await upload(bytes, { origin: 'https://foreign.example' })).status, 403)
+  assert.equal((await upload(Buffer.from('invalid video'))).status, 400)
+  assert.deepEqual(readdirSync(join(otherInfo.dir, '.out', 'imports')), [])
+  assert.ok((await sourcesOf(otherInfo.token)).timeline.shots.some((source) => source.id === localVideo.id))
+  assert.equal(parseCanvas(readFileSync(join(root, 'other.drawai'), 'utf8')).doc.nodes.length, 0)
 
   console.log('Motion workbench host checks passed: document project identity, cross-page isolation, canvas imports, multi-track drafts, card references/style, independent films, and canvas immutability')
 } finally {

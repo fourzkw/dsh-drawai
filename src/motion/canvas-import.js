@@ -11,7 +11,7 @@ import { clipDirFor, findSourceFile, readManifest } from '../media.js'
 import { resolveMgStyle } from '../mgstyle-core.js'
 import { resolveShotStyle } from '../shotcard-core.js'
 import { motionCardContract, mgStyleCatalog, shotCardCatalog } from '../motion-library.js'
-import { AUDIO_EXT, captureAsset, captureAssetBytes, makeVideoThumbnail, readAssets, writeAssets, assetsDirectory } from './assets.js'
+import { AUDIO_EXT, VIDEO_EXT, captureAsset, captureAssetBytes, makeVideoThumbnail, readAssets, writeAssets, assetsDirectory } from './assets.js'
 import { addCue } from './audio.js'
 import { readTimeline } from './project.js'
 import { withCanvasProjectLock } from './canvas-project.js'
@@ -94,7 +94,7 @@ async function captureSnapshot(projectDir, item) {
 /** 把一条普通媒体源复制进工程。sourceFile 必须是宿主已验证过的真实文件。 */
 async function captureMedia(projectDir, sourceFile, item) {
   const ext = extname(sourceFile).toLowerCase()
-  if (!IMAGE_EXT.has(ext) && !AUDIO_EXT.has(ext) && !['.mp4', '.webm', '.mov', '.mkv'].includes(ext)) {
+  if (!IMAGE_EXT.has(ext) && !AUDIO_EXT.has(ext) && !VIDEO_EXT.has(ext)) {
     throw new Error('不支持的剪辑素材：' + basename(sourceFile))
   }
   const entry = await captureAsset(projectDir, sourceFile, {
@@ -128,8 +128,20 @@ function dedupeVersion(timeline, candidate) {
  * @param {string} [options.lockKey] 与同一文档其他提交共享的锁键
  * @param {string} [options.baseRevision] 调用方读取到的工程 revision
  */
-export async function importCanvasSources({ projectDir, drawioAbs, items, atFrame: requestAtFrame,
-  lockKey = projectDir, baseRevision }) {
+export function importCanvasSources(options) {
+  return importSources(options)
+}
+
+/** 录屏或其他本地视频直接入库，不需要画布节点或 clip pack。 */
+export function importLocalVideo({ projectDir, file, name, lockKey, baseRevision }) {
+  if (!VIDEO_EXT.has(extname(file).toLowerCase())) throw new Error('视频素材须为 MP4、WebM、MOV 或 MKV')
+  const label = text(name) || basename(file)
+  return importSources({ projectDir, lockKey, baseRevision,
+    items: [{ type: 'video', label, originKey: 'local-video:' + label }] }, file)
+}
+
+async function importSources({ projectDir, drawioAbs, items, atFrame: requestAtFrame,
+  lockKey = projectDir, baseRevision }, localVideo) {
   if (!Array.isArray(items) || !items.length) throw new Error('没有可加入剪辑素材的选区')
   if (items.length > 32) throw new Error('一次最多加入 32 个素材')
   return withCanvasProjectLock(lockKey, async () => {
@@ -238,14 +250,17 @@ export async function importCanvasSources({ projectDir, drawioAbs, items, atFram
           ...versionFields({ ...item, originKey: 'mgstyle:' + style.styleSlug }, style.styleSlug + ':' + preview.sha256),
         }
       } else if (item.type === 'video') {
-        const found = sourceFileForClip(drawioAbs, item.mediaClip)
-        if (!found) throw new Error('画布视频没有可读取的源文件')
-        const entry = await captureMedia(projectDir, found.abs, { ...item, label, source: 'canvas:' + (item.nodeIds || []).join(',') })
-        const thumbnail = await makeVideoThumbnail(projectDir, found.abs, label)
+        const file = localVideo || sourceFileForClip(drawioAbs, item.mediaClip)?.abs
+        if (!file) throw new Error('画布视频没有可读取的源文件')
+        const entry = await captureMedia(projectDir, file, { ...item, label,
+          source: localVideo ? item.originKey : 'canvas:' + (item.nodeIds || []).join(',') })
+        if (localVideo && (!(entry.seconds > 0) || !entry.width || !entry.height)) throw new Error('无法探测有效的视频流')
+        const thumbnail = await makeVideoThumbnail(projectDir, file, label)
         source = {
           id: newSourceId(label), recipeId: 'video', kind: 'video', label, name: label,
           file: entry.file, assetId: entry.id, sha256: entry.sha256, bytes: entry.bytes,
           width: entry.width || null, height: entry.height || null, seconds: entry.seconds || 0,
+          ...(entry.fps > 0 ? { fps: entry.fps } : {}),
           sourceNodeId: item.nodeIds?.[0] || '', previewFile: thumbnail || entry.file,
           previewKind: thumbnail ? 'image' : 'video', mediaClip: item.mediaClip || '',
           ...versionFields(item, entry.sha256),

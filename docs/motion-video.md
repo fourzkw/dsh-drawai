@@ -146,6 +146,10 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 
 工作台可保存草稿、撤销/重做、拖动重排、拖两端裁剪、按 `S` 在播放头分割、删除片段和调整叠放。按住 Ctrl/⌘ 或 Shift 点击可多选，再用时间轴工具栏「编组」「解组」；点击已分组片段会自动带出整组。纯叠加轨分组可直接整体拖动，主轨分组只能调整单段或整组删除，不能自由平移。工作台删除主轨片段或含主轨成员的分组时默认波纹删除：后续主轨、叠加片段、音频和字幕一起左移，跨越删除区间的叠加片段/音频会拆分保留删除区间外的部分；删除纯叠加分组只移除组内片段。播放头、选中片段、分组状态、时间轴缩放和剪辑撤销历史都属于工作台，不写进画布文档；分组 ID 写入时间轴，保存后可恢复。
 
+### 本地视频和录屏
+
+在剪辑素材区点「导入本地视频」，可直接选择 MP4、WebM、MOV 或 MKV。AI 用 `motion_project {action:"import_video", file:".tmp/screen-capture/take.mp4"}`，路径相对工作区根目录。导入保留原视频，返回素材 ID、时长、尺寸、源帧率和缩略图，可直接上轨或填入素材占位。同名同内容重复导入时复用原 ID。
+
 ## 素材占位
 
 用时间轴的「加素材占位」创建待补区间，在属性面板调整起止帧，并记录口播、录制内容、比例、景别和标注要求。占位标签只显示在时间轴上。选中已导入的素材，点击「填入空档」即可从第一个可用的主轨空档补入。素材较短时，后续片段保持原位，未覆盖部分仍标记待补。
@@ -201,7 +205,7 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
-| `motion_project` | `action: create\|open\|show\|theme\|import`、`path`、`page`、`reveal`、`nodeIds`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程；`create` 初始化/更新规格、主题和风格，不清空已有时间轴；`show` 打开并聚焦画布/工作台；`import` 把当前页选区登记为素材。写操作默认自动打开；首次 `create` 始终打开，后续更新传 `reveal:false` 才关闭 |
+| `motion_project` | `action: create\|open\|show\|theme\|import\|register_scene\|import_video`、`path`、`page`、`reveal`、`nodeIds`、`file`、`name`、`sourceId`、`durationFrames`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程。`create` 初始化或更新规格和风格；`show` 打开工作台；`import` 登记画布选区；`register_scene` 登记工程里的独立 TSX；`import_video` 导入工作区视频。首次 `create` 始终打开工作台，后续写操作可用 `reveal:false` |
 | `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
@@ -303,6 +307,8 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 - 预览拼图、视频探测、导出和帧检需要 FFmpeg；可用 `DRAWAI_FFMPEG_PATH` 指定已有程序。
 - 首次使用视频运行时和字体素材库需要网络；失败时查看工作台错误和宿主日志。
 - 完全离线时，字体必须预先放进工程 `assets/`；不能安装新 npm 依赖；`motion_sfx` 不可用；风格参考帧若已本地安装仍可读。
+
+在 Windows PowerShell 中，可用 `$env:DRAWAI_LONG_FORM_E2E = '1'` 后运行 `npm run test:canvas-motion-e2e`，实测 1080p、30 FPS、230 秒工程的保存重开、场景更新、录屏替换、留白、预览和 MP4 导出。
 
 ## 与旧流程的边界
 

@@ -159,11 +159,24 @@ async function request(action, payload = {}) {
     headers: { 'content-type': 'application/json', 'x-drawai-save': '1' },
     body: JSON.stringify({ token: BOOT.token, action, ...payload }),
   })
+  return readResponse(response)
+}
+
+async function readResponse(response) {
   let data
   try { data = await response.json() } catch { throw new Error('工作台接口返回不是 JSON（HTTP ' + response.status + '）') }
   if (!response.ok) throw new Error(data?.error || ('HTTP ' + response.status))
   if (data && data.ok === false && !data.conflict) throw new Error(data.error || '操作失败')
   return data
+}
+
+async function uploadLocalVideo(file) {
+  const query = new URLSearchParams({ name: file.name })
+  return readResponse(await fetch(API + '/import-video?' + query, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', 'x-drawai-workbench-token': BOOT.token },
+    body: file,
+  }))
 }
 
 function mainTrackOf(timeline) {
@@ -328,6 +341,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-library-title .count{font-size:10.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
 .wb-library-close{margin-left:auto;display:none}
 .wb-library-import .wb-btn{width:100%;justify-content:center}
+.wb-library-import{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .wb-library-search{position:relative;display:block}
 .wb-library-search::before{content:"⌕";position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--wb-faint);pointer-events:none}
 .wb-library-search input{width:100%;height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 9px 0 27px;font:inherit;font-size:11.5px}
@@ -459,7 +473,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-scene-band{position:absolute;top:4px;bottom:4px;border:1px dashed color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border));border-radius:5px;background:color-mix(in srgb,var(--wb-accent) 9%,transparent);color:var(--wb-muted);font-size:10.5px;padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
 .wb-scene-band strong{color:var(--wb-text);font-weight:600;margin-right:5px}
 .wb-scene-band[aria-pressed=true]{border-style:solid;background:color-mix(in srgb,var(--wb-accent) 22%,var(--wb-panel))}
-.wb-placeholder-band{border-color:var(--wb-warn-border);background:var(--wb-warn-bg);color:var(--wb-warn)}
+.wb-placeholder-band{top:5px;bottom:auto;height:24px;line-height:15px;border-color:var(--wb-warn-border);background:var(--wb-warn-bg);color:var(--wb-warn)}
 .wb-placeholder-band.filled{border-style:solid;background:var(--wb-bg-control);color:var(--wb-muted)}
 .wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
 .wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
@@ -1243,6 +1257,20 @@ function App({ scenes }) {
     }
   }, [])
 
+  const [importingVideo, setImportingVideo] = React.useState(false)
+  const importVideo = async (file) => {
+    if (!file || readOnly || importingVideo) return
+    setImportingVideo(true)
+    try {
+      const result = await uploadLocalVideo(file)
+      if (await refreshSources()) setMessage((result.duplicate ? '复用已导入视频：' : '已导入：') + result.source.name)
+    } catch (error) {
+      setMessage('导入视频失败：' + error.message)
+    } finally {
+      setImportingVideo(false)
+    }
+  }
+
   const openCanvasPicker = React.useCallback(() => {
     if (readOnly) {
       setMessage('当前画布是只读的，不能从画布添加素材')
@@ -1615,7 +1643,7 @@ function App({ scenes }) {
           sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
           readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
           onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
-          onPickCanvas={openCanvasPicker}
+          onPickCanvas={openCanvasPicker} onImportVideo={importVideo} importingVideo={importingVideo}
         />
         <div className="wb-preview-col">
           <div className="wb-stage">
@@ -2415,9 +2443,10 @@ function sourcesGetSafe(timeline, shotId) {
   return (timeline.shots || []).find((source) => source.id === shotId) || null
 }
 
-function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas }) {
+function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas, onImportVideo, importingVideo }) {
   const [query, setQuery] = React.useState('')
   const [category, setCategory] = React.useState('all')
+  const videoInput = React.useRef(null)
   const needle = query.trim().toLowerCase()
   const categories = [
     { id: 'all', label: '全部', match: () => true },
@@ -2443,6 +2472,14 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
         <div className="wb-library-import">
           <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
             title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
+          <button type="button" className="wb-btn" disabled={readOnly || importingVideo} onClick={() => videoInput.current?.click()}>
+            {importingVideo ? '导入中…' : '导入本地视频'}
+          </button>
+          <input type="file" ref={videoInput} hidden accept=".mp4,.webm,.mov,.mkv" onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            void onImportVideo(file)
+          }} />
         </div>
         <label className="wb-library-search">
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />

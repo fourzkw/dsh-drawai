@@ -247,9 +247,15 @@ const snapshots = {
     + '<circle cx="170" cy="70" r="42" fill="#e4bc48"/></svg>',
 }
 
-let workbench
-let keyframePreviewFile = ''
 try {
+  if (process.env.DRAWAI_LONG_FORM_E2E === '1') await checkLongForm()
+  else await checkCanvasMotion()
+} finally {
+  await new Promise((done) => server.close(done))
+}
+
+async function checkCanvasMotion() {
+  let keyframePreviewFile = ''
   const beforeMove = await sessionFor('workspace/first.drawai', 0)
   const beforeMovePageTwo = await sessionFor('workspace/first.drawai', 1)
   assert.equal(beforeMove.dir, beforeMovePageTwo.dir, '同一画布不同页复用工程')
@@ -259,7 +265,7 @@ try {
 
   renameSync(initialCanvas, movedCanvas)
   renameSync(mediaRootFor(initialCanvas), mediaRootFor(movedCanvas))
-  workbench = await sessionFor('workspace/nested/renamed.drawai', 1)
+  const workbench = await sessionFor('workspace/nested/renamed.drawai', 1)
   assert.equal(workbench.dir, beforeMove.dir, '改名并移到同工作区子目录后仍打开原工程')
   const other = await sessionFor('workspace/other.drawai', 0)
   assert.notEqual(other.dir, workbench.dir, '两份画布工程隔离')
@@ -649,8 +655,98 @@ try {
     films: [filmOne.output, filmTwo.output],
     bundleBytes: (await fetch(origin + ready.bundleUrl).then((response) => response.arrayBuffer())).byteLength,
   }, null, 2))
-} finally {
-  await new Promise((done) => server.close(done))
+}
+
+async function checkLongForm() {
+  const path = 'workspace/long-form.drawai'
+  const canvas = buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] },
+    { format: 'drawai', name: '230 秒工程验收' }).text
+  writeFileSync(join(root, path), canvas, 'utf8')
+  const tool = async (name, args) => JSON.parse((await tools.find((entry) => entry.name === name)
+    .execute({ path, ...args }, { agent: { id: 's' } })).details)
+  const created = await tool('motion_project', { action: 'create',
+    spec: { width: 1920, height: 1080, fps: 30, duration: 230 } })
+  assert.equal(created.timeline.durationInFrames, 6900)
+  const sceneCode = (id, color) => [
+    "import React from 'react'",
+    "import { AbsoluteFill } from 'remotion'",
+    `export default function Scene() { return <AbsoluteFill style={{background:${JSON.stringify(color)}}}>`,
+    `  <canvas data-long-form="${id}" style={{width:'100%',height:'100%'}} />`,
+    '</AbsoluteFill> }',
+  ].join('\n')
+  const register = async (id, color, sourceId) => {
+    const file = 'scene-' + id + '.tsx'
+    writeFileSync(join(created.dir, file), sceneCode(id, color), 'utf8')
+    return tool('motion_project', { action: 'register_scene', file, name: id, ...(sourceId ? { sourceId } : {}), reveal: false })
+  }
+  const intro = await register('intro', '#E81919')
+  const outro = await register('outro', '#FFC730')
+  const baseVideo = await tool('motion_project', { action: 'import_video', file: basename(videoFixture), reveal: false })
+  const workbench = await sessionFor(path)
+  const before = await sourcesOf(workbench)
+  const placed = await call(api, { body: { action: 'save', token: workbench.token, baseRevision: before.revision, operations: [
+    { op: 'insert_clip', shotId: intro.sourceId, role: 'main', clipId: 'intro', startFrame: 0, durationFrames: 300 },
+    { op: 'insert_clip', shotId: intro.sourceId, role: 'main', clipId: 'body', startFrame: 450, durationFrames: 2070 },
+    { op: 'insert_clip', shotId: outro.sourceId, role: 'main', clipId: 'outro', startFrame: 3270, durationFrames: 3630 },
+    { op: 'add_placeholder', placeholderId: 'capture', name: '操作演示', startFrame: 300, endFrame: 450 },
+    { op: 'add_placeholder', placeholderId: 'showreel', name: '多风格留白', startFrame: 2520, endFrame: 3270 },
+    { op: 'fill_placeholder', placeholderId: 'capture', shotId: baseVideo.sourceId, clipId: 'take' },
+  ] } })
+  assert.equal(placed.payload.ok, true, placed.payload.error)
+
+  const alternateVideo = join(root, 'recording-replacement.mp4')
+  await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-ss', '1', '-i', videoFixture, '-t', '1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', alternateVideo], { cwd: root })
+  const uploadResponse = await fetch(origin + api.path + '/import-video?name=recording-replacement.mp4', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-drawai-workbench-token': workbench.token },
+    body: readFileSync(alternateVideo),
+  })
+  const uploaded = await uploadResponse.json()
+  assert.ok(uploadResponse.ok, uploaded.error)
+  const updated = await register('intro', '#3659E3', intro.sourceId)
+  assert.equal(updated.sourceId, intro.sourceId)
+  const replaced = await tool('motion_edit', { action: 'apply', baseRevision: updated.revision, operations: [
+    { op: 'replace_clip_asset', clipId: 'take', shotId: uploaded.source.id },
+  ] })
+  assert.equal(replaced.success, true)
+  const reopened = await sessionFor(path)
+  const saved = await sourcesOf(reopened)
+  assert.equal(saved.timeline.durationInFrames, 6900)
+  assert.equal(saved.timeline.audio.length, 0)
+  assert.equal(saved.timeline.tracks[0].clips.find((clip) => clip.id === 'outro').startFrame, 3270)
+  assert.deepEqual(saved.timeline.placeholders.find((row) => row.id === 'showreel'),
+    { id: 'showreel', name: '多风格留白', startFrame: 2520, endFrame: 3270 })
+  const preview = await chromePreview(origin, reopened.token, join(root, 'long-form-preview.png'), 4, {
+    afterReady: async ({ send, evaluate, waitFor }) => {
+      await evaluate(send, "[...document.querySelectorAll('button')].find(b => b.textContent === '适配').click()")
+      const point = await waitFor(() => evaluate(send, `(() => {
+        const band = [...document.querySelectorAll('.wb-placeholder-band')].find(b => b.textContent.includes('多风格留白'));
+        const ruler = document.querySelector('.wb-ruler').getBoundingClientRect();
+        const x = ruler.left + 6899 * parseFloat(band.style.left) / 2520;
+        return x < innerWidth ? {x, y:ruler.y+ruler.height/2} : null;
+      })()`), 5000, '长片适配后，片尾必须在可点击范围内')
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
+      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage [data-long-form=outro]')"),
+        5000, '工作台未能跳到 230 秒工程的片尾')
+    },
+  })
+  assert.match(preview.state.meta, /1920×1080 · 30fps · 230\.00s/)
+  assertYellow(pixelOfImage(preview.file, 320, 180), '工作台片尾画面')
+
+  const exportDraft = { ...saved.timeline, render: { preset: 'veryfast' } }
+  const ready = await saveTimeline(reopened, exportDraft, saved.revision)
+  const job = await startRender(reopened, ready.revision)
+  console.log('Rendering 230-second workbench fixture: ' + job.id)
+  const film = await waitJob(reopened, job.id, 15 * 60 * 1000)
+  assertFilmProbe(film.output, { width: 1920, height: 1080, fps: '30/1', frames: 6900, duration: 230 })
+  const frames = extractFrames(film.output, [30, 315, 2520, 3269, 6899], join(root, 'long-form-frames'))
+  assert.ok(pixelOfImage(frames[30], 960, 540)[2] > 180, '导出应使用更新后的蓝色场景')
+  assertGreen(pixelOfImage(frames[315], 960, 540), '应合成替换后的本地视频')
+  for (const frame of [2520, 3269]) assert.ok(pixelOfImage(frames[frame], 960, 540).every((value) => value < 12), '混剪留白帧 ' + frame)
+  assertYellow(pixelOfImage(frames[6899], 960, 540), '整片最后一帧应渲染片尾')
+  assert.equal(readFileSync(join(root, path), 'utf8'), canvas)
+  console.log('Long-form workbench E2E passed: ' + film.output)
 }
 
 async function chromePreview(origin, token, screenshotFile, expectedSources, options = {}) {
