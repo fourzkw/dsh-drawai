@@ -25,11 +25,11 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 | 步骤 | 操作 | 结果 |
 |---|---|---|
 | ① 打开工程 | 画布顶栏「剪辑工作台」 | 首次创建；以后复用同一文档工程 |
-| ② 加素材 | 工作台素材区「从画布添加」，或画布选区工具栏「加入剪辑素材」 | 当前页画面进入工作台素材区；音频直接加入对应音轨 |
+| ② 加素材 | 「从画布添加」「加入剪辑素材」或「导入本地视频」 | 画面进入素材库；画布音频直接进入对应音轨 |
 | ③ 排时间轴 | 素材卡上的「主轨」或「叠加轨」 | 从播放头插入；同一素材可多次使用 |
-| ④ 特殊参考 | 镜头卡设为某段动效参考；风格卡设为整片风格 | 设置保存在工程里，可重新打开查看 |
+| ④ 风格与转场 | 镜头卡可作动效参考；在场景或片段属性中选择局部风格，在相邻主轨片段之间添加转场 | 未指定时继承整片风格，转场窗口以原切点为中心 |
 | ⑤ 预览 | 工作台预览或 `motion_preview` | 与导出共用时间轴和 Remotion 合成 |
-| ⑥ 导出 | 工作台「导出成片」或 `motion_render start` | 每次任务独立输出，历史成片可打开 |
+| ⑥ 导出 | 工作台「导出成片」或「导出剪映草稿」 | MP4 可直接播放；剪映草稿可继续分轨编辑 |
 
 没有“回填画布”步骤：导出不会新增、删除或改写画布节点。
 
@@ -150,9 +150,11 @@ AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走�
 
 在剪辑素材区点「导入本地视频」，可直接选择 MP4、WebM、MOV 或 MKV。AI 用 `motion_project {action:"import_video", file:".tmp/screen-capture/take.mp4"}`，路径相对工作区根目录。导入保留原视频，返回素材 ID、时长、尺寸、源帧率和缩略图，可直接上轨或填入素材占位。同名同内容重复导入时复用原 ID。
 
+需要采集真实的软件操作时，可让 AI 先加载 Windows 专用的 `drawai-screen-capture` 技能，再将录好的 MP4 按上述方式导入。录屏技能生成的是素材，不替代时间轴剪辑或最终渲染。
+
 ## 素材占位
 
-用时间轴的「加素材占位」创建待补区间，在属性面板调整起止帧，并记录口播、录制内容、比例、景别和标注要求。占位标签只显示在时间轴上。选中已导入的素材，点击「填入空档」即可从第一个可用的主轨空档补入。素材较短时，后续片段保持原位，未覆盖部分仍标记待补。
+用时间轴的「加素材占位」创建待补区间，在属性面板调整起止帧，并记录口播、录制内容、比例、景别和标注要求。占位标签只显示在时间轴上。选中时间轴上的占位，在属性面板的「填入主轨素材」选取已导入素材，再点「填入空档」，即可从第一个可用的主轨空档补入。素材较短时，后续片段保持原位，未覆盖部分仍标记待补。
 
 AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_placeholder` 和 `fill_placeholder` 操作，用 `query` 的 `select:"placeholders"` 按范围查询待补内容。`endFrame` 为开区间。帧检把占位内无画面和字幕的部分记为预期留白，仍对已填画面和其他位置执行常规检查。
 
@@ -205,6 +207,7 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
+| `motion_setup` | `action: status\|prepare` | 检查或补齐视频运行时与 FFmpeg，不改剪辑工程 |
 | `motion_project` | `action: create\|open\|show\|theme\|import\|register_scene\|import_video`、`path`、`page`、`reveal`、`nodeIds`、`file`、`name`、`sourceId`、`durationFrames`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程。`create` 初始化或更新规格和风格；`show` 打开工作台；`import` 登记画布选区；`register_scene` 登记工程里的独立 TSX；`import_video` 导入工作区视频。首次 `create` 始终打开工作台，后续写操作可用 `reveal:false` |
 | `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
@@ -309,7 +312,7 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 - 渲染需要 Chrome/Edge，可用 `DRAWAI_CHROME_PATH` 指定。
 - 预览拼图、视频探测、导出和帧检需要 FFmpeg；可用 `DRAWAI_FFMPEG_PATH` 指定已有程序。
-- 首次使用视频运行时和字体素材库需要网络；失败时查看工作台错误和宿主日志。
+- 首次使用视频运行时和字体素材库需要网络。用 `motion_setup {action:"status"}` 检查视频运行时和 FFmpeg，再用 `{action:"prepare"}` 安装缺失组件；失败时查看工作台错误和宿主日志。
 - 完全离线时，字体必须预先放进工程 `assets/`；不能安装新 npm 依赖；`motion_sfx` 不可用；风格参考帧若已本地安装仍可读。
 
 在 Windows PowerShell 中，可用 `$env:DRAWAI_LONG_FORM_E2E = '1'` 后运行 `npm run test:canvas-motion-e2e`，实测 1080p、30 FPS、230 秒工程的保存重开、场景更新、录屏替换、留白、预览和 MP4 导出。

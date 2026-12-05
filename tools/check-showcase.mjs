@@ -131,6 +131,15 @@ if (!fs.existsSync(INDEX)) {
   if (/data-fill-style=""/.test(html)) fail('“用此风格创作”按钮缺少本节风格名');
   if (!html.includes('href="#template"')) fail('页面里没有指向通用制作模板的入口链接');
   if (!exists('native/prompt-template.md')) fail('缺少 showcase/native/prompt-template.md');
+  const currentTemplate = html.match(/<pre[^>]*id="template-text"[^>]*>([\s\S]*?)<\/pre>/)?.[1] || '';
+  if (!currentTemplate.includes('剪辑工作台') || !currentTemplate.includes('渲染任务与成片')) {
+    fail('通用制作模板必须说明工作台入口与成片交付');
+  }
+  if (/添加视频节点和指定风格节点并连接|motion_render\s+apply|创建独立样片视频节点并回填/.test(currentTemplate)) {
+    fail('通用制作模板仍包含旧版视频节点或回填步骤');
+  }
+  const historicalHints = (html.match(/原提示词是这支样片的制作记录，可能含旧版视频节点与回填步骤。/g) || []).length;
+  if (historicalHints !== promptCount) fail('每份原提示词都应标注旧工作流风险');
 
   // 开始使用：环境提示词、三步入口、模板与索引链接。
   if (!/id="start"/.test(html)) fail('页面里没有开始使用区');

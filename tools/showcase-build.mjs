@@ -263,15 +263,15 @@ function renderStart(prompt, slots, styleCount) {
     <header class="briefing-head">
       <p class="briefing-kicker">Start · 第一次用</p>
       <h2 id="start-title">开始使用</h2>
-      <p class="briefing-lede">三步开工：先把环境装好（只做一次），再填一份通用制作模板，最后挑一种风格。装环境那段话直接复制给 DrawAI，检查、下载、清单都由它来做。</p>
+      <p class="briefing-lede">先检查视频环境，再填通用制作模板或从下方选一种风格。「用此风格创作」会按新版剪辑工作台流程生成可复制的提示词。</p>
     </header>
     <ol class="start-steps">
       <li class="start-step">
         <div class="start-step-head">
           <span class="start-num">01</span>
           <div class="start-step-body">
-            <h3 class="start-step-title">装环境 · 只做一次</h3>
-            <p class="start-note">新装插件后，把下面这段发给 DrawAI：它会先读出还缺什么，再补齐视频运行时、FFmpeg、动效字体与素材包、整片风格参考帧，最后回报一张清单。约 550MB，装完落在 <code>~/.dsh</code>，重装插件不用重下。</p>
+            <h3 class="start-step-title">检查并准备视频环境</h3>
+            <p class="start-note">新装插件、换机器或升级后，把下面这段发给 DrawAI。<code>motion_setup</code> 只负责视频运行时和 FFmpeg；字体、素材包与风格参考帧由相关功能按需获取。实际下载量取决于本机已有组件。</p>
           </div>
         </div>
         <div class="briefing-doc start-doc">
@@ -286,7 +286,7 @@ function renderStart(prompt, slots, styleCount) {
         <ul class="start-points">
           <li><b>浏览器</b>：用本机的 Chrome 或 Edge；一个都没有时，渲染会自己下一个精简内核。</li>
           <li><b>随时复查</b>：说一句「motion_setup status」：只读当前状态，不会重复下载。</li>
-          <li><b>之后还会补</b>：素材包和参考帧漏装也没关系，建工程或读某个风格时会自己补齐。</li>
+          <li><b>参考帧</b>：不是每种风格都有可用参考帧；没有时仍可按风格说明制作。</li>
         </ul>
       </li>
       <li class="start-step">
@@ -305,7 +305,7 @@ function renderStart(prompt, slots, styleCount) {
           <span class="start-num">03</span>
           <div class="start-step-body">
             <h3 class="start-step-title">挑一种风格开工</h3>
-            <p class="start-note">下面 ${styleCount} 种整片视觉语言都带样片和中文提示词：先看样片挑气质，再决定是复制提示词当参考，还是直接在模板上填自己的主题。</p>
+            <p class="start-note">从下面 ${styleCount} 种风格里挑一个方向。先看片，再点「用此风格创作」复制新版模板；原提示词作为作品档案保留。</p>
           </div>
         </div>
         <p class="start-links"><a class="start-link" href="#index">看风格索引 ↓</a><span>页面顶部也能按风格名、标签或关键词搜索。</span></p>
@@ -318,8 +318,8 @@ function renderStart(prompt, slots, styleCount) {
         <tbody>
           <tr><td>视频运行时（Remotion + three）</td><td><code>~/.dsh/drawai-video-runtime/</code></td><td>约 260MB</td><td>第 01 步</td></tr>
           <tr><td>FFmpeg</td><td>本机已有就直接用，否则 <code>~/.dsh/drawai-ffmpeg/</code></td><td>约 110MB</td><td>第 01 步</td></tr>
-          <tr><td>动效字体与素材库</td><td><code>~/.dsh/drawai-assets/v1/</code></td><td>约 145MB</td><td>第 01 步提前下；漏了会在建工程时补</td></tr>
-          <tr><td>整片风格参考帧</td><td><code>~/.dsh/drawai-style-reference-frames/</code></td><td>约 40MB</td><td>同上；读某个风格时也会补</td></tr>
+          <tr><td>动效字体与素材库</td><td><code>~/.dsh/drawai-assets/v1/</code></td><td>约 145MB</td><td>建工程时按需获取</td></tr>
+          <tr><td>整片风格参考帧</td><td><code>~/.dsh/drawai-style-reference-frames/</code></td><td>约 40MB</td><td>查询风格参考帧时按需获取</td></tr>
           <tr><td>浏览器</td><td>本机的 Chrome / Edge</td><td>—</td><td>装好即可，不用另外下</td></tr>
         </tbody>
       </table>
@@ -352,15 +352,15 @@ function renderPrompt(style, markdown) {
         <span>${body.length} 字符</span>
       </div>
       <div class="prompt-actions">
-        <button class="copy is-accent" type="button" data-copy="${bodyId}">复制原提示词</button>
-        <button class="copy" type="button" data-template-style="${esc(style.slug)}"
+        <button class="copy" type="button" data-copy="${bodyId}">复制原提示词</button>
+        <button class="copy is-accent" type="button" data-template-style="${esc(style.slug)}"
           data-fill-style="${esc(`${style.name}（${style.slug}）`)}"
           data-fill-spec="${esc(templateSpec(style))}"
           data-fill-duration="${esc(durationLabel)}"
           title="复制模板，填写自己的主题">用此风格创作</button>
       </div>
     </div>
-    <p class="prompt-hint">复制原提示词：参考或修改这支样片。用此风格创作：复制模板，填写自己的主题。</p>
+    <p class="prompt-hint">原提示词是这支样片的制作记录，可能含旧版视频节点与回填步骤。在新版 DrawAI 开工，请选「用此风格创作」，再填写自己的主题。</p>
     <details class="prompt-fold">
       <summary>提示词正文<span>展开 / 收起 · ${body.length} 字符</span></summary>
       <div class="prompt-fold-body">
