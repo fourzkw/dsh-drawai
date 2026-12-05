@@ -15,13 +15,198 @@ function VideoNodeToolbar(props) {
   const button = (icon, text, onClick, extra) => React.createElement('button', { type: 'button', className: 'drawai-toolbar-button',
     title: text, 'aria-label': text, onClick, ...extra }, videoWorkbenchIcon(icon), React.createElement('span', null, text))
   return React.createElement('div', { className: 'drawai-video-actions', role: 'toolbar', 'aria-label': '视频节点操作' },
-    props.hideEdit ? null : button('edit', '编辑', props.onEdit), button('video', '上传视频', props.onUpload),
+    button('video', '上传视频', props.onUpload),
     button('info', '信息', () => setInfo(!info), { 'aria-expanded': info }), button('delete', '删除', props.onDelete),
     info ? React.createElement('div', { className: 'drawai-video-info', role: 'status' },
       React.createElement('strong', null, props.node.label || '视频'),
       React.createElement('div', null, props.node.data.mediaClip ? '已添加视频内容' : '空视频节点'),
       React.createElement('div', null, Math.round(props.node.w) + ' × ' + Math.round(props.node.h)),
       React.createElement('small', null, props.node.id)) : null)
+}
+
+function requestWorkbenchClose(frame, onClose) {
+  if (!frame?.contentWindow) { onClose?.(); return false }
+  try { frame.contentWindow.postMessage({ type: 'drawai-workbench-request-close' }, window.location.origin); return true }
+  catch { onClose?.(); return false }
+}
+
+function workbenchToneOfHost() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return 'dark'
+  let style = null
+  try { style = window.getComputedStyle(document.documentElement) } catch { style = null }
+  const read = (name) => {
+    if (!style || typeof style.getPropertyValue !== 'function') return ''
+    const value = String(style.getPropertyValue(name) || '').trim()
+    return value.startsWith('var(') ? '' : value
+  }
+  const raw = read('--dsw-alias-bg-base') || read('--dsw-alias-bg-layer-1') || read('--dsw-alias-bg-overlay')
+  let rgb = null
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw)
+  if (hex) {
+    const value = hex[1].length === 3 ? hex[1].split('').map((part) => part + part).join('') : hex[1]
+    rgb = [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)]
+  } else {
+    const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(raw)
+    if (match) rgb = [Number(match[1]), Number(match[2]), Number(match[3])]
+  }
+  if (rgb !== null) return (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 142 ? 'dark' : 'light'
+  try { if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark' } catch { /* 老环境 */ }
+  return 'light'
+}
+
+function hostWorkbenchTheme() {
+  const tone = workbenchToneOfHost()
+  const fallback = tone === 'dark'
+    ? { bg: '#141519', panel: '#191a20', border: '#2a2c33', text: '#e8e9ee', muted: '#a4a7b2', accent: '#7d6ae0' }
+    : { bg: '#f7f8fa', panel: '#ffffff', border: '#e1e3e8', text: '#282c35', muted: '#737a86', accent: '#2f6fed' }
+  let style = null
+  try { style = typeof window === 'undefined' ? null : window.getComputedStyle(document.documentElement) } catch { style = null }
+  const read = (name, fallbackValue) => {
+    if (!style || typeof style.getPropertyValue !== 'function') return fallbackValue
+    const value = String(style.getPropertyValue(name) || '').trim()
+    return value.length > 0 && !value.startsWith('var(') ? value : fallbackValue
+  }
+  return {
+    tone,
+    bg: read('--dsw-alias-bg-base', fallback.bg),
+    panel: read('--dsw-alias-bg-overlay', read('--dsw-alias-bg-layer-1', fallback.panel)),
+    border: read('--dsw-alias-border-l2', read('--dsw-alias-border-l1', fallback.border)),
+    text: read('--dsw-alias-label-primary', fallback.text),
+    muted: read('--dsw-alias-label-secondary', fallback.muted),
+    accent: read('--dsw-alias-brand-primary', read('--drawai-accent', fallback.accent)),
+  }
+}
+
+function sameWorkbenchTheme(a, b) {
+  if (!a || !b) return false
+  return a.tone === b.tone && a.bg === b.bg && a.panel === b.panel && a.border === b.border
+    && a.text === b.text && a.muted === b.muted && a.accent === b.accent
+}
+
+function useHostWorkbenchTheme() {
+  const [theme, setTheme] = React.useState(hostWorkbenchTheme)
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined
+    let frameRequested = false
+    const refresh = () => {
+      frameRequested = false
+      const next = hostWorkbenchTheme()
+      setTheme((current) => (sameWorkbenchTheme(current, next) ? current : next))
+    }
+    const schedule = () => {
+      if (frameRequested) return
+      frameRequested = true
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(refresh)
+      else setTimeout(refresh, 16)
+    }
+    let observer = null
+    if (typeof MutationObserver === 'function') {
+      observer = new MutationObserver(schedule)
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode'] })
+      if (document.body) observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class', 'data-theme', 'data-color-mode'] })
+    }
+    let media = null
+    try {
+      media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+      media?.addEventListener?.('change', schedule)
+    } catch { media = null }
+    const timer = setInterval(refresh, 1500)
+    return () => {
+      if (observer) observer.disconnect()
+      try { media?.removeEventListener?.('change', schedule) } catch { /* 老环境 */ }
+      clearInterval(timer)
+    }
+  }, [])
+  return theme
+}
+
+function workbenchUrlWithTheme(url, tone) {
+  const raw = String(url || '')
+  if (!raw) return raw
+  const separator = raw.includes('?') ? '&' : '?'
+  return raw + separator + 'theme=' + (tone === 'light' ? 'light' : 'dark')
+}
+
+function MotionWorkbenchInline(props) {
+  const localFrameRef = React.useRef(null)
+  const frameRef = props.frameRef || localFrameRef
+  const theme = useHostWorkbenchTheme()
+  const visible = props.visible !== false
+  const post = React.useCallback((message) => {
+    const frame = frameRef.current
+    if (!frame || !frame.contentWindow) return false
+    try { frame.contentWindow.postMessage(message, window.location.origin); return true }
+    catch { return false }
+  }, [frameRef])
+  React.useEffect(() => {
+    const frame = frameRef.current
+    if (frame) frame.__drawaiTheme = theme
+  }, [frameRef, theme])
+  React.useEffect(() => { post({ type: 'drawai-workbench-theme', theme }) }, [post, theme])
+  React.useEffect(() => {
+    post({ type: visible ? 'drawai-workbench-resume' : 'drawai-workbench-suspend' })
+  }, [post, visible])
+  React.useEffect(() => {
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return
+      const frame = frameRef.current
+      if (frame && event.source && event.source !== frame.contentWindow) return
+      const data = event.data || {}
+      if (data.type === 'drawai-workbench-back') props.onBack?.()
+      else if (data.type === 'drawai-workbench-close') props.onClose?.()
+      else if (data.type === 'drawai-workbench-dirty') props.onDirtyChange?.(data.dirty === true)
+      else if (data.type === 'drawai-workbench-pick-canvas') props.onPickCanvas?.()
+      else if (data.type === 'drawai-workbench-import-canvas') {
+        Promise.resolve()
+          .then(() => props.onImportCanvas?.(Array.isArray(data.nodeIds) ? data.nodeIds : [], data.atFrame))
+          .then((result) => post({ type: 'drawai-workbench-import-result', ok: result?.ok === true,
+            message: result?.message || (result?.ok ? '已加入剪辑工程' : '加入剪辑工程失败') }))
+          .catch((error) => post({ type: 'drawai-workbench-import-result', ok: false, message: error?.message || String(error) }))
+      }
+      else if (data.type === 'drawai-workbench-ready') post({ type: 'drawai-workbench-theme', theme })
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [frameRef, props.onBack, props.onClose, props.onDirtyChange, props.onImportCanvas, props.onPickCanvas, post, theme])
+  return React.createElement('div', { className: 'drawai-workbench-inline', 'data-visible': visible ? 'true' : 'false',
+    style: { display: visible ? 'flex' : 'none' }, 'aria-hidden': visible ? undefined : 'true' },
+  React.createElement('iframe', { ref: frameRef, src: props.url, title: 'DrawAI 剪辑工作台', allow: 'autoplay; fullscreen',
+    'data-drawai-workbench-frame': '1', onLoad: () => post({ type: 'drawai-workbench-theme', theme }),
+    style: { width: '100%', height: '100%', border: 0, display: 'block', background: theme.bg } }))
+}
+
+function MotionWorkbenchDialog(props) {
+  const ref = React.useRef(null)
+  const frameRef = React.useRef(null)
+  const requestClose = React.useCallback(() => requestWorkbenchClose(frameRef.current, props.onClose), [props.onClose])
+  React.useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    const onClose = () => props.onClose?.()
+    dialog.addEventListener('close', onClose)
+    return () => { dialog.removeEventListener('close', onClose); if (dialog.open) dialog.close() }
+  }, [])
+  React.useEffect(() => {
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return
+      const data = event.data || {}
+      if (data.type === 'drawai-workbench-close') props.onClose?.()
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+  return React.createElement('dialog', { ref, className: 'drawai-workbench-dialog', 'aria-label': '剪辑工作台',
+    onCancel: (event) => { event.preventDefault(); requestClose() },
+    onPointerDown: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation(),
+    style: { width: '96vw', maxWidth: '96vw', height: '92vh', maxHeight: '92vh', padding: 0, border: '1px solid #333640',
+      borderRadius: 14, background: '#141519', color: '#e8e9ee', overflow: 'hidden', boxShadow: '0 30px 120px #0008' } },
+    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid #2a2c33', background: '#191a20' } },
+      React.createElement('strong', { style: { fontSize: 13 } }, '剪辑工作台'),
+      React.createElement('span', { style: { fontSize: 12, opacity: .6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, props.label || ''),
+      React.createElement('span', { style: { flex: 1 } }),
+      React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: requestClose }, '关闭')),
+    React.createElement('iframe', { ref: frameRef, src: props.url, title: 'DrawAI 剪辑工作台', allow: 'autoplay; fullscreen', style: { width: '100%', height: 'calc(100% - 41px)', border: 0, display: 'block', background: '#141519' } }))
 }
 
 function MotionFilmReview({job,onLoad,onSave,onRevise}){
@@ -130,12 +315,12 @@ function MotionPanel(props) {
         running ? labels[running.status] + (running.stageDetail?.tool ? ' · ' + running.stageDetail.tool : '') : '在对话中描述想制作的视频')),
     React.createElement('details',{className:'drawai-video-project'},
       React.createElement('summary',null,'声音'),
-      React.createElement('p',{className:'drawai-export-info'},'添加音频节点并连接到视频，然后在对话中安排音乐、音效或旁白。'),
+      React.createElement('p',{className:'drawai-export-info'},'音频节点保存/试听；在剪辑工作台从画布添加，或用 motion_audio 上时间轴，不需要连线。'),
       React.createElement('button',{type:'button',className:'drawai-btn',onClick:()=>{try{props.onAddAudio?.()}catch(e){setError(e.message)}}},'添加音频节点')),
     error ? React.createElement('div', { role: 'alert', className: 'drawai-imagegen-status err' }, error) : null,
     React.createElement('div', { className: 'drawai-motion-task-heading' }, '任务情况',
       props.onShowTasks ? React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onShowTasks }, '全部任务') : null),
-    !jobs.length ? React.createElement('div', { className: 'drawai-export-info' }, '就绪 · 在对话里让 AI 建工程、写场景、看预览、出片') : null,
+    !jobs.length ? React.createElement('div', { className: 'drawai-export-info' }, '旧版视频节点任务只保留记录；新制作请用画布顶栏「剪辑工作台」和选区「加入剪辑素材」') : null,
     jobs.slice(0, 4).map((job) => React.createElement('div', { key: job.id, className: 'drawai-imagegen-status' },
       React.createElement('div', { role: 'status' }, (job.status==='film-review'?'检查整片运动与声音':labels[job.status]) + (job.stageDetail?.shotId ? ' · ' + job.stageDetail.shotId : '')
         + (job.stageDetail?.tool ? ' · ' + job.stageDetail.tool : '')
@@ -154,7 +339,6 @@ function MotionPanel(props) {
         React.createElement('pre', { style: { maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', font: 'inherit' } }, job.error)) : null,
       job.notificationError ? React.createElement('div', { role: 'alert' }, job.notificationError) : null,
       job === running ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onTask('cancel', job.id).catch((e) => setError(e.message)) }, '取消') : null,
-      job.status === 'retained' ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onTask('apply', job.id).catch((e) => setError(e.message)) }, '尝试回填') : null,
       ['done', 'error', 'cancelled', 'interrupted', 'retained'].includes(job.status) ? React.createElement('button', { type: 'button', className: 'drawai-btn',
         onClick: () => props.onTask('remove', job.id).catch((e) => setError(e.message)) }, '移除记录') : null,
       job.clip ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => props.onExport(job.clip).catch((e) => setError(e.message)) }, '导出此版本') : null,

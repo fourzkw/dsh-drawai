@@ -60,6 +60,8 @@ for (const expected of ['wall-reveal-moves', 'moves', '空视频节点', 'whoosh
 // 风格卡的标题优先用目录里的中文名，目录里查不到时退回 slug —— 两者都算"可读"。
 assert.ok(printed.includes('整片风格'), '风格卡没有卡面标题：' + printed)
 assert.ok(/09-bauhaus|几何构成/.test(printed), '风格卡既没有中文名也没有 slug：' + printed)
+assert.ok(printed.includes('选区导入剪辑'), '卡面没有指向新的选区导入入口：' + printed)
+assert.equal(printed.includes('连线到视频'), false, '卡面仍在引导旧的连线建片流程：' + printed)
 // 目录里没有的 slug 必须原样露出来，不能变成一个空框。
 const unknown = api.renderDiagram({
   nodes: [{ id: 'x', x: 0, y: 0, w: 240, h: 200, label: '', data: { drawaiMgStyle: '1', mgStyleSlug: 'not-a-style' } }],

@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { applyTimelineCommands } from '../src/motion/commands.js'
+import { auditTimelineQuality } from '../src/motion/quality.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const catalog = JSON.parse(readFileSync(join(root, 'src/motion/mgstyles/catalog.json'), 'utf8'))
-const { assertEngineFidelity, enginesOfText, scanProjectEngines } = await import('../src/motion/style-engine.js')
+const { assertEngineFidelity, assertTimelineStyleQuality, enginesOfText, scanProjectEngines } = await import('../src/motion/style-engine.js')
 
 let passed = 0
 const ok = (name) => { passed += 1; console.log('  ✓ ' + name) }
@@ -108,6 +110,31 @@ try {
   writeFileSync(join(dir, 'STYLE.md'), '# 风格\n\n偏离：引擎 canvas2d 改为 SVG path，因为逐条路径便于编辑\n')
   assert.match(assertEngineFidelity(dir, cel).warning, /偏离/)
   ok('Canvas2D 的偏离行 → 带 warning 通过')
+
+  writeFileSync(join(dir, 'components', 'three-world.tsx'), 'import { ThreeCanvas } from "@remotion/three"\n')
+  writeFileSync(join(dir, 'scene-0.tsx'), 'import "./components/three-world"\nexport default () => null\n')
+  const { timeline } = applyTimelineCommands({
+    fps: 30, width: 320, height: 180, durationInFrames: 60,
+    shots: [
+      { id: 'three-source', file: 'scene-0.tsx', startFrame: 0, durationFrames: 30 },
+      { id: 'flat-source', file: 'scene-2.tsx', startFrame: 30, durationFrames: 30 },
+    ],
+  }, [
+    { op: 'set_clip_style', clipId: 'clip-three-source', style: { engine: 'three' } },
+    { op: 'create_scene', sceneId: 'local-flat', clipIds: ['clip-flat-source'], style: { engine: 'three' } },
+  ])
+  const audit = auditTimelineQuality(timeline, { projectDir: dir })
+  const scoped = audit.issues.find((issue) => issue.code === 'style_engine_evidence' && issue.severity === 'error')
+  assert.equal(scoped.clipId, 'clip-flat-source')
+  assert.equal(scoped.sceneId, 'local-flat')
+  assert.equal(scoped.range.startFrame, 30)
+  assert.equal(scoped.range.endFrame, 60)
+  assert.throws(() => assertTimelineStyleQuality(dir, timeline), /片段 clip-flat-source/)
+  writeFileSync(join(dir, 'STYLE.md'), '偏离：引擎 [scene:local-flat] three 改为 DOM，因为这里仅排版\n')
+  const mixed = assertTimelineStyleQuality(dir, timeline)
+  assert.ok(mixed.scopes.find((row) => row.clipId === 'clip-three-source').engine.detected.includes('three'))
+  assert.ok(mixed.warnings.some((message) => message.includes('[scene:local-flat]')))
+  ok('局部 Scene 只检查本镜源码与依赖，命中片段与帧范围，支持限定偏离')
 } finally {
   rmSync(dir, { recursive: true, force: true })
 }

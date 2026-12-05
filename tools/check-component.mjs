@@ -129,6 +129,7 @@ function renderOnce(seed) {
       },
     },
     sidebarRightTabs: { register: () => () => {} },
+    sidebarRight: { registerCloseHandler: () => () => {} },
     timeout: () => () => {},
     interval: () => () => {},
     get: () => undefined,
@@ -799,10 +800,10 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   ok(/\{ shape: 'text', label: '文字' \}/.test(src), '形状面板里有「文字」（点它就是放一段独立文字）')
   // 直接验证新建结果，避免增加视频分支后旧的源码正则误报。
   const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 0L10 10z"/></svg>'
-  const freshContext = Object.assign({}, styleKernel, {
+  const freshContext = Object.assign({ styleKernel }, styleKernel, {
     DEFAULT_SVG_MARKUP: placeholder, DEFAULT_VIDEO_POSTER: placeholder,
     NEW_VIDEO_W: 160, NEW_VIDEO_H: 90, NEW_SVG_SIZE: 100, NEW_SECTION_W: 300, NEW_SECTION_H: 200,
-    NEW_NODE_W: 130, NEW_NODE_H: 60, GRID: 10, snap: (v) => v, snapTo: (v) => v, nodeTextFitHeight: () => 0,
+    NEW_NODE_W: 130, NEW_NODE_H: 60, GRID: 10, snap: (v) => v, nodeTextFitHeight: () => 0,
   })
   const fresh = new Function(...Object.keys(freshContext), 'id', 'shape', 'styleName', 'userX', 'userY', 'label', bodyOf('freshNode')).bind(null, ...Object.values(freshContext))
   const textNode = fresh('t', 'text', 'blue', 0, 0)
@@ -1212,11 +1213,12 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
     createMotionFromSelection: () => {},
     ImageTraceControl: 'image-trace-control',
     ToolbarPopover: 'toolbar-popover', NodeToolCard: 'node-tool-card', canvasRef: { current: null }, active: true,
+    motionWorkbenchVisible: false,
     exportNodeImage: (node, format) => { lineChange = { node, format } },
     nodeImageExportInfo: new Function('isVideoNodeData', 'imageValueFromStyle', 'isRasterDataUri', 'isSvgDataUri', 'node', bodyOf('nodeImageExportInfo')).bind(null,
       styleKernel.isVideoNodeData, styleKernel.imageValueFromStyle, styleKernel.isRasterDataUri, styleKernel.isSvgDataUri),
     generateImageTrace: () => {},
-    hasPath: true, enqueueImageTrace: () => {},
+    hasPath: true, target: 'test.drawai', enqueueImageTrace: () => {},
     applyImageTrace: () => {},
   })
   context.isBasicShapeStyle = new Function('shapeFamilyOf', 'nodeShapeFromStyle', 'imageValueFromStyle', 'styleGet', 'style', bodyOf('isBasicShapeStyle')).bind(null,
@@ -1229,8 +1231,19 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node].concat(flatten(node.children || [])) : []
   const tree = render()
   ok(tree.props.role === 'toolbar' && tree.props.style.width === '460px', '普通选区使用一致的工具栏宽度')
+  context.motionWorkbenchVisible = true
+  ok(render() === null, '剪辑页打开时卸载选区工具栏，避免顶层浮层盖住 iframe')
+  context.motionWorkbenchVisible = false
   const controls = flatten(tree)
   const control = (label) => controls.find((el) => el.props.label === label || el.props['aria-label'] === label)
+  ok(control('加入剪辑素材') && control('加入剪辑素材').props.disabled !== true, '已保存的画布选区提供「加入剪辑素材」入口')
+  const selectionImport = bodyOf('addSelectionToMotion') || ''
+  const directStart = selectionImport.indexOf('const direct =')
+  const mediaBranch = selectionImport.indexOf(': imageMedia', directStart)
+  const dataBranch = selectionImport.indexOf(': /^data:image', directStart)
+  ok(directStart >= 0 && mediaBranch > directStart && dataBranch > mediaBranch &&
+    !selectionImport.slice(mediaBranch, dataBranch).includes('dataUri:'),
+  '同时有原文件和 data URI 时，客户端先提交原文件媒体')
   ok(control('字号').props.value === '', '节点与边字号不同，显示混合状态')
   control('字号').props.onChange('24')
   ok(doc.nodes.concat(doc.edges).every((cell) => styleKernel.styleGet(cell.style, 'fontSize') === '24'), '字号一次应用到混合选区所有对象')

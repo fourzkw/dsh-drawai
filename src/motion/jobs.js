@@ -9,6 +9,18 @@ import { parseProjectJson } from './json.js'
 
 let sequence = 0
 
+const JOB_OUTPUT_NAMES = new Set(['film.mp4', 'pilot.mp4', 'still.mp4'])
+
+/** 每个渲染任务独占输出目录；不能用固定的 .out/film.mp4，否则下一次导出会覆盖上一版。 */
+export function jobOutputPath(dir, jobId, name = 'film.mp4') {
+  const file = JOB_OUTPUT_NAMES.has(name) ? name : 'film.mp4'
+  return join(dir, '.out', 'jobs', String(jobId), file)
+}
+
+export function jobFilmPath(dir, jobId) {
+  return jobOutputPath(dir, jobId, 'film.mp4')
+}
+
 export class RenderJobs {
   constructor() {
     this.jobs = new Map()
@@ -77,9 +89,16 @@ export class RenderJobs {
     job._cancel = handle.cancel
     this.update(job, { status: 'running', phase: 'bundling' })
     handle.promise.then(
-      (result) => this.update(job, { status: 'done', phase: 'done', progress: 1, endedAt: new Date().toISOString(), output: handle.output, frames: result.frames || null,
-        mix: result.mix || null, mixError: result.mixError || null, browser: result.browser || null }),
-      (error) => this.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: error.message || String(error) }),
+      (result) => {
+        if (job.status === 'canceled') return
+        this.update(job, { status: 'done', phase: 'done', progress: 1, endedAt: new Date().toISOString(), output: handle.output, frames: result.frames || null,
+          mix: result.mix || null, mixError: result.mixError || null, browser: result.browser || null,
+          ...(result.export ? { export: result.export } : {}) })
+      },
+      (error) => {
+        if (job.status === 'canceled') return
+        this.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: error.message || String(error) })
+      },
     )
     return job
   }

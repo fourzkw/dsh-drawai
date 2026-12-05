@@ -38,7 +38,7 @@ function BackgroundTaskPanel(props) {
     !visible.length ? React.createElement('p', { className: 'drawai-note' }, jobs.length ? '此分类暂无任务，可切换到“全部”查看记录。' : '暂无后台任务') : null,
     visible.map((job) => {
       if (job.motion) {
-          const states = { 'agent-thinking':'正在规划', 'agent-tool':'正在操作工程', 'awaiting-session': '准备任务', queued: '排队中', planning: '规划镜头', brief: '设计风格与分镜', storyboard: '分镜已确定', coding: '编写场景动画', reviewing: '检查关键帧', repairing: '修复场景动画', bundling: '准备渲染', rendering: '渲染中', done: '已写入画布', retained: '成片已保留 · 等待回填', error: '绘制失败', cancelled: '已取消', interrupted: '任务已中断' }
+          const states = { 'agent-thinking':'正在规划', 'agent-tool':'正在操作工程', 'awaiting-session': '准备任务', queued: '排队中', planning: '规划镜头', brief: '设计风格与分镜', storyboard: '分镜已确定', coding: '编写场景动画', reviewing: '检查关键帧', repairing: '修复场景动画', bundling: '准备渲染', rendering: '渲染中', done: '已完成', retained: '成片已保留', error: '绘制失败', cancelled: '已取消', interrupted: '任务已中断' }
         return React.createElement('article', { key: job.id, className: 'drawai-video-task-detail' },
           React.createElement('strong', null, job.label),
             React.createElement('div', { role: 'status' }, job.status==='film-review'?'检查整片运动与声音':states[job.status] || job.status),
@@ -52,7 +52,6 @@ function BackgroundTaskPanel(props) {
             button('定位节点', () => invoke(job, 'locate')),
             !ended(job) ? button('取消', () => invoke(job, 'cancel')) : null,
             ['error', 'cancelled', 'interrupted'].includes(job.status) ? button('继续生成', () => invoke(job, 'resume')) : null,
-            job.status === 'retained' ? button('尝试回填', () => invoke(job, 'apply')) : null,
             ended(job) ? button('移除记录', () => invoke(job, 'remove')) : null,
             job.error ? button('复制错误', () => writeClipboardText(job.error).catch(() => {})) : null))
       }

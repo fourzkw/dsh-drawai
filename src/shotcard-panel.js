@@ -25,7 +25,7 @@ function ShotCardLibrary(props) {
           onChange: (event) => setQuery(event.target.value), style: { flex: 1, minWidth: 0, padding: 10, border: '1px solid #8885', borderRadius: 8, background: 'transparent', color: 'inherit' } }),
         React.createElement('select', { 'aria-label': '镜头分类', value: category, onChange: (event) => setCategory(event.target.value), style: { padding: 8 } },
           React.createElement('option', { value: '' }, '全部分类'), Object.entries(catalog.categories).map(([id, labels]) => React.createElement('option', { key: id, value: id }, labels.zh)))),
-      React.createElement('div', { style: { padding: '0 24px 10px', fontSize: 12, opacity: .65 }, role: 'status' }, results.length + ' 个样式' + (props.targetId ? ' · 添加后自动连接到视频节点' : ' · 点击选择并预览')),
+      React.createElement('div', { style: { padding: '0 24px 10px', fontSize: 12, opacity: .65 }, role: 'status' }, results.length + ' 个样式 · 添加到画布整理参考，再用选区「加入剪辑素材」导入工程'),
       React.createElement('div', { style: { display: 'flex', flex: 1, minHeight: 0, borderTop: '1px solid #8883' } },
         React.createElement('div', { style: { flex: 1, minWidth: 0, overflow: 'auto', padding: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))', alignContent: 'start', gap: 12 } },
           results.length ? results.map((item) => {
@@ -45,8 +45,8 @@ function ShotCardLibrary(props) {
           React.createElement('p', { style: { fontSize: 12 } }, current.duration),
           React.createElement('a', { href: current.previewUrl, target: '_blank', rel: 'noreferrer', style: { color: '#8e7ded', fontSize: 12 } }, '打开原始样片')) : null),
       React.createElement('footer', { style: { padding: '16px 24px', borderTop: '1px solid #8883', display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between' } },
-        React.createElement('span', { style: { fontSize: 12 }, role: error ? 'alert' : 'status' }, error || (current ? '已选择当前预览的样式。镜头卡作为运动参考，不作为成片素材。' : '请选择镜头样式。')),
-        button(props.replaceId ? '替换样式' : '添加到画布' + (props.targetId ? '并连接' : ''), () => {
+        React.createElement('span', { style: { fontSize: 12 }, role: error ? 'alert' : 'status' }, error || (current ? '镜头卡只作为某个主轨片段的动效参考，不决定时间轴顺序和时长。' : '请选择镜头样式。')),
+        button(props.replaceId ? '替换样式' : '添加到画布', () => {
           try { props.onAdd([current]); props.onClose() } catch (failure) { setError(failure.message) }
         }, !current))))
 }

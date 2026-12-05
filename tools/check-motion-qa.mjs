@@ -100,6 +100,18 @@ const blackDir = await make('black', async (dir) => {
 const blackReport = await run(blackDir, whole(60))
 check('纯黑片：黑场报 fail', () => assert.equal(findings(blackReport, 'black').length, 1))
 check('纯黑片：空画面不重复报', () => assert.equal(findings(blackReport, 'content').length, 0))
+const reservedReport = await run(blackDir, {
+  fps: 30, durationInFrames: 60,
+  shots: [{ id: 'filled-broken-video', startFrame: 30, durationFrames: 30 }],
+  placeholders: [{ id: 'draft', name: '待补录屏', startFrame: 0, endFrame: 60 }],
+})
+check('预期留白不报黑场，已填素材的黑场仍报 fail', () => {
+  assert.deepEqual(findings(reservedReport, 'reserved-blank')[0].detail, [{ startFrame: 0, endFrame: 30 }])
+  const blacks = findings(reservedReport, 'black')
+  assert.equal(blacks.length, 1)
+  assert.equal(blacks[0].detail, reservedReport.shots[0].id)
+  assert.match(blacks[0].message, /纯黑段 1s/)
+})
 
 // 8. 真实成片：仓库里这份宣传片是正常做的，两条新检查都不该有话说。
 const real = join(process.cwd(), 'docs', 'media', 'motion-showcase.mp4')

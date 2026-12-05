@@ -1361,6 +1361,17 @@ console.log('\n图层：锁定层不可编；查找 / 微移 / 导出选中 / �
   ok(internals.isContainerNode(groupDoc, groupDoc.nodes[0]) === true, '认出 group 容器')
   const dragIds = internals.expandDragIds(groupDoc, ['g'])
   ok(dragIds.indexOf('c1') >= 0 && dragIds.indexOf('g') >= 0, '拖容器带走子：' + dragIds.join(','))
+  const nestedGroupDoc = {
+    ...groupDoc,
+    nodes: [
+      ...groupDoc.nodes,
+      { id: 'c2', label: '子容器', style: 'group;container=1', x: 100, y: 30, w: 80, h: 40, parent: 'c1' },
+      { id: 'c3', label: '孙节点', x: 110, y: 40, w: 40, h: 20, parent: 'c2' },
+    ],
+  }
+  const importIds = internals.expandSelectionIds(nestedGroupDoc, ['g'])
+  ok(importIds.join(',') === 'g,c1,c2,c3', '导入分组素材时递归展开子节点：' + importIds.join(','))
+  ok(internals.expandSelectionIds(nestedGroupDoc, ['c3']).join(',') === 'c3', '只选子节点时不会反向拖入整组')
 
   const sectionStyle = styleWithNodeShape('', 'section')
   ok(nodeShapeFromStyle(sectionStyle) === 'section', '分区形状可识别')
@@ -1958,7 +1969,7 @@ console.log('\n文字撑高节点 + 就地编辑框（输入时与输完后必�
   const tallNode = { id: 't', label: long, style: '', x: 0, y: 0, w: 120, h: 60 }
   const need = fitHeight(tallNode)
   ok(need > 60, '文字装不下 → 需要高度大于原来的 60：' + need)
-  ok(fits(tallNode) === internals.snapTo(need, internals.GRID), '撑出来的高度吸到整格：' + fits(tallNode))
+  ok(fits(tallNode) === Math.ceil(need / internals.GRID) * internals.GRID, '撑高后取足以容纳文字的整格高度：' + fits(tallNode))
   ok(fits(tallNode) % internals.GRID === 0, '撑过的高度一定是整格（连线中心不会落在半像素上）')
   // ③ **只长不缩**：用户特意拉大的空白不能被自动吃掉
   const roomy = { id: 'r', label: long, style: '', x: 0, y: 0, w: 120, h: 400 }
@@ -1975,6 +1986,11 @@ console.log('\n文字撑高节点 + 就地编辑框（输入时与输完后必�
   // ⑦ 手写的多行标签（Shift+Enter / 文本里就有 \n）按行数算
   const multi = { id: 'm', label: '一\n二\n三', style: '', x: 0, y: 0, w: 200, h: 40 }
   ok(fitHeight(multi) === 56 && fits(multi) === 60, '三行标签按行数算高度（56 → 吸到 60）：' + fitHeight(multi))
+  const slightlyShort = { ...multi, style: 'fontSize=22;', h: 100 }
+  ok(fitHeight(slightlyShort) > 100 && fitHeight(slightlyShort) < 105, '复现文字所需高度略大于原高度')
+  ok(fits(slightlyShort) === 110, '所需高度略超 100 时撑到 110，避免自动保存反复写入 100')
+  ok(fits({ ...slightlyShort, h: fits(slightlyShort) }) === 110, '撑高一次后再次渲染保持同一高度')
+  ok(fits({ ...slightlyShort, h: 104 }) === 104, '非整格高度已经足够时保留原值')
 
   // 几何层就撑高：**线接在撑开后的边框上**（不能只改渲染，否则线会插进文字里）
   const doc = {

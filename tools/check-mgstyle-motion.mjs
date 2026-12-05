@@ -46,7 +46,7 @@ ok('08-morph 的动效画像：wipe + impact + camera + 4x blur + 256² 颗粒 +
 const dir = mkdtempSync(join(tmpdir(), 'drawai-motion-'))
 try {
   const style = resolveMgStyle(catalog, '08-morph')
-  const created = createProject(dir, { spec: { width: 1920, height: 1080, fps: 30, duration: 10 }, style, segments: 2 })
+  const created = await createProject(dir, { spec: { width: 1920, height: 1080, fps: 30, duration: 10 }, style, segments: 2 })
   const md = readFileSync(join(dir, 'STYLE.md'), 'utf8')
   assert.ok(md.includes('## 效果配方（按本片需要运用）'), 'STYLE.md 缺效果配方段')
   assert.ok(md.includes('field wipe'), '效果配方没写转场做法')

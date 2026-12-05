@@ -54,14 +54,29 @@ tree=render();byLabel(tree,'组件源码 shot-1 Smoke').props.onChange({target:{
 tree=render();await button(tree,'渲染修改后的场景').props.onClick();assert.match(events.at(-1)[1].shots[0].sceneComponents[0].source,/circle/)
 const VideoNodeToolbar = new Function('React','motionCore',readFileSync('src/motion-panel.js','utf8')+'\nreturn VideoNodeToolbar')(React,motionCore)
 state.length=0;cursor=0
-const toolbarProps={node:{...node,w:320,h:180},onDelete:()=>events.push(['delete']),onEdit:()=>events.push(['edit']),onUpload:()=>events.push(['upload'])}
+const toolbarProps={node:{...node,w:320,h:180},onDelete:()=>events.push(['delete']),onUpload:()=>events.push(['upload'])}
 tree=VideoNodeToolbar(toolbarProps)
-for(const [label,action] of [['删除','delete'],['编辑','edit'],['上传视频','upload']]){byLabel(tree,label).props.onClick();assert.equal(events.at(-1)[0],action)}
+assert.equal(byLabel(tree,'编辑'),undefined,'普通视频节点不再提供编辑入口')
+assert.equal(byLabel(tree,'绘制视频'),undefined,'普通视频节点不再提供绘制视频入口')
+for(const [label,action] of [['删除','delete'],['上传视频','upload']]){byLabel(tree,label).props.onClick();assert.equal(events.at(-1)[0],action)}
+state.length=0;cursor=0
+const projectToolbar=VideoNodeToolbar({...toolbarProps,hasProject:true,onWorkbench:()=>events.push(['workbench'])})
+assert.equal(byLabel(projectToolbar,'剪辑'),undefined,'视频节点工具栏不能再创建或打开剪辑工程')
+assert.equal(button(projectToolbar,'剪辑工作台'),undefined,'视频节点面板不能成为工作台入口')
 assert.equal(byLabel(tree,'信息').props['aria-expanded'],false)
 byLabel(tree,'信息').props.onClick();cursor=0;tree=VideoNodeToolbar(toolbarProps)
 assert.equal(byLabel(tree,'信息').props['aria-expanded'],true)
 assert.ok(all(tree).some(item=>item.props.role==='status'))
 assert.ok(all(tree).some(item=>item.children.includes('空视频节点')))
+assert.equal(button(tree,'剪辑工作台'),undefined,'普通视频节点只作为画布素材，不显示工作台入口')
+const clientSource = readFileSync('src/client.js', 'utf8')
+assert.match(clientSource, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, '剪辑工作台'\)/, '工作台入口必须只在画布顶栏')
+const videoBranchStart=clientSource.indexOf("if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data))")
+const videoBranchEnd=clientSource.indexOf("const styleOf = (cell)",videoBranchStart)
+const videoBranch=clientSource.slice(videoBranchStart,videoBranchEnd)
+assert.doesNotMatch(videoBranch,/label: '编辑'|label: '绘制视频'|绘制复刻/, '视频节点不再包含编辑或绘制视频')
+assert.match(videoBranch,/VideoNodeToolbar/, '空视频节点仍可上传')
+assert.match(videoBranch,/renderExport/, '普通媒体导出仍可用')
 // ── issue #39：视频参数浮层必须锚在整条 footer 上、左右贴边 ──────────────────
 // 以前浮层挂在 chip 那一格（footer 的 auto 列，约 150px 宽）上，右锚 + 固定 200px 宽
 // 且没有 box-sizing，实际 226px 必然向左越出 composer 边框，被侧栏裁掉一半（标签全丢）。
@@ -88,4 +103,14 @@ assert.match(menu.get('max-height') || '', /min\(/, '矮侧栏里浮层高度要
 assert.notEqual(effectiveDecls('.drawai-video-settings').get('position'), 'relative', '定位上下文要交给 footer，不能是 chip 那一格')
 assert.equal(effectiveDecls('.drawai-video-composer-footer').get('position'), 'relative', 'footer 必须是浮层的定位上下文')
 assert.equal(effectiveDecls('.drawai-video-settings-menu>label').get('flex-wrap'), 'wrap', '窄宽度下标签与控件要能换行')
-console.log('Motion UI: description, settings, references, task ownership, cancellation and scene editing passed.')
+
+const panelSource = readFileSync('src/motion-panel.js', 'utf8')
+const requestWorkbenchClose = new Function('React', 'motionCore', panelSource + '\nreturn requestWorkbenchClose')(React, motionCore)
+let closeRequest = null, directClose = false
+globalThis.window = { location: { origin: 'http://drawai.test' } }
+assert.equal(requestWorkbenchClose({ contentWindow: { postMessage: (message, origin) => { closeRequest = { message, origin } } } }, () => { directClose = true }), true)
+assert.deepEqual(closeRequest, { message: { type: 'drawai-workbench-request-close' }, origin: 'http://drawai.test' })
+assert.equal(directClose, false, '外层关闭按钮必须先请求 iframe 内的统一确认')
+assert.equal(requestWorkbenchClose(null, () => { directClose = true }), false)
+assert.equal(directClose, true, 'iframe 尚未挂载时外层仍要能关闭')
+console.log('Motion UI: legacy task panel, media-only video toolbar, canvas entry and dirty-close guards passed.')

@@ -251,7 +251,7 @@ export function parseNarration(label) {
 }
 
 /**
- * 读画布上的规格三块。`fps` 用来把 `0.5s` 换算成帧（优先用视频节点上存的值）。
+ * 读画布上的规格三块。`fps` 用来把 `0.5s` 换算成帧（优先用当前工程规格）。
  */
 export function readCanvasSpec(doc, options = {}) {
   const found = findSpecNodes(doc)
@@ -278,7 +278,7 @@ export function readCanvasSpec(doc, options = {}) {
 }
 
 /**
- * 校验画布规格跟视频节点对不对得上（motion_spec{action:"validate"} 的结果）。
+ * 校验画布规格跟当前剪辑工程对不对得上（motion_spec{action:"validate"} 的结果）。
  * @returns {{errors: string[], warnings: string[]}}
  */
 export function validateCanvasSpec(doc, options = {}) {
@@ -306,9 +306,9 @@ export function validateCanvasSpec(doc, options = {}) {
     }
     if (totalFrames > 0 && cursor !== totalFrames) {
       const delta = totalFrames - cursor
-      errors.push('各镜加起来是 ' + cursor + ' 帧，视频节点是 ' + totalFrames + ' 帧（' + (delta > 0 ? '少 ' : '多 ') + Math.abs(delta) + ' 帧）：'
+      errors.push('各镜加起来是 ' + cursor + ' 帧，工程规格是 ' + totalFrames + ' 帧（' + (delta > 0 ? '少 ' : '多 ') + Math.abs(delta) + ' 帧）：'
         + '两者必须相等。两种改法任选：把' + (delta > 0 ? '最后一镜延长 ' + delta + ' 帧' : '镜头删减/缩短共 ' + (-delta) + ' 帧')
-        + '，或把视频节点时长改成 ' + (cursor / fps) + ' 秒（motion_project create 的 spec.duration，现有工程改 timeline.json 的 durationInFrames）')
+        + '，或把工程时长改成 ' + (cursor / fps) + ' 秒（motion_project create 的 spec.duration，现有工程改 timeline.json 的 durationInFrames）')
     }
   }
   if (read.style.tokens && Object.keys(read.style.tokens).length === 0 && found.style !== null) {

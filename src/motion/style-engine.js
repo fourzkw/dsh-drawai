@@ -8,9 +8,14 @@
  *   2. 渲染前扫工程源码，重引擎（three / webgl2 / webgl）缺了直接拒绝渲染；
  *   3. 确实要换实现，必须在 STYLE.md 留一行「偏离：引擎 …」，渲染照过但带 warning。
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { extname, join } from 'node:path'
-import { checkFonts, sourceText } from './pixelqa.js'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { parse } from '@babel/parser'
+import { checkFonts, fontEvidenceReader, sourceText } from './pixelqa.js'
+import { builtinFontForPreview, fontFaces } from './fonts.js'
+import { resolveTimelineStyles, styleFontFamilies } from './style-resolver.js'
+import { clipRangeOf } from './timeline-time.js'
+import { readTheme } from './theme.js'
 
 export const ENGINE_LABEL = {
   three: 'three.js（WebGL）',
@@ -77,16 +82,14 @@ export function scanProjectEngines(dir) {
 
 /** STYLE.md 里显式记录的偏离行（playbook 的「偏离：X 改为 Y，因为 Z」同一套写法）。 */
 export function engineDeviation(dir) {
-  const file = join(dir, 'STYLE.md')
-  if (!existsSync(file)) return null
-  const line = readFileSync(file, 'utf8').split('\n').find((text) => /偏离：引擎/.test(text))
-  return line ? line.trim().replace(/^[-*\s]+/, '') : null
+  return deviationLine(dir, /偏离：引擎/)
 }
 
-function deviationLine(dir, pattern) {
+function deviationLine(dir, pattern, scope) {
   const file = join(dir, 'STYLE.md')
   if (!existsSync(file)) return null
-  const line = readFileSync(file, 'utf8').split('\n').find((text) => pattern.test(text))
+  const line = readFileSync(file, 'utf8').split('\n').find((text) => pattern.test(text)
+    && (scope ? text.includes('[' + scope + ']') : !/\[(?:scene|clip):[^\]]+\]/.test(text)))
   return line ? line.trim().replace(/^[-*\s]+/, '') : null
 }
 
@@ -102,10 +105,10 @@ const ACCUM_EVIDENCE = /samples|shutter|jitter\(|halton\(|HalfFloatType/
 export function assertQualityEvidence(dir, style, options = {}) {
   const warnings = []
   const details = { warnings }
-  const fonts = checkFonts(dir)
+  const fonts = options.fontEvidence || checkFonts(dir)
   details.fonts = { families: fonts.families, missing: fonts.missing, files: fonts.fontFiles }
   if (fonts.missing.length && options.fonts !== false) {
-    const deviation = deviationLine(dir, /偏离：字体/)
+    const deviation = deviationLine(dir, /偏离：字体/, options.scope)
     const preview = fonts.missing.slice(0, 6).map((item) => '  - ' + item.family + '（' + item.file + '）').join('\n')
     if (!deviation) {
       throw new Error('字体没注册，拒绝渲染：工程里声明了 ' + fonts.missing.length + ' 个字体，但没有对应的 @font-face / loadFont / 字体文件，\n'
@@ -117,9 +120,9 @@ export function assertQualityEvidence(dir, style, options = {}) {
   }
   const required = style && (Array.isArray(style.engines) && style.engines.length ? style.engines : [style.engine]).filter(Boolean)
   if (required && required.includes('three') && options.evidence !== false) {
-    const text = sourceText(dir)
+    const text = options.sources ? options.sources.map((source) => source.text).join('\n') : sourceText(dir)
     if (!POST_EVIDENCE.test(text)) {
-      const deviation = deviationLine(dir, /偏离：后处理/)
+      const deviation = deviationLine(dir, /偏离：后处理/, options.scope)
       if (deviation) warnings.push('three 风格没有后处理链；STYLE.md 已记录偏离：' + deviation.replace(/^偏离：/, ''))
       else warnings.push('three 风格里没检测到后处理（EffectComposer / SSAOPass / UnrealBloomPass）：斜边与接触阴影只能靠几何自带的明暗，'
         + '上游的 SSAO 与 bloom 溢出会缺席。要么接上，要么在 STYLE.md 写「偏离：后处理 …」')
@@ -135,17 +138,17 @@ export function assertQualityEvidence(dir, style, options = {}) {
  * 渲染前调用。返回 {gated, required, detected, missing, deviation, warning}；
  * 重引擎缺失且没有偏离记录 → 直接抛错（不渲染）；软引擎（canvas2d）缺失 → 只带 warning。
  */
-export function assertEngineFidelity(dir, style) {
+export function assertEngineFidelity(dir, style, options = {}) {
   const required = style && (Array.isArray(style.engines) && style.engines.length ? style.engines : [style.engine]).filter(Boolean)
   if (!required || !required.length) return { gated: false, required: [], detected: [], missing: [], deviation: null, warning: '' }
   const checked = required.filter((engine) => GATED_ENGINES.has(engine) || SOFT_ENGINES.has(engine))
   const heavy = checked.filter((engine) => GATED_ENGINES.has(engine))
   if (!checked.length) return { gated: false, required, detected: [], missing: [], deviation: null, warning: '' }
-  const scan = scanProjectEngines(dir)
-  const missing = checked.filter((engine) => !scan.engines.includes(engine))
+  const detected = options.sources ? [...new Set(options.sources.flatMap((source) => enginesOfText(source.text)))] : scanProjectEngines(dir).engines
+  const missing = checked.filter((engine) => !detected.includes(engine))
   const label = (engine) => ENGINE_LABEL[engine] || engine
-  if (!missing.length) return { gated: heavy.length > 0, required, detected: scan.engines, missing, deviation: null, warning: '' }
-  const deviation = engineDeviation(dir)
+  if (!missing.length) return { gated: heavy.length > 0, required, detected, missing, deviation: null, warning: '' }
+  const deviation = deviationLine(dir, /偏离：引擎/, options.scope)
   const warnings = []
   if (deviation) {
     warnings.push('这个风格上游用 ' + checked.map(label).join(' + ') + '，工程里没检测到 ' + missing.map(label).join(' + ')
@@ -170,5 +173,97 @@ export function assertEngineFidelity(dir, style) {
         + '改用 `<canvas>` + `getContext("2d")`，或在 STYLE.md 写一行「偏离：引擎 canvas2d 改为 …，因为 …」。')
     }
   }
-  return { gated: heavy.length > 0, required, detected: scan.engines, missing, deviation, warning: warnings.join('；') }
+  return { gated: heavy.length > 0, required, detected, missing, deviation, warning: warnings.join('；') }
+}
+
+const MODULE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.css']
+
+function scopedSources(dir, entry) {
+  const root = realpathSync(dir)
+  const files = new Map()
+  const visit = (stem) => {
+    const choices = [stem, ...MODULE_EXTENSIONS.map((extension) => stem + extension),
+      ...MODULE_EXTENSIONS.map((extension) => join(stem, 'index' + extension))]
+    const candidate = choices.find((file) => existsSync(file) && statSync(file).isFile())
+    if (!candidate) return
+    const file = realpathSync(candidate)
+    const rel = relative(root, file)
+    if (isAbsolute(rel) || /^\.\.(?:[\\/]|$)/.test(rel) || files.has(file) || statSync(file).size > 512 * 1024) return
+    const text = readFileSync(file, 'utf8')
+    files.set(file, { file, text })
+    if (!/\.[cm]?[jt]sx?$/i.test(file)) return
+    let body
+    try { body = parse(text, { sourceType: 'unambiguous', plugins: ['jsx', 'typescript'] }).program.body }
+    catch { return } // The actual scene compiler reports syntax errors.
+    for (const node of body) {
+      if (node.importKind === 'type' || node.exportKind === 'type') continue
+      const specifier = node.source?.value
+      if (specifier?.startsWith('.')) visit(resolve(dirname(file), specifier))
+    }
+  }
+  visit(resolve(root, entry))
+  return [...files.values()]
+}
+
+/** Run the existing engine and quality checks against each effective scene source in mixed-style projects. */
+export function inspectTimelineStyleQuality(dir, timeline) {
+  const styles = resolveTimelineStyles(timeline, readTheme(dir))
+  const sources = new Map(timeline.shots.map((source) => [source.id, source]))
+  const procedural = timeline.tracks.flatMap((track) => track.clips.map((clip) => ({
+    track, clip, source: sources.get(clip.shotId), ...styles.clip(clip),
+  }))).filter((row) => row.source?.recipeId === 'scene')
+  const mixed = procedural.some((row) => row.styleScope !== 'project')
+  const projectFonts = fontEvidenceReader(dir)
+  const availableFamilies = new Set(fontFaces().filter((face) => builtinFontForPreview(face.file)).map((face) => face.family.toLowerCase()))
+  const issues = []
+  const scopes = []
+  const byFile = new Map()
+  const run = (style, options, location) => {
+    const report = { engine: null, quality: null }
+    const add = (severity, code, message) => issues.push({
+      severity, code, message: (location.label ? location.label + ' · ' : '') + message, detector: 'style',
+      objectType: location.objectType, objectId: location.objectId, sceneId: location.sceneId, clipId: location.clipId,
+      trackId: location.trackId, range: location.range,
+      evidence: { styleSlug: style?.slug || '', file: location.file || '', scope: options.scope || 'project' },
+      recommendation: options.scope
+        ? '检查该场景的实现或风格选择。需要偏离时在 STYLE.md 用 [' + options.scope + '] 标记。'
+        : '检查 STYLE.md 的风格契约与字体配置。',
+      confidence: severity === 'error' ? 1 : 0.85,
+    })
+    try {
+      report.engine = assertEngineFidelity(dir, style, options)
+      if (report.engine.warning) add('warning', 'style_engine_evidence', report.engine.warning)
+    } catch (error) { add('error', 'style_engine_evidence', error.message) }
+    try {
+      report.quality = assertQualityEvidence(dir, style, {
+        ...options, fontEvidence: projectFonts({ sources: options.sources,
+          extraFamilies: procedural.length ? styleFontFamilies([style]) : [], availableFamilies }),
+      })
+      for (const warning of report.quality.warnings) add('warning', 'style_quality_evidence', warning)
+    } catch (error) { add('error', 'style_quality_evidence', error.message) }
+    return report
+  }
+  const project = mixed ? { engine: null, quality: null }
+    : run(styles.project, {}, { objectType: 'timeline' })
+  if (mixed) {
+    for (const { clip, track, source, resolvedStyle, styleScope } of procedural) {
+      if (!byFile.has(source.file)) byFile.set(source.file, scopedSources(dir, source.file))
+      const scope = styleScope === 'scene' ? 'scene:' + clip.sceneId : styleScope === 'clip' ? 'clip:' + clip.id : ''
+      const label = (clip.sceneId ? '场景 ' + clip.sceneId + ' / ' : '') + '片段 ' + clip.id
+      const location = {
+        label, objectType: 'clip', objectId: clip.id, clipId: clip.id, sceneId: clip.sceneId,
+        trackId: track.id, range: clipRangeOf(clip), file: source.file,
+      }
+      scopes.push({ clipId: clip.id, sceneId: clip.sceneId, styleSlug: resolvedStyle?.slug || '',
+        ...run(resolvedStyle, { sources: byFile.get(source.file), scope }, location) })
+    }
+  }
+  return { ...project, scopes, issues, warnings: issues.filter((issue) => issue.severity === 'warning').map((issue) => issue.message) }
+}
+
+export function assertTimelineStyleQuality(dir, timeline) {
+  const report = inspectTimelineStyleQuality(dir, timeline)
+  const errors = report.issues.filter((issue) => issue.severity === 'error')
+  if (errors.length) throw new Error(errors.map((issue) => issue.message).join('\n\n'))
+  return report
 }

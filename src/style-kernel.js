@@ -1091,6 +1091,11 @@ function normalizeDrawioDoc(raw) {
   }
 }
 
+/** Keep a sufficient height and grow to the first grid line that fits the content. */
+function fitHeightToGrid(stored, required, grid) {
+  return required > stored ? Math.ceil(required / grid) * grid : stored
+}
+
 export {
   STYLE_KEY_ORDER, PALETTE, NODE_SHAPES, NODE_SHAPE_STYLE, DASH_KINDS, ARROW_KINDS, SIDES,
   DEFAULT_FILL, DEFAULT_STROKE, DEFAULT_FONT, DEFAULT_NODE_STYLE, DEFAULT_EDGE_STYLE, DEFAULT_VIDEO_POSTER,
@@ -1111,5 +1116,5 @@ export {
   normalizePoint, normalizePoints, pointsEqual,
   edgeTerminalId, edgeFreePoint,
   copyData,
-  normalizeDrawioDoc, snapDocGeometry,
+  normalizeDrawioDoc, snapDocGeometry, fitHeightToGrid,
 }

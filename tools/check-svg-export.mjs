@@ -171,6 +171,8 @@ const grown = exportBoxes({
 })
 assert.ok(grown[0].geo.h > 40, '文字超长时节点高度没有被撑开：' + grown[0].geo.h)
 assert.equal(grown[0].geo.h % 10, 0, '撑高后的高度应该吸附到整格')
+const slightlyShort = { id: 'b', x: 0, y: 0, w: 200, h: 100, label: '一\n二\n三', style: 'fontSize=22;' }
+assert.equal(exportBoxes({ nodes: [slightlyShort], layers: [] })[0].geo.h, 110, '导出使用与画布相同的向上取整规则')
 
 // ── 11. PNG 栅格化 ────────────────────────────────────────────────────
 const png = await rasterizeSvgToPng(plain.svg, { scale: 2 })
@@ -249,4 +251,38 @@ const darkCards = buildExportSvg({
 }, { theme: 'dark' })
 assert.ok(darkCards.svg.includes('fill="#292535"'), '深色主题下镜头卡没换深色卡面')
 
-console.log('check-svg-export: OK (正交化、箭头/虚线、配色与主题、隐藏图层、转义、换行、撑高、自环、stats、PNG、尺寸上限、scale 兜底、卡面文字与降级警告)')
+// ── 17. 剪辑素材：分组选区按边界裁切，文字/连线保留，透明底不带整页白纸 ──
+const groupedSelection = {
+  nodes: [
+    { id: 'group', x: 120, y: 80, w: 320, h: 180, label: '', style: 'group;container=1;fillColor=none;strokeColor=#445566;' },
+    { id: 'copy', x: 145, y: 105, w: 180, h: 44, parent: 'group', label: '组内文字', style: 'text;html=1;' },
+    { id: 'shape', x: 295, y: 165, w: 110, h: 55, parent: 'group', label: '形状',
+      style: 'rounded=0;fillColor=#ffcc00;strokeColor=#223344;' },
+    { id: 'outside', x: 900, y: 80, w: 160, h: 50, label: '不该出现' },
+  ],
+  edges: [
+    { id: 'inside', from: 'copy', to: 'shape', style: 'edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=classic;' },
+    { id: 'outside-edge', from: 'shape', to: 'outside', style: 'edgeStyle=orthogonalEdgeStyle;' },
+  ],
+  layers: [],
+}
+const selectedIds = new Set(['group', 'copy', 'shape'])
+const selectedEdges = groupedSelection.edges.filter((edge) =>
+  selectedIds.has(edge.from) && selectedIds.has(edge.to))
+const selectionExport = buildExportSvg({
+  ...groupedSelection,
+  nodes: groupedSelection.nodes.filter((node) => selectedIds.has(node.id)),
+  edges: selectedEdges,
+}, { background: 'transparent', padding: 0 })
+assert.ok(selectionExport.svg.includes('组内文字'), '分组选区没有导出容器里的文字')
+assert.ok(selectionExport.svg.includes('fill="#ffcc00"'), '分组选区没有导出容器里的形状')
+assert.ok(selectionExport.svg.includes('<g data-edge-id="inside">'), '分组内部连线没有导出')
+assert.equal(selectionExport.svg.includes('不该出现'), false, '分组选区带进了边界外的节点')
+assert.equal(selectionExport.svg.includes('outside-edge'), false, '分组选区带进了边界外的连线')
+assert.equal(/<rect[^>]*\/>/.test(selectionExport.svg.split('<g ')[0]), false, '透明静态素材不该铺整幅白底')
+assert.ok(selectionExport.viewBox.x >= 119 && selectionExport.viewBox.y >= 79,
+  '静态素材没有按选区边界裁切：' + JSON.stringify(selectionExport.viewBox))
+assert.ok(selectionExport.width <= 340 && selectionExport.height <= 200,
+  '静态素材包围盒被画布外内容撑大：' + selectionExport.width + '×' + selectionExport.height)
+
+console.log('check-svg-export: OK (正交化、箭头/虚线、配色与主题、隐藏图层、转义、换行、撑高、自环、stats、PNG、尺寸上限、scale 兜底、卡面文字与降级警告、分组选区透明快照)')

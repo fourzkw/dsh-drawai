@@ -1,0 +1,2836 @@
+// 剪辑工作台编辑器。时间轴由此处维护，场景预览可在独立播放器中切换版本。
+
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import * as OPS from './timeline-ops.js'
+import * as COMMANDS from './commands.js'
+import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
+import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
+import { useWorkbenchPreview } from './workbench-preview-frame.js'
+
+const BOOT = window.__DRAWAI_WORKBENCH__ || {}
+const API = '/drawai/workbench/api'
+const HEADER_W = 152
+const MIN_DURATION = 2
+const UI_STATE_KEY = 'drawai-workbench-ui:' + String(BOOT.project?.projectId || BOOT.token || 'default')
+const UI_STATE_MAX_AGE = 2 * 60 * 1000
+let activeBundleKey = ''
+let activeBundleVersion = ''
+
+const clone = (value) => JSON.parse(JSON.stringify(value))
+const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
+const frameOf = (value) => Math.round(Number(value) || 0)
+const fpsOf = (timeline) => Number(timeline?.fps) || 30
+const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
+
+let LIVE_COMMAND_JOURNAL = null
+
+/** 给会创建片段或轨道的命令预留稳定 ID，宿主重放时才能得到同一张时间线。 */
+function commandWithStableIds(timeline, operation) {
+  const prepared = { ...operation }
+  if (prepared.op === 'insert_clip' || prepared.op === 'overwrite_clip') {
+    const role = prepared.op === 'overwrite_clip' ? (prepared.role || 'main') : prepared.role
+    prepared.clipId = prepared.clipId || OPS.newClipId(role === 'main' ? 'clip' : 'overlay')
+    if (prepared.op === 'insert_clip' && role === 'main') {
+      prepared.splitRightClipId = prepared.splitRightClipId || OPS.newClipId('clip')
+    } else if (prepared.op === 'insert_clip') {
+      prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
+    }
+  } else if (prepared.op === 'split_clip') {
+    const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
+    prepared.rightClipId = prepared.rightClipId || OPS.newClipId(track?.role === 'overlay' ? 'overlay' : 'clip')
+  } else if (['trim_clip', 'move_clip', 'update_clip'].includes(prepared.op)) {
+    prepared.newTrackId = prepared.newTrackId || OPS.newClipId('overlay')
+  }
+  if (prepared.op === 'add_audio') prepared.cueId = prepared.cueId || OPS.newClipId('cue')
+  if (prepared.op === 'create_scene') prepared.sceneId = prepared.sceneId || OPS.newClipId('scene')
+  if (prepared.op === 'add_placeholder') prepared.placeholderId = prepared.placeholderId || OPS.newClipId('placeholder')
+  if (prepared.op === 'fill_placeholder') prepared.clipId = prepared.clipId || OPS.newClipId('clip')
+  if (prepared.op === 'add_transition') prepared.transitionId = prepared.transitionId || OPS.newClipId('transition')
+  if (prepared.op === 'insert_clip' && prepared.role === 'main' && prepared.ripple === undefined) prepared.ripple = 'all'
+  if (prepared.op === 'delete_clip' && prepared.ripple === undefined) {
+    const track = (timeline.tracks || []).find((item) => item.clips.some((clip) => clip.id === prepared.clipId))
+    if (track?.role === 'main') prepared.ripple = 'all'
+  }
+  if (prepared.op === 'group_clips' && !prepared.groupId) prepared.groupId = OPS.newClipId('group')
+  if (prepared.op === 'delete_group' && prepared.ripple === undefined) {
+    const hasMain = (timeline.tracks || []).some((track) => track.role === 'main' &&
+      track.clips.some((clip) => clip.groupId === prepared.groupId))
+    if (hasMain) prepared.ripple = 'all'
+  }
+  return prepared
+}
+
+/** 工作台和 AI 都从这一层执行同一条 L1 命令；成功后才记入待保存变更集。 */
+function runCommand(timeline, operation) {
+  const journal = LIVE_COMMAND_JOURNAL
+  const prepared = journal ? commandWithStableIds(timeline, operation) : operation
+  const next = COMMANDS.applyTimelineCommands(timeline, [prepared]).timeline
+  if (journal) journal.push(prepared)
+  return next
+}
+
+function compactCommandJournal(operations) {
+  const compacted = []
+  for (const operation of operations) {
+    const previous = compacted[compacted.length - 1]
+    if (previous?.op === 'update_audio' && operation.op === 'update_audio'
+      && previous.cueId === operation.cueId) {
+      compacted[compacted.length - 1] = { ...previous, patch: { ...previous.patch, ...operation.patch } }
+      continue
+    }
+    if (previous?.op === 'set_keyframes' && operation.op === 'set_keyframes'
+      && previous.clipId === operation.clipId) {
+      compacted[compacted.length - 1] = operation
+      continue
+    }
+    const geometry = ['durationFrames', 'inOffset', 'startFrame']
+    const mergeable = previous?.op === 'update_clip' && operation.op === 'update_clip'
+      && previous.clipId === operation.clipId
+      && !geometry.some((key) => previous.patch?.[key] !== undefined || operation.patch?.[key] !== undefined)
+    if (!mergeable) {
+      compacted.push(operation)
+      continue
+    }
+    const patch = { ...previous.patch, ...operation.patch }
+    if (previous.patch.transform || operation.patch.transform) {
+      patch.transform = { ...(previous.patch.transform || {}), ...(operation.patch.transform || {}) }
+    }
+    delete previous.newTrackId
+    delete operation.newTrackId
+    compacted[compacted.length - 1] = { ...previous, patch }
+  }
+  return compacted
+}
+
+function takeRestoredUiState() {
+  try {
+    const raw = window.sessionStorage.getItem(UI_STATE_KEY)
+    if (!raw) return null
+    window.sessionStorage.removeItem(UI_STATE_KEY)
+    const state = JSON.parse(raw)
+    if (!state || state.version !== 1 || !state.timeline || !state.at || Date.now() - state.at > UI_STATE_MAX_AGE) return null
+    return state
+  } catch {
+    return null
+  }
+}
+
+// 旧版在自动重载前会暂存草稿。升级后的首次打开仍能恢复这份草稿。
+const RESTORED_UI = takeRestoredUiState()
+
+function postToParent(message) {
+  try {
+    window.parent.postMessage(message, window.location.origin)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function request(action, payload = {}) {
+  const response = await fetch(API, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-drawai-save': '1' },
+    body: JSON.stringify({ token: BOOT.token, clientId: BOOT.clientId, action, bundleKey: activeBundleKey,
+      bundleVersion: activeBundleVersion, ...payload }),
+  })
+  return readResponse(response)
+}
+
+async function readResponse(response) {
+  let data
+  try { data = await response.json() } catch { throw new Error('工作台接口返回不是 JSON（HTTP ' + response.status + '）') }
+  if (!response.ok) throw new Error(data?.error || ('HTTP ' + response.status))
+  if (data && data.ok === false && !data.conflict) throw new Error(data.error || '操作失败')
+  return data
+}
+
+async function uploadLocalVideo(file) {
+  const query = new URLSearchParams({ name: file.name })
+  return readResponse(await fetch(API + '/import-video?' + query, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', 'x-drawai-workbench-token': BOOT.token },
+    body: file,
+  }))
+}
+
+function mainTrackOf(timeline) {
+  return (timeline.tracks || []).find((track) => track.role === 'main') || timeline.tracks[0]
+}
+function overlayTracksOf(timeline) {
+  return (timeline.tracks || []).filter((track) => track.role === 'overlay')
+}
+function clipInTimeline(timeline, clipId) {
+  for (const track of timeline?.tracks || []) {
+    const clip = track.clips.find((item) => item.id === clipId)
+    if (clip) return { track, clip }
+  }
+  return null
+}
+function sourceMapOf(timeline) {
+  return new Map((timeline.shots || []).map((shot) => [shot.id, shot]))
+}
+
+function sourceEntriesOf(timeline, provided) {
+  if (Array.isArray(provided) && provided.length) return provided
+  return Array.isArray(timeline?.shots) ? timeline.shots : []
+}
+
+function recipeOf(source) {
+  if (source?.recipeId) return source.recipeId
+  if (source?.kind === 'shotcard' || source?.cardId) return 'shotcard'
+  if (source?.kind === 'mgstyle' || source?.mgStyleSlug || source?.styleSlug) return 'mgstyle'
+  if (source?.kind === 'video') return 'video'
+  if (source?.kind === 'image' || source?.kind === 'vector' || source?.kind === 'static') return 'image'
+  return 'scene'
+}
+
+function isPlayableSource(source) {
+  return ['scene', 'image', 'video'].includes(recipeOf(source))
+}
+
+function sourceTypeLabel(source) {
+  return { scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
+}
+
+function sourceLabel(source) {
+  return source?.name || source?.label || source?.cardLabel || source?.id || '未命名素材'
+}
+
+function sourceDurationLabel(source, fps) {
+  if (OPS.isStaticSource(source)) return '可自由拉长'
+  const seconds = Number(source?.seconds)
+  if (Number.isFinite(seconds) && seconds > 0) return seconds.toFixed(seconds >= 10 ? 1 : 2) + 's'
+  const frames = Number(source?.sourceDurationFrames) || Number(source?.durationFrames)
+  if (Number.isFinite(frames) && frames > 0) return (frames / fps).toFixed(2) + 's'
+  return '静态素材'
+}
+
+function sourceVersionOf(source) {
+  return String(source?.versionAt || source?.at || '')
+}
+
+function latestSourceIdsOf(entries) {
+  const latest = new Map()
+  for (const source of entries) {
+    const key = source.originKey || source.id
+    const current = latest.get(key)
+    if (!current || sourceVersionOf(source) >= sourceVersionOf(current)) latest.set(key, source)
+  }
+  return new Set([...latest.values()].map((source) => source.id))
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return value.map(stableJson)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
+  }
+  return value
+}
+
+function timelineSignatureWithoutImports(timeline) {
+  if (!timeline || typeof timeline !== 'object') return ''
+  const rest = { ...timeline }
+  delete rest.shots
+  delete rest.audio
+  return JSON.stringify(stableJson(rest))
+}
+
+function mergeProjectSources(timeline, diskTimeline) {
+  if (!timeline || !Array.isArray(diskTimeline?.shots)) return timeline
+  return { ...timeline, shots: clone(diskTimeline.shots) }
+}
+
+function mergeProjectImports(timeline, diskTimeline, includeAudio) {
+  if (!timeline || !diskTimeline || typeof diskTimeline !== 'object') return timeline
+  const next = mergeProjectSources(timeline, diskTimeline)
+  return includeAudio && Array.isArray(diskTimeline.audio) ? { ...next, audio: clone(diskTimeline.audio) } : next
+}
+
+function sameValue(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function projectImportMergePlan(current, base, disk) {
+  const importsOnly = timelineSignatureWithoutImports(base) === timelineSignatureWithoutImports(disk)
+  const localAudioChanged = !sameValue(current?.audio || [], base?.audio || [])
+  const diskAudioChanged = !sameValue(disk?.audio || [], base?.audio || [])
+  return {
+    importsOnly,
+    includeAudio: importsOnly && diskAudioChanged && !localAudioChanged,
+    canAdvanceBase: importsOnly && (!diskAudioChanged || !localAudioChanged),
+  }
+}
+
+function timecode(frame, fps) {
+  const total = Math.max(0, frame) / fps
+  const seconds = Math.floor(total)
+  const frames = Math.round((total - seconds) * fps)
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
+  const ss = String(seconds % 60).padStart(2, '0')
+  return mm + ':' + ss + ':' + String(frames).padStart(2, '0')
+}
+
+function bindingsOf(timeline, bindings) {
+  void timeline
+  return OPS.cueBindingsOf(bindings)
+}
+
+function cueColor(role) {
+  if (role === 'voice') return '#3f8cff'
+  if (role === 'bgm') return '#9b7bff'
+  return '#28b487'
+}
+
+const css = `
+*{box-sizing:border-box}
+html,body,#root{height:100%;margin:0}
+:root{color-scheme:dark;--wb-bg:var(--wb-host-bg,#141519);--wb-bg-elev:var(--wb-host-panel,#191a20);--wb-bg-panel:var(--wb-host-panel,#18191f);--wb-bg-control:var(--wb-host-button,#23252c);--wb-bg-control-hover:color-mix(in srgb,var(--wb-bg-control) 82%,var(--wb-text));--wb-bg-input:color-mix(in srgb,var(--wb-bg-panel) 86%,var(--wb-text) 14%);--wb-bg-stage:#0b0c0f;--wb-bg-timeline:color-mix(in srgb,var(--wb-bg) 86%,var(--wb-bg-panel) 14%);--wb-bg-track-head:var(--wb-bg-panel);--wb-bg-lane-a:#191b21;--wb-bg-lane-b:#17191e;--wb-bg-lane-main-a:#1b1d24;--wb-bg-lane-main-b:#181a20;--wb-bg-clip-a:#2b2f3a;--wb-bg-clip-b:#242833;--wb-bg-overlay-a:#1d1a25;--wb-bg-overlay-b:#191720;--wb-bg-audio-a:#20312c;--wb-bg-audio-b:#1d2926;--wb-bg-voice-a:#1d2838;--wb-bg-voice-b:#1a2331;--wb-bg-bgm-a:#271f38;--wb-bg-bgm-b:#211b2f;--wb-bg-caption-a:#3a301c;--wb-bg-caption-b:#2c2618;--wb-text:var(--wb-host-text,#e8e9ee);--wb-text-strong:#fff;--wb-muted:var(--wb-host-muted,#a4a7b2);--wb-dim:#767a86;--wb-faint:#717582;--wb-border:var(--wb-host-border,#2a2c33);--wb-border-strong:#353842;--wb-border-input:color-mix(in srgb,var(--wb-border) 73%,var(--wb-text));--wb-accent:var(--wb-host-accent,#7d6ae0);--wb-accent-soft:#a18cff;--wb-accent-bg:color-mix(in srgb,var(--wb-accent) 84%,#000);--wb-danger:#ffb4bd;--wb-warn:#ffcf7a;--wb-warn-bg:#2a2317;--wb-warn-border:#5b4826;--wb-danger-bg:#2b1a1d;--wb-danger-border:#5d2a31;--wb-toast:#2a2c35;--wb-playhead:#ff5d6c;--wb-shadow:0 10px 30px #0007}
+:root[data-drawai-theme=light]{color-scheme:light;--wb-bg:var(--wb-host-bg,#f7f8fa);--wb-bg-elev:var(--wb-host-panel,#fff);--wb-bg-panel:var(--wb-host-panel,#f2f3f5);--wb-bg-control:var(--wb-host-button,#fff);--wb-bg-control-hover:#eef1f5;--wb-bg-input:#fff;--wb-bg-stage:#e9ebef;--wb-bg-timeline:#fafbfc;--wb-bg-track-head:#f2f3f5;--wb-bg-lane-a:#fff;--wb-bg-lane-b:#f7f8fa;--wb-bg-lane-main-a:#f4f6f9;--wb-bg-lane-main-b:#eef1f5;--wb-bg-clip-a:#e8edf5;--wb-bg-clip-b:#dfe6ef;--wb-bg-overlay-a:#f2edf9;--wb-bg-overlay-b:#ebe4f5;--wb-bg-audio-a:#e6f3ee;--wb-bg-audio-b:#dcece5;--wb-bg-voice-a:#e7effb;--wb-bg-voice-b:#dce7f7;--wb-bg-bgm-a:#eee8fb;--wb-bg-bgm-b:#e6def7;--wb-bg-caption-a:#fff4dc;--wb-bg-caption-b:#f8ead0;--wb-text:var(--wb-host-text,#282c35);--wb-text-strong:#111318;--wb-muted:var(--wb-host-muted,#737a86);--wb-dim:#8a919c;--wb-faint:#9aa0aa;--wb-border:var(--wb-host-border,#e1e3e8);--wb-border-strong:#cfd4dc;--wb-border-input:#d5dae2;--wb-accent:var(--wb-host-accent,#2f6fed);--wb-accent-soft:#2f6fed;--wb-accent-bg:#2f6fed;--wb-danger:#b42318;--wb-warn:#8a5a00;--wb-warn-bg:#fff7e6;--wb-warn-border:#f0d49a;--wb-danger-bg:#fff2f0;--wb-danger-border:#f2b8b5;--wb-toast:#fff;--wb-playhead:#e5484d;--wb-shadow:0 10px 30px #1b23330f}
+body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+.wb-root{height:100%;display:flex;flex-direction:column;background:var(--wb-bg)}
+.wb-root:focus{outline:none}
+.wb-header{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap;min-height:46px}
+.wb-heading{display:flex;align-items:center;gap:7px;min-width:120px;max-width:min(46vw,460px);overflow:hidden}
+.wb-title{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-page{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 7px;color:var(--wb-muted);font-size:10.5px;white-space:nowrap}
+.wb-meta{font-size:11.5px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw}
+.wb-spacer{flex:1}
+.wb-btn{appearance:none;border:1px solid var(--wb-border-strong);background:var(--wb-bg-control);color:var(--wb-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.wb-btn:hover{border-color:color-mix(in srgb,var(--wb-border-strong) 72%,var(--wb-text));background:var(--wb-bg-control-hover)}
+.wb-btn:disabled{opacity:.42;cursor:default}
+.wb-btn.primary{background:var(--wb-accent-bg);border-color:var(--wb-accent);color:#fff}
+.wb-btn.primary:hover{background:color-mix(in srgb,var(--wb-accent-bg) 82%,#fff)}
+.wb-btn.danger{color:var(--wb-danger);border-color:var(--wb-danger-border)}
+.wb-btn.back{font-weight:600}
+.wb-btn.icon{padding:5px 8px}
+.wb-save{font-variant-numeric:tabular-nums}
+.wb-save.dirty{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
+.wb-main{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+.wb-preview-col{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px 12px 8px;gap:8px}
+.wb-library{width:292px;flex:0 0 292px;min-height:0;display:flex;flex-direction:column;background:var(--wb-bg-elev);border-right:1px solid var(--wb-border);overflow:hidden}
+.wb-library:not(.open){display:none}
+.wb-library-head{display:flex;flex-direction:column;gap:8px;padding:12px 12px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev)}
+.wb-library-title{display:flex;align-items:center;gap:7px;min-height:22px}
+.wb-library-title h3{margin:0;font-size:13px;font-weight:650;color:var(--wb-text)}
+.wb-library-title .count{font-size:10.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
+.wb-library-close{margin-left:auto;display:none}
+.wb-library-import .wb-btn{width:100%;justify-content:center}
+.wb-library-import{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.wb-library-search{position:relative;display:block}
+.wb-library-search::before{content:"⌕";position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--wb-faint);pointer-events:none}
+.wb-library-search input{width:100%;height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 9px 0 27px;font:inherit;font-size:11.5px}
+.wb-library-filters{display:flex;flex-wrap:wrap;gap:5px}
+.wb-library-filter{appearance:none;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--wb-muted);padding:3px 7px;font:inherit;font-size:10.5px;cursor:pointer}
+.wb-library-filter:hover{background:var(--wb-bg-control-hover);color:var(--wb-text)}
+.wb-library-filter[aria-pressed=true]{border-color:color-mix(in srgb,var(--wb-accent) 42%,var(--wb-border));background:color-mix(in srgb,var(--wb-accent) 14%,transparent);color:var(--wb-text-strong)}
+.wb-library-filter .count{font-size:9.5px;color:var(--wb-faint);font-variant-numeric:tabular-nums}
+.wb-library-filter[aria-pressed=true] .count{color:var(--wb-accent-soft)}
+.wb-library-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;align-content:start;scrollbar-width:thin}
+.wb-library-foot{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--wb-border);font-size:10.5px;color:var(--wb-faint);background:var(--wb-bg-elev)}
+.wb-library-foot strong{font-weight:550;color:var(--wb-muted);font-variant-numeric:tabular-nums}
+.wb-library-backdrop{display:none}
+.wb-source{min-width:0;border:1px solid var(--wb-border);border-radius:9px;background:var(--wb-bg-panel);overflow:hidden;display:flex;flex-direction:column}
+.wb-source.current{border-color:color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border))}
+.wb-source-preview{display:block;position:relative;aspect-ratio:16/10;background:var(--wb-bg-stage);overflow:hidden;text-decoration:none}
+.wb-source-preview img{width:100%;height:100%;object-fit:contain;display:block}
+.wb-source-preview .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--wb-faint);font-size:11px}
+.wb-source-kind,.wb-source-new,.wb-source-duration{position:absolute;z-index:1;border-radius:4px;background:#000000b8;color:#fff;padding:2px 5px;font-size:9px;line-height:1.35;backdrop-filter:blur(4px)}
+.wb-source-kind{left:6px;top:6px;max-width:calc(100% - 58px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-new{right:6px;top:6px;background:color-mix(in srgb,var(--wb-accent-bg) 88%,#000);letter-spacing:.04em}
+.wb-source-duration{right:6px;bottom:6px;font-variant-numeric:tabular-nums}
+.wb-source-body{padding:7px;min-width:0}
+.wb-source-name{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-meta{font-size:9.5px;color:var(--wb-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-source-tags{display:flex;gap:3px;flex-wrap:wrap;margin-top:4px}
+.wb-source-tag{border:1px solid var(--wb-border);border-radius:999px;padding:0 4px;font-size:9px;line-height:1.5;color:var(--wb-muted)}
+.wb-source-tag.new{color:var(--wb-accent-soft);border-color:color-mix(in srgb,var(--wb-accent) 45%,var(--wb-border))}
+.wb-source-tag.old{color:var(--wb-warn);border-color:var(--wb-warn-border)}
+.wb-source-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.wb-source-actions .wb-btn{padding:3px 4px;font-size:10px;border-radius:6px;overflow:hidden;text-overflow:ellipsis}
+.wb-source-confirm{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px;padding:6px;border:1px solid var(--wb-danger-border);border-radius:7px;background:var(--wb-danger-bg);font-size:10px;color:var(--wb-text)}
+.wb-source-confirm span{flex:1 1 100%}
+.wb-source-confirm .wb-btn{padding:3px 5px;font-size:10px;border-radius:6px}
+.wb-source-more{margin-top:6px;border-top:1px solid var(--wb-border);padding-top:5px;font-size:10px;color:var(--wb-muted)}
+.wb-source-more summary{cursor:pointer;color:var(--wb-muted)}
+.wb-source-more .preview-link{display:inline-block;margin:5px 0;color:var(--wb-accent-soft)}
+.wb-source-more pre{max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:6px;padding:6px;font-size:9.5px;color:var(--wb-text);margin:5px 0}
+.wb-source-more select{width:100%;height:26px;margin:3px 0 5px;border:1px solid var(--wb-border-input);border-radius:6px;background:var(--wb-bg-input);color:var(--wb-text);font:inherit;font-size:10px}
+.wb-source-more .row{display:flex;gap:4px}
+.wb-source-more .row .wb-btn{flex:1;padding:3px 5px;font-size:10px}
+.wb-source-manage{display:flex;margin-top:7px;padding-top:6px;border-top:1px solid var(--wb-border)}
+.wb-source-manage .wb-btn{width:100%;padding:3px 5px;font-size:10px;color:var(--wb-danger);border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
+.wb-source-manage .wb-btn:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
+.wb-source-empty{grid-column:1/-1;min-height:150px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
+.wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+.wb-stage-frames,.wb-stage-frame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.wb-stage-frame{opacity:0}
+.wb-stage-frame.active{opacity:1;z-index:1}
+.wb-preview-status{position:absolute;z-index:2;top:8px;left:8px;right:8px;width:fit-content;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:var(--wb-bg-panel);color:var(--wb-muted);font-size:11px;pointer-events:none}
+.wb-preview-status.error{color:var(--wb-danger)}
+.wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
+.wb-picker-backdrop{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:center;justify-content:center;padding:24px}
+.wb-picker{width:min(720px,94vw);max-height:min(720px,88vh);display:flex;flex-direction:column;background:var(--wb-bg-panel);border:1px solid var(--wb-border-strong);border-radius:12px;box-shadow:var(--wb-shadow);overflow:hidden}
+.wb-picker-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--wb-border)}
+.wb-picker-head h3{margin:0;font-size:14px}
+.wb-picker-head .wb-mini{color:var(--wb-muted)}
+.wb-picker-body{flex:1;min-height:140px;overflow:auto;padding:8px 10px}
+.wb-picker-row{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 8px;border-bottom:1px solid var(--wb-border);cursor:pointer}
+.wb-picker-row:hover{background:var(--wb-bg-control-hover)}
+.wb-picker-row.selected{background:color-mix(in srgb,var(--wb-accent) 16%,transparent)}
+.wb-picker-row.disabled{opacity:.48;cursor:default}
+.wb-picker-row input{flex:0 0 auto;accent-color:var(--wb-accent);width:15px;height:15px}
+.wb-picker-row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.wb-picker-row .kind{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 6px;color:var(--wb-muted);font-size:10px}
+.wb-picker-row .size{flex:0 0 auto;color:var(--wb-faint);font-size:10.5px;font-variant-numeric:tabular-nums}
+.wb-picker-empty{min-height:140px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--wb-faint);font-size:12px;line-height:1.7;padding:24px}
+.wb-picker-error{padding:8px 14px;color:var(--wb-danger);border-top:1px solid var(--wb-danger-border);background:var(--wb-danger-bg);font-size:11.5px}
+.wb-picker-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap}
+.wb-transport{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wb-muted);flex-wrap:wrap}
+.wb-transport .tc{font-variant-numeric:tabular-nums;color:var(--wb-text-strong);letter-spacing:.2px}
+.wb-inspector{width:292px;flex-shrink:0;overflow:auto;padding:14px;background:var(--wb-bg-panel);border-left:1px solid var(--wb-border)}
+.wb-inspector-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.wb-inspector h3{margin:0 0 10px;font-size:12px;letter-spacing:.06em;color:var(--wb-muted);text-transform:uppercase}
+.wb-inspector-head h3{margin:0}
+.wb-inspector-close{display:none}
+.wb-inspector-toggle{display:none}
+.wb-inspector-backdrop{display:none}
+.wb-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;color:var(--wb-muted)}
+.wb-field input,.wb-field select{height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 8px;font:inherit;font-size:12px;min-width:0}
+.wb-field textarea{min-height:64px;resize:vertical;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:7px 8px;font:inherit;font-size:12px;line-height:1.5;min-width:0}
+.wb-field input[type=range]{height:22px;padding:0;accent-color:var(--wb-accent)}
+.wb-field .row{display:flex;gap:6px}
+.wb-field .row>*{flex:1}
+.wb-hint{font-size:11.5px;line-height:1.65;color:var(--wb-dim);margin:0 0 10px}
+.wb-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--wb-border);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--wb-muted);margin:0 5px 6px 0}
+.wb-pill.lock{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
+.wb-timeline{border-top:1px solid var(--wb-border);background:var(--wb-bg-timeline);flex-shrink:0}
+.wb-tl-toolbar{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--wb-border);flex-wrap:wrap}
+.wb-tl-toolbar .wb-btn{padding:5px 9px}
+.wb-tl-scroll{overflow:auto;max-height:46vh;min-height:180px}
+.wb-tl-content{position:relative;min-width:100%}
+.wb-ruler-row{display:flex;height:28px;border-bottom:1px solid var(--wb-border);position:sticky;top:0;background:var(--wb-bg-timeline);z-index:3}
+.wb-track-head{width:152px;flex-shrink:0;padding:0 10px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--wb-muted);border-right:1px solid var(--wb-border);position:sticky;left:0;background:var(--wb-bg-track-head);z-index:2}
+.wb-track-head small{color:var(--wb-faint);font-size:10.5px}
+.wb-track-lock{width:24px;height:24px;flex-shrink:0;border:1px solid var(--wb-border);border-radius:5px;background:var(--wb-bg-control);color:var(--wb-muted);cursor:pointer;font-size:12px;line-height:1;padding:0}
+.wb-track-lock[aria-pressed=true]{color:var(--wb-warn);border-color:var(--wb-warn-border);background:var(--wb-warn-bg)}
+.wb-track-row{display:flex;border-bottom:1px solid var(--wb-border);min-height:48px}
+.wb-track-row.audio{min-height:38px}
+.wb-track-row.caption{min-height:36px}
+.wb-track-row.locked .wb-lane{opacity:.68}
+.wb-track-row.locked .wb-clip{cursor:not-allowed;border-style:dashed}
+.wb-lane{position:relative;flex:1;min-width:0;background:linear-gradient(180deg,var(--wb-bg-lane-a),var(--wb-bg-lane-b))}
+.wb-lane.main{background:linear-gradient(180deg,var(--wb-bg-lane-main-a),var(--wb-bg-lane-main-b))}
+.wb-lane.overlay{background:linear-gradient(180deg,var(--wb-bg-overlay-a),var(--wb-bg-overlay-b))}
+.wb-ruler{position:relative;flex:1;cursor:pointer;user-select:none}
+.wb-tick{position:absolute;top:0;bottom:0;border-left:1px solid var(--wb-border);font-size:10px;color:var(--wb-faint);padding-left:4px;white-space:nowrap}
+.wb-tick.major{border-color:var(--wb-border-strong);color:var(--wb-muted)}
+.wb-clip{position:absolute;top:5px;bottom:5px;border-radius:6px;border:1px solid var(--wb-border-strong);border-left:3px solid var(--wb-accent);background:linear-gradient(180deg,var(--wb-bg-clip-a),var(--wb-bg-clip-b));overflow:hidden;cursor:grab;user-select:none;min-width:10px}
+.wb-clip.selected{outline:2px solid var(--wb-accent-soft);outline-offset:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--wb-accent) 22%,transparent)}
+.wb-clip.grouped{border-left-color:#39b99a}
+.wb-group-tag{position:absolute;top:4px;right:7px;border:1px solid color-mix(in srgb,#39b99a 60%,var(--wb-border));border-radius:999px;padding:0 5px;background:color-mix(in srgb,#39b99a 16%,var(--wb-bg-panel));color:#7ee0c7;font-size:9px;line-height:15px}
+.wb-clip.grouped .label{right:38px}
+.wb-clip .label{position:absolute;inset:4px 8px auto 8px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--wb-text)}
+.wb-clip .meta{position:absolute;left:8px;bottom:3px;font-size:10px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;right:8px}
+.wb-clip .trim{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;background:color-mix(in srgb,var(--wb-text) 5%,transparent)}
+.wb-clip .trim:hover{background:color-mix(in srgb,var(--wb-accent) 27%,transparent)}
+.wb-clip .trim.l{left:0}.wb-clip .trim.r{right:0}
+.wb-keyframe-marker{position:absolute;top:3px;width:7px;height:7px;margin-left:-3px;background:#f0c65f;transform:rotate(45deg);border:1px solid #7a5b16;z-index:2;pointer-events:none}
+.wb-keyframe-editor .row{align-items:center}
+.wb-keyframe-list{display:flex;flex-direction:column;gap:5px;margin-top:7px}
+.wb-keyframe-row{display:grid;grid-template-columns:minmax(0,1fr) 72px 74px 26px;align-items:center;gap:4px;font-size:11px}
+.wb-keyframe-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-keyframe-row .value{color:var(--wb-text)}
+.wb-keyframe-row input.value{width:100%;min-width:0;text-align:right}
+.wb-keyframe-row select{height:25px;padding:0 3px}
+.wb-keyframe-row .wb-btn{width:26px;padding:0;justify-content:center;height:25px}
+.wb-clip.bound{border-left-color:#e0a94b}
+.wb-clip.audio{border-left-color:#28b487;background:linear-gradient(180deg,var(--wb-bg-audio-a),var(--wb-bg-audio-b));cursor:grab}
+.wb-clip.audio.voice{border-left-color:#3f8cff;background:linear-gradient(180deg,var(--wb-bg-voice-a),var(--wb-bg-voice-b))}
+.wb-clip.audio.bgm{border-left-color:#9b7bff;background:linear-gradient(180deg,var(--wb-bg-bgm-a),var(--wb-bg-bgm-b))}
+.wb-clip.caption{border-left-color:#e4b64f;background:linear-gradient(180deg,var(--wb-bg-caption-a),var(--wb-bg-caption-b));cursor:grab}
+.wb-scene-band{position:absolute;top:4px;bottom:4px;border:1px dashed color-mix(in srgb,var(--wb-accent) 55%,var(--wb-border));border-radius:5px;background:color-mix(in srgb,var(--wb-accent) 9%,transparent);color:var(--wb-muted);font-size:10.5px;padding:2px 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
+.wb-scene-band strong{color:var(--wb-text);font-weight:600;margin-right:5px}
+.wb-scene-band[aria-pressed=true]{border-style:solid;background:color-mix(in srgb,var(--wb-accent) 22%,var(--wb-panel))}
+.wb-placeholder-band{top:5px;bottom:auto;height:24px;line-height:15px;border-color:var(--wb-warn-border);background:var(--wb-warn-bg);color:var(--wb-warn)}
+.wb-placeholder-band.filled{border-style:solid;background:var(--wb-bg-control);color:var(--wb-muted)}
+.wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
+.wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
+.wb-bound{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e0a94b;z-index:4;pointer-events:none}
+.wb-bound::after{content:"";position:absolute;top:2px;left:-4px;width:7px;height:7px;background:#e0a94b;transform:rotate(45deg)}
+.wb-banner{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--wb-warn-bg);border-bottom:1px solid var(--wb-warn-border);color:var(--wb-warn);font-size:12px;flex-wrap:wrap}
+.wb-banner.error{background:var(--wb-danger-bg);border-color:var(--wb-danger-border);color:var(--wb-danger)}
+.wb-banner .wb-btn{padding:4px 9px}
+.wb-render{display:flex;flex-direction:column;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--wb-border)}
+.wb-progress{height:6px;border-radius:4px;background:var(--wb-border);overflow:hidden}
+.wb-progress>div{height:100%;background:linear-gradient(90deg,var(--wb-accent-bg),var(--wb-accent-soft));transition:width .25s}
+.wb-job{border:1px solid var(--wb-border);border-radius:8px;padding:8px;margin-bottom:6px;font-size:11.5px;color:var(--wb-muted);line-height:1.55}
+.wb-job strong{color:var(--wb-text);font-weight:600}
+.wb-job .stale{color:var(--wb-warn)}
+.wb-job .wb-open-film{display:inline-flex;align-items:center;text-decoration:none;margin-top:5px}
+.wb-job .wb-output-path{word-break:break-all;font-size:10px;color:var(--wb-dim);margin-top:4px}
+.wb-empty{color:var(--wb-faint);font-size:12px;line-height:1.7;padding:8px 2px}
+.wb-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--wb-toast);border:1px solid var(--wb-border-strong);color:var(--wb-text);padding:8px 14px;border-radius:9px;font-size:12px;z-index:30;box-shadow:var(--wb-shadow);max-width:80vw}
+.wb-error{color:var(--wb-danger);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.wb-mini{font-size:10.5px;color:var(--wb-dim);line-height:1.5}
+@media (max-width:1180px){
+  .wb-library{width:264px;flex-basis:264px}
+  .wb-inspector{width:270px}
+}
+@media (max-width:980px){
+  .wb-library{position:absolute;left:0;top:0;bottom:0;width:min(330px,88%);flex-basis:auto;z-index:22;border-right:1px solid var(--wb-border);box-shadow:var(--wb-shadow);transform:translateX(-102%);transition:transform .18s ease}
+  .wb-library.open{transform:translateX(0)}
+  .wb-library:not(.open){display:flex}
+  .wb-library-close{display:inline-flex}
+  .wb-library-backdrop{display:block;position:absolute;inset:0;background:#0004;z-index:21}
+}
+@media (max-width:900px){.wb-meta{display:none}.wb-title{max-width:36vw}}
+@media (max-width:760px){
+  .wb-header{gap:5px;padding:6px 8px}
+  .wb-heading{max-width:44vw;min-width:0}
+  .wb-btn.optional{display:none}
+  .wb-inspector-toggle{display:inline-flex}
+  .wb-inspector{position:absolute;right:0;top:0;bottom:0;width:min(320px,92%);transform:translateX(102%);transition:transform .18s ease;z-index:24;box-shadow:var(--wb-shadow);border-left:1px solid var(--wb-border)}
+  .wb-inspector.open{transform:translateX(0)}
+  .wb-inspector-close{display:inline-flex}
+  .wb-inspector-backdrop{display:block;position:absolute;inset:0;background:#0004;z-index:23}
+  .wb-preview-col{padding:8px 8px 6px}
+  .wb-tl-scroll{max-height:42vh}
+}
+`
+
+function editCue(timeline, cueId, patch) {
+  return runCommand(timeline, { op: 'update_audio', cueId, patch })
+}
+
+function editCaption(timeline, subtitleId, patch) {
+  return runCommand(timeline, { op: 'update_caption', subtitleId, patch })
+}
+
+function clipDisplayName(clip, sources) {
+  const source = sources.get(clip.shotId)
+  return source?.id || clip.shotId
+}
+
+function App() {
+  const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
+  const [timeline, setTimeline] = React.useState(initial)
+  const timelineRef = React.useRef(timeline)
+  timelineRef.current = timeline
+  LIVE_TIMELINE = timeline
+  const commandJournalRef = React.useRef([])
+  // 旧版恢复的草稿没有命令日志，需整份保存。
+  const fullSaveRequiredRef = React.useRef(RESTORED_UI?.dirty === true)
+  LIVE_COMMAND_JOURNAL = commandJournalRef.current
+  const [past, setPast] = React.useState(() => Array.isArray(RESTORED_UI?.past)
+    ? RESTORED_UI.past.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
+  const [future, setFuture] = React.useState(() => Array.isArray(RESTORED_UI?.future)
+    ? RESTORED_UI.future.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
+  const [dirty, setDirty] = React.useState(RESTORED_UI?.dirty === true)
+  const dirtyRef = React.useRef(false)
+  dirtyRef.current = dirty
+  const [revision, setRevision] = React.useState(BOOT.revision)
+  const revisionRef = React.useRef(BOOT.revision)
+  revisionRef.current = revision
+  /**
+   * 最近一次与磁盘同步的时间轴（不含本地未保存轨道修改）。
+   * sources 回执先和它比较：只有 shots 变了才推进 baseRevision，
+   * 绝不能因为画布导入把另一个窗口的轨道修改一起覆盖掉。
+   */
+  const baseTimelineRef = React.useRef(clone(BOOT.timeline))
+  const [bindings, setBindings] = React.useState(BOOT.bindings || {})
+  const [selected, setSelected] = React.useState(RESTORED_UI?.selected || null)
+  const [selectedClipIds, setSelectedClipIds] = React.useState(() => {
+    const saved = Array.isArray(RESTORED_UI?.selectedClipIds) ? RESTORED_UI.selectedClipIds : []
+    if (saved.length) return saved
+    return RESTORED_UI?.selected?.kind === 'clip' ? [RESTORED_UI.selected.id] : []
+  })
+  const [playhead, setPlayhead] = React.useState(() => clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
+  const [playing, setPlaying] = React.useState(false)
+  const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
+  const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
+  const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
+  const [conflict, setConflict] = React.useState(null)
+  const [saving, setSaving] = React.useState(false)
+  const [previewReady, setPreviewReady] = React.useState(false)
+  const [bundleStale, setBundleStale] = React.useState(false)
+  const [previewRefresh, setPreviewRefresh] = React.useState({ status: 'idle', error: '' })
+  const [jobs, setJobs] = React.useState(BOOT.jobs || [])
+  const jobsRevisionRef = React.useRef(BOOT.jobsRevision || '')
+  const [renderJob, setRenderJob] = React.useState(() => (BOOT.jobs || []).find((job) => ['queued', 'running'].includes(job.status)) || null)
+  const [renderBusy, setRenderBusy] = React.useState(false)
+  const [sourceList, setSourceList] = React.useState(() => sourceEntriesOf(initial, BOOT.sources))
+  const [styleBusy, setStyleBusy] = React.useState(false)
+  const [sourceDeleting, setSourceDeleting] = React.useState('')
+  const [libraryOpen, setLibraryOpen] = React.useState(() => RESTORED_UI?.libraryOpen === true
+    ? true
+    : RESTORED_UI?.libraryOpen === false ? false : (typeof window === 'undefined' || window.innerWidth > 980))
+  const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
+  const [canvasPicker, setCanvasPicker] = React.useState(null)
+  const [drag, setDrag] = React.useState(null)
+  const [fontFaces, setFontFaces] = React.useState(BOOT.fontFaces || [])
+  const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
+  const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
+  const rootRef = React.useRef(null)
+  const conflictRef = React.useRef(conflict)
+  conflictRef.current = conflict
+  const previewRefreshLock = React.useRef(false)
+  const previewRetryTimer = React.useRef(null)
+  const previewSuspended = React.useRef(false)
+  const previewCheckBusy = React.useRef(false)
+  const remoteSyncBusy = React.useRef(false)
+  const remoteSyncRef = React.useRef({ sources: null, reload: null, jobs: null })
+  const workbenchMounted = React.useRef(false)
+  const readOnly = BOOT.project?.readOnly === true
+  const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
+  const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
+  const resolution = React.useMemo(() => {
+    const cueBindings = bindingsOf(timeline, bindings)
+    return { cuts: cueBindings.cuts, sfxIds: cueBindings.sfx, musicCueId: cueBindings.musicCueId }
+  }, [timeline, bindings])
+  const total = durationOf(timeline)
+  const fps = fpsOf(timeline)
+  const planState = React.useMemo(() => {
+    try {
+      return { plan: OPS.workbenchPlanOf(timeline, fontFaces, projectTheme), error: '' }
+    } catch (error) {
+      return { plan: null, error: error?.message || String(error) }
+    }
+  }, [timeline, fontFaces, projectTheme])
+  const previewInputs = React.useMemo(() => planState.plan && ({
+    inputProps: { plan: planState.plan }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [planState.plan, total, timeline.width, timeline.height, fps, loop])
+  const { stageRef, playerRef, loadPreview } = useWorkbenchPreview(previewInputs, {
+    playhead,
+    mediaBase: String(BOOT.mediaBase || '').replace(/\/$/, ''),
+    onFrame: (frame) => setPlayhead(clamp(frameOf(frame), 0, total - 1)),
+    onPlaying: setPlaying,
+    onError: (error) => setPreviewRefresh({ status: 'broken', error: '预览渲染失败：' + (error.message || error) }),
+  })
+  const clipGroups = React.useMemo(() => {
+    const groups = new Map()
+    for (const track of timeline.tracks || []) {
+      for (const clip of track.clips) {
+        if (!clip.groupId) continue
+        const group = groups.get(clip.groupId) || {
+          id: clip.groupId,
+          clipIds: [],
+          trackIds: [],
+          startFrame: clip.startFrame,
+          endFrame: clip.startFrame + clip.durationFrames,
+          hasMain: false,
+        }
+        group.clipIds.push(clip.id)
+        if (!group.trackIds.includes(track.id)) group.trackIds.push(track.id)
+        group.startFrame = Math.min(group.startFrame, clip.startFrame)
+        group.endFrame = Math.max(group.endFrame, clip.startFrame + clip.durationFrames)
+        group.hasMain = group.hasMain || track.role === 'main'
+        groups.set(clip.groupId, group)
+      }
+    }
+    return groups
+  }, [timeline])
+  const selectedClipIdSet = React.useMemo(() => {
+    const ids = new Set(selectedClipIds)
+    if (selected?.kind === 'clip') {
+      const hit = clipInTimeline(timeline, selected.id)
+      if (hit?.clip.groupId) {
+        const group = clipGroups.get(hit.clip.groupId)
+        if (group) for (const id of group.clipIds) ids.add(id)
+      }
+    }
+    return ids
+  }, [selectedClipIds, selected, timeline, clipGroups])
+
+  React.useEffect(() => {
+    const style = document.createElement('style')
+    style.textContent = css
+    document.head.appendChild(style)
+    return () => style.remove()
+  }, [])
+
+  React.useEffect(() => {
+    if (!fontFaces.length) return
+    const mediaBase = String(BOOT.mediaBase || '').replace(/\/$/, '')
+    const style = document.createElement('style')
+    style.textContent = fontFaces.map((face) => '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(mediaBase + '/fonts/' + face.file) + ') format("truetype");font-weight:' + face.weight + ';font-style:' + face.style + ';font-display:block}').join('\n')
+    document.head.appendChild(style)
+    return () => style.remove()
+  }, [fontFaces])
+
+  React.useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 2600)
+    return () => clearTimeout(timer)
+  }, [message])
+
+  React.useEffect(() => {
+    if (renderJob?.status !== 'done' || !renderJob.id || notifiedJobsRef.current.has(renderJob.id)) return
+    notifiedJobsRef.current.add(renderJob.id)
+    setMessage(renderJob.kind === 'jianying' ? '剪映草稿已生成，可在任务卡查看目录'
+      : '导出完成：' + (renderJob.outputUrl ? '可在任务卡打开成片' : '成片文件已保留'))
+    postToParent({ type: 'drawai-workbench-exported', jobId: renderJob.id, projectId: BOOT.project?.projectId || '' })
+  }, [renderJob?.id, renderJob?.status, renderJob?.kind, renderJob?.outputUrl])
+
+  React.useEffect(() => {
+    if (!dirty) return
+    const warn = (event) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  React.useEffect(() => {
+    postToParent({ type: 'drawai-workbench-dirty', dirty, projectId: BOOT.project?.projectId || '', revision })
+  }, [dirty, revision])
+
+  React.useEffect(() => {
+    if (!selected) setInspectorOpen(false)
+  }, [selected])
+
+  React.useEffect(() => {
+    const valid = new Set((timeline.tracks || []).flatMap((track) => track.clips.map((clip) => clip.id)))
+    setSelectedClipIds((list) => {
+      const next = list.filter((id) => valid.has(id))
+      return next.length === list.length ? list : next
+    })
+    if (selected?.kind === 'clip' && !valid.has(selected.id)) setSelected(null)
+    if (selected?.kind === 'caption' && !(timeline.subtitles || []).some((row) => row.id === selected.id)) setSelected(null)
+    if (selected?.kind === 'scene' && !(timeline.scenes || []).some((row) => row.id === selected.id)) setSelected(null)
+    if (selected?.kind === 'placeholder' && !(timeline.placeholders || []).some((row) => row.id === selected.id)) setSelected(null)
+  }, [timeline, selected])
+
+  React.useEffect(() => {
+    if (!renderJob?.id) return
+    if (['done', 'failed', 'error', 'canceled', 'cancelled', 'interrupted'].includes(renderJob.status)) return
+    const timer = setInterval(async () => {
+      try {
+        const result = await request('job', { jobId: renderJob.id })
+        setRenderJob(result.job)
+        if (result.job && !['queued', 'running'].includes(result.job.status)) {
+          setJobs((list) => [result.job, ...list.filter((item) => item.id !== result.job.id)])
+        }
+      } catch (error) { setMessage(error.message) }
+    }, 900)
+    return () => clearInterval(timer)
+  }, [renderJob?.id, renderJob?.status])
+
+  const snapshot = React.useCallback(() => {
+    setPast((list) => [...list.slice(-49), clone(timelineRef.current)])
+    setFuture([])
+  }, [])
+
+  const apply = React.useCallback((next) => {
+    setTimeline(next)
+    timelineRef.current = next
+    LIVE_TIMELINE = next
+    setDirty(true)
+  }, [])
+
+  const run = React.useCallback((operation, history = true) => {
+    try {
+      if (history) snapshot()
+      const next = operation(timelineRef.current)
+      if (next) apply(next)
+    } catch (error) {
+      setMessage(error.message || String(error))
+    }
+  }, [apply, snapshot])
+
+  const undo = React.useCallback(() => {
+    commandJournalRef.current.length = 0
+    fullSaveRequiredRef.current = true
+    setPast((list) => {
+      if (!list.length) return list
+      const previous = list[list.length - 1]
+      setFuture((forward) => [clone(timelineRef.current), ...forward].slice(0, 50))
+      setTimeline(previous)
+      timelineRef.current = previous
+      LIVE_TIMELINE = previous
+      setDirty(true)
+      setSelected(null)
+      setSelectedClipIds([])
+      return list.slice(0, -1)
+    })
+  }, [])
+
+  const redo = React.useCallback(() => {
+    commandJournalRef.current.length = 0
+    fullSaveRequiredRef.current = true
+    setFuture((list) => {
+      if (!list.length) return list
+      const next = list[0]
+      setPast((back) => [...back.slice(-49), clone(timelineRef.current)])
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
+      setDirty(true)
+      setSelected(null)
+      setSelectedClipIds([])
+      return list.slice(1)
+    })
+  }, [])
+
+  const seek = React.useCallback((frame) => {
+    const next = clamp(frameOf(frame), 0, total - 1)
+    setPlayhead(next)
+    try { playerRef.current?.seekTo(next) } catch { /* 预览还没挂载 */ }
+  }, [total])
+
+  const togglePlay = React.useCallback((event) => {
+    const player = playerRef.current
+    if (!player || !previewInputs) return
+    if (player.isPlaying()) player.pause()
+    else player.play(event)
+  }, [playerRef, previewInputs])
+
+  const clearSelection = React.useCallback(() => {
+    setSelected(null)
+    setSelectedClipIds([])
+  }, [])
+
+  const selectAudio = React.useCallback((cueId) => {
+    setSelected({ kind: 'audio', id: cueId })
+    setSelectedClipIds([])
+  }, [])
+
+  const selectCaption = React.useCallback((subtitleId) => {
+    setSelected({ kind: 'caption', id: subtitleId })
+    setSelectedClipIds([])
+  }, [])
+
+  const selectClip = React.useCallback((clipId, additive = false) => {
+    const hit = clipInTimeline(timelineRef.current, clipId)
+    if (!hit) return
+    const group = hit.clip.groupId ? clipGroups.get(hit.clip.groupId) : null
+    const picked = group?.clipIds || [clipId]
+    if (!additive) {
+      setSelectedClipIds(picked)
+      setSelected({ kind: 'clip', id: clipId })
+      return
+    }
+    const ids = new Set(selectedClipIdSet)
+    const removing = picked.every((id) => ids.has(id))
+    for (const id of picked) {
+      if (removing) ids.delete(id)
+      else ids.add(id)
+    }
+    const next = [...ids]
+    setSelectedClipIds(next)
+    setSelected(next.length ? { kind: 'clip', id: removing ? next[next.length - 1] : clipId } : null)
+  }, [clipGroups, selectedClipIdSet])
+
+  const groupSelected = React.useCallback(() => {
+    const clipIds = [...selectedClipIdSet]
+    if (clipIds.length < 2) {
+      setMessage('先按住 Ctrl/⌘ 或 Shift 多选至少 2 个片段，再编组')
+      return
+    }
+    try {
+      snapshot()
+      const next = runCommand(timelineRef.current, { op: 'group_clips', clipIds })
+      apply(next)
+      setMessage('已编组 ' + clipIds.length + ' 个片段')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, selectedClipIdSet, snapshot])
+
+  const ungroupSelected = React.useCallback(() => {
+    const hit = selected?.kind === 'clip' ? clipInTimeline(timelineRef.current, selected.id) : null
+    if (!hit?.clip.groupId) {
+      setMessage('当前选中的片段不在分组里')
+      return
+    }
+    try {
+      snapshot()
+      const next = runCommand(timelineRef.current, { op: 'ungroup_clips', groupId: hit.clip.groupId })
+      apply(next)
+      setMessage('已解除片段分组')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, selected, snapshot])
+
+  const splitSelected = React.useCallback(() => {
+    if (!selected || selected.kind !== 'clip') return
+    run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playhead }))
+  }, [playhead, run, selected])
+
+  const removeSelected = React.useCallback(() => {
+    if (!selected || selected.kind === 'project' || selected.kind === 'placeholder' && readOnly) return
+    run((current) => {
+      if (selected.kind === 'audio') return runCommand(current, { op: 'delete_audio', cueId: selected.id })
+      if (selected.kind === 'caption') return runCommand(current, { op: 'delete_caption', subtitleId: selected.id })
+      if (selected.kind === 'placeholder') return runCommand(current, { op: 'delete_placeholder', placeholderId: selected.id })
+      const hit = clipInTimeline(current, selected.id)
+      if (hit?.clip.groupId) return runCommand(current, { op: 'delete_group', groupId: hit.clip.groupId })
+      return runCommand(current, { op: 'delete_clip', clipId: selected.id })
+    })
+    clearSelection()
+  }, [clearSelection, readOnly, run, selected])
+
+  const addCaptionAtPlayhead = React.useCallback(() => {
+    try {
+      snapshot()
+      const id = 'caption-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+      const startFrame = Math.min(playhead, Math.max(0, total - 1))
+      const endFrame = Math.min(total, startFrame + Math.max(1, Math.round(fps * 2.5)))
+      const next = runCommand(timelineRef.current, {
+        op: 'add_caption', subtitleId: id, text: '新字幕', startFrame, endFrame,
+      })
+      apply(next)
+      setSelected({ kind: 'caption', id })
+      setSelectedClipIds([])
+      setMessage('已在播放头添加字幕')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, fps, playhead, snapshot, total])
+
+  const save = React.useCallback(async (force = false) => {
+    if (saving) return false
+    setSaving(true)
+    try {
+      const operations = compactCommandJournal(commandJournalRef.current)
+      const useOperations = !force && !fullSaveRequiredRef.current && operations.length > 0 && operations.length <= 200
+      const result = await request('save', useOperations
+        ? { operations, baseRevision: revisionRef.current }
+        : { timeline: timelineRef.current, baseRevision: revisionRef.current, force })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已被其他编辑修改' })
+        return null
+      }
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      if (result.bindings) setBindings(result.bindings)
+      setTimeline(result.timeline || timelineRef.current)
+      timelineRef.current = result.timeline || timelineRef.current
+      baseTimelineRef.current = clone(result.timeline || timelineRef.current)
+      LIVE_TIMELINE = timelineRef.current
+      setDirty(false)
+      setConflict(null)
+      setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setMessage(useOperations ? '已保存 ' + result.applied + ' 个变更' : '已保存')
+      return { revision: result.revision }
+    } catch (error) {
+      setMessage('保存失败：' + error.message)
+      return null
+    } finally { setSaving(false) }
+  }, [saving])
+
+  const reload = React.useCallback(async () => {
+    try {
+      const result = await request('reload')
+      setTimeline(result.timeline)
+      timelineRef.current = result.timeline
+      LIVE_TIMELINE = result.timeline
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      setBindings(result.bindings || {})
+      baseTimelineRef.current = clone(result.timeline)
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
+      setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null); setSelectedClipIds([])
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setBundleStale(result.bundleStale === true)
+      setMessage('已载入磁盘版本与最新素材')
+    } catch (error) { setMessage(error.message) }
+  }, [])
+
+  const autoRefreshRef = React.useRef(null)
+  const activatePreview = React.useCallback(async (bundle) => {
+    if (Array.isArray(bundle.fontFaces)) setFontFaces((current) =>
+      JSON.stringify(bundle.fontFaces) === JSON.stringify(current) ? current : bundle.fontFaces)
+    await loadPreview(bundle.bundleUrl)
+    if (!workbenchMounted.current) return
+    activeBundleKey = bundle.bundleKey
+    activeBundleVersion = bundle.bundleVersion
+    setPreviewReady(true)
+  }, [loadPreview])
+
+  React.useEffect(() => {
+    workbenchMounted.current = true
+    if (BOOT.bundleUrl) {
+      previewRefreshLock.current = true
+      activatePreview(BOOT).catch((error) => {
+        if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message })
+      }).finally(() => { previewRefreshLock.current = false })
+    }
+    return () => {
+      workbenchMounted.current = false
+      clearTimeout(previewRetryTimer.current)
+    }
+  }, [activatePreview])
+
+  const autoRefreshPreview = React.useCallback(async () => {
+    if (readOnly || previewSuspended.current || conflictRef.current || previewRefreshLock.current
+      || remoteSyncBusy.current || previewRetryTimer.current) return
+    previewRefreshLock.current = true
+    setPreviewRefresh({ status: 'refreshing', error: '' })
+    try {
+      const result = await request('bundle')
+      if (!workbenchMounted.current) return
+      if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
+      if (conflictRef.current) {
+        setPreviewRefresh({ status: 'idle', error: '' })
+        return
+      }
+      await activatePreview(result)
+      if (!workbenchMounted.current) return
+      setBundleStale(false)
+      setPreviewRefresh({ status: 'idle', error: '' })
+    } catch (error) {
+      if (!workbenchMounted.current) return
+      setPreviewRefresh({ status: 'error', error: '自动更新预览失败：' + error.message })
+      previewRetryTimer.current = setTimeout(() => {
+        previewRetryTimer.current = null
+        void autoRefreshRef.current?.()
+      }, 15000)
+    } finally {
+      previewRefreshLock.current = false
+    }
+  }, [activatePreview, readOnly])
+  autoRefreshRef.current = autoRefreshPreview
+
+  const checkPreviewFreshness = React.useCallback(async () => {
+    if (readOnly || previewSuspended.current || previewCheckBusy.current || previewRefreshLock.current) return
+    previewCheckBusy.current = true
+    try {
+      const result = await request('preview-status')
+      setProjectTheme((current) => JSON.stringify(result.projectTheme) === JSON.stringify(current) ? current : result.projectTheme)
+      if (result.jobsRevision && result.jobsRevision !== jobsRevisionRef.current) {
+        jobsRevisionRef.current = result.jobsRevision
+        void remoteSyncRef.current.jobs?.({ silent: true })
+      }
+      if (result.revision && result.revision !== revisionRef.current && !remoteSyncBusy.current && !conflictRef.current) {
+        remoteSyncBusy.current = true
+        try {
+          if (dirtyRef.current) await remoteSyncRef.current.sources?.({ automatic: true })
+          else await remoteSyncRef.current.reload?.()
+        } finally {
+          remoteSyncBusy.current = false
+        }
+      }
+      if (!previewRefreshLock.current) {
+        setBundleStale(result.bundleStale === true)
+        if (result.bundleStale === true) void autoRefreshRef.current?.()
+      }
+    } catch { /* 下一次窗口聚焦或轮询再试 */ }
+    finally {
+      previewCheckBusy.current = false
+    }
+  }, [readOnly])
+
+  React.useEffect(() => {
+    if (!bundleStale || readOnly || conflict) return
+    void autoRefreshRef.current?.()
+  }, [bundleStale, conflict, readOnly])
+
+  React.useEffect(() => {
+    const check = () => {
+      if (!document.hidden) void checkPreviewFreshness()
+    }
+    const timer = setInterval(check, 3000)
+    const focus = () => void checkPreviewFreshness()
+    const visibility = () => { if (!document.hidden) void checkPreviewFreshness() }
+    window.addEventListener('focus', focus)
+    document.addEventListener('visibilitychange', visibility)
+    const initialTimer = setTimeout(focus, 800)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(initialTimer)
+      if (previewRetryTimer.current) clearTimeout(previewRetryTimer.current)
+      window.removeEventListener('focus', focus)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [checkPreviewFreshness])
+
+  const startRender = React.useCallback(async (format = 'film') => {
+    if (renderBusy) return
+    setRenderBusy(true)
+    try {
+      let baseRevision = revisionRef.current
+      if (dirty || conflict) {
+        const saved = await save(false)
+        if (!saved) return
+        baseRevision = saved.revision
+      }
+      const result = await request('render', { baseRevision, format })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
+        return
+      }
+      setRenderJob(result.job)
+      setJobs((list) => [result.job, ...list.filter((item) => item.id !== result.job.id)])
+      setMessage('已提交导出：' + result.job.id + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
+    } catch (error) {
+      setMessage('渲染启动失败：' + error.message)
+    } finally { setRenderBusy(false) }
+  }, [conflict, dirty, renderBusy, save])
+
+  const cancelRender = React.useCallback(async () => {
+    if (!renderJob?.id) return
+    try {
+      const result = await request('cancel', { jobId: renderJob.id })
+      setRenderJob(result.job)
+    } catch (error) { setMessage(error.message) }
+  }, [renderJob?.id, renderJob?.status])
+
+  const addSourceAtPlayhead = React.useCallback((source, role, mode = 'insert') => {
+    if (!source || !isPlayableSource(source)) {
+      setMessage('这张' + sourceTypeLabel(source) + '不能直接上轨；镜头卡和风格卡只用于参考')
+      return
+    }
+    try {
+      snapshot()
+      const overwrite = mode === 'overwrite'
+      const next = runCommand(timelineRef.current, {
+        op: overwrite ? 'overwrite_clip' : 'insert_clip',
+        shotId: source.id,
+        role,
+        startFrame: playhead,
+      })
+      apply(next)
+      setMessage('已把「' + sourceLabel(source) + '」' + (overwrite ? '覆盖到' : '添加到') + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
+    } catch (error) { setMessage(error.message || String(error)) }
+  }, [apply, playhead, snapshot])
+
+  const setSourceAsStyle = React.useCallback(async (source) => {
+    if (styleBusy || readOnly) return
+    setStyleBusy(true)
+    try {
+      // 风格是工程级保存动作。先把本地轨道草稿落盘，否则服务端按磁盘时间轴
+      // 回传结果时会把未保存的轨道、播放头和撤销栈一起冲掉。
+      if (dirty || conflict) {
+        const saved = await save(false)
+        if (!saved) return
+      }
+      const result = await request('style', { sourceId: source.id, baseRevision: revisionRef.current })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
+        setMessage(result.error || '工程已被其他窗口修改，请先重新载入')
+        return
+      }
+      setTimeline(result.timeline)
+      timelineRef.current = result.timeline
+      LIVE_TIMELINE = result.timeline
+      baseTimelineRef.current = clone(result.timeline)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      setBindings(result.bindings || {})
+      // 整片风格不是某一段轨道的历史；保留撤销栈，但让它保持工程级不变。
+      const style = result.timeline?.style
+      setPast((list) => list.map((item) => ({ ...item, style })))
+      setFuture((list) => list.map((item) => ({ ...item, style })))
+      setDirty(false)
+      setConflict(null)
+      setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setMessage('已把「' + sourceLabel(source) + '」设为整片风格')
+    } catch (error) { setMessage('设置整片风格失败：' + error.message) }
+    finally { setStyleBusy(false) }
+  }, [conflict, dirty, readOnly, save, styleBusy])
+
+  /**
+   * 画布刚加入素材时只合并来源清单，不重读整条时间轴：
+   * tracks、播放头和撤销/重做历史都属于当前工作台，不能被一次导入清空。
+   */
+  const refreshSources = React.useCallback(async (options = {}) => {
+    const automatic = options && options.automatic === true
+    try {
+      const result = await request('sources')
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
+      setBundleStale(result.bundleStale === true)
+      const diskTimeline = result.timeline
+      if (Array.isArray(diskTimeline?.shots)) {
+        // 画布导入只允许改 shots/audio。工作台里的 tracks 可能还没保存；
+        // 本地音频也有未保存改动时不能拿磁盘音频覆盖它。
+        const mergePlan = projectImportMergePlan(timelineRef.current, baseTimelineRef.current, diskTimeline)
+        if (!mergePlan.importsOnly || !mergePlan.canAdvanceBase) {
+          const conflictError = mergePlan.importsOnly
+            ? 'AI 或另一个窗口也修改了音轨，本地音频草稿仍保留'
+            : 'AI 或另一个窗口修改了时间轴结构，本地草稿仍保留'
+          setConflict({ revision: result.revision, error: conflictError })
+          setMessage((automatic ? '自动同步已暂停：' : '素材区已刷新；') + conflictError)
+          return false
+        }
+        if (typeof result.revision === 'string' && result.revision) {
+          baseTimelineRef.current = clone(diskTimeline)
+          setRevision(result.revision)
+          revisionRef.current = result.revision
+        }
+        setTimeline((current) => {
+          const next = mergeProjectImports(current, diskTimeline, mergePlan.includeAudio)
+          timelineRef.current = next
+          LIVE_TIMELINE = next
+          return next
+        })
+        // 导入素材/音频不是一次剪辑动作；撤销轨道修改时，它们不能从工程里消失。
+        setPast((list) => list.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio)))
+        setFuture((list) => list.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio)))
+      } else if (!dirtyRef.current && typeof result.revision === 'string' && result.revision) {
+        setRevision(result.revision)
+        revisionRef.current = result.revision
+      }
+      setMessage(automatic
+        ? 'AI 新增的剪辑素材与音轨已同步；时间轴草稿、播放头与历史保持不变'
+        : '剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变')
+      return true
+    } catch (error) {
+      setMessage('刷新剪辑素材失败：' + error.message)
+      return false
+    }
+  }, [])
+
+  const [importingVideo, setImportingVideo] = React.useState(false)
+  const importVideo = async (file) => {
+    if (!file || readOnly || importingVideo) return
+    setImportingVideo(true)
+    try {
+      const result = await uploadLocalVideo(file)
+      if (await refreshSources()) setMessage((result.duplicate ? '复用已导入视频：' : '已导入：') + result.source.name)
+    } catch (error) {
+      setMessage('导入视频失败：' + error.message)
+    } finally {
+      setImportingVideo(false)
+    }
+  }
+
+  const openCanvasPicker = React.useCallback(() => {
+    if (readOnly) {
+      setMessage('当前画布是只读的，不能从画布添加素材')
+      return
+    }
+    setCanvasPicker({ loading: true, busy: false, error: '', nodes: [], selectedIds: [] })
+    if (!postToParent({ type: 'drawai-workbench-pick-canvas' })) {
+      setCanvasPicker({ loading: false, busy: false, error: '画布窗口没有响应，请重新打开剪辑工作台', nodes: [], selectedIds: [] })
+    }
+  }, [readOnly])
+
+  const importPickedCanvasNodes = React.useCallback(() => {
+    const selectedIds = Array.isArray(canvasPicker?.selectedIds) ? canvasPicker.selectedIds.slice(0, 32) : []
+    if (!selectedIds.length) {
+      setCanvasPicker((current) => current ? { ...current, error: '请至少选择一个画布元素' } : current)
+      return
+    }
+    setCanvasPicker((current) => current ? { ...current, busy: true, error: '' } : current)
+    if (!postToParent({ type: 'drawai-workbench-import-canvas', nodeIds: selectedIds, atFrame: playhead })) {
+      setCanvasPicker((current) => current ? { ...current, busy: false, error: '无法连接到画布，请重新打开剪辑工作台' } : current)
+    }
+  }, [canvasPicker?.selectedIds, playhead])
+
+  const setSourceAsReference = React.useCallback((source, clipId) => {
+    if (!clipId) {
+      setMessage('先在主轨放一个画面片段，再选择它作为参考目标')
+      return
+    }
+    run((current) => runCommand(current, {
+      op: 'update_clip',
+      clipId,
+      patch: {
+        referenceSourceId: source.id,
+        reference: {
+          sourceId: source.id,
+          cardId: source.cardId || '',
+          styleKey: source.styleKey || '',
+          label: sourceLabel(source),
+        },
+      },
+    }))
+    setMessage('已把镜头卡设为指定片段的动效参考')
+  }, [run])
+
+  const replaceSelectedSource = React.useCallback((clipId, sourceId) => {
+    if (!clipId || !sourceId) return
+    run((current) => runCommand(current, { op: 'replace_clip_asset', clipId, shotId: sourceId }))
+    setMessage('片段已换到所选素材版本；旧片段仍保留原版本引用')
+  }, [run])
+
+  const removeSourceFromProject = React.useCallback(async (source) => {
+    if (!source?.id || readOnly || sourceDeleting) return false
+    setSourceDeleting(source.id)
+    try {
+      // 删除是工程级写盘动作；先把当前轨道草稿保存，避免服务端按旧时间轴检查引用。
+      if (dirty || conflict) {
+        const saved = await save(false)
+        if (!saved) return false
+      }
+      const result = await request('remove-source', {
+        sourceId: source.id,
+        baseRevision: revisionRef.current,
+      })
+      if (result.conflict) {
+        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
+        setMessage(result.error || '工程已被其他窗口修改，请重新载入后再删除')
+        return false
+      }
+      const next = result.timeline
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
+      baseTimelineRef.current = clone(next)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      if (result.bindings) setBindings(result.bindings)
+      setSourceList(Array.isArray(result.sources) ? result.sources : sourceList.filter((item) => item.id !== source.id))
+      setPast((list) => list.map((item) => OPS.removeSourceLinks(mergeProjectSources(item, next), source.id)))
+      setFuture((list) => list.map((item) => OPS.removeSourceLinks(mergeProjectSources(item, next), source.id)))
+      setDirty(false)
+      setConflict(null)
+      setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setMessage('已从剪辑素材中删除「' + (result.removed?.name || sourceLabel(source)) + '」；画布原件未改动')
+      return true
+    } catch (error) {
+      setMessage('删除剪辑素材失败：' + error.message)
+      return false
+    } finally {
+      setSourceDeleting('')
+    }
+  }, [conflict, dirty, readOnly, save, sourceDeleting, sourceList])
+
+  const refreshJobs = React.useCallback(async (options = {}) => {
+    try {
+      const result = await request('jobs')
+      setJobs(result.jobs || [])
+      if (result.jobsRevision) jobsRevisionRef.current = result.jobsRevision
+      if (!options || options.silent !== true) setMessage('已刷新成片历史')
+    } catch (error) { setMessage('刷新成片历史失败：' + error.message) }
+  }, [])
+
+  const syncDiskVersion = React.useCallback(async () => {
+    try {
+      if (dirtyRef.current) {
+        return await refreshSources({ automatic: true }) === true
+      }
+      const result = await request('reload')
+      if (!result.timeline || typeof result.timeline !== 'object') throw new Error('磁盘工程没有有效时间轴')
+      const next = result.timeline
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
+      baseTimelineRef.current = clone(next)
+      setRevision(result.revision)
+      revisionRef.current = result.revision
+      setBindings(result.bindings || {})
+      if (Array.isArray(result.sources)) setSourceList(result.sources)
+      setPast([])
+      setFuture([])
+      setDirty(false)
+      setConflict(null)
+      setSelected((current) => {
+        if (!current) return null
+        if (current.kind === 'clip') {
+          return next.tracks.some((track) => track.clips.some((clip) => clip.id === current.id)) ? current : null
+        }
+        if (current.kind === 'caption') {
+          return (next.subtitles || []).some((row) => row.id === current.id) ? current : null
+        }
+        return (next.audio || []).some((cue) => cue.id === current.id) ? current : null
+      })
+      setPlayhead((frame) => clamp(frame, 0, Math.max(0, durationOf(next) - 1)))
+      setBundleStale(result.bundleStale === true)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      setMessage('AI 已更新工程，时间轴与素材已同步')
+      return true
+    } catch (error) {
+      setMessage('同步后台工程失败：' + error.message)
+      return false
+    }
+  }, [refreshSources])
+  remoteSyncRef.current = { sources: refreshSources, reload: syncDiskVersion, jobs: refreshJobs }
+
+  const backToCanvas = React.useCallback(() => {
+    try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
+    setInspectorOpen(false)
+    if (!postToParent({ type: 'drawai-workbench-back' })) window.close()
+  }, [])
+
+  const close = React.useCallback(() => {
+    if (dirty && !window.confirm('时间轴还有未保存的修改，确定关闭工作台？')) return
+    if (!postToParent({ type: 'drawai-workbench-close' })) window.close()
+  }, [dirty])
+
+  React.useEffect(() => {
+    const onMessage = (event) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent) return
+      const type = event.data?.type
+      if (type === 'drawai-workbench-request-close') close()
+      else if (type === 'drawai-workbench-reload') reload()
+      else if (type === 'drawai-workbench-sources') refreshSources()
+      else if (type === 'drawai-workbench-canvas-nodes') {
+        const nodes = Array.isArray(event.data?.nodes) ? event.data.nodes : []
+        const selectedIds = Array.isArray(event.data?.selectedIds) ? event.data.selectedIds.filter((id) => nodes.some((node) => node.id === id && !node.locked)) : []
+        const error = typeof event.data?.error === 'string' ? event.data.error : ''
+        setCanvasPicker({ loading: false, busy: false, error, nodes, selectedIds })
+      } else if (type === 'drawai-workbench-import-result') {
+        const message = typeof event.data?.message === 'string' && event.data.message
+          ? event.data.message : event.data?.ok === true ? '已加入剪辑工程' : '加入剪辑失败'
+        setMessage(message)
+        if (event.data?.ok === true) {
+          setCanvasPicker(null)
+          void refreshSources()
+        } else {
+          setCanvasPicker((current) => current ? { ...current, busy: false, error: message } : current)
+        }
+      }
+      else if (type === 'drawai-workbench-context') {
+        const page = Number(event.data?.page)
+        const canvas = typeof event.data?.canvas === 'string' ? event.data.canvas : ''
+        const node = document.querySelector('.wb-page')
+        if (node && Number.isFinite(page) && page > 0) node.textContent = '第 ' + page + ' 页'
+        if (canvas) document.title = 'DrawAI 剪辑工作台 · ' + canvas.split(/[\\/]/).pop()
+      }
+      else if (type === 'drawai-workbench-suspend') {
+        previewSuspended.current = true
+        try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
+      } else if (type === 'drawai-workbench-resume') {
+        previewSuspended.current = false
+        void checkPreviewFreshness()
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+      } else if (type === 'drawai-workbench-theme') {
+        const theme = event.data?.theme
+        const tone = theme?.tone === 'light' ? 'light' : 'dark'
+        document.documentElement.setAttribute('data-drawai-theme', tone)
+        document.documentElement.style.colorScheme = tone
+        for (const key of ['bg', 'panel', 'border', 'text', 'muted', 'accent']) {
+          const name = '--wb-host-' + key
+          if (typeof theme?.[key] === 'string' && theme[key]) document.documentElement.style.setProperty(name, theme[key])
+          else document.documentElement.style.removeProperty(name)
+        }
+      }
+    }
+    window.addEventListener('message', onMessage)
+    // 外壳与运行时同窗：外壳只能用这个同步标记判断运行时已接管关闭确认。
+    // 只给 parent 发 ready 的话，外壳永远收不到自己的消息，会抢在确认前关掉 iframe。
+    window.__DRAWAI_WORKBENCH_RUNTIME_READY__ = true
+    postToParent({ type: 'drawai-workbench-ready', projectId: BOOT.project?.projectId || '' })
+    return () => window.removeEventListener('message', onMessage)
+  }, [checkPreviewFreshness, close, refreshSources, reload])
+
+  React.useEffect(() => {
+    const onKey = (event) => {
+      const tag = event.target?.tagName?.toLowerCase()
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
+      if (event.key === 'Escape') {
+        if (event.isComposing) return
+        if (typing && typeof event.target?.blur === 'function') { event.preventDefault(); event.target.blur(); return }
+        event.preventDefault(); backToCanvas(); return
+      }
+      if (typing) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault(); if (event.shiftKey) redo(); else undo(); return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return }
+      if (event.code === 'Space') { event.preventDefault(); togglePlay(event); return }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); seek(playhead - (event.shiftKey ? fps : 1)); return }
+      if (event.key === 'ArrowRight') { event.preventDefault(); seek(playhead + (event.shiftKey ? fps : 1)); return }
+      if (event.key === 's' || event.key === 'S') { event.preventDefault(); splitSelected(); return }
+      if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeSelected(); return }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [backToCanvas, playhead, redo, removeSelected, save, seek, splitSelected, togglePlay, undo])
+
+  // 时间轴片段会在 pointerdown 里 preventDefault（拖拽时避免选中文本），
+  // 那会连带阻止 iframe 取得键盘焦点。点击剪辑区任意非输入控件时显式聚焦根节点，
+  // 否则快捷键会落回 DSH 对话框或画布。
+  const focusWorkbench = React.useCallback((event) => {
+    const target = event.target
+    const tag = target?.tagName?.toLowerCase()
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
+    try { window.focus() } catch { /* sandbox 可能拒绝 */ }
+    try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 老浏览器 */ }
+  }, [])
+
+  const selectedClip = React.useMemo(() => {
+    if (!selected || selected.kind !== 'clip') return null
+    for (const track of timeline.tracks) {
+      const clip = track.clips.find((item) => item.id === selected.id)
+      if (clip) return { track, clip }
+    }
+    return null
+  }, [selected, timeline])
+  const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
+  const selectedCaption = React.useMemo(() => selected?.kind === 'caption' ? (timeline.subtitles || []).find((row) => row.id === selected.id) : null, [selected, timeline])
+  const selectedGroupId = selectedClip?.clip.groupId || ''
+  const selectedScene = selected?.kind === 'scene' ? timeline.scenes?.find((scene) => scene.id === selected.id) : null
+  const placeholders = React.useMemo(() => OPS.placeholderRowsOf(timeline), [timeline])
+  const selectedPlaceholder = selected?.kind === 'placeholder' ? placeholders.find((row) => row.id === selected.id) : null
+  const selectPlaceholder = (row) => {
+    setSelected({ kind: 'placeholder', id: row.id })
+    setSelectedClipIds([])
+    setInspectorOpen(true)
+    if (window.innerWidth <= 980) setLibraryOpen(false)
+    seek(row.startFrame)
+  }
+  const addPlaceholder = () => {
+    const existing = placeholders.find((row) => row.startFrame <= playhead && playhead < row.endFrame)
+    if (existing) { selectPlaceholder(existing); return }
+    const id = OPS.newClipId('placeholder')
+    const nextStart = placeholders.find((row) => row.startFrame > playhead)?.startFrame ?? total
+    const endFrame = Math.min(nextStart, playhead + fps * 3)
+    run((current) => {
+      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: '待补素材', startFrame: playhead, endFrame })
+      selectPlaceholder(next.placeholders.find((row) => row.id === id))
+      return next
+    })
+  }
+  const selectScene = (scene) => {
+    setSelected({ kind: 'scene', id: scene.id })
+    setSelectedClipIds([])
+    setInspectorOpen(true)
+    seek(scene.startFrame)
+  }
+  const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
+  const editNative = (operation) => run((current) => runCommand(current, operation))
+  const createSceneFor = (clip, source) => {
+    const sceneId = OPS.newClipId('scene')
+    run((current) => {
+      const next = runCommand(current, { op: 'create_scene', sceneId, name: sourceLabel(source) || clip.id, clipIds: [clip.id] })
+      selectScene(next.scenes.find((scene) => scene.id === sceneId))
+      return next
+    })
+  }
+  const overlays = overlayTracksOf(timeline)
+  const main = mainTrackOf(timeline)
+  const overlayClipCount = overlays.reduce((count, track) => count + track.clips.length, 0)
+  const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
+
+  return (
+    <div className="wb-root" ref={rootRef} tabIndex={-1} onPointerDownCapture={focusWorkbench} onPointerUpCapture={focusWorkbench}>
+      <header className="wb-header">
+        <button type="button" className="wb-btn back" onClick={backToCanvas} title="返回画布；草稿、播放头和撤销历史都会保留" aria-label="返回画布">← 返回画布</button>
+        <div className="wb-heading" title={BOOT.project?.canvas || BOOT.project?.dir || ''}>
+          <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
+          {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
+        </div>
+        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{(timeline.subtitles || []).length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}{(timeline.scenes || []).length ? ' · ' + timeline.scenes.length + ' Scene' : ''}{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
+        <button type="button" className="wb-btn optional" aria-pressed={selected?.kind === 'project'} onClick={() => {
+          setSelected({ kind: 'project' })
+          setSelectedClipIds([])
+          setInspectorOpen(true)
+          if (window.innerWidth <= 980) setLibraryOpen(false)
+        }}>工程规格</button>
+        <div className="wb-spacer" />
+        <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
+          title="展开或收起剪辑素材" onClick={() => {
+            const next = !libraryOpen
+            setLibraryOpen(next)
+            if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setInspectorOpen(false)
+          }}>素材</button>
+        <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
+        <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
+        <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => save()} disabled={readOnly || saving || !dirty}
+          title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
+        <button type="button" className="wb-btn inspector-toggle" onClick={() => {
+          const next = !inspectorOpen
+          setInspectorOpen(next)
+          if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
+        }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
+        <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
+        <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
+      </header>
+
+      {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
+      {conflict ? (
+        <div className="wb-banner">
+          <span>工程在另一个窗口被修改（磁盘版本 {conflict.revision}）。当前草稿仍保留。</span>
+          <button className="wb-btn" onClick={reload}>载入磁盘版本</button>
+          <button className="wb-btn" onClick={() => save(true)}>覆盖保存</button>
+        </div>
+      ) : null}
+      {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
+      <div className="wb-main">
+        {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
+        <SourceLibrary
+          open={libraryOpen} onClose={() => setLibraryOpen(false)}
+          sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
+          readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
+          onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
+          onPickCanvas={openCanvasPicker} onImportVideo={importVideo} importingVideo={importingVideo}
+        />
+        <div className="wb-preview-col">
+          <div className="wb-stage" onClick={previewInputs ? togglePlay : undefined}>
+            <div ref={stageRef} className="wb-stage-frames" />
+            {!previewReady ? <div className="wb-stage-empty">
+              {BOOT.bundleError || '正在加载视频预览…'}
+            </div> : null}
+            {previewRefresh.status === 'refreshing' ? <span className="wb-preview-status" role="status">正在更新场景预览…</span> : null}
+            {planState.error || previewRefresh.error ? <span className="wb-preview-status error" role="status">
+              {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error}
+            </span> : null}
+          </div>
+          <div className="wb-transport">
+            <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
+            <button className="wb-btn" onClick={() => seek(playhead - 1)} title="上一帧 ←">◀|</button>
+            <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
+            <button className="wb-btn" onClick={() => seek(playhead + 1)} title="下一帧 →">|▶</button>
+            <span className="tc">{timecode(playhead, fps)}</span>
+            <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
+            <span className="wb-spacer" />
+            <span className="wb-mini">帧 {playhead}</span>
+          </div>
+        </div>
+
+        {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
+        <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} aria-label="片段属性">
+          <div className="wb-inspector-head"><h3>属性</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label="收起片段属性">收起</button></div>
+          {selected?.kind === 'project' ? (
+            <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
+              timeline={timeline} readOnly={readOnly} onCommand={editNative} />
+          ) : selectedPlaceholder ? (
+            <PlaceholderInspector key={JSON.stringify(selectedPlaceholder)} row={selectedPlaceholder} fps={fps}
+              sources={sourceList} readOnly={readOnly} locked={main.locked === true} onCommand={editNative} />
+          ) : selectedClip ? (
+            <ClipInspector
+              timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
+              resolution={resolution} playhead={playhead}
+              onBegin={snapshot} onApply={apply} onMessage={setMessage}
+              onSplit={splitSelected} onRemove={removeSelected}
+              sources={sourceList} onReplace={replaceSelectedSource}
+              readOnly={readOnly} styleResolver={styleResolver} onCommand={editNative} onCreateScene={createSceneFor}
+            />
+          ) : selectedScene ? (
+            <div>
+              <h4>{selectedScene.name}</h4>
+              {selectedScene.purpose ? <p>{selectedScene.purpose}</p> : null}
+              <StylePicker label="场景风格" assignment={selectedScene} inherited="继承整片风格"
+                resolved={styleResolver.scene(selectedScene.id)} disabled={readOnly || timeline.tracks.some((track) =>
+                  track.locked && track.clips.some((clip) => clip.sceneId === selectedScene.id))}
+                onChange={(styleSlug) => editNative({ op: 'set_scene_style', sceneId: selectedScene.id, styleSlug, replace: true })} />
+            </div>
+          ) : selectedCue ? (
+            <CueInspector
+              timeline={timeline} cue={selectedCue} resolution={resolution}
+              onBegin={snapshot} onApply={apply} onMessage={setMessage}
+            />
+          ) : selectedCaption ? (
+            <CaptionInspector
+              timeline={timeline} caption={selectedCaption}
+              onBegin={snapshot} onApply={apply} onMessage={setMessage} onRemove={removeSelected}
+            />
+          ) : (
+            <div className="wb-empty">
+              选中时间轴上的片段查看轨道、裁入点和透明度。按住 Ctrl/⌘ 或 Shift 可多选，随后在时间轴工具栏「编组」。<br /><br />
+              主镜头轨：拖动片段重排，拖两端裁剪，按 S 在播放头处分割。<br />
+              字幕轨：拖动或裁剪时间，在属性面板改文字、颜色和词级高亮。<br />
+              剪辑素材：从素材区把图表、图片、视频或动画场景添加到播放头，主轨与叠加轨可各放一份。<br />
+              音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。<br />
+              分组：点任一成员会选中整组；纯叠加轨分组可整体拖动，主轨分组可整体删除但不能自由平移。
+            </div>
+          )}
+
+          <div className="wb-render">
+            <div className="wb-inspector-head" style={{ marginBottom: 4 }}>
+              <h3 style={{ margin: 0 }}>导出任务</h3>
+              <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新导出任务">刷新</button>
+            </div>
+            {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender} active /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
+            {jobs.filter((job) => job.id !== renderJob?.id).slice(0, 6).map((job) => (
+              <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty} />
+            ))}
+          </div>
+        </aside>
+      </div>
+
+      <TimelinePanel
+        timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
+        selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
+        onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
+        onSelectScene={selectScene} placeholders={placeholders} onSelectPlaceholder={selectPlaceholder}
+        onAddPlaceholder={addPlaceholder} readOnly={readOnly}
+        onAddCaption={addCaptionAtPlayhead}
+        onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
+        dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
+        main={main} overlays={overlays} drag={drag} setDrag={setDrag}
+        onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
+      />
+      {message ? <div className="wb-toast" role="status">{message}</div> : null}
+      {canvasPicker ? (
+        <CanvasNodePicker
+          state={canvasPicker}
+          readOnly={readOnly}
+          onClose={() => setCanvasPicker(null)}
+          onToggle={(id) => setCanvasPicker((current) => {
+            if (!current) return current
+            const selectedIds = current.selectedIds.includes(id)
+              ? current.selectedIds.filter((item) => item !== id)
+              : current.selectedIds.concat(id).slice(0, 32)
+            return { ...current, selectedIds, error: '' }
+          })}
+          onSelectAll={() => setCanvasPicker((current) => current ? {
+            ...current,
+            selectedIds: current.nodes.filter((node) => !node.locked).slice(0, 32).map((node) => node.id),
+            error: '',
+          } : current)}
+          onImport={importPickedCanvasNodes}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onImport }) {
+  const selected = new Set(state.selectedIds)
+  const nodes = Array.isArray(state.nodes) ? state.nodes : []
+  return (
+    <div className="wb-picker-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <section className="wb-picker" role="dialog" aria-modal="true" aria-label="从画布添加素材">
+        <div className="wb-picker-head">
+          <h3>从画布添加</h3>
+          <span className="wb-mini">{nodes.length} 个元素 · 已选 {selected.size}</span>
+          <span className="wb-spacer" />
+          <button type="button" className="wb-btn icon" onClick={onClose} aria-label="关闭画布元素选择">关闭</button>
+        </div>
+        <div className="wb-picker-body">
+          {state.loading ? <div className="wb-picker-empty">正在读取当前页的画布元素…</div>
+          : !nodes.length ? <div className="wb-picker-empty">{state.error || '当前页没有可加入的字形、图片、视频、卡片或音频元素。'}</div>
+          : nodes.map((node) => {
+            const checked = selected.has(node.id)
+            const disabled = readOnly || node.locked || state.busy
+            return (
+              <label key={node.id} className={'wb-picker-row' + (checked ? ' selected' : '') + (disabled && !checked ? ' disabled' : '')}
+                title={node.locked ? '这个元素在锁定图层上，先解锁再添加' : node.id}>
+                <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggle(node.id)} />
+                <span className="name">{node.label || node.id}</span>
+                {node.audio ? <span className="kind">音频轨</span> : <span className="kind">{node.kind || '元素'}</span>}
+                {node.width && node.height ? <span className="size">{Math.round(node.width)}×{Math.round(node.height)}</span> : null}
+              </label>
+            )
+          })}
+        </div>
+        {state.error && nodes.length ? <div className="wb-picker-error" role="alert">{state.error}</div> : null}
+        <div className="wb-picker-foot">
+          <button type="button" className="wb-btn" disabled={state.loading || state.busy || readOnly || !nodes.length}
+            onClick={onSelectAll}>全选可加入项</button>
+          <span className="wb-mini">一次最多 32 个；音频会按工作台播放头加入对应音轨</span>
+          <span className="wb-spacer" />
+          <button type="button" className="wb-btn" disabled={state.busy} onClick={onClose}>取消</button>
+          <button type="button" className="wb-btn primary" disabled={state.loading || state.busy || readOnly || !selected.size}
+            onClick={onImport}>{state.busy ? '加入中…' : '加入剪辑工程'}</button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function StylePicker({ label, assignment, inherited, resolved, disabled, onChange }) {
+  const slug = assignment.styleSlug || ''
+  const custom = !builtinMotionStyles.some((style) => style.slug === slug) && (slug || Object.keys(assignment.style || {}).length)
+  const value = custom ? '__custom' : slug
+  return (
+    <>
+      <label className="wb-field">
+        <span>{label}</span>
+        <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{inherited}</option>
+          {custom ? <option value="__custom" disabled>{slug || '局部参数'}</option> : null}
+          {builtinMotionStyles.map((style) => <option key={style.slug} value={style.slug}>{style.name}</option>)}
+        </select>
+      </label>
+      {resolved?.name && resolved.slug !== slug ? <div className="wb-mini">当前生效 · {resolved.name}</div> : null}
+    </>
+  )
+}
+
+const TRANSITION_LABELS = { crossfade: '叠化', wipe: '遮罩擦除', color_morph: '颜色插值', shared_element: '共享元素' }
+const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部', down: '从顶部' }
+
+function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
+  const values = { width: timeline.width, height: timeline.height, fps: timeline.fps,
+    duration: timeline.durationInFrames / timeline.fps }
+  const fields = [['width', '宽度（像素）'], ['height', '高度（像素）'], ['fps', '帧率'], ['duration', '时长（秒）']]
+  const submit = (event) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const spec = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))])
+      .filter(([key, value]) => value !== values[key]))
+    if (Object.keys(spec).length) onCommand({ op: 'set_project_spec', spec })
+  }
+  return (
+    <form onSubmit={submit}>
+      <h4>工程规格</h4>
+      {fields.map(([key, label]) => (
+        <label key={key} className="wb-field">{label}
+          <input type="number" name={key} defaultValue={values[key]} step={key === 'duration' ? 'any' : 1}
+            required disabled={readOnly} />
+        </label>
+      ))}
+      <button type="submit" className="wb-btn" disabled={readOnly}>应用规格</button>
+    </form>
+  )
+}
+
+const PLACEHOLDER_STATUS = { pending: '待补', partial: '部分填入', filled: '已填入' }
+
+function PlaceholderInspector({ row, fps, sources, readOnly, locked, onCommand }) {
+  const fillable = row.remaining.some((range) => range.endFrame - range.startFrame >= OPS.VIDEO_MIN_DURATION)
+  const playable = sources.filter(OPS.isPlayableSource)
+  const save = (event) => {
+    event.preventDefault()
+    const patch = Object.fromEntries(new FormData(event.currentTarget))
+    patch.startFrame = Number(patch.startFrame)
+    patch.endFrame = Number(patch.endFrame)
+    onCommand({ op: 'update_placeholder', placeholderId: row.id, patch })
+  }
+  const fill = (event) => {
+    event.preventDefault()
+    const shotId = new FormData(event.currentTarget).get('shotId')
+    onCommand({ op: 'fill_placeholder', placeholderId: row.id, shotId })
+  }
+  return (
+    <div>
+      <h4>素材占位 · {PLACEHOLDER_STATUS[row.status]}</h4>
+      <div className="wb-mini">{timecode(row.startFrame, fps)} – {timecode(row.endFrame, fps)} · 待补 {(row.remainingFrames / fps).toFixed(2)} 秒</div>
+      <form onSubmit={save}>
+        <label className="wb-field">素材名称<input name="name" required defaultValue={row.name} disabled={readOnly} /></label>
+        <label className="wb-field">起始帧<input type="number" name="startFrame" required min={0} defaultValue={row.startFrame} disabled={readOnly} /></label>
+        <label className="wb-field">结束帧（不含）<input type="number" name="endFrame" required min={1} defaultValue={row.endFrame} disabled={readOnly} /></label>
+        <label className="wb-field">对应口播<textarea name="script" defaultValue={row.script} disabled={readOnly} /></label>
+        <label className="wb-field">录制内容<textarea name="notes" defaultValue={row.notes} disabled={readOnly} /></label>
+        <label className="wb-field">画面比例<input name="aspectRatio" placeholder="16:9" defaultValue={row.aspectRatio} disabled={readOnly} /></label>
+        <label className="wb-field">景别或取景<input name="framing" placeholder="全屏、局部特写或窗口" defaultValue={row.framing} disabled={readOnly} /></label>
+        <label className="wb-field">操作标注<textarea name="annotations" defaultValue={row.annotations} disabled={readOnly} /></label>
+        <button type="submit" className="wb-btn" disabled={readOnly}>应用占位</button>
+      </form>
+      <form onSubmit={fill} className="wb-render">
+        <label className="wb-field">填入主轨素材
+          <select name="shotId" required defaultValue="" disabled={readOnly || locked || !fillable}>
+            <option value="">选择已导入素材</option>
+            {playable.map((source) => <option key={source.id} value={source.id}>{sourceLabel(source)}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="wb-btn" disabled={readOnly || locked || !fillable || !playable.length}>填入空档</button>
+      </form>
+    </div>
+  )
+}
+
+function TransitionInspector({ transition, from, to, fromSource, toSource, fps, disabled, onCommand }) {
+  const [draft, setDraft] = React.useState(() => ({
+    type: transition?.type || 'crossfade',
+    durationFrames: transition?.durationFrames ?? Math.min(from.durationFrames * 2 + 1, to.durationFrames * 2, Math.max(2, Math.round(fps / 2))),
+    easing: transition?.easing || 'linear',
+    direction: transition?.direction || 'left',
+    elements: transition?.elements || [{ fromElementId: '', toElementId: '' }],
+  }))
+  const supportedElements = (source) => (source?.elements || []).filter((element) => sharedElementBounds(source, element.id))
+  const sourceElements = supportedElements(fromSource)
+  const targetElements = supportedElements(toSource)
+  const shared = draft.type === 'shared_element'
+  const update = (patch) => setDraft((current) => ({ ...current, ...patch }))
+  const setPair = (index, patch) => update({ elements: draft.elements.map((item, at) => at === index ? { ...item, ...patch } : item) })
+  const saveTransition = (event) => {
+    event.preventDefault()
+    const patch = { type: draft.type, durationFrames: Number(draft.durationFrames), easing: draft.easing,
+      ...(draft.type === 'wipe' ? { direction: draft.direction } : {}),
+      ...(shared ? { elements: draft.elements } : {}) }
+    onCommand(transition ? { op: 'update_transition', transitionId: transition.id, patch }
+      : { op: 'add_transition', fromClipId: from.id, toClipId: to.id, ...patch })
+  }
+  const elementSelect = (label, rows, value, onChange) => (
+    <label className="wb-field">
+      <span>{label}</span>
+      <select value={value} required disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        <option value="">选择元素</option>
+        {rows.map((item) => <option key={item.id} value={item.id}>{item.label || item.id}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <form onSubmit={saveTransition} className="wb-field">
+      <strong>转场至 {sourceLabel(toSource) || to.id}</strong>
+      {transition?.problem ? <div className="wb-mini">暂停应用 · {transition.problem}</div> : null}
+      <label className="wb-field"><span>类型</span>
+        <select value={draft.type} disabled={disabled} onChange={(event) => update({ type: event.target.value })}>
+          {TRANSITION_TYPES.map((type) => <option key={type} value={type}
+            disabled={type === 'shared_element' && !(sourceElements.length && targetElements.length)}>{TRANSITION_LABELS[type]}</option>)}
+        </select>
+      </label>
+      <label className="wb-field"><span>时长（帧）</span>
+        <input type="number" min={2} step={1} required value={draft.durationFrames} disabled={disabled}
+          onChange={(event) => update({ durationFrames: event.target.value })} />
+      </label>
+      <label className="wb-field"><span>缓动</span>
+        <select value={draft.easing} disabled={disabled} onChange={(event) => update({ easing: event.target.value })}>
+          {OPS.KEYFRAME_EASINGS.map((easing) => <option key={easing} value={easing}>{easing}</option>)}
+        </select>
+      </label>
+      {draft.type === 'wipe' ? <label className="wb-field"><span>揭示方向</span>
+        <select value={draft.direction} disabled={disabled} onChange={(event) => update({ direction: event.target.value })}>
+          {WIPE_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{DIRECTION_LABELS[direction]}</option>)}
+        </select>
+      </label> : null}
+      {shared ? draft.elements.map((pair, index) => (
+        <div key={index} className="row">
+          {elementSelect('起始元素', sourceElements, pair.fromElementId, (fromElementId) => setPair(index, { fromElementId }))}
+          {elementSelect('目标元素', targetElements, pair.toElementId, (toElementId) => setPair(index, { toElementId }))}
+          {draft.elements.length > 1 ? <button type="button" className="wb-btn" disabled={disabled}
+            onClick={() => update({ elements: draft.elements.filter((_, at) => index !== at) })}>移除配对</button> : null}
+        </div>
+      )) : null}
+      {shared && draft.elements.length < Math.min(sourceElements.length, targetElements.length) ? (
+        <button type="button" className="wb-btn" disabled={disabled}
+          onClick={() => update({ elements: [...draft.elements, { fromElementId: '', toElementId: '' }] })}>添加元素配对</button>
+      ) : null}
+      <div className="row">
+        <button type="submit" className="wb-btn" disabled={disabled}>{transition ? '更新转场' : '添加转场'}</button>
+        {transition ? <button type="button" className="wb-btn" disabled={disabled}
+          onClick={() => onCommand({ op: 'delete_transition', transitionId: transition.id })}>移除转场</button> : null}
+      </div>
+    </form>
+  )
+}
+
+function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
+  readOnly, styleResolver, onCommand, onCreateScene }) {
+  const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
+  const sourceLimited = Number.isFinite(maxDuration)
+  const isMain = track.role === 'main'
+  const locked = track.locked === true
+  const overlayTracks = timeline.tracks.filter((item) => item.role === 'overlay')
+  const overlayIndex = overlayTracks.findIndex((item) => item.id === track.id)
+  const canLayerUp = !isMain && overlayIndex >= 0 && overlayIndex < overlayTracks.length - 1
+  const canLayerDown = !isMain && overlayIndex > 0
+  const boundStart = isMain && resolution.cuts.has(clip.startFrame)
+  const boundEnd = isMain && resolution.cuts.has(clip.startFrame + clip.durationFrames)
+  const nextClip = isMain ? track.clips[track.clips.findIndex((item) => item.id === clip.id) + 1] : null
+  const outgoing = isMain ? transitionRowsOf(timeline).filter((row) => row.fromClipId === clip.id) : []
+  const transitionTargets = outgoing.map((row) => ({ transition: row, to: track.clips.find((item) => item.id === row.toClipId) }))
+  if (nextClip?.startFrame === clip.startFrame + clip.durationFrames && !outgoing.some((row) => row.toClipId === nextClip.id)) {
+    transitionTargets.push({ transition: null, to: nextClip })
+  }
+  const transform = OPS.clipTransformOf(clip.transform)
+  const [replaceId, setReplaceId] = React.useState('')
+  const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
+  const keyframes = Array.isArray(clip.keyframes) ? clip.keyframes : []
+  const elementAnimations = Object.entries(clip.elementKeyframes || {}).map(([elementId, rows]) => ({
+    elementId, count: Array.isArray(rows) ? rows.length : 0,
+  }))
+  const localFrame = playhead - clip.startFrame
+  const versions = sources.filter((item) => item.id !== source?.id && isPlayableSource(item) &&
+    (!source?.originKey || item.originKey === source.originKey))
+  const begin = () => {
+    if (!locked) onBegin()
+  }
+  const edit = (fn) => {
+    if (locked) {
+      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再修改片段。')
+      return
+    }
+    try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
+  }
+  const updateClip = (patch) => edit((current) => runCommand(current, { op: 'update_clip', clipId: clip.id, patch }))
+  const moveLayer = (direction) => {
+    if (locked) {
+      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再调整层级。')
+      return
+    }
+    try {
+      onBegin()
+      onApply(runCommand(clone(timeline), { op: 'move_track_layer', trackId: track.id, direction }))
+      onMessage(direction > 0 ? '叠加轨已上移一层' : '叠加轨已下移一层')
+    } catch (error) { onMessage(error.message) }
+  }
+  const editTransform = (patch) => updateClip({ transform: patch })
+  const keyframeLabels = {
+    opacity: '透明度', 'transform.x': '位置 X', 'transform.y': '位置 Y',
+    'transform.scale': '缩放', 'transform.rotation': '旋转',
+  }
+  const keyframeFallback = (property) => {
+    if (property === 'opacity') return clip.opacity ?? 1
+    if (property === 'transform.x') return transform.x
+    if (property === 'transform.y') return transform.y
+    if (property === 'transform.scale') return transform.scale
+    return transform.rotation
+  }
+  const setKeyframes = (rows) => edit((current) => runCommand(current, {
+    op: 'set_keyframes', clipId: clip.id, keyframes: rows,
+  }))
+  const recordKeyframe = () => {
+    if (localFrame < 0 || localFrame > clip.durationFrames) {
+      onMessage('播放头不在这个片段内，不能记录关键帧')
+      return
+    }
+    begin()
+    const value = OPS.clipKeyframeValue(clip, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
+    const rows = keyframes.filter((item) => !(item.property === keyframeProperty && item.frame === localFrame))
+    rows.push({ frame: localFrame, property: keyframeProperty, value, easing: 'linear' })
+    setKeyframes(rows)
+  }
+  const changeKeyframeValue = (row, raw) => {
+    const number = Number(raw)
+    if (!Number.isFinite(number)) return
+    const value = row.property === 'opacity' ? clamp(number, 0, 1)
+      : row.property === 'transform.scale' ? Math.max(0.01, number)
+        : number
+    setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
+  }
+  const changeKeyframeEasing = (row, easing) => {
+    setKeyframes(keyframes.map((item) => item === row ? { ...item, easing } : item))
+  }
+  const removeKeyframe = (row) => {
+    begin()
+    setKeyframes(keyframes.filter((item) => !(item.property === row.property && item.frame === row.frame)))
+  }
+  const clearKeyframes = () => {
+    begin()
+    setKeyframes([])
+  }
+  return (
+    <div>
+      <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
+      <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
+      <div className="wb-pill">{sourceTypeLabel(source)}</div>
+      {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
+      <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
+        resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
+        onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />
+      {!clip.sceneId && !locked && !readOnly ? (
+        <button type="button" className="wb-btn" onClick={() => onCreateScene(clip, source)}>为片段创建场景</button>
+      ) : null}
+      {transitionTargets.map(({ transition, to }) => (
+        <TransitionInspector key={transition ? JSON.stringify(transition) : clip.id + ':' + to.id}
+          transition={transition} from={clip} to={to} fromSource={source}
+          toSource={sources.find((item) => item.id === to.shotId)} fps={timeline.fps}
+          disabled={readOnly || locked} onCommand={onCommand} />
+      ))}
+      {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
+      {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
+      {elementAnimations.length ? <div className="wb-pill" title={elementAnimations.map((row) => row.elementId + ' · ' + row.count + ' 关键帧').join('\n')}>
+        元素动画 · {elementAnimations.length} 个元素
+      </div> : null}
+      <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
+      <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
+      <div className="wb-field">
+        <label>片段长度（帧）{sourceLimited ? '，源素材最多 ' + maxDuration : OPS.isStaticSource(source) ? '，图片可自由拉长' : '，可按剪辑拉长'}</label>
+        <input type="number" min={MIN_DURATION} max={sourceLimited ? maxDuration : undefined} value={clip.durationFrames}
+          disabled={locked} onFocus={begin}
+          onChange={(event) => updateClip({ durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) })} />
+      </div>
+      <div className="wb-field"><label>裁入点（源帧）</label><div>{clip.inOffset}</div></div>
+      <div className="wb-field">
+        <label>透明度 {Math.round((clip.opacity ?? 1) * 100)}%</label>
+        <input type="range" min={0} max={100} value={Math.round((clip.opacity ?? 1) * 100)}
+          disabled={locked} onPointerDown={begin}
+          onChange={(event) => updateClip({ opacity: Number(event.target.value) / 100 })} />
+      </div>
+      <div className="wb-field"><label>位置 X / Y</label><div className="row">
+        <input type="number" step="1" value={Math.round(transform.x)} disabled={locked} onFocus={begin}
+          onChange={(event) => editTransform({ x: Number(event.target.value) })} />
+        <input type="number" step="1" value={Math.round(transform.y)} disabled={locked} onFocus={begin}
+          onChange={(event) => editTransform({ y: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>缩放 / 旋转</label><div className="row">
+        <input type="number" min="0.01" step="0.01" value={transform.scale} disabled={locked} onFocus={begin}
+          onChange={(event) => editTransform({ scale: Math.max(0.01, Number(event.target.value) || 1) })} />
+        <input type="number" step="1" value={transform.rotation} disabled={locked} onFocus={begin}
+          onChange={(event) => editTransform({ rotation: Number(event.target.value) || 0 })} />
+      </div></div>
+      <div className="wb-field"><label>适配</label>
+        <select value={transform.fit} disabled={locked} onFocus={begin} onChange={(event) => editTransform({ fit: event.target.value })}>
+          <option value="contain">完整显示（contain）</option>
+          <option value="cover">填满裁切（cover）</option>
+          <option value="fill">拉伸（fill）</option>
+        </select>
+      </div>
+      <div className="wb-field wb-keyframe-editor">
+        <label>关键帧 · 片段内第 {localFrame} 帧</label>
+        <div className="row">
+          <select value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked}>
+            {OPS.KEYFRAME_PROPERTIES.map((property) => (
+              <option key={property} value={property}>{keyframeLabels[property] || property}</option>
+            ))}
+          </select>
+          <button type="button" className="wb-btn" disabled={locked || localFrame < 0 || localFrame > clip.durationFrames}
+            onClick={recordKeyframe}>记录</button>
+        </div>
+        {keyframes.length ? (
+          <div className="wb-keyframe-list">
+            {keyframes.map((row) => (
+              <div className="wb-keyframe-row" key={row.property + '@' + row.frame}>
+                <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
+                <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : undefined}
+                  max={row.property === 'opacity' ? 1 : undefined} step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : 1}
+                  value={row.value} disabled={locked} onFocus={begin}
+                  onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
+                <select value={row.easing || 'linear'} disabled={locked} onFocus={begin}
+                  onChange={(event) => changeKeyframeEasing(row, event.target.value)} aria-label="关键帧缓动">
+                  <option value="linear">线性</option>
+                  <option value="step">阶梯</option>
+                  <option value="easeIn">缓入</option>
+                  <option value="easeOut">缓出</option>
+                  <option value="easeInOut">缓入缓出</option>
+                </select>
+                <button type="button" className="wb-btn danger" disabled={locked}
+                  onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
+              </div>
+            ))}
+            <button type="button" className="wb-btn" disabled={locked} onClick={clearKeyframes}>清除全部关键帧</button>
+          </div>
+        ) : <div className="wb-mini">还没有关键帧。移动播放头到片段内，选择属性后点“记录”。</div>}
+        <div className="wb-mini">有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。</div>
+      </div>
+      <div className="wb-field">
+        <label>换成本素材的新版本</label>
+        <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length || locked}>
+          <option value="">{versions.length ? '选择另一版本…' : '没有同源的其他版本'}</option>
+          {versions.map((item) => <option key={item.id} value={item.id}>
+            {sourceLabel(item)} · {item.versionAt ? new Date(item.versionAt).toLocaleString() : item.id}
+          </option>)}
+        </select>
+        <button type="button" className="wb-btn" disabled={!replaceId || locked} onClick={() => onReplace?.(clip.id, replaceId)}
+          style={{ marginTop: 5 }}>替换片段素材</button>
+      </div>
+      <div className="wb-field"><label>播放头</label><div>{playhead}（片段内 {playhead - clip.startFrame}）</div></div>
+      {!isMain ? (
+        <div className="wb-field"><label>叠加图层顺序</label><div className="row">
+          <button type="button" className="wb-btn" disabled={!canLayerUp || locked} onClick={() => moveLayer(1)}>上移一层</button>
+          <button type="button" className="wb-btn" disabled={!canLayerDown || locked} onClick={() => moveLayer(-1)}>下移一层</button>
+        </div></div>
+      ) : null}
+      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度、变换和关键帧。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
+      <div className="row" style={{ display: 'flex', gap: 6 }}>
+        <button className="wb-btn" onClick={onSplit} disabled={locked || playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={locked}>{clip.groupId ? '删除分组' : '删除片段'}</button>
+      </div>
+    </div>
+  )
+}
+
+function CueInspector({ timeline, cue, resolution, onBegin, onApply, onMessage }) {
+  const fps = fpsOf(timeline)
+  const bound = resolution.sfxIds.has(cue.id) || resolution.musicCueId === cue.id
+  const edit = (patch) => {
+    try { onApply(editCue(clone(timeline), cue.id, patch)) } catch (error) { onMessage(error.message) }
+  }
+  return (
+    <div>
+      <div className="wb-pill">{cue.role === 'voice' ? '旁白' : cue.role === 'bgm' ? '配乐' : '音效'}</div>
+      <div className="wb-pill" title={cue.file}>{cue.file}</div>
+      {bound ? <div className="wb-pill lock">🔒 {resolution.musicCueId === cue.id ? '卡点音乐' : '卡点音效'}：位置绑定</div> : null}
+      <div className="wb-field"><label>起始帧</label><input type="number" min={0} max={durationOf(timeline) - 1} value={cue.from} disabled={bound}
+        onFocus={onBegin} onChange={(event) => edit({ from: Number(event.target.value) })} /></div>
+      <div className="wb-field"><label>时长（帧）</label><input type="number" min={1} value={cue.durationInFrames} disabled={bound}
+        onFocus={onBegin} onChange={(event) => edit({ durationInFrames: Number(event.target.value) })} /></div>
+      <div className="wb-field"><label>裁入（秒）</label><input type="number" min={0} step="0.01" value={Number(cue.trimStart) || 0} disabled={bound}
+        onFocus={onBegin} onChange={(event) => edit({ trimStart: Math.max(0, Number(event.target.value)) })} /></div>
+      <div className="wb-field"><label>音量 {Number(cue.gainDb || 0).toFixed(1)} dB</label>
+        <input type="range" min={-40} max={12} step={0.5} value={Number(cue.gainDb) || 0} onPointerDown={onBegin}
+          onChange={(event) => edit({ gainDb: Number(event.target.value) })} /></div>
+      <div className="wb-field"><label>淡入 / 淡出（帧）</label><div className="row">
+        <input type="number" min={0} value={cue.fadeIn || 0} onFocus={onBegin} onChange={(event) => edit({ fadeIn: Number(event.target.value) })} />
+        <input type="number" min={0} value={cue.fadeOut || 0} onFocus={onBegin} onChange={(event) => edit({ fadeOut: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label><input type="checkbox" checked={cue.duck === true} onChange={(event) => edit({ duck: event.target.checked })} /> 旁白避让（仅配乐）</label></div>
+      <div className="wb-hint">旁白避让与淡入淡出沿用原语义。音效的落点若被卡点绑定，先调整绑定再移动；音量始终可调。</div>
+    </div>
+  )
+}
+
+function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRemove }) {
+  const style = caption.style || {}
+  const [draft, setDraft] = React.useState(caption.text || '')
+  React.useEffect(() => { setDraft(caption.text || '') }, [caption.id, caption.text])
+  const edit = (patch) => {
+    try { onApply(runCommand(clone(timeline), { op: 'update_caption', subtitleId: caption.id, patch })) } catch (error) { onMessage(error.message) }
+  }
+  const editStyle = (patch) => edit({ style: patch })
+  const commitText = () => {
+    const value = String(draft || '').trim()
+    if (!value) { onMessage('字幕文字不能为空'); setDraft(caption.text || ''); return }
+    if (value !== caption.text) edit({ text: value })
+  }
+  return (
+    <div>
+      <div className="wb-pill">字幕</div>
+      {caption.audioCueId ? <div className="wb-pill" title={caption.audioCueId}>🔗 {caption.audioCueId}</div> : null}
+      {caption.wordTimingSource ? <div className="wb-pill">{caption.wordTimingSource === 'provider' ? '词级时间戳' : '按字估算'}</div> : null}
+      <div className="wb-field"><label>文字</label><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commitText} /></div>
+      <div className="wb-field"><label>起始帧 / 结束帧</label><div className="row">
+        <input type="number" min={0} max={durationOf(timeline) - 1} value={caption.startFrame} onFocus={onBegin}
+          onChange={(event) => edit({ startFrame: Number(event.target.value) })} />
+        <input type="number" min={1} max={durationOf(timeline)} value={caption.endFrame} onFocus={onBegin}
+          onChange={(event) => edit({ endFrame: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>字号 / 底部距离</label><div className="row">
+        <input type="number" min={12} max={160} value={style.fontSize} onFocus={onBegin}
+          onChange={(event) => editStyle({ fontSize: Number(event.target.value) })} />
+        <input type="number" min={0} value={style.bottom} onFocus={onBegin}
+          onChange={(event) => editStyle({ bottom: Number(event.target.value) })} />
+      </div></div>
+      <div className="wb-field"><label>文字 / 高亮颜色</label><div className="row">
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.color || '') ? style.color : '#ffffff'} onFocus={onBegin}
+          onChange={(event) => editStyle({ color: event.target.value })} />
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.highlightColor || '') ? style.highlightColor : '#ffd66b'} onFocus={onBegin}
+          onChange={(event) => editStyle({ highlightColor: event.target.value })} />
+      </div></div>
+      <div className="wb-field"><label>对齐</label><select value={style.align} onFocus={onBegin}
+        onChange={(event) => editStyle({ align: event.target.value })}>
+        <option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+      </select></div>
+      <div className="wb-field"><label>最大宽度</label><input type="number" min={120} max={4096} value={style.maxWidth} onFocus={onBegin}
+        onChange={(event) => editStyle({ maxWidth: Number(event.target.value) })} /></div>
+      <div className="wb-hint">拖动字幕块调整时间，拖两端裁剪。词级高亮由 words 时间戳驱动；没有 provider 时间戳时保留按字估算标记，方便后续人工校正。</div>
+      <button className="wb-btn danger" onClick={onRemove}>删除字幕</button>
+    </div>
+  )
+}
+
+function JobCard({ job, currentRevision, dirty, onCancel, active }) {
+  const terminal = ['done', 'failed', 'error', 'canceled', 'cancelled', 'interrupted'].includes(job.status)
+  const done = job.status === 'done'
+  const percent = Math.round((Number(job.progress) || 0) * 100)
+  const stale = job.timelineRevision && currentRevision && job.timelineRevision !== currentRevision
+  const jianying = job.kind === 'jianying'
+  return (
+    <div className="wb-job">
+      <div><strong>{jianying ? '剪映草稿' : job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status}{job.phase ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
+      {!terminal ? <div className="wb-progress"><div style={{ width: percent + '%' }} /></div> : null}
+      {job.message ? <div>{job.message}</div> : null}
+      {job.timelineRevision ? <div className={stale ? 'stale' : ''}>{stale ? '结果对应旧版本 ' : '版本 '}{job.timelineRevision}{stale ? '（已保存版本 ' + currentRevision + '）' : ''}</div> : null}
+      {dirty && job.timelineRevision && job.timelineRevision === currentRevision ? <div className="stale">当前草稿在提交后又改过；这个结果对应上次保存的版本。</div> : null}
+      {job.error ? <div className="wb-error">{job.error}</div> : null}
+      {!terminal && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
+      {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
+      {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? '草稿目录：' : '成片文件：'}{job.output}</div> : null}
+      {done && jianying ? <div className="wb-mini">按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。</div> : null}
+      {done && job.kind === 'pilot' ? <div className="wb-mini">样片作为历史成片保留，不写回画布。</div> : null}
+      {done && job.kind === 'film' ? <div className="wb-mini">导出不会增删或改写画布节点。</div> : null}
+    </div>
+  )
+}
+
+function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deleting, styleBusy }) {
+  const type = recipeOf(source)
+  const playable = isPlayableSource(source)
+  const mainClips = mainTrackOf(timeline).clips
+  const allClips = (timeline.tracks || []).flatMap((track) => track.clips)
+  const [referenceTarget, setReferenceTarget] = React.useState('')
+  const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const selectedReference = referenceTarget || mainClips[0]?.id || ''
+  const usedByClips = allClips.filter((clip) => clip.shotId === source.id)
+  const referencedBy = allClips.filter((clip) => clip.referenceSourceId === source.id || clip.reference?.sourceId === source.id)
+  const referencedBySources = (timeline.shots || []).filter((item) =>
+    item.id !== source.id && Array.isArray(item.referenceIds) && item.referenceIds.includes(source.id))
+  const deleteBlocked = usedByClips.length > 0 || referencedBy.length > 0 || referencedBySources.length > 0
+  const deleteTitle = usedByClips.length
+    ? '仍在时间轴中使用（' + usedByClips.length + ' 个片段），先删除或替换片段'
+    : referencedBy.length
+      ? '仍是 ' + referencedBy.length + ' 个镜头的动效参考，先更换参考'
+      : referencedBySources.length
+        ? '仍被 ' + referencedBySources.length + ' 个其它素材引用，先移除引用'
+        : '从剪辑素材中删除；画布原件不受影响'
+  const isCurrentStyle = source.styleSlug && timeline.style?.slug === source.styleSlug
+  const isLatest = latest.has(source.id)
+  const versionKey = source.originKey || source.id
+  const versionCount = (timeline.shots || []).filter((item) => (item.originKey || item.id) === versionKey).length
+  const versionTime = source.versionAt ? new Date(source.versionAt) : null
+  const versionLabel = versionTime && !Number.isNaN(versionTime.getTime()) ? versionTime.toLocaleString() : source.id
+  const preview = source.previewUrl || ''
+  const detailText = type === 'shotcard'
+    ? [
+        '卡片 ID：' + (source.cardId || '—'),
+        '样式 ID：' + (source.styleKey || '—'),
+        source.summary ? '用途：' + source.summary : '',
+        source.use ? '建议：' + source.use : '',
+      ].filter(Boolean).join('\n')
+    : type === 'mgstyle'
+      ? JSON.stringify({
+          slug: source.styleSlug || '',
+          name: source.styleName || sourceLabel(source),
+          palette: source.style?.palette || null,
+          fonts: source.style?.fonts || null,
+          description: source.style?.description || source.style?.summary || '',
+        }, null, 2)
+      : ''
+
+  return (
+    <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
+      <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
+        {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} /> : null}
+        {!preview ? <span className="placeholder">{sourceTypeLabel(source)}</span> : null}
+        <span className="wb-source-kind">{sourceTypeLabel(source)}</span>
+        {isLatest && versionCount > 1 ? <span className="wb-source-new">NEW</span> : null}
+        <span className="wb-source-duration">{sourceDurationLabel(source, fps)}</span>
+      </a>
+      <div className="wb-source-body">
+        <div className="wb-source-name" title={sourceLabel(source)}>{sourceLabel(source)}</div>
+        <div className="wb-source-meta">{sourceTypeLabel(source)}{source.width && source.height ? ' · ' + source.width + '×' + source.height : ''}</div>
+        <div className="wb-source-tags">
+          {!playable ? <span className="wb-source-tag">仅参考</span> : null}
+          {!isLatest ? <span className="wb-source-tag old">旧版</span> : null}
+          {isCurrentStyle ? <span className="wb-source-tag new">整片风格</span> : null}
+          {usedByClips.length ? <span className="wb-source-tag">时间轴 {usedByClips.length} 段</span> : null}
+          {referencedBy.length ? <span className="wb-source-tag">参考 {referencedBy.length} 段</span> : null}
+        </div>
+
+        {playable ? (
+          <div className="wb-source-actions">
+            <button type="button" className="wb-btn primary" onClick={() => onAdd(source, 'main')}
+              title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>＋ 主轨</button>
+            <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
+              title={'叠加到播放头第 ' + playhead + ' 帧'}>＋ 叠加</button>
+            <button type="button" className="wb-btn" onClick={() => onAdd(source, 'main', 'overwrite')}
+              title={'覆盖播放头第 ' + playhead + ' 帧之后的主轨内容，不移动后续片段'}>覆盖</button>
+          </div>
+        ) : null}
+        {confirmDelete && !deleteBlocked ? (
+          <div className="wb-source-confirm" role="alert">
+            <span>从剪辑素材中删除「{sourceLabel(source)}」？画布原件不会改动。</span>
+            <button type="button" className="wb-btn danger" disabled={deleting}
+              aria-label={'确认删除素材 ' + sourceLabel(source)}
+              onClick={async () => {
+                const removed = await onDelete(source)
+                if (!removed) setConfirmDelete(false)
+              }}>{deleting ? '删除中…' : '确认删除'}</button>
+            <button type="button" className="wb-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>取消</button>
+          </div>
+        ) : null}
+
+        <details className="wb-source-more">
+          <summary>{type === 'shotcard' ? '镜头参考与配方' : type === 'mgstyle' ? '色板、字体与风格' : '素材详情'}</summary>
+          {type === 'shotcard' ? <>
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
+            <pre>{detailText}</pre>
+            {mainClips.length ? (
+              <>
+                <select aria-label="镜头参考目标" value={selectedReference} onChange={(event) => setReferenceTarget(event.target.value)}>
+                  {mainClips.map((clip, index) => <option key={clip.id} value={clip.id}>
+                    主轨第 {index + 1} 段 · {sourceLabel(sourcesGetSafe(timeline, clip.shotId))} · {clip.startFrame}f
+                  </option>)}
+                </select>
+                <div className="row">
+                  <button type="button" className="wb-btn primary" disabled={readOnly || !selectedReference} onClick={() => onReference(source, selectedReference)}>
+                    设为该镜头动效参考
+                  </button>
+                </div>
+              </>
+            ) : <div>先在主轨放一个画面片段，再把镜头卡设为它的动效参考。</div>}
+            {source.recipe ? <><div>配方</div><pre>{String(source.recipe)}</pre></> : null}
+            {source.demoSource ? <><div>示例源码</div><pre>{String(source.demoSource)}</pre></> : null}
+          </> : type === 'mgstyle' ? <>
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
+            <pre>{detailText}</pre>
+            <div className="row">
+              <button type="button" className="wb-btn primary" disabled={readOnly || styleBusy || isCurrentStyle} onClick={() => onStyle(source)}>
+                {isCurrentStyle ? '已是整片风格' : styleBusy ? '设置中…' : '设为整片风格'}
+              </button>
+            </div>
+          </> : <>
+            <div>素材 ID：{source.id}</div>
+            {source.file ? <div>工程文件：assets/{source.file}</div> : null}
+          </>}
+          <div>导入版本：{versionLabel}</div>
+          <div className="wb-source-manage">
+            <button type="button" className="wb-btn" disabled={readOnly || deleteBlocked || deleting}
+              title={deleteTitle} aria-label={'删除素材 ' + sourceLabel(source)}
+              onClick={() => setConfirmDelete(true)}>{deleting ? '删除中…' : '从工程删除素材'}</button>
+          </div>
+        </details>
+      </div>
+    </article>
+  )
+}
+
+function sourcesGetSafe(timeline, shotId) {
+  return (timeline.shots || []).find((source) => source.id === shotId) || null
+}
+
+function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas, onImportVideo, importingVideo }) {
+  const [query, setQuery] = React.useState('')
+  const [category, setCategory] = React.useState('all')
+  const videoInput = React.useRef(null)
+  const needle = query.trim().toLowerCase()
+  const categories = [
+    { id: 'all', label: '全部', match: () => true },
+    { id: 'media', label: '媒体', match: isPlayableSource },
+    { id: 'shotcard', label: '镜头卡', match: (source) => recipeOf(source) === 'shotcard' },
+    { id: 'mgstyle', label: '风格卡', match: (source) => recipeOf(source) === 'mgstyle' },
+  ]
+  const activeCategory = categories.find((item) => item.id === category) || categories[0]
+  const filtered = sources.filter((source) => {
+    if (!activeCategory.match(source)) return false
+    if (!needle) return true
+    return [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
+      .filter(Boolean).join('\n').toLowerCase().includes(needle)
+  })
+  return (
+    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} aria-label="剪辑素材">
+      <div className="wb-library-head">
+        <div className="wb-library-title">
+          <h3>剪辑素材</h3>
+          <span className="count">{filtered.length === sources.length ? sources.length + ' 项' : filtered.length + ' / ' + sources.length}</span>
+          <button type="button" className="wb-btn icon wb-library-close" onClick={onClose} aria-label="收起剪辑素材">收起</button>
+        </div>
+        <div className="wb-library-import">
+          <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
+            title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
+          <button type="button" className="wb-btn" disabled={readOnly || importingVideo} onClick={() => videoInput.current?.click()}>
+            {importingVideo ? '导入中…' : '导入本地视频'}
+          </button>
+          <input type="file" ref={videoInput} hidden accept=".mp4,.webm,.mov,.mkv" onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            void onImportVideo(file)
+          }} />
+        </div>
+        <label className="wb-library-search">
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
+        </label>
+        <div className="wb-library-filters" role="group" aria-label="素材分类">
+          {categories.map((item) => {
+            const count = sources.filter(item.match).length
+            return (
+              <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
+                onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="wb-library-grid">
+        {filtered.length ? filtered.map((source) => (
+          <SourceCard key={source.id} source={source} timeline={timeline} fps={fps} playhead={playhead} latest={latest}
+            readOnly={readOnly} onAdd={onAdd} onStyle={onStyle} onReference={onReference} onDelete={onDelete}
+            deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
+        )) : (
+          <div className="wb-source-empty">
+            {sources.length ? '没有匹配的素材。换个分类或清除搜索后再试。' : '还没有剪辑素材。点上方「从画布添加」选择当前页元素；也可以返回画布选中后点「加入剪辑素材」。'}
+          </div>
+        )}
+      </div>
+      <div className="wb-library-foot"><span>播放头</span><strong>{timecode(playhead, fps)}</strong><span className="wb-spacer" /><span>{filtered.length} 项</span></div>
+    </aside>
+  )
+}
+
+function TimelinePanel(props) {
+  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { readOnly, placeholders, onSelectPlaceholder, onAddPlaceholder } = props
+  const scrollerRef = React.useRef(null)
+  const contentW = Math.max(600, total * ppf + 140)
+  const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
+  const ticks = []
+  for (let sec = 0; sec <= total / fps + stepSec; sec += stepSec / 2) ticks.push({ sec, major: Math.round((sec / stepSec) * 2) % 2 === 0 })
+  const lanes = [
+    { role: 'voice', name: '旁白' },
+    { role: 'bgm', name: '配乐' },
+    { role: 'sfx', name: '音效' },
+  ].flatMap(({ role, name }) => {
+    const rows = OPS.audioLanesOf(timeline.audio.filter((cue) => cue.role === role))
+    return rows.map((cues, index) => ({
+      id: role + '-' + index,
+      name: rows.length > 1 ? name + ' ' + (index + 1) : name,
+      cues,
+    }))
+  })
+  const selectionLocked = timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
+    selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId)))
+
+  const frameAt = (event, element) => {
+    const rect = element.getBoundingClientRect()
+    return clamp(Math.round((event.clientX - rect.left) / ppf), 0, total - 1)
+  }
+  const scrub = (event, element) => {
+    if (event.button !== 0) return
+    seek(frameAt(event, element))
+    const move = (ev) => seek(frameAt(ev, element))
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const fit = () => {
+    const scroller = scrollerRef.current
+    if (!scroller?.clientWidth) return
+    setPpf(clamp((scroller.clientWidth - HEADER_W - 90) / total, 0.02, 9))
+    scroller.scrollLeft = 0
+  }
+
+  return (
+    <section className="wb-timeline">
+      <div className="wb-tl-toolbar">
+        <button className="wb-btn" onClick={onUndo} disabled={!canUndo}>撤销</button>
+        <button className="wb-btn" onClick={onRedo} disabled={!canRedo}>重做</button>
+        <span style={{ width: 1, height: 18, background: '#2e313a' }} />
+        <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selected.kind === 'project' || selectionLocked || readOnly && selected.kind === 'placeholder'}>删除</button>
+        <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
+        <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
+        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
+        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>
+        {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
+        <span style={{ width: 1, height: 18, background: '#2e313a' }} />
+        <span className="wb-spacer" />
+        <button className="wb-btn" onClick={fit}>适配</button>
+        <span className="wb-mini">缩放</span>
+        <input type="range" min={0.02} max={9} step={0.01} value={ppf} onChange={(event) => setPpf(Number(event.target.value))} style={{ width: 110, accentColor: '#7d6ae0' }} />
+        <span className="wb-mini">{dirty ? '未保存' : '已保存'}</span>
+      </div>
+      <div className="wb-tl-scroll" ref={scrollerRef}>
+        <div className="wb-tl-content" style={{ width: HEADER_W + contentW }}>
+          <div className="wb-ruler-row">
+            <div className="wb-track-head" style={{ position: 'sticky' }}>时间</div>
+            <div className="wb-ruler" style={{ width: contentW }} onPointerDown={(event) => scrub(event, event.currentTarget)}>
+              {ticks.map(({ sec, major }, index) => (
+                <div key={index} className={'wb-tick' + (major ? ' major' : '')} style={{ left: sec * fps * ppf }}>
+                  {major ? Math.round(sec) + 's' : ''}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {(timeline.scenes || []).length ? (
+            <div className="wb-track-row caption">
+              <div className="wb-track-head"><span>镜头语义</span><small>{timeline.scenes.length}</small></div>
+              <div className="wb-lane" style={{ width: contentW }}>
+                {timeline.scenes.map((scene) => (
+                  <button type="button" key={scene.id} className="wb-scene-band" aria-pressed={selected?.kind === 'scene' && selected.id === scene.id}
+                    style={{ left: scene.startFrame * ppf, width: Math.max(10, (scene.endFrame - scene.startFrame) * ppf) }}
+                    title={[scene.purpose, scene.script, scene.styleSlug].filter(Boolean).join('\n')}
+                    onClick={() => onSelectScene(scene)}>
+                    <strong>{scene.name || scene.id}</strong>{((scene.endFrame - scene.startFrame) / fps).toFixed(1)}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {placeholders.length ? (
+            <div className="wb-track-row caption">
+              <div className="wb-track-head"><span>素材占位</span><small>{placeholders.length}</small></div>
+              <div className="wb-lane" style={{ width: contentW }}>
+                {placeholders.map((row) => (
+                  <button type="button" key={row.id} className={'wb-scene-band wb-placeholder-band ' + row.status}
+                    aria-pressed={selected?.kind === 'placeholder' && selected.id === row.id}
+                    style={{ left: row.startFrame * ppf, width: Math.max(10, (row.endFrame - row.startFrame) * ppf) }}
+                    title={[row.name, PLACEHOLDER_STATUS[row.status], row.notes].filter(Boolean).join('\n')}
+                    onClick={() => onSelectPlaceholder(row)}>
+                    <strong>{row.name}</strong>{PLACEHOLDER_STATUS[row.status]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {overlays.slice().reverse().map((track) => (
+            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
+              selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
+              resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
+              onReorder={null} label={track.name || '画面叠加'} />
+          ))}
+          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
+            selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
+            resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
+            onReorder={(clipId, frame) => { try {
+              apply(runCommand(LIVE_TIMELINE, {
+                op: 'reorder_main_clip', clipId, toIndex: OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId),
+              }))
+            } catch (error) { message(error.message) } }} label="主镜头" />
+
+          <div className="wb-track-row caption">
+            <div className="wb-track-head"><span>字幕</span><small>{(timeline.subtitles || []).length}</small></div>
+            <div className="wb-lane" style={{ width: contentW }}
+              onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
+              {(timeline.subtitles || []).map((caption) => (
+                <CaptionBlock key={caption.id} caption={caption} ppf={ppf} total={total} fps={fps} playhead={playhead}
+                  selected={selected?.kind === 'caption' && selected.id === caption.id}
+                  onSelect={() => onSelectCaption(caption.id)} snapshot={snapshot} apply={apply} message={message} />
+              ))}
+            </div>
+          </div>
+
+          {lanes.map((lane) => (
+            <div className="wb-track-row audio" key={lane.id}>
+              <div className="wb-track-head"><span>{lane.name}</span><small>{lane.cues.length}</small></div>
+              <div className="wb-lane" style={{ width: contentW }}>
+                {lane.cues.map((cue) => (
+                  <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} playhead={playhead} selected={selected?.kind === 'audio' && selected.id === cue.id}
+                    bound={resolution.sfxIds.has(cue.id) || resolution.musicCueId === cue.id}
+                    onSelect={() => onSelectAudio(cue.id)} snapshot={snapshot} apply={apply} message={message} />
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {[...resolution.cuts.values()].map((cut) => (
+            <div key={'bound-' + cut.id} className="wb-bound" style={{ left: HEADER_W + cut.frame * ppf, top: 28 }}
+              title={'卡点 ' + cut.id + ' · 第 ' + cut.frame + ' 帧'} />
+          ))}
+          <div className="wb-playhead" style={{ left: HEADER_W + playhead * ppf }} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function TrackRow({ track, sources, ppf, total, fps, playhead, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
+  if (!track) return null
+  const locked = track.locked === true
+  const toggleLock = () => {
+    snapshot()
+    try {
+      apply(runCommand(LIVE_TIMELINE, { op: 'update_track', trackId: track.id, patch: { locked: !locked } }))
+      message(locked ? '轨道已解锁' : '轨道已锁定；片段编辑与联动修改会先检查锁定冲突')
+    } catch (error) { message(error.message) }
+  }
+  return (
+    <div className={'wb-track-row' + (locked ? ' locked' : '')}>
+      <div className="wb-track-head">
+        <button type="button" className="wb-track-lock" aria-pressed={locked} aria-label={locked ? '解锁轨道' : '锁定轨道'}
+          title={locked ? '解锁轨道' : '锁定轨道，防止误改'} onClick={toggleLock}>{locked ? '🔒' : '🔓'}</button>
+        <span>{label}</span><small>{track.clips.length} 段</small>
+      </div>
+      <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
+        onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
+        {track.clips.map((clip) => (
+          <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps} playhead={playhead}
+            source={sources.get(clip.shotId)}
+            selected={selectedClipIds.has(clip.id)}
+            group={clip.groupId ? clipGroups.get(clip.groupId) : null}
+            boundStart={track.role === 'main' && resolution.cuts.has(clip.startFrame)} boundEnd={track.role === 'main' && resolution.cuts.has(clip.startFrame + clip.durationFrames)}
+            onSelect={(event) => onSelectClip(clip.id, event?.ctrlKey || event?.metaKey || event?.shiftKey)}
+            snapshot={snapshot} apply={apply} message={message}
+            drag={drag} setDrag={setDrag} onReorder={onReorder} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
+  const [trimEdge, setTrimEdge] = React.useState('')
+  const locked = track.locked === true
+  const keyframeFrames = [...new Set((clip.keyframes || []).map((item) => Number(item.frame)).filter(Number.isFinite))]
+  const offset = drag && drag.clipId === clip.id ? drag.delta : 0
+  const start = clip.startFrame + (track.role === 'main' ? offset : 0)
+  const onBodyDown = (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    const additive = event.ctrlKey || event.metaKey || event.shiftKey
+    onSelect(event)
+    if (locked) {
+      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再移动片段。')
+      return
+    }
+    if (additive) return
+    if (clip.groupId) {
+      if (!group || group.hasMain) {
+        message('这个分组包含主轨片段，不能整体自由拖动；请调整主轨顺序或先解组。')
+        return
+      }
+      snapshot()
+      const startX = event.clientX
+      const minDelta = -group.startFrame
+      const maxDelta = total - group.endFrame
+      const move = (ev) => {
+        const rawDelta = Math.round((ev.clientX - startX) / ppf)
+        const memberIds = (LIVE_TIMELINE.tracks || []).flatMap((item) => item.clips
+          .filter((row) => row.groupId === group.id).map((row) => row.id))
+        const snap = OPS.snapClipStart(clip.startFrame + rawDelta, group.endFrame - group.startFrame,
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, excludeClipIds: memberIds, playhead }), 4)
+        const delta = clamp(snap.frame - clip.startFrame, minDelta, maxDelta)
+        try {
+          apply(runCommand(LIVE_TIMELINE, {
+            op: 'move_group', groupId: group.id, anchorClipId: clip.id, startFrame: clip.startFrame + delta,
+          }))
+        } catch (error) { message(error.message) }
+      }
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+      return
+    }
+    if (track.role === 'main' && (boundStart || boundEnd)) {
+      message('这个片段的首尾有卡点绑定，不能直接拖动重排；先调整绑定。')
+      return
+    }
+    snapshot()
+    const startX = event.clientX
+    const origin = clip.startFrame
+    let moved = 0
+    if (track.role === 'main') {
+      const move = (ev) => {
+        moved = Math.round((ev.clientX - startX) / ppf)
+        setDrag({ clipId: clip.id, delta: moved })
+      }
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+        setDrag(null)
+        if (!moved) return
+        onReorder?.(clip.id, origin + moved + clip.durationFrames / 2)
+      }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+    } else {
+      const move = (ev) => {
+        const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+        const frame = clamp(OPS.snapClipStart(rawFrame, clip.durationFrames,
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame,
+        0, total - clip.durationFrames)
+        try { apply(runCommand(LIVE_TIMELINE, { op: 'move_clip', clipId: clip.id, startFrame: frame })) } catch (error) { message(error.message) }
+      }
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+    }
+  }
+  const onTrimDown = (edge) => (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation(); event.preventDefault()
+    if (locked) {
+      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再裁剪。')
+      return
+    }
+    if ((edge === 'left' && boundStart) || (edge === 'right' && boundEnd)) {
+      message('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。')
+      return
+    }
+    onSelect(event); snapshot(); setTrimEdge(edge)
+    const startX = event.clientX
+    const origin = edge === 'left' ? clip.startFrame : clip.startFrame + clip.durationFrames
+    const move = (ev) => {
+      const rawFrame = Math.round(origin + (ev.clientX - startX) / ppf)
+      const frame = OPS.snapFrameToTargets(rawFrame,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame
+      try { apply(runCommand(LIVE_TIMELINE, { op: 'trim_clip', clipId: clip.id, edge, frame })) } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setTrimEdge('') }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '') + (locked ? ' locked' : '')}
+      style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
+      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '') + (locked ? ' · 轨道已锁定' : '')}>
+      <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}{keyframeFrames.length ? ' · ◆' + keyframeFrames.length : ''}</div>
+      <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
+      {keyframeFrames.map((frame) => (
+        <span key={frame} className="wb-keyframe-marker" title={'关键帧 @ ' + frame}
+          style={{ left: (frame / Math.max(1, clip.durationFrames)) * 100 + '%' }} />
+      ))}
+      {clip.groupId ? <div className="wb-group-tag">组</div> : null}
+      <div className="trim l" onPointerDown={onTrimDown('left')} />
+      <div className="trim r" onPointerDown={onTrimDown('right')} />
+      {boundStart || boundEnd ? <div className="meta" style={{ left: 'auto', right: 8, color: '#e0a94b' }}>🔒</div> : null}
+    </div>
+  )
+}
+
+function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect, snapshot, apply, message }) {
+  const [trimEdge, setTrimEdge] = React.useState('')
+  const onBodyDown = (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation(); onSelect()
+    if (bound) { message('这条音轨被卡点绑定，位置不能直接移动；音量仍可调。'); return }
+    snapshot()
+    const startX = event.clientX, origin = cue.from
+    const move = (ev) => {
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const frame = clamp(OPS.snapClipStart(rawFrame, cue.durationInFrames,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame,
+      0, total - cue.durationInFrames)
+      try { apply(editCue(LIVE_TIMELINE, cue.id, { from: frame })) } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const onTrimDown = (edge) => (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation(); event.preventDefault()
+    if (bound) { message('这条音轨被卡点绑定，位置和长度不能直接改；音量仍可调。'); return }
+    snapshot(); setTrimEdge(edge)
+    const startX = event.clientX
+    const originFrom = cue.from, originDuration = cue.durationInFrames, originTrim = Number(cue.trimStart) || 0
+    const move = (ev) => {
+      const delta = Math.round((ev.clientX - startX) / ppf)
+      try {
+        if (edge === 'left') {
+          const snappedFrom = OPS.snapFrameToTargets(originFrom + delta,
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+          const nextFrom = clamp(snappedFrom, 0, originFrom + originDuration - 1)
+          const shift = nextFrom - originFrom
+          apply(editCue(LIVE_TIMELINE, cue.id, { from: nextFrom, durationInFrames: originDuration - shift, trimStart: Math.max(0, originTrim + shift / fps) }))
+        } else {
+          const snappedEnd = OPS.snapFrameToTargets(originFrom + originDuration + delta,
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+          const nextDuration = clamp(snappedEnd - cue.from, 1, total - cue.from)
+          apply(editCue(LIVE_TIMELINE, cue.id, { durationInFrames: nextDuration }))
+        }
+      } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setTrimEdge('') }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className={'wb-clip audio ' + (cue.role || 'sfx') + (selected ? ' selected' : '') + (bound ? ' bound' : '')}
+      style={{ left: cue.from * ppf, width: Math.max(8, cue.durationInFrames * ppf) }}
+      onPointerDown={onBodyDown} title={cue.file}>
+      <div className="label">{cue.role === 'voice' ? '旁白' : cue.role === 'bgm' ? '配乐' : '音效'} · {cue.file?.split('/').pop()}</div>
+      <div className="meta">{(cue.durationInFrames / fps).toFixed(2)}s · {Number(cue.gainDb || 0).toFixed(0)}dB {bound ? '🔒' : ''}</div>
+      <div className="trim l" onPointerDown={onTrimDown('left')} />
+      <div className="trim r" onPointerDown={onTrimDown('right')} />
+    </div>
+  )
+}
+
+function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, snapshot, apply, message }) {
+  const duration = Math.max(1, caption.endFrame - caption.startFrame)
+  const onBodyDown = (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    onSelect()
+    snapshot()
+    const startX = event.clientX
+    const origin = caption.startFrame
+    const move = (ev) => {
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const snapped = OPS.snapClipStart(rawFrame, duration,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+      const startFrame = clamp(snapped, 0, total - duration)
+      try {
+        apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame, endFrame: startFrame + duration }))
+      } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const onTrimDown = (edge) => (event) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    onSelect()
+    snapshot()
+    const startX = event.clientX
+    const origin = edge === 'left' ? caption.startFrame : caption.endFrame
+    const move = (ev) => {
+      const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
+      const snapped = OPS.snapFrameToTargets(rawFrame,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+      try {
+        if (edge === 'left') apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame: clamp(snapped, 0, caption.endFrame - 1) }))
+        else apply(editCaption(LIVE_TIMELINE, caption.id, { endFrame: clamp(snapped, caption.startFrame + 1, total) }))
+      } catch (error) { message(error.message) }
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className={'wb-clip caption' + (selected ? ' selected' : '')}
+      style={{ left: caption.startFrame * ppf, width: Math.max(10, duration * ppf) }}
+      onPointerDown={onBodyDown}
+      title={(caption.text || '空字幕') + (caption.audioCueId ? '\n旁白：' + caption.audioCueId : '')}>
+      <div className="label">{caption.text || '空字幕'}</div>
+      <div className="meta">{(duration / fps).toFixed(2)}s · #{caption.startFrame}–{caption.endFrame}{caption.audioCueId ? ' · 🔗' : ''}</div>
+      <div className="trim l" onPointerDown={onTrimDown('left')} />
+      <div className="trim r" onPointerDown={onTrimDown('right')} />
+    </div>
+  )
+}
+
+// 事件处理器里读最新 timeline：避免闭包拿到指针按下那一刻的旧 state。
+let LIVE_TIMELINE = null
+
+export function registerWorkbenchRoot() {
+  const root = createRoot(document.getElementById('root'))
+  root.render(<App />)
+}

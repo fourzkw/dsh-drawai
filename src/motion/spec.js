@@ -1,4 +1,4 @@
-// 视频节点的唯一数据契约。
+// 剪辑工程规格的共用数据契约。
 //
 // 这里只描述"一条视频是什么"，不描述"怎么渲染"。
 // 所有工具（motion_project / motion_preview / motion_render / motion_task）
@@ -97,6 +97,29 @@ export function validateSpec(spec) {
   if (!Number.isInteger(spec.fps) || spec.fps < LIMITS.fps[0] || spec.fps > LIMITS.fps[1]) errors.push('fps 超出 ' + LIMITS.fps.join('–'))
   if (!Number.isFinite(spec.duration) || spec.duration < LIMITS.duration[0] || spec.duration > LIMITS.duration[1]) errors.push('duration 超出 ' + LIMITS.duration.join('–') + ' 秒')
   return errors
+}
+
+/** 工作台按整帧保存片长，显式设置时不沿用旧短动画规格的时长夹限。 */
+export function readWorkbenchSpec(patch, current) {
+  const next = {}
+  for (const key of ['width', 'height', 'fps']) {
+    if (!Object.hasOwn(patch, key)) continue
+    const value = patch[key]
+    const [min, max] = LIMITS[key]
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new Error(key + ' 必须是 ' + min + '–' + max + ' 范围内的整数')
+    }
+    if (key !== 'fps' && value % 2) throw new Error(key + ' 必须是偶数')
+    next[key] = value
+  }
+  if (Object.hasOwn(patch, 'duration')) {
+    const frames = Math.round(patch.duration * (next.fps ?? current.fps))
+    if (!Number.isFinite(patch.duration) || !Number.isSafeInteger(frames) || frames < 1) {
+      throw new Error('duration 必须是可换算为正整数帧的秒数')
+    }
+    next.durationInFrames = frames
+  }
+  return next
 }
 
 // 把 spec 变成一条可渲染的镜头表：一场景一文件，首尾相接，不重叠。

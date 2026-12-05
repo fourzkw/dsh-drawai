@@ -22,9 +22,9 @@ const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif'])
 // 而且缩放到 4K 也不糊——品牌资产优先要这个，而不是截一张 PNG。
 const VECTOR_EXT = new Set(['.svg'])
 export const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'])
-const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.mkv'])
+export const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.mkv'])
 const MAX_BYTES = 24 * 1024 * 1024
-const MAX_VIDEO_BYTES = 256 * 1024 * 1024
+export const MAX_VIDEO_BYTES = 256 * 1024 * 1024
 export const MEDIA_EXT = new Set([...IMAGE_EXT, ...AUDIO_EXT, ...VIDEO_EXT, ...VECTOR_EXT])
 
 async function run(args, options = {}) {
@@ -93,6 +93,18 @@ export async function probeImage(file) {
   return { width: Number(match[1]), height: Number(match[2]) }
 }
 
+async function probeVideo(file) {
+  const { stderr } = await run(['-hide_banner', '-i', file, '-map', '0:v:0',
+    '-frames:v', '1', '-an', '-f', 'null', '-'], { encoding: 'utf8' })
+  const stream = /^\s+Stream #\d+:\d+.*?: Video: ([^\r\n]+)/m.exec(stderr)?.[1] || ''
+  const size = /,\s*(\d{1,5})x(\d{1,5})(?:\s|\[|,)/.exec(stream)
+  const duration = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr)
+  if (!size || !duration) throw new Error('读不出视频尺寸或时长：' + basename(file))
+  const seconds = Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3])
+  const fps = Number(/(\d+(?:\.\d+)?) fps\b/.exec(stream)?.[1])
+  return { width: Number(size[1]), height: Number(size[2]), seconds, ...(fps > 0 ? { fps } : {}) }
+}
+
 // 音频只关心时长与峰值：时长给时间轴算 durationInFrames，峰值给"钉帧"用。
 export async function probeAudio(file) {
   const { stderr } = await run(['-hide_banner', '-i', file, '-f', 'null', '-'], { encoding: 'utf8' })
@@ -159,9 +171,7 @@ async function describe(file, item) {
     return { ...item, kind: 'audio', seconds, samplePeakDb }
   }
   if (VIDEO_EXT.has(ext)) {
-    const { width, height } = await probeImage(file)
-    const { seconds } = await probeAudio(file)
-    return { ...item, kind: 'video', width, height, seconds }
+    return { ...item, kind: 'video', ...await probeVideo(file) }
   }
   const { width, height } = await probeImage(file)
   const { average, colors } = await colorsOf(file)
@@ -199,6 +209,51 @@ export async function captureAsset(projectDir, sourceFile, options = {}) {
   manifest.items.push(entry)
   writeAssets(projectDir, manifest)
   return entry
+}
+
+/** 工作台从画布导入的 SVG/内嵌图片没有独立源文件，直接按字节落盘。 */
+export async function captureAssetBytes(projectDir, bytes, options = {}) {
+  const ext = String(options.ext || '').toLowerCase()
+  if (!MEDIA_EXT.has(ext)) throw new Error('不支持的素材类型：' + (ext || '(无扩展名)'))
+  const size = Buffer.isBuffer(bytes) ? bytes.length : Number(bytes?.length) || 0
+  if (!size) throw new Error('素材为空')
+  const limit = VIDEO_EXT.has(ext) ? MAX_VIDEO_BYTES : MAX_BYTES
+  if (size > limit) throw new Error('素材超过 ' + Math.round(limit / 1024 / 1024) + 'MB，请先压缩')
+  const dir = assetsDirectory(projectDir)
+  mkdirSync(dir, { recursive: true })
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const existing = readAssets(projectDir).items.find((item) => item.sha256 === sha256 && existsSync(join(dir, item.file)))
+  if (existing) return existing
+  const file = uniqueName(projectDir, options.name ? slug(options.name) : 'asset', ext)
+  const target = join(dir, file)
+  writeFileSync(target, bytes)
+  chmodSync(target, 0o644)
+  const entry = await describe(target, {
+    id: file.replace(/\.[a-z0-9]+$/i, ''), file, bytes: size, sha256,
+    source: options.source || 'canvas', kind: options.kind,
+    ...(options.caption ? { caption: String(options.caption).slice(0, 400) } : {}),
+    at: new Date().toISOString(),
+  })
+  const manifest = readAssets(projectDir)
+  manifest.items.push(entry)
+  writeAssets(projectDir, manifest)
+  return entry
+}
+
+/** 视频素材的可见缩略图。失败不阻断导入，工作台会退回类型占位图。 */
+export async function makeVideoThumbnail(projectDir, sourceFile, name = 'video') {
+  const dir = assetsDirectory(projectDir)
+  mkdirSync(dir, { recursive: true })
+  const file = uniqueName(projectDir, 'thumb-' + (slug(name) || 'video'), '.jpg')
+  const target = join(dir, file)
+  try {
+    await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', '0', '-i', sourceFile,
+      '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', target])
+    return existsSync(target) ? file : ''
+  } catch {
+    try { if (existsSync(target)) unlinkSync(target) } catch {}
+    return ''
+  }
 }
 
 export async function cropAsset(projectDir, sourceFile, options = {}) {
