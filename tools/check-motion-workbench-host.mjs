@@ -183,13 +183,14 @@ async function sourcesOf(token) {
   return result.payload
 }
 
-async function waitJob(token, jobId) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+async function waitJob(token, jobId, timeoutMs = 1000) {
+  const deadline = Date.now() + timeoutMs
+  do {
     const result = await call(api, { body: { action: 'job', token, jobId } })
     assert.equal(result.status, 200, result.payload?.error)
     if (!['queued', 'running'].includes(result.payload.job.status)) return result.payload.job
     await new Promise((done) => setTimeout(done, 10))
-  }
+  } while (Date.now() < deadline)
   throw new Error('渲染任务没有在测试预算内结束：' + jobId)
 }
 
@@ -650,6 +651,30 @@ try {
   assert.equal(jobs.status, 200)
   assert.ok(jobs.payload.jobs.some((job) => job.id === jobA.id))
   assert.ok(jobs.payload.jobs.some((job) => job.id === jobB.id))
+
+  const staleDraft = await call(api, { body: {
+    action: 'render', token: firstInfo.token, baseRevision: revisionA, format: 'jianying-project',
+  } })
+  assert.equal(staleDraft.payload.conflict, true, '草稿导出应拒绝旧时间线版本')
+  const draftRequest = await call(api, { body: {
+    action: 'render', token: firstInfo.token, baseRevision: replaced.payload.revision, format: 'jianying-project',
+  } })
+  assert.equal(draftRequest.status, 200, draftRequest.payload?.error)
+  const draftJob = await waitJob(firstInfo.token, draftRequest.payload.job.id, 10_000)
+  assert.equal(draftJob.status, 'done', draftJob.error)
+  assert.equal(draftJob.kind, 'jianying')
+  assert.equal(draftJob.timelineRevision, replaced.payload.revision)
+  assert.ok(draftJob.export.tracks.filter((track) => track.kind === 'video').length >= 2)
+  assert.ok(existsSync(join(draftJob.output, 'draft_content.json')))
+  assert.ok(!draftJob.outputUrl, '草稿目录不能由成片 URL 当成视频打开')
+
+  const exportTool = tools.find((tool) => tool.name === 'motion_export')
+  const exportResponse = await exportTool.execute({
+    action: 'run', format: 'jianying-project', path: 'first.drawai', name: 'AI 二剪',
+  }, { agent: { id: 's' } })
+  const toolDraft = await waitJob(firstInfo.token, JSON.parse(exportResponse.details).jobId, 10_000)
+  assert.equal(toolDraft.status, 'done', toolDraft.error)
+  assert.notEqual(toolDraft.output, draftJob.output, '工具和工作台的草稿须独立保留')
 
   const canvasAfterExport = readFileSync(join(root, 'first.drawai'))
   assert.ok(canvasAfterExport.equals(canvasBeforeExport), '预览/导出不能改写画布')
