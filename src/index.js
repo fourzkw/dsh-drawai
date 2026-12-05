@@ -64,7 +64,8 @@ import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf, re
 import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summarizeTimeline, updateProjectSpec, validateProjectTimeline } from './motion/commands.js'
 import { diffTimelines, normalizeQueryRange, queryTimeline } from './motion/operation-loop.js'
 import { appendTransaction, markTransactionUndone, transactionById, transactionHistoryView, undoRedoCandidates } from './motion/transaction-history.js'
-import { ensureWorkbenchBundle, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
+import { BUNDLE_KEY_FILE } from './motion/bundle-cache.js'
+import { ensureWorkbenchBundle, ensureWorkbenchEditor, pruneWorkbenchPreviews, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
 import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
 import { importCanvasSources, importLocalVideo } from './motion/canvas-import.js'
 import { commitTimeline } from './motion/timeline-commit.js'
@@ -82,7 +83,8 @@ import { runFrameQa, readQaReport, qaDir } from './motion/qa.js'
 import { auditTimelineQuality, readQualityReport, recordQualityAudit } from './motion/quality.js'
 import { exportPackage, listExports } from './motion/export.js'
 import { listThemes, resolveTheme, writeTheme, readTheme } from './motion/theme.js'
-import { builtinFontForPreview, fontFaces as builtinMotionFontFaces } from './motion/fonts.js'
+import { availableBundledFontFaces, builtinFontForPreview, fontFaces as builtinMotionFontFaces, writeBundledFonts } from './motion/fonts.js'
+import { timelineStyleFontFamilies } from './motion/style-resolver.js'
 import { VOICE_CHOICES, VOICE_DEFAULTS, alignNarration, checkNarration, describeNarration, edgeAvailable, parseScript, planNarration, readScript, sayNarration, totalSpeechSeconds } from './motion/voice.js'
 import { motionSessionNotice } from './motion-session.js'
 import { decodeRaster } from './raster.js'
@@ -5260,25 +5262,49 @@ function sanitizeNewName(raw) {
   const WORKBENCH_BUNDLE = '/drawai/workbench/bundle'
   const WORKBENCH_OUTPUT = '/drawai/workbench/output'
   const WORKBENCH_MAX_BODY = 8 * 1024 * 1024
+  const WORKBENCH_SESSION_TTL = 6 * 3600 * 1000
   // 宿主测试用同一条路由注入确定性的运行时/渲染实现；生产环境没有这个服务时全走真实实现。
   const workbenchDeps = () => ctx.get?.('drawai.motion-workbench') || {}
   const workbenchRuntimeState = () => (workbenchDeps().videoRuntimeState || videoRuntimeState)()
   const workbenchEnsureBundle = (options) => (workbenchDeps().ensureWorkbenchBundle || ensureWorkbenchBundle)(options)
   const workbenchRenderProject = (dir, options) => (workbenchDeps().renderProject || renderProject)(dir, options)
+  const workbenchBundleUrl = (token, kind, version) => `${WORKBENCH_BUNDLE}/${token}/${kind}/${version}/bundle.js`
   const newWorkbenchToken = () => {
     const now = Date.now()
-    for (const [key, value] of workbenchSessions) if (now - value.at > 6 * 3600 * 1000) workbenchSessions.delete(key)
+    for (const [key, value] of workbenchSessions) if (now - value.at > WORKBENCH_SESSION_TTL) workbenchSessions.delete(key)
     return (randomUUID() + randomUUID()).replace(/-/g, '')
   }
   const workbenchSession = (token) => {
     const session = typeof token === 'string' ? workbenchSessions.get(token) : null
     if (!session) throw new Error('工作台会话不存在或已过期，请从画布顶栏重新打开')
-    if (Date.now() - session.at > 6 * 3600 * 1000) {
+    if (Date.now() - session.at > WORKBENCH_SESSION_TTL) {
       workbenchSessions.delete(token)
       throw new Error('工作台会话已过期，请从画布顶栏重新打开')
     }
     session.at = Date.now()
     return session
+  }
+
+  function pinWorkbenchPreview(session, clientId, ...versions) {
+    const client = typeof clientId === 'string' && /^[a-f0-9]{32}$/.test(clientId) ? clientId : ''
+    const used = versions.filter((version) => typeof version === 'string' && /^[a-f0-9]{24}$/.test(version))
+    if (!used.length) return
+    const now = Date.now()
+    const clients = session.previewClients ??= new Map()
+    for (const [id, entry] of clients) if (now - entry.at > WORKBENCH_SESSION_TTL) clients.delete(id)
+    clients.set(client, { versions: used, at: now })
+  }
+
+  function collectWorkbenchPreviews(dir) {
+    const live = new Set()
+    const now = Date.now()
+    for (const session of workbenchSessions.values()) {
+      if (session.dir !== dir || now - session.at > WORKBENCH_SESSION_TTL) continue
+      for (const entry of session.previewClients?.values() || []) {
+        if (now - entry.at <= WORKBENCH_SESSION_TTL) for (const version of entry.versions) live.add(version)
+      }
+    }
+    try { pruneWorkbenchPreviews(dir, live) } catch { /* 缓存清理失败可在下次打包重试。 */ }
   }
 
   function pruneMotionUiCommands(now = Date.now()) {
@@ -7054,7 +7080,7 @@ function sanitizeNewName(raw) {
   }
 
   /** 在 rootDir 内安全地取文件；支持 Range（音频/视频拖动、字体分块）。 */
-  async function serveWorkbenchFile(req, res, rootDir, relative) {
+  async function serveWorkbenchFile(req, res, rootDir, relative, contentType) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' }); res.end('GET only'); return }
     try {
       const root = realpathSync(rootDir)
@@ -7078,7 +7104,7 @@ function sanitizeNewName(raw) {
           res.writeHead(416, { 'Content-Range': 'bytes */' + total }); res.end(); return
         }
       }
-      const headers = { 'Content-Type': workbenchMimeOf(real), 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
+      const headers = { 'Content-Type': contentType || workbenchMimeOf(real), 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
       if (range) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + total
       res.writeHead(range ? 206 : 200, headers)
@@ -7110,6 +7136,7 @@ function sanitizeNewName(raw) {
       '</head><body><div id="boot"><div id="card"><h1>DrawAI 剪辑工作台</h1><p id="status"><span class="spin"></span>正在准备工程与预览…</p><p id="hint">首次打开会为这个工程打包预览场景，通常需要 20–60 秒。</p><pre id="detail" hidden></pre><button id="retry" hidden>重试</button><button id="back" class="ghost">返回画布</button></div></div><div id="root"></div>',
       '<script>(function(){',
       'var token=new URLSearchParams(location.search).get("token")||"";',
+      'var clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(n){return n.toString(16).padStart(2,"0")}).join("");',
       'var params=new URLSearchParams(location.search),theme=params.get("theme")==="light"?"light":"dark";',
       'function applyTheme(next){next=next==="light"?"light":"dark";document.documentElement.setAttribute("data-drawai-theme",next);document.documentElement.style.colorScheme=next;window.__DRAWAI_WORKBENCH_THEME__=next;}',
       'function applyHostTheme(value){if(!value||typeof value!=="object")return;applyTheme(value.tone);var root=document.documentElement;["bg","panel","border","text","muted","accent"].forEach(function(key){var css="--wb-shell-"+key;if(typeof value[key]==="string"&&value[key])root.style.setProperty(css,value[key]);else root.style.removeProperty(css);});}',
@@ -7120,12 +7147,12 @@ function sanitizeNewName(raw) {
       'back.onclick=function(){try{parent.postMessage({type:"drawai-workbench-back"},location.origin)}catch(e){}};',
       'addEventListener("message",function(e){if(e.origin!==location.origin)return;var data=e.data||{};if(data.type==="drawai-workbench-theme"){applyHostTheme(data.theme);return}if(data.type==="drawai-workbench-request-close"&&!window.__DRAWAI_WORKBENCH_RUNTIME_READY__){try{parent.postMessage({type:"drawai-workbench-close"},location.origin)}catch(error){}}});',
       'async function boot(){try{',
-      'var response=await fetch("/drawai/workbench/api",{method:"POST",headers:{"content-type":"application/json","x-drawai-save":"1"},body:JSON.stringify({token:token,action:"open"})});',
+      'var response=await fetch("/drawai/workbench/api",{method:"POST",headers:{"content-type":"application/json","x-drawai-save":"1"},body:JSON.stringify({token:token,clientId:clientId,action:"open"})});',
       'var data=await response.json();if(!response.ok||data.ok===false)throw new Error(data.error||("HTTP "+response.status));',
-      'if(!data.bundleUrl)throw new Error(data.bundleError||"预览打包失败");',
+      'if(!data.editorUrl)throw new Error(data.editorError||data.bundleError||"工作台打包失败");',
       'window.remotion_staticBase=String(data.mediaBase||"").replace(/\\/$/,"");',
-      'window.__DRAWAI_WORKBENCH__=Object.assign({},data,{token:token,theme:theme});var boot=document.getElementById("boot"),root=document.getElementById("root");if(boot)boot.style.display="none";if(root)root.style.display="block";',
-      'await new Promise(function(resolve,reject){var script=document.createElement("script");script.src=data.bundleUrl;script.onload=resolve;script.onerror=function(){reject(new Error("预览 bundle 加载失败："+data.bundleUrl))};document.body.appendChild(script);});',
+      'window.__DRAWAI_WORKBENCH__=Object.assign({},data,{token:token,clientId:clientId,theme:theme});var boot=document.getElementById("boot"),root=document.getElementById("root");if(boot)boot.style.display="none";if(root)root.style.display="block";',
+      'await new Promise(function(resolve,reject){var script=document.createElement("script");script.src=data.editorUrl;script.onload=resolve;script.onerror=function(){reject(new Error("工作台 bundle 加载失败："+data.editorUrl))};document.body.appendChild(script);});',
       '}catch(error){fail(error)}}',
       'boot();})();</script></body></html>',
     ].join('\n')
@@ -7150,7 +7177,7 @@ function sanitizeNewName(raw) {
     }
   }
 
-  async function workbenchOpenPayload(session, token) {
+  async function workbenchOpenPayload(session, token, clientId) {
     const loaded = await loadDoc(session.path, session.sessionId, session.page)
     if (!loaded.projectId || loaded.projectId !== session.projectId) throw new Error('画布文档 ID 已变化，请从当前画布重新打开工作台')
     const project = await canvasProjectFor(session.sessionId, loaded)
@@ -7160,23 +7187,30 @@ function sanitizeNewName(raw) {
     const timeline = readTimeline(dir)
     const editable = serializeTimeline(timeline)
     const revision = timelineRevision(timeline)
-    let composition = buildComposition(dir)
     const mediaBase = WORKBENCH_MEDIA + '/' + token + '/'
     const sources = workbenchSourcesView(editable, mediaBase)
     const jobs = motionJobs.list(dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, token))
-    let bundleUrl = '', bundleKey = '', bundleError = ''
+    let editorUrl = '', editorError = '', bundleUrl = '', bundleKey = '', bundleVersion = '', bundleError = ''
     const runtime = workbenchRuntimeState()
     if (!runtime.ready) bundleError = '视频运行时未安装。先让 AI 调用 motion_setup {action:"prepare"}（首次约 260MB），完成后再打开工作台。'
     else {
       try {
-        await ensureMotionAssets('打包预览')
-        registerProject(dir)
-        composition = buildComposition(dir)
-        const built = await workbenchEnsureBundle({ dir, composition, timeline })
-        bundleKey = built.key
-        session.bundleKey = built.key
-        bundleUrl = WORKBENCH_BUNDLE + '/' + token + '/bundle.js?v=' + built.key
-      } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
+        const editor = await ensureWorkbenchEditor({ dir })
+        editorUrl = workbenchBundleUrl(token, 'editor', editor.version)
+      } catch (error) { editorError = '工作台打包失败：' + (error.message || String(error)) }
+      if (editorUrl) {
+        try {
+          await ensureMotionAssets('打包预览')
+          writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
+          const built = await workbenchEnsureBundle({ dir, timeline })
+          bundleKey = built.key
+          bundleVersion = built.version
+          session.bundleKey = built.key
+          bundleUrl = workbenchBundleUrl(token, 'preview', bundleVersion)
+          pinWorkbenchPreview(session, clientId, bundleVersion)
+          collectWorkbenchPreviews(dir)
+        } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
+      }
     }
     const bindings = workbenchBindingsOf(timeline)
     return {
@@ -7185,17 +7219,17 @@ function sanitizeNewName(raw) {
         readOnly: policyFor(session.sessionId)?.mode === 'read-only' },
       timeline: editable, revision, bindings, sources,
       mediaBase,
-      bundleUrl, bundleKey, bundleError,
-      fontFaces: bundleUrl ? builtinMotionFontFaces() : composition.fontFaces || [], projectTheme: readTheme(dir), jobs,
+      editorUrl, editorError, bundleUrl, bundleKey, bundleVersion, bundleError,
+      fontFaces: bundleUrl ? builtinMotionFontFaces() : availableBundledFontFaces(dir), projectTheme: readTheme(dir), jobs,
       jobsRevision: workbenchJobsRevision(dir),
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
     }
   }
 
-  function workbenchPreviewStale(session, timeline) {
-    if (!session.bundleKey) return true
+  function workbenchPreviewStale(session, timeline, bundleKey = session.bundleKey) {
+    if (!bundleKey) return true
     try {
-      return workbenchBundleKey(session.dir, timeline) !== session.bundleKey
+      return workbenchBundleKey(session.dir, timeline) !== bundleKey
     } catch {
       return true
     }
@@ -7260,14 +7294,14 @@ function sanitizeNewName(raw) {
     const action = typeof body.action === 'string' ? body.action : ''
     const readOnly = () => policyFor(session.sessionId)?.mode === 'read-only'
     try {
-      if (action === 'open') { sendJson(res, 200, await workbenchOpenPayload(session, body.token)); return }
+      if (action === 'open') { sendJson(res, 200, await workbenchOpenPayload(session, body.token, body.clientId)); return }
       if (action === 'reload') {
         const timeline = readTimeline(session.dir)
         const editable = serializeTimeline(timeline)
         const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
         const sources = workbenchSourcesView(editable, mediaBase)
         sendJson(res, 200, { ok: true, timeline: editable, sources, revision: timelineRevision(timeline), bindings: workbenchBindingsOf(timeline),
-          bundleStale: workbenchPreviewStale(session, timeline) })
+          bundleStale: workbenchPreviewStale(session, timeline, body.bundleKey) })
         return
       }
       if (action === 'sources') {
@@ -7277,14 +7311,15 @@ function sanitizeNewName(raw) {
         sendJson(res, 200, { ok: true, sources: workbenchSourcesView(editable, mediaBase),
           // 返回完整磁盘时间轴供客户端判断：本次变更是否只有 shots。
           // 只给 shots 无法区分“画布导入素材”和“另一个窗口改了轨道”。
-          timeline: editable, revision: timelineRevision(timeline), bundleStale: workbenchPreviewStale(session, timeline) })
+          timeline: editable, revision: timelineRevision(timeline), bundleStale: workbenchPreviewStale(session, timeline, body.bundleKey) })
         return
       }
       if (action === 'preview-status') {
         const timeline = readTimeline(session.dir)
+        pinWorkbenchPreview(session, body.clientId, body.bundleVersion)
         // 视频运行时未就绪时 bundle 本来就不存在，不能每 15 秒误报“素材变化”。
-        const bundleStale = workbenchRuntimeState().ready ? workbenchPreviewStale(session, timeline) : false
-        sendJson(res, 200, { ok: true, bundleStale, revision: timelineRevision(timeline),
+        const bundleStale = workbenchRuntimeState().ready ? workbenchPreviewStale(session, timeline, body.bundleKey) : false
+        sendJson(res, 200, { ok: true, bundleStale, revision: timelineRevision(timeline), projectTheme: readTheme(session.dir),
           jobsRevision: workbenchJobsRevision(session.dir) })
         return
       }
@@ -7317,7 +7352,7 @@ function sanitizeNewName(raw) {
           revision: committed.revision,
           bindings: workbenchBindingsOf(saved),
           sources: workbenchSourcesView(editable, mediaBase),
-          bundleStale: workbenchPreviewStale(session, saved),
+          bundleStale: workbenchPreviewStale(session, saved, body.bundleKey),
         })
         return
       }
@@ -7345,7 +7380,7 @@ function sanitizeNewName(raw) {
             revision: committed.revision,
             timeline: serializeTimeline(committed.timeline),
             bindings: workbenchBindingsOf(committed.timeline),
-            bundleStale: workbenchPreviewStale(session, committed.timeline),
+            bundleStale: workbenchPreviewStale(session, committed.timeline, body.bundleKey),
           })
           return
         }
@@ -7357,7 +7392,7 @@ function sanitizeNewName(raw) {
           timeline: body.timeline,
         })
         if (committed.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }
-        const bundleStale = workbenchPreviewStale(session, committed.timeline)
+        const bundleStale = workbenchPreviewStale(session, committed.timeline, body.bundleKey)
         sendJson(res, 200, { ok: true, revision: committed.revision, timeline: serializeTimeline(committed.timeline), bindings: workbenchBindingsOf(committed.timeline), bundleStale })
         return
       }
@@ -7383,7 +7418,7 @@ function sanitizeNewName(raw) {
           return
         }
         const saved = committed.timeline
-        const bundleStale = workbenchPreviewStale(session, saved)
+        const bundleStale = workbenchPreviewStale(session, saved, body.bundleKey)
         sendJson(res, 200, { ok: true, timeline: serializeTimeline(saved), revision: committed.revision,
           bindings: workbenchBindingsOf(saved), bundleStale, style: saved.style || null })
         return
@@ -7392,12 +7427,14 @@ function sanitizeNewName(raw) {
         if (readOnly()) throw new Error('当前画布是只读的，不能更新预览')
         if (!workbenchRuntimeState().ready) throw new Error('视频运行时未安装：先调用 motion_setup {action:"prepare"}')
         await ensureMotionAssets('打包预览')
-        registerProject(session.dir)
-        const composition = buildComposition(session.dir)
         const timeline = readTimeline(session.dir)
-        const built = await workbenchEnsureBundle({ dir: session.dir, composition, timeline, force: body.force === true })
+        writeBundledFonts(session.dir, timelineStyleFontFamilies(timeline))
+        const built = await workbenchEnsureBundle({ dir: session.dir, timeline, force: body.force === true })
         session.bundleKey = built.key
-        sendJson(res, 200, { ok: true, bundleKey: built.key, bundleUrl: WORKBENCH_BUNDLE + '/' + body.token + '/bundle.js?v=' + built.key, reused: built.reused })
+        pinWorkbenchPreview(session, body.clientId, body.bundleVersion, built.version)
+        collectWorkbenchPreviews(session.dir)
+        sendJson(res, 200, { ok: true, bundleKey: built.key, bundleUrl: workbenchBundleUrl(body.token, 'preview', built.version),
+          bundleVersion: built.version, fontFaces: builtinMotionFontFaces(), reused: built.reused })
         return
       }
       if (action === 'render') {
@@ -7500,12 +7537,14 @@ function sanitizeNewName(raw) {
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: WORKBENCH_BUNDLE, handler: (req, res) => {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname
     const rest = pathname.slice(WORKBENCH_BUNDLE.length).replace(/^\/+/, '')
-    const slash = rest.indexOf('/')
-    const token = slash < 0 ? rest : rest.slice(0, slash)
-    const relative = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
+    const [token, kind, version, ...file] = rest.split('/')
     try {
       const session = workbenchSession(token)
-      return serveWorkbenchFile(req, res, workbenchBundleDir(session.dir), relative)
+      const dir = workbenchBundleDir(session.dir, kind, version)
+      if (!existsSync(joinPath(dir, BUNDLE_KEY_FILE))) throw new Error('预览版本尚未发布')
+      const relative = decodeURIComponent(file.join('/'))
+      const contentType = kind === 'preview' && relative === 'player.html' ? 'text/html; charset=utf-8' : undefined
+      return serveWorkbenchFile(req, res, dir, relative, contentType)
     } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found') }
   }}), 'drawai: workbench bundle')
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: DIAGNOSTICS_PATH, handler: handleDiagnostics }), 'drawai: ' + DIAGNOSTICS_PATH)

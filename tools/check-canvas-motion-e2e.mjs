@@ -40,6 +40,17 @@ const root = resolve('artifacts', 'canvas-motion-e2e-' + stamp)
 const workspace = join(root, 'workspace')
 mkdirSync(workspace, { recursive: true })
 
+const previewStageQuery = `
+  const previewFrame = document.querySelector('.wb-stage-frame.active');
+  const previewDoc = previewFrame?.contentDocument;
+  const canvas = previewDoc?.querySelector('canvas') || previewDoc?.querySelector('video');
+  const frameRect = previewFrame?.getBoundingClientRect();
+  const rect = canvas?.getBoundingClientRect();
+  const stage = rect && frameRect ? {
+    x: frameRect.x + rect.x, y: frameRect.y + rect.y, width: rect.width, height: rect.height,
+  } : null;
+`
+
 const initialCanvas = join(workspace, 'first.drawai')
 const movedCanvas = join(workspace, 'nested', 'renamed.drawai')
 const otherCanvas = join(workspace, 'other.drawai')
@@ -276,9 +287,12 @@ async function checkCanvasMotion() {
   assert.equal(firstOpened.timeline.tracks[0].clips.length, 0)
   assert.equal(firstOpened.project.projectId, documentId)
   copyFileSync(toneFixture, join(workbench.dir, 'assets', 'tone.wav'))
+  const sceneColorPath = join(workbench.dir, 'scene-color.js')
+  writeFileSync(sceneColorPath, "export const accent = '#0000ff'\n")
   writeFileSync(join(workbench.dir, 'scene-anim.tsx'), [
     "import React from 'react'",
     "import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'",
+    "import { accent } from './scene-color.js'",
     '',
     'export default function Scene() {',
     '  const frame = useCurrentFrame()',
@@ -288,7 +302,7 @@ async function checkCanvasMotion() {
     '  })',
     '  return (',
     '    <AbsoluteFill>',
-    "      <div style={{ position: 'absolute', left, top: 40, width: 80, height: 80, background: '#0000ff' }} />",
+    "      <div style={{ position: 'absolute', left, top: 40, width: 80, height: 80, background: accent }} />",
     '    </AbsoluteFill>',
     '  )',
     '}',
@@ -396,80 +410,118 @@ async function checkCanvasMotion() {
         };
       })()`)
       assert.equal(initialUi.manualRefresh, false, '工作台不应显示手动刷新预览按钮')
-      const beforeReload = await waitFor(async () => {
+      const beforeUpdate = await waitFor(async () => {
         const value = await evaluate(send, `({
           frame: document.querySelector('.wb-mini')?.innerText || '',
         })`)
         return /帧 5/.test(value.frame) ? value : null
       }, 5000, '无法把播放头移动到第 5 帧')
-      assert.match(beforeReload.frame, /帧 5/)
-
-      const probe = await importItems([{
-        type: 'static', label: '自动刷新探针', nodeIds: ['auto-refresh-probe'],
-        originKey: 'selection:auto-refresh-probe', width: 640, height: 360, snapshot: snapshots.chartV1,
-      }])
-      assert.ok(probe.sources.some((source) => source.label === '自动刷新探针'))
-      const stale = await call(api, { body: { action: 'preview-status', token: workbench.token } })
-      assert.equal(stale.payload.bundleStale, true, '新增素材后工作台应检测到预览过期')
-
+      assert.match(beforeUpdate.frame, /帧 5/)
       await evaluate(send, `(() => {
-        window.__DRAWAI_AUTO_REFRESH_PROBE__ = 1;
-        window.dispatchEvent(new Event('focus'));
+        const probe = window.__DRAWAI_PREVIEW_PROBE__ = {
+          root: document.querySelector('.wb-root'),
+          frame: document.querySelector('.wb-stage-frame.active'),
+          buildRequests: 0,
+        };
+        const fetch = window.fetch.bind(window);
+        window.fetch = (url, options) => {
+          if (typeof options?.body === 'string' && JSON.parse(options.body).action === 'bundle') probe.buildRequests++;
+          return fetch(url, options);
+        };
         return true;
       })()`)
-      const reloaded = await waitFor(async () => {
-        try {
-          const value = await evaluate(send, `(() => ({
-            root: !!document.querySelector('.wb-root'),
-            probe: Number(window.__DRAWAI_AUTO_REFRESH_PROBE__) || 0,
-            sources: document.querySelectorAll('.wb-source').length,
-            frame: document.querySelector('.wb-mini')?.innerText || '',
-            error: [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n'),
-            text: document.body.innerText.slice(0, 8000),
-          }))()`)
-          return value.root && value.probe === 0 && value.sources >= 7 && !value.error ? value : null
-        } catch {
-          return null
-        }
-      }, 240000, '等待素材变化触发的自动预览刷新超时')
-      assert.match(reloaded.frame, /帧 5/, '自动刷新后应恢复原播放头')
-      assert.doesNotMatch(reloaded.text, /刷新预览/, '自动刷新后不应出现手动刷新入口')
+
+      const probe = await importItems([{
+        type: 'static', label: '素材同步探针', nodeIds: ['auto-refresh-probe'],
+        originKey: 'selection:auto-refresh-probe', width: 640, height: 360, snapshot: snapshots.chartV1,
+      }])
+      assert.ok(probe.sources.some((source) => source.label === '素材同步探针'))
+      const dataStatus = await call(api, { body: { action: 'preview-status', token: workbench.token } })
+      assert.equal(dataStatus.payload.bundleStale, false, '普通素材登记只同步数据')
+      await evaluate(send, `window.dispatchEvent(new Event('focus'))`)
+      await waitFor(() => evaluate(send, `document.querySelector('.wb-library')?.textContent.includes('素材同步探针')`),
+        15000, '等待新素材就地同步超时')
 
       const deleteStart = await evaluate(send, `(() => {
-        window.__DRAWAI_DELETE_REFRESH_PROBE__ = 1;
-        const card = [...document.querySelectorAll('.wb-source')].find((item) => item.textContent.includes('自动刷新探针'));
-        const remove = card?.querySelector('button[aria-label="删除素材 自动刷新探针"]');
-        if (!remove || remove.disabled) return { clicked: false, sources: document.querySelectorAll('.wb-source').length };
+        const remove = document.querySelector('button[aria-label="删除素材 素材同步探针"]');
+        if (!remove || remove.disabled) return false;
         remove.click();
-        return { clicked: true, sources: document.querySelectorAll('.wb-source').length };
+        return true;
       })()`)
-      assert.equal(deleteStart.clicked, true, '未引用的素材卡必须提供可用的删除入口')
+      assert.equal(deleteStart, true, '未引用的素材卡必须提供可用的删除入口')
       await evaluate(send, `(async () => {
         await new Promise((resolve) => setTimeout(resolve, 80));
-        const confirm = document.querySelector('button[aria-label="确认删除素材 自动刷新探针"]');
+        const confirm = document.querySelector('button[aria-label="确认删除素材 素材同步探针"]');
         if (!confirm || confirm.disabled) throw new Error('素材删除确认按钮不可用');
         confirm.click();
         return true;
       })()`)
-      const afterDeleteReload = await waitFor(async () => {
-        try {
-          const value = await evaluate(send, `(() => ({
-            root: !!document.querySelector('.wb-root'),
-            deleteProbe: Number(window.__DRAWAI_DELETE_REFRESH_PROBE__) || 0,
-            sources: document.querySelectorAll('.wb-source').length,
-            hasDeleted: [...document.querySelectorAll('.wb-source')].some((item) => item.textContent.includes('自动刷新探针')),
-            frame: document.querySelector('.wb-mini')?.innerText || '',
-            error: [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n'),
-            text: document.body.innerText.slice(0, 8000),
-          }))()`)
-          return value.root && value.deleteProbe === 0 && value.sources === deleteStart.sources - 1 &&
-            !value.hasDeleted && !value.error ? value : null
-        } catch {
-          return null
-        }
-      }, 240000, '等待删除素材后的自动预览刷新超时')
-      assert.match(afterDeleteReload.frame, /帧 5/, '删除素材后应恢复原播放头')
-      assert.doesNotMatch(afterDeleteReload.text, /自动刷新探针/, '删除后的素材不能再出现在剪辑素材区')
+      await waitFor(() => evaluate(send, `!document.querySelector('.wb-library')?.textContent.includes('素材同步探针')`),
+        15000, '等待删除的素材就地移除超时')
+      const dataOnly = await evaluate(send, `(() => {
+        const probe = window.__DRAWAI_PREVIEW_PROBE__;
+        return {
+          rootKept: probe.root === document.querySelector('.wb-root'),
+          playerKept: probe.frame === document.querySelector('.wb-stage-frame.active'),
+          buildRequests: probe.buildRequests,
+          frame: document.querySelector('.wb-mini')?.innerText,
+        };
+      })()`)
+      assert.deepEqual(dataOnly, { rootKept: true, playerKept: true, buildRequests: 0, frame: '帧 5' })
+
+      await evaluate(send, `(() => {
+        const clip = [...document.querySelectorAll('.wb-clip')].find((item) => item.textContent.includes('程序化动画'));
+        if (!clip) throw new Error('未找到程序化场景片段');
+        clip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 }));
+        window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1 }));
+        return true;
+      })()`)
+      await waitFor(() => evaluate(send, `!!document.querySelector('#wb-inspector input[type="range"]')`), 5000, '未打开片段属性')
+      await evaluate(send, `(() => {
+        const opacity = document.querySelector('#wb-inspector input[type="range"]');
+        opacity.focus();
+        opacity.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(opacity, '80');
+        opacity.dispatchEvent(new Event('input', { bubbles: true }));
+        window.__DRAWAI_PREVIEW_PROBE__.focus = opacity;
+        return true;
+      })()`)
+      await waitFor(() => evaluate(send, `!!document.querySelector('button[title="保存时间轴修改"]')`), 5000, '未生成时间轴草稿')
+
+      writeFileSync(sceneColorPath, 'export const accent = ;\n')
+      await evaluate(send, `window.dispatchEvent(new Event('focus'))`)
+      const failedUpdate = await waitFor(() => evaluate(send, `(() => {
+        const error = document.querySelector('.wb-preview-status.error')?.textContent;
+        if (!error) return null;
+        const probe = window.__DRAWAI_PREVIEW_PROBE__;
+        return { error, playerKept: probe.frame === document.querySelector('.wb-stage-frame.active') };
+      })()`), 120000, '等待语法错误触发的预览打包失败超时')
+      assert.match(failedUpdate.error, /自动更新预览失败/)
+      assert.equal(failedUpdate.playerKept, true, '新场景打包失败时应保留上一版画面')
+
+      writeFileSync(sceneColorPath, "export const accent = '#0000ff' // 修改实际编译依赖\n")
+      const stale = await call(api, { body: { action: 'preview-status', token: workbench.token } })
+      assert.equal(stale.payload.bundleStale, true, '场景引用的模块变化必须重建预览')
+      await evaluate(send, `window.dispatchEvent(new Event('focus'))`)
+      const switched = await waitFor(async () => {
+        const value = await evaluate(send, `(() => {
+          const probe = window.__DRAWAI_PREVIEW_PROBE__;
+          if (!probe) return { reloaded: true };
+          return {
+            rootKept: probe.root === document.querySelector('.wb-root'),
+            switched: probe.frame !== document.querySelector('.wb-stage-frame.active'),
+            focusKept: document.activeElement === probe.focus,
+            opacity: document.querySelector('#wb-inspector input[type="range"]')?.value,
+            frame: document.querySelector('.wb-mini')?.innerText,
+            canUndo: document.querySelector('button[aria-label="撤销"]')?.disabled === false,
+            error: document.querySelector('.wb-preview-status.error')?.textContent,
+          };
+        })()`)
+        if (value.reloaded) throw new Error('工作台文档被重载了')
+        return value.switched && !value.error ? value : null
+      }, 180000, '等待场景预览切换超时')
+      assert.deepEqual(switched, { rootKept: true, switched: true, focusKept: true, opacity: '80', frame: '帧 5', canUndo: true })
+      await evaluate(send, `document.querySelector('button[aria-label="撤销"]').click()`)
 
       await evaluate(send, `(async () => {
         for (let index = 0; index < 11; index += 1) {
@@ -484,9 +536,8 @@ async function checkCanvasMotion() {
       }, 5000, '无法把播放头移动到关键帧测试帧')
       await new Promise((done) => setTimeout(done, 1200))
       const keyframeStage = await evaluate(send, `(() => {
-        const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
-        const rect = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
-        return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+        ${previewStageQuery}
+        return stage;
       })()`)
       assert.ok(keyframeStage, '关键帧预览帧必须有可截取舞台')
       const keyframeShot = await send('Page.captureScreenshot', {
@@ -542,7 +593,7 @@ async function checkCanvasMotion() {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: false, bubbles: true }));
         return true;
       })()`)
-      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage video')"), 30000, '局部风格保存后预览未就绪')
+      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage-frame.active')?.contentDocument?.querySelector('video')"), 30000, '局部风格保存后预览未就绪')
     },
   })
   assert.ok(previewV1.state.sources >= 6, '素材区应显示画布导入的素材与两个图表版本')
@@ -815,15 +866,14 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
         const root = document.querySelector('.wb-root');
         if (!root) return { ready: false, error: '', text: document.body.innerText.slice(0, 4000) };
         const sources = document.querySelectorAll('.wb-source').length;
-        const error = [...document.querySelectorAll('.wb-banner.error')].map((item) => item.innerText).join('\\n');
-        const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
-        const stage = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+        const error = [...document.querySelectorAll('.wb-banner.error,.wb-preview-status.error')].map((item) => item.innerText).join('\\n');
+        ${previewStageQuery}
         return {
           ready: !error && sources >= ${expectedSources} && !!canvas,
           sources, error,
           text: document.body.innerText.slice(0, 12000),
           meta: document.querySelector('.wb-meta')?.innerText || '',
-          stage: stage ? { x: stage.x, y: stage.y, width: stage.width, height: stage.height } : null,
+          stage,
         };
       })()`)
       if (result?.ready) return result
@@ -835,8 +885,7 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
     if (options.afterReady) await options.afterReady({ send, evaluate, waitFor })
     await new Promise((done) => setTimeout(done, 2500))
     const finalState = await evaluate(send, `(() => {
-      const canvas = document.querySelector('.wb-stage canvas') || document.querySelector('.wb-stage video');
-      const stage = (canvas || document.querySelector('.wb-stage'))?.getBoundingClientRect();
+      ${previewStageQuery}
       const library = document.querySelector('.wb-library')?.getBoundingClientRect();
       const preview = document.querySelector('.wb-preview-col')?.getBoundingClientRect();
       const grid = document.querySelector('.wb-library-grid');
@@ -845,7 +894,7 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
         sources: document.querySelectorAll('.wb-source').length,
         text: document.body.innerText.slice(0, 12000),
         meta: document.querySelector('.wb-meta')?.innerText || '',
-        stage: stage ? { x: stage.x, y: stage.y, width: stage.width, height: stage.height } : null,
+        stage,
         library: library ? { left: library.left, right: library.right, width: library.width } : null,
         preview: preview ? { left: preview.left, width: preview.width } : null,
         gridColumns: grid ? getComputedStyle(grid).gridTemplateColumns.split(/\\s+/).filter(Boolean).length : 0,

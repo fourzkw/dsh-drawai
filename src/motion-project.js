@@ -44,6 +44,12 @@ function writeGenerated(file, source) {
   writeFileSync(file, desired)
 }
 
+export function prepareMotionRuntimeSources(directory) {
+  for (const [generated, source] of motionRuntimeFiles) {
+    writeGenerated(join(directory, generated), readFileSync(source, 'utf8'))
+  }
+}
+
 export function prepareMotionProject(composition, directory, options = {}) {
   validateMotionSources(composition)
   mkdirSync(directory, { recursive: true })
@@ -68,9 +74,7 @@ export function prepareMotionProject(composition, directory, options = {}) {
     // 组件表按**场景来源**登记：分割/重复的片段共享同一个组件，渲染入口用 sourceId 查。
     entries.set(shot.sourceId || shot.id, local)
   })
-  for (const [generated, source] of motionRuntimeFiles) {
-    writeGenerated(join(directory, generated), readFileSync(source, 'utf8'))
-  }
+  prepareMotionRuntimeSources(directory)
   const entryPoint = join(directory, 'index.jsx')
   const entrySource = `import {registerMotionRoot} from './entry.gen.jsx';\n${imports.join('\n')}\nregisterMotionRoot({${[...entries].map(([id, local]) => JSON.stringify(id) + ':' + local).join(',')}});\n`
   // 入口本身就是生成的：内容变了（换插件路径、增删镜头）就重写，不看 preserveSources。
@@ -81,6 +85,10 @@ export function prepareMotionProject(composition, directory, options = {}) {
     writeFileSync(join(directory, 'storyboard.json'), JSON.stringify(composition.shots.map(({ sceneSource: _source, sceneComponents, ...shot }) => ({ ...shot,
       ...(sceneComponents ? { components: sceneComponents.map(({ source: _code, ...component }) => component) } : {}) })), null, 2))
   }
+  return { entryPoint, webpackOverride: motionWebpackOverride(directory, options.runtimeDirectory) }
+}
+
+export function motionWebpackOverride(directory, runtimeDirectory) {
   const alias = Object.fromEntries(Object.entries(shotcraftModuleMap()).map(([name, url]) => [name + '$', fileURLToPath(url)]))
   // Demos use paths relative to the upstream repository. Generated components
   // live elsewhere: resolve known library paths without rewriting their source.
@@ -106,12 +114,12 @@ export function prepareMotionProject(composition, directory, options = {}) {
   // Resolve the runtime lazily: creating a project only writes its files, and
   // the video runtime may not be initialized yet (it is installed on first use).
   const runtimeModules = () => {
-    const require = videoRuntimeRequire(options.runtimeDirectory)
+    const require = videoRuntimeRequire(runtimeDirectory)
     return [...new Set(['react', 'remotion', '@remotion/motion-blur'].map((name) => dirname(require.resolve(name + '/package.json')).replace(/[\\/]@remotion[\\/][^\\/]+$/, '').replace(/[\\/](?:react|remotion)$/, '')))]
   }
-  return { entryPoint, webpackOverride: (config) => {
+  return (config) => {
     const modules = runtimeModules()
     return { ...config, plugins: [...(config.plugins || []), libraryImports], resolve: { ...config.resolve,
       alias: { ...config.resolve?.alias, ...alias }, modules: [...modules, ...(config.resolve?.modules || ['node_modules'])] } }
-  } }
+  }
 }

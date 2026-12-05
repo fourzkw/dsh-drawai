@@ -1,19 +1,12 @@
-// 独立打包的剪辑工作台。这个文件会被复制到工程目录，和场景入口一起交给
-// @remotion/bundler 打包；工作台只通过宿主提供的 token API 读写工程。
-//
-// 数据流：
-//   boot 页面 → /drawai/workbench/api {action:'open'} → 本 bundle 挂载
-//   时间轴编辑只改 React state；保存时整份 timeline 回传，宿主做版本校验和原子写盘。
-//   预览用 <Player> + 运行时 inputProps，拖播放头/片段不会触发重新打包。
+// 剪辑工作台编辑器。时间轴由此处维护，场景预览可在独立播放器中切换版本。
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { Player } from '@remotion/player'
-import { MotionMovie } from './entry.gen.jsx'
-import * as OPS from './timeline-ops.gen.js'
-import * as COMMANDS from './commands.gen.js'
+import * as OPS from './timeline-ops.js'
+import * as COMMANDS from './commands.js'
 import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
+import { useWorkbenchPreview } from './workbench-preview-frame.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -21,6 +14,8 @@ const HEADER_W = 152
 const MIN_DURATION = 2
 const UI_STATE_KEY = 'drawai-workbench-ui:' + String(BOOT.project?.projectId || BOOT.token || 'default')
 const UI_STATE_MAX_AGE = 2 * 60 * 1000
+let activeBundleKey = ''
+let activeBundleVersion = ''
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
@@ -121,27 +116,7 @@ function takeRestoredUiState() {
   }
 }
 
-function storeUiState(state) {
-  let candidate = { ...state, version: 1, at: Date.now() }
-  for (;;) {
-    try {
-      window.sessionStorage.setItem(UI_STATE_KEY, JSON.stringify(candidate))
-      return true
-    } catch {
-      // 大工程的两份撤销栈可能超过 sessionStorage 配额；优先保留最近的撤销历史。
-      if (Array.isArray(candidate.past) && candidate.past.length > 1) {
-        candidate = { ...candidate, past: candidate.past.slice(1) }
-        continue
-      }
-      if (Array.isArray(candidate.future) && candidate.future.length > 1) {
-        candidate = { ...candidate, future: candidate.future.slice(0, -1) }
-        continue
-      }
-      return false
-    }
-  }
-}
-
+// 旧版在自动重载前会暂存草稿。升级后的首次打开仍能恢复这份草稿。
 const RESTORED_UI = takeRestoredUiState()
 
 function postToParent(message) {
@@ -157,7 +132,8 @@ async function request(action, payload = {}) {
   const response = await fetch(API, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-drawai-save': '1' },
-    body: JSON.stringify({ token: BOOT.token, action, ...payload }),
+    body: JSON.stringify({ token: BOOT.token, clientId: BOOT.clientId, action, bundleKey: activeBundleKey,
+      bundleVersion: activeBundleVersion, ...payload }),
   })
   return readResponse(response)
 }
@@ -388,7 +364,11 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-source-manage .wb-btn:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
 .wb-source-empty{grid-column:1/-1;min-height:150px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
 .wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
-.wb-stage .player{width:100%;height:100%}
+.wb-stage-frames,.wb-stage-frame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.wb-stage-frame{opacity:0}
+.wb-stage-frame.active{opacity:1;z-index:1}
+.wb-preview-status{position:absolute;z-index:2;top:8px;left:8px;right:8px;width:fit-content;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:var(--wb-bg-panel);color:var(--wb-muted);font-size:11px;pointer-events:none}
+.wb-preview-status.error{color:var(--wb-danger)}
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
 .wb-picker-backdrop{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:center;justify-content:center;padding:24px}
 .wb-picker{width:min(720px,94vw);max-height:min(720px,88vh);display:flex;flex-direction:column;background:var(--wb-bg-panel);border:1px solid var(--wb-border-strong);border-radius:12px;box-shadow:var(--wb-shadow);overflow:hidden}
@@ -520,20 +500,6 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 }
 `
 
-class PlayerBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { error: null } }
-  static getDerivedStateFromError(error) { return { error } }
-  render() {
-    return this.state.error
-      ? <div className="wb-stage-empty"><div className="wb-error">预览渲染失败：{String(this.state.error?.message || this.state.error)}</div></div>
-      : this.props.children
-  }
-}
-
-function ErrorBoundary({ children }) {
-  return <PlayerBoundary>{children}</PlayerBoundary>
-}
-
 function editCue(timeline, cueId, patch) {
   return runCommand(timeline, { op: 'update_audio', cueId, patch })
 }
@@ -547,15 +513,14 @@ function clipDisplayName(clip, sources) {
   return source?.id || clip.shotId
 }
 
-function App({ scenes }) {
+function App() {
   const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
   const timelineRef = React.useRef(timeline)
   timelineRef.current = timeline
   LIVE_TIMELINE = timeline
   const commandJournalRef = React.useRef([])
-  // 预览刷新会通过 sessionStorage 恢复草稿；命令日志不在恢复内容里，
-  // 这类旧草稿只能整份保存，不能只重放刷新后的新命令。
+  // 旧版恢复的草稿没有命令日志，需整份保存。
   const fullSaveRequiredRef = React.useRef(RESTORED_UI?.dirty === true)
   LIVE_COMMAND_JOURNAL = commandJournalRef.current
   const [past, setPast] = React.useState(() => Array.isArray(RESTORED_UI?.past)
@@ -585,10 +550,10 @@ function App({ scenes }) {
   const [playing, setPlaying] = React.useState(false)
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
-  const [message, setMessage] = React.useState(RESTORED_UI ? '预览已自动更新' : '')
+  const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
   const [conflict, setConflict] = React.useState(null)
   const [saving, setSaving] = React.useState(false)
-  const [bundleUrl, setBundleUrl] = React.useState(BOOT.bundleUrl || '')
+  const [previewReady, setPreviewReady] = React.useState(false)
   const [bundleStale, setBundleStale] = React.useState(false)
   const [previewRefresh, setPreviewRefresh] = React.useState({ status: 'idle', error: '' })
   const [jobs, setJobs] = React.useState(BOOT.jobs || [])
@@ -604,22 +569,19 @@ function App({ scenes }) {
   const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
   const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
-  const [fontsReady, setFontsReady] = React.useState(!(BOOT.fontFaces || []).length)
+  const [fontFaces, setFontFaces] = React.useState(BOOT.fontFaces || [])
+  const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
-  const playerRef = React.useRef(null)
   const rootRef = React.useRef(null)
   const conflictRef = React.useRef(conflict)
   conflictRef.current = conflict
-  const uiStateRef = React.useRef(null)
-  uiStateRef.current = { past, future, dirty, selected, selectedClipIds, playhead, loop, ppf, libraryOpen, inspectorOpen }
   const previewRefreshLock = React.useRef(false)
   const previewRetryTimer = React.useRef(null)
   const previewSuspended = React.useRef(false)
   const previewCheckBusy = React.useRef(false)
   const remoteSyncBusy = React.useRef(false)
   const remoteSyncRef = React.useRef({ sources: null, reload: null, jobs: null })
-  const restoreSeekPending = React.useRef(RESTORED_UI ? clamp(frameOf(RESTORED_UI.playhead), 0, durationOf(initial) - 1) : 0)
-  const allowReload = React.useRef(false)
+  const workbenchMounted = React.useRef(false)
   const readOnly = BOOT.project?.readOnly === true
   const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
   const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
@@ -629,6 +591,23 @@ function App({ scenes }) {
   }, [timeline, bindings])
   const total = durationOf(timeline)
   const fps = fpsOf(timeline)
+  const planState = React.useMemo(() => {
+    try {
+      return { plan: OPS.workbenchPlanOf(timeline, fontFaces, projectTheme), error: '' }
+    } catch (error) {
+      return { plan: null, error: error?.message || String(error) }
+    }
+  }, [timeline, fontFaces, projectTheme])
+  const previewInputs = React.useMemo(() => planState.plan && ({
+    inputProps: { plan: planState.plan }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [planState.plan, total, timeline.width, timeline.height, fps, loop])
+  const { stageRef, playerRef, loadPreview } = useWorkbenchPreview(previewInputs, {
+    playhead,
+    mediaBase: String(BOOT.mediaBase || '').replace(/\/$/, ''),
+    onFrame: (frame) => setPlayhead(clamp(frameOf(frame), 0, total - 1)),
+    onPlaying: setPlaying,
+    onError: (error) => setPreviewRefresh({ status: 'broken', error: '预览渲染失败：' + (error.message || error) }),
+  })
   const clipGroups = React.useMemo(() => {
     const groups = new Map()
     for (const track of timeline.tracks || []) {
@@ -672,42 +651,13 @@ function App({ scenes }) {
   }, [])
 
   React.useEffect(() => {
-    const faces = BOOT.fontFaces || []
-    if (!faces.length) { setFontsReady(true); return }
+    if (!fontFaces.length) return
     const mediaBase = String(BOOT.mediaBase || '').replace(/\/$/, '')
     const style = document.createElement('style')
-    style.textContent = faces.map((face) => '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(mediaBase + '/fonts/' + face.file) + ') format("truetype");font-weight:' + face.weight + ';font-style:' + face.style + ';font-display:block}').join('\n')
+    style.textContent = fontFaces.map((face) => '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(mediaBase + '/fonts/' + face.file) + ') format("truetype");font-weight:' + face.weight + ';font-style:' + face.style + ';font-display:block}').join('\n')
     document.head.appendChild(style)
-    Promise.all(['Noto Sans SC', 'Noto Serif SC'].filter((family) => faces.some((face) => face.family === family))
-      .map((family) => document.fonts.load('400 16px ' + JSON.stringify(family)).catch(() => null)))
-      .then(() => document.fonts.ready).then(() => setFontsReady(true)).catch(() => setFontsReady(true))
     return () => style.remove()
-  }, [])
-
-  // 播放器事件：唯一的时间源。拖动播放头时直接 seekTo，不与 frameupdate 抢状态。
-  React.useEffect(() => {
-    const player = playerRef.current
-    if (!player) return
-    const onFrame = (event) => setPlayhead(clamp(frameOf(event.detail?.frame), 0, total - 1))
-    const onPlay = () => setPlaying(true)
-    const onPause = () => setPlaying(false)
-    player.addEventListener('frameupdate', onFrame)
-    player.addEventListener('play', onPlay)
-    player.addEventListener('pause', onPause)
-    return () => {
-      player.removeEventListener('frameupdate', onFrame)
-      player.removeEventListener('play', onPlay)
-      player.removeEventListener('pause', onPause)
-    }
-  }, [bundleUrl, total, fontsReady])
-
-  React.useEffect(() => {
-    if (!bundleUrl || !fontsReady || !restoreSeekPending.current) return
-    const target = clamp(restoreSeekPending.current, 0, total - 1)
-    try { playerRef.current?.seekTo(target) } catch { /* 预览还没挂载 */ }
-    setPlayhead(target)
-    restoreSeekPending.current = 0
-  }, [bundleUrl, fontsReady, total])
+  }, [fontFaces])
 
   React.useEffect(() => {
     if (!message) return
@@ -725,7 +675,6 @@ function App({ scenes }) {
   React.useEffect(() => {
     if (!dirty) return
     const warn = (event) => {
-      if (allowReload.current) return
       event.preventDefault()
       event.returnValue = ''
     }
@@ -830,12 +779,12 @@ function App({ scenes }) {
     try { playerRef.current?.seekTo(next) } catch { /* 预览还没挂载 */ }
   }, [total])
 
-  const togglePlay = React.useCallback(() => {
+  const togglePlay = React.useCallback((event) => {
     const player = playerRef.current
-    if (!player) return
+    if (!player || !previewInputs) return
     if (player.isPlaying()) player.pause()
-    else player.play()
-  }, [])
+    else player.play(event)
+  }, [playerRef, previewInputs])
 
   const clearSelection = React.useCallback(() => {
     setSelected(null)
@@ -988,88 +937,66 @@ function App({ scenes }) {
   }, [])
 
   const autoRefreshRef = React.useRef(null)
-  const autoRefreshPreview = React.useCallback(async () => {
-    if (readOnly || conflictRef.current || previewRefreshLock.current || remoteSyncBusy.current) return
-    previewRefreshLock.current = true
-    if (previewRetryTimer.current) {
-      clearTimeout(previewRetryTimer.current)
-      previewRetryTimer.current = null
+  const activatePreview = React.useCallback(async (bundle) => {
+    if (Array.isArray(bundle.fontFaces)) setFontFaces((current) =>
+      JSON.stringify(bundle.fontFaces) === JSON.stringify(current) ? current : bundle.fontFaces)
+    await loadPreview(bundle.bundleUrl)
+    if (!workbenchMounted.current) return
+    activeBundleKey = bundle.bundleKey
+    activeBundleVersion = bundle.bundleVersion
+    setPreviewReady(true)
+  }, [loadPreview])
+
+  React.useEffect(() => {
+    workbenchMounted.current = true
+    if (BOOT.bundleUrl) {
+      previewRefreshLock.current = true
+      activatePreview(BOOT).catch((error) => {
+        if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message })
+      }).finally(() => { previewRefreshLock.current = false })
     }
+    return () => {
+      workbenchMounted.current = false
+      clearTimeout(previewRetryTimer.current)
+    }
+  }, [activatePreview])
+
+  const autoRefreshPreview = React.useCallback(async () => {
+    if (readOnly || previewSuspended.current || conflictRef.current || previewRefreshLock.current
+      || remoteSyncBusy.current || previewRetryTimer.current) return
+    previewRefreshLock.current = true
     setPreviewRefresh({ status: 'refreshing', error: '' })
-    setMessage('素材或场景已变化，正在自动更新预览…')
     try {
-      try { playerRef.current?.pause() } catch { /* 预览还没挂载 */ }
-      const latest = await request('sources')
-      const state = uiStateRef.current || {}
-      let currentTimeline = timelineRef.current
-      let past = state.past || []
-      let future = state.future || []
-      let mergeIncludeAudio = false
-      const diskTimeline = latest.timeline
-      if (Array.isArray(diskTimeline?.shots)) {
-        const mergePlan = projectImportMergePlan(currentTimeline, baseTimelineRef.current, diskTimeline)
-        if (!mergePlan.importsOnly || !mergePlan.canAdvanceBase) {
-          previewRefreshLock.current = false
-          setPreviewRefresh({ status: 'idle', error: '' })
-          setConflict({ revision: latest.revision, error: '工程在另一个窗口被修改，自动预览刷新已暂停' })
-          return
-        }
-        mergeIncludeAudio = mergePlan.includeAudio
-        currentTimeline = mergeProjectImports(currentTimeline, diskTimeline, mergePlan.includeAudio)
-        past = past.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio))
-        future = future.map((item) => mergeProjectImports(item, diskTimeline, mergePlan.includeAudio))
-        timelineRef.current = currentTimeline
-        LIVE_TIMELINE = currentTimeline
-        setTimeline(currentTimeline)
-        setPast(past)
-        setFuture(future)
-        baseTimelineRef.current = clone(diskTimeline)
-        setRevision(latest.revision)
-        revisionRef.current = latest.revision
-        if (Array.isArray(latest.sources)) setSourceList(latest.sources)
-      }
       const result = await request('bundle')
+      if (!workbenchMounted.current) return
       if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
-      // 打包可能持续数十秒；恢复快照必须取打包结束时的最新编辑，而不是发起打包时的那一份。
-      const finalState = uiStateRef.current || state
-      const finalTimeline = mergeProjectImports(timelineRef.current, diskTimeline, mergeIncludeAudio)
-      if (!storeUiState({
-        timeline: finalTimeline,
-        past: (finalState.past || []).map((item) => mergeProjectImports(item, diskTimeline, mergeIncludeAudio)),
-        future: (finalState.future || []).map((item) => mergeProjectImports(item, diskTimeline, mergeIncludeAudio)),
-        dirty: finalState.dirty === true,
-        selected: finalState.selected || null,
-        selectedClipIds: finalState.selectedClipIds || [],
-        playhead: finalState.playhead || 0,
-        loop: finalState.loop !== false,
-        ppf: finalState.ppf || 3,
-        libraryOpen: finalState.libraryOpen === true,
-        inspectorOpen: finalState.inspectorOpen === true,
-      })) throw new Error('当前工作台状态无法暂存，已停止自动刷新；请保存时间轴后重新打开工作台')
-      setBundleUrl(result.bundleUrl)
+      if (conflictRef.current) {
+        setPreviewRefresh({ status: 'idle', error: '' })
+        return
+      }
+      await activatePreview(result)
+      if (!workbenchMounted.current) return
       setBundleStale(false)
-      allowReload.current = true
-      setMessage('预览已更新，正在自动刷新…')
-      setTimeout(() => window.location.reload(), 250)
+      setPreviewRefresh({ status: 'idle', error: '' })
     } catch (error) {
+      if (!workbenchMounted.current) return
       setPreviewRefresh({ status: 'error', error: '自动更新预览失败：' + error.message })
-      setMessage('自动更新预览失败：' + error.message)
-      previewRefreshLock.current = false
       previewRetryTimer.current = setTimeout(() => {
         previewRetryTimer.current = null
-        if (!conflictRef.current) void autoRefreshRef.current?.()
+        void autoRefreshRef.current?.()
       }, 15000)
+    } finally {
+      previewRefreshLock.current = false
     }
-  }, [readOnly])
+  }, [activatePreview, readOnly])
   autoRefreshRef.current = autoRefreshPreview
 
   const checkPreviewFreshness = React.useCallback(async () => {
     if (readOnly || previewSuspended.current || previewCheckBusy.current || previewRefreshLock.current) return
     previewCheckBusy.current = true
-    let revisionSynced = false
     try {
       const result = await request('preview-status')
-      if (!previewRefreshLock.current) setBundleStale(result.bundleStale === true)
+      setProjectTheme((current) => JSON.stringify(result.projectTheme) === JSON.stringify(current) ? current : result.projectTheme)
       if (result.jobsRevision && result.jobsRevision !== jobsRevisionRef.current) {
         jobsRevisionRef.current = result.jobsRevision
         void remoteSyncRef.current.jobs?.({ silent: true })
@@ -1077,21 +1004,19 @@ function App({ scenes }) {
       if (result.revision && result.revision !== revisionRef.current && !remoteSyncBusy.current && !conflictRef.current) {
         remoteSyncBusy.current = true
         try {
-          revisionSynced = dirtyRef.current
-            ? await remoteSyncRef.current.sources?.({ automatic: true }) === true
-            : await remoteSyncRef.current.reload?.() === true
+          if (dirtyRef.current) await remoteSyncRef.current.sources?.({ automatic: true })
+          else await remoteSyncRef.current.reload?.()
         } finally {
           remoteSyncBusy.current = false
         }
       }
+      if (!previewRefreshLock.current) {
+        setBundleStale(result.bundleStale === true)
+        if (result.bundleStale === true) void autoRefreshRef.current?.()
+      }
     } catch { /* 下一次窗口聚焦或轮询再试 */ }
     finally {
       previewCheckBusy.current = false
-      if (revisionSynced) {
-        setTimeout(() => {
-          if (!conflictRef.current && !previewRefreshLock.current) void autoRefreshRef.current?.()
-        }, 0)
-      }
     }
   }, [readOnly])
 
@@ -1499,7 +1424,7 @@ function App({ scenes }) {
         event.preventDefault(); if (event.shiftKey) redo(); else undo(); return
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return }
-      if (event.code === 'Space') { event.preventDefault(); togglePlay(); return }
+      if (event.code === 'Space') { event.preventDefault(); togglePlay(event); return }
       if (event.key === 'ArrowLeft') { event.preventDefault(); seek(playhead - (event.shiftKey ? fps : 1)); return }
       if (event.key === 'ArrowRight') { event.preventDefault(); seek(playhead + (event.shiftKey ? fps : 1)); return }
       if (event.key === 's' || event.key === 'S') { event.preventDefault(); splitSelected(); return }
@@ -1519,20 +1444,6 @@ function App({ scenes }) {
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
     try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 老浏览器 */ }
   }, [])
-
-  const planState = React.useMemo(() => {
-    try {
-      return { plan: OPS.workbenchPlanOf(timeline, BOOT.fontFaces || [], BOOT.projectTheme), error: '' }
-    } catch (error) {
-      return { plan: null, error: error?.message || String(error) }
-    }
-  }, [timeline])
-  const plan = planState.plan
-  const previewError = planState.error
-  const inputProps = React.useMemo(() => ({ plan }), [plan])
-  const Movie = React.useMemo(() => function MovieView(props) {
-    return <MotionMovie plan={props.plan} scenes={scenes} />
-  }, [scenes])
 
   const selectedClip = React.useMemo(() => {
     if (!selected || selected.kind !== 'clip') return null
@@ -1573,7 +1484,7 @@ function App({ scenes }) {
     setInspectorOpen(true)
     seek(scene.startFrame)
   }
-  const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, BOOT.projectTheme), [timeline])
+  const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
   const editNative = (operation) => run((current) => runCommand(current, operation))
   const createSceneFor = (clip, source) => {
     const sceneId = OPS.newClipId('scene')
@@ -1631,11 +1542,6 @@ function App({ scenes }) {
         </div>
       ) : null}
       {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
-      {previewRefresh.status === 'refreshing' ? <div className="wb-banner"><span>素材或场景已变化，正在自动更新预览…</span></div> : null}
-      {previewRefresh.status === 'error' ? <div className="wb-banner error"><span>{previewRefresh.error} 稍后会自动重试。</span></div> : null}
-      {previewError ? <div className="wb-banner error"><span>时间轴数据无效，已阻止预览：{previewError}</span></div> : null}
-      {!bundleUrl ? <div className="wb-banner error"><span>预览场景没有打包成功。{BOOT.bundleError ? ' ' + BOOT.bundleError : ' 预览环境恢复后会自动重试。'}</span></div> : null}
-
       <div className="wb-main">
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
         <SourceLibrary
@@ -1646,31 +1552,20 @@ function App({ scenes }) {
           onPickCanvas={openCanvasPicker} onImportVideo={importVideo} importingVideo={importingVideo}
         />
         <div className="wb-preview-col">
-          <div className="wb-stage">
-            {bundleUrl && fontsReady && plan ? (
-              <ErrorBoundary>
-                <Player
-                  ref={playerRef}
-                  component={Movie}
-                  inputProps={inputProps}
-                  durationInFrames={total}
-                  compositionWidth={timeline.width}
-                  compositionHeight={timeline.height}
-                  fps={fps}
-                  loop={loop}
-                  controls={false}
-                  clickToPlay
-                  numberOfSharedAudioTags={32}
-                  acknowledgeRemotionLicense
-                  style={{ width: '100%', height: '100%' }}
-                />
-              </ErrorBoundary>
-            ) : <div className="wb-stage-empty">{previewError ? '预览已阻止：时间轴数据无效。' : bundleUrl ? '正在加载字体…' : '预览不可用。时间轴仍可编辑和保存；预览环境恢复后会自动重试。'}</div>}
+          <div className="wb-stage" onClick={previewInputs ? togglePlay : undefined}>
+            <div ref={stageRef} className="wb-stage-frames" />
+            {!previewReady ? <div className="wb-stage-empty">
+              {BOOT.bundleError || '正在加载视频预览…'}
+            </div> : null}
+            {previewRefresh.status === 'refreshing' ? <span className="wb-preview-status" role="status">正在更新场景预览…</span> : null}
+            {planState.error || previewRefresh.error ? <span className="wb-preview-status error" role="status">
+              {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error}
+            </span> : null}
           </div>
           <div className="wb-transport">
             <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
             <button className="wb-btn" onClick={() => seek(playhead - 1)} title="上一帧 ←">◀|</button>
-            <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!bundleUrl}>{playing ? '⏸' : '▶'}</button>
+            <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
             <button className="wb-btn" onClick={() => seek(playhead + 1)} title="下一帧 →">|▶</button>
             <span className="tc">{timecode(playhead, fps)}</span>
             <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
@@ -2931,7 +2826,7 @@ function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, 
 // 事件处理器里读最新 timeline：避免闭包拿到指针按下那一刻的旧 state。
 let LIVE_TIMELINE = null
 
-export function registerWorkbenchRoot(scenes) {
+export function registerWorkbenchRoot() {
   const root = createRoot(document.getElementById('root'))
-  root.render(<App scenes={scenes} />)
+  root.render(<App />)
 }

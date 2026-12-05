@@ -176,7 +176,7 @@ try {
   assert.match(runtime, /setConflict\(\{ revision: result\.revision, error: conflictError \}\)/, '冲突结果必须写入工作台横幅')
   assert.match(runtime, /!mergePlan\.importsOnly \|\| !mergePlan\.canAdvanceBase/,
     '本地音轨与磁盘音轨同时变化时必须作为冲突处理')
-  assert.match(runtime, /revisionSynced = dirtyRef\.current[\s\S]*?\? await remoteSyncRef\.current\.sources/,
+  assert.match(runtime, /if \(dirtyRef\.current\) await remoteSyncRef\.current\.sources/,
     '有本地草稿时不能先走整工程 reload')
   assert.match(host, /Number\(job\.progress\)/, '成片任务进度变化必须进入轮询指纹')
 

@@ -201,7 +201,7 @@ function installFakeRuntime() {
     mkdirSync(packageDir, { recursive: true })
     writeFileSync(join(packageDir, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }))
     writeFileSync(join(packageDir, 'index.js'), name === '@remotion/bundler'
-      ? "const fs=require('node:fs'),path=require('node:path');exports.bundle=async({outDir,onProgress})=>{fs.mkdirSync(outDir,{recursive:true});fs.writeFileSync(path.join(outDir,'bundle.js'),'window.__DRAWAI_TEST_BUNDLE__=true;');onProgress?.(100)}"
+      ? "const fs=require('node:fs'),path=require('node:path');exports.bundle=async({outDir,onProgress})=>{fs.mkdirSync(outDir,{recursive:true});fs.writeFileSync(path.join(outDir,'index.html'),'');fs.writeFileSync(path.join(outDir,'bundle.js'),'window.__DRAWAI_TEST_BUNDLE__=true;');onProgress?.(100)}"
       : 'module.exports={}')
   }
   writeFileSync(join(directory, '.ready.json'), JSON.stringify({
@@ -533,8 +533,11 @@ try {
 
   installFakeRuntime()
   const readyOpen = await openSession(firstInfo)
+  assert.equal(readyOpen.editorError, '')
   assert.equal(readyOpen.bundleError, '')
+  assert.match(readyOpen.editorUrl, /\/editor\/[a-f0-9]+\/bundle\.js$/)
   assert.ok(readyOpen.bundleUrl.includes(firstInfo.token))
+  assert.match(readyOpen.bundleUrl, /\/preview\/[a-f0-9]+\/bundle\.js$/)
   assert.deepEqual(readyOpen.timeline.tracks[0].clips[0].keyframes,
     draft.tracks[0].clips[0].keyframes, '重开工作台要保留关键帧')
   assert.deepEqual((({ gainDb, fadeIn, fadeOut, trimStart, loop, duck }) =>
@@ -552,18 +555,52 @@ try {
   const bundled = await call(bundle, { method: 'GET', url: bundleUrl.pathname + bundleUrl.search })
   assert.equal(bundled.status, 200, bundled.text)
   assert.match(bundled.text, /__DRAWAI_TEST_BUNDLE__/)
-  const themePath = join(firstInfo.dir, 'theme.ts')
-  const themeBefore = existsSync(themePath) ? readFileSync(themePath, 'utf8') : null
-  writeFileSync(themePath, (themeBefore || '') + '\n// preview-status probe\n')
+  const dataEdit = structuredClone(readyOpen.timeline)
+  dataEdit.audio.find((cue) => cue.id === importedCue.id).gainDb = -9
+  const dataSaved = await call(api, { body: { action: 'save', token: firstInfo.token,
+    timeline: dataEdit, baseRevision: readyOpen.revision } })
+  assert.equal(dataSaved.status, 200, dataSaved.payload?.error)
+  assert.equal(dataSaved.payload.bundleStale, false, '仅修改音量并保存不应使预览包过期')
+
+  const timelineFile = join(firstInfo.dir, 'timeline.json')
+  const withNewScene = JSON.parse(readFileSync(timelineFile, 'utf8'))
+  const sceneFile = join(firstInfo.dir, 'preview-probe.tsx')
+  writeFileSync(sceneFile, 'export default function PreviewProbe() { return null }')
+  withNewScene.shots.push({ id: 'preview-probe', file: 'preview-probe.tsx', recipeId: 'scene', kind: 'scene',
+    name: '预览测试场景', startFrame: 0, durationFrames: 15 })
+  writeFileSync(timelineFile, JSON.stringify(withNewScene))
   const staleStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token } })
   assert.equal(staleStatus.status, 200, staleStatus.payload?.error)
   assert.equal(staleStatus.payload.bundleStale, true, '场景相关文件变化后要能检测到预览过期')
   const staleSources = await call(api, { body: { action: 'sources', token: firstInfo.token } })
   assert.equal(staleSources.payload.bundleStale, true, '素材刷新回执也要提示预览过期')
-  if (themeBefore === null) rmSync(themePath, { force: true })
-  else writeFileSync(themePath, themeBefore)
-  const freshStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token } })
+  const nextBundle = await call(api, { body: { action: 'bundle', token: firstInfo.token } })
+  assert.equal(nextBundle.status, 200, nextBundle.payload?.error)
+  assert.notEqual(nextBundle.payload.bundleUrl, readyOpen.bundleUrl)
+  assert.equal((await call(bundle, { method: 'GET', url: bundleUrl.pathname })).status, 200,
+    '发布新版后，上一版的 URL 仍可加载')
+  const oldPlayerStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token, bundleKey: readyOpen.bundleKey } })
+  assert.equal(oldPlayerStatus.payload.bundleStale, true)
+  const freshStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token, bundleKey: nextBundle.payload.bundleKey } })
   assert.equal(freshStatus.payload.bundleStale, false)
+  const samePreview = await call(api, { body: { action: 'bundle', token: firstInfo.token } })
+  assert.equal(samePreview.payload.reused, true)
+  assert.equal(samePreview.payload.bundleUrl, nextBundle.payload.bundleUrl)
+
+  const olderClient = 'a'.repeat(32)
+  await call(api, { body: { action: 'preview-status', token: firstInfo.token,
+    clientId: olderClient, bundleVersion: readyOpen.bundleVersion } })
+  for (let version = 0; version < 3; version++) {
+    const forced = await call(api, { body: { action: 'bundle', token: firstInfo.token, force: true } })
+    assert.equal(forced.status, 200, forced.payload?.error)
+  }
+  assert.equal((await call(bundle, { method: 'GET', url: bundleUrl.pathname })).status, 200, '另一窗口使用的旧版应被保留')
+  const latestPreview = await call(api, { body: { action: 'bundle', token: firstInfo.token } })
+  await call(api, { body: { action: 'preview-status', token: firstInfo.token,
+    clientId: olderClient, bundleVersion: latestPreview.payload.bundleVersion } })
+  await call(api, { body: { action: 'bundle', token: firstInfo.token } })
+  assert.equal((await call(bundle, { method: 'GET', url: bundleUrl.pathname })).status, 404, '两个近期版本之外的闲置包应被清理')
+
   const otherReady = await call(api, { body: { action: 'bundle', token: otherInfo.token } })
   assert.equal(otherReady.status, 200, otherReady.payload?.error)
   assert.ok(existsSync(join(otherInfo.dir, 'assets', 'fonts', previewSans.file)),

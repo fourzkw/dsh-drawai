@@ -523,7 +523,7 @@ check('写盘数据去掉 revision 等派生字段', () => {
 
 check('工作台 UI 通过同一命令层修改时间线，不直接调用底层片段操作', () => {
   const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
-  assert.match(runtime, /import \* as COMMANDS from '\.\/commands\.gen\.js'/)
+  assert.match(runtime, /import \* as COMMANDS from '\.\/commands\.js'/)
   assert.match(runtime, /COMMANDS\.applyTimelineCommands/)
   assert.match(runtime, /op: 'update_track'/)
   assert.match(runtime, /wb-track-lock/)
