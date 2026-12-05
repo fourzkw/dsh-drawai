@@ -800,10 +800,10 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   ok(/\{ shape: 'text', label: '文字' \}/.test(src), '形状面板里有「文字」（点它就是放一段独立文字）')
   // 直接验证新建结果，避免增加视频分支后旧的源码正则误报。
   const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 0L10 10z"/></svg>'
-  const freshContext = Object.assign({}, styleKernel, {
+  const freshContext = Object.assign({ styleKernel }, styleKernel, {
     DEFAULT_SVG_MARKUP: placeholder, DEFAULT_VIDEO_POSTER: placeholder,
     NEW_VIDEO_W: 160, NEW_VIDEO_H: 90, NEW_SVG_SIZE: 100, NEW_SECTION_W: 300, NEW_SECTION_H: 200,
-    NEW_NODE_W: 130, NEW_NODE_H: 60, GRID: 10, snap: (v) => v, snapTo: (v) => v, nodeTextFitHeight: () => 0,
+    NEW_NODE_W: 130, NEW_NODE_H: 60, GRID: 10, snap: (v) => v, nodeTextFitHeight: () => 0,
   })
   const fresh = new Function(...Object.keys(freshContext), 'id', 'shape', 'styleName', 'userX', 'userY', 'label', bodyOf('freshNode')).bind(null, ...Object.values(freshContext))
   const textNode = fresh('t', 'text', 'blue', 0, 0)

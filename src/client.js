@@ -1424,7 +1424,7 @@ function nodeTextFitHeight(node) {
  *
  * 取大不取小：用户把节点拉大了就保持大（拉伸只解决溢出，不做"自动缩回去"——
  * 那会把用户特意留出的空白吃掉）。`h > stored` 就是"这一帧被文字撑高了"，
- * 盘上的高度由 autoHeightPass 写回（见那里的说明）。
+ * 画布的自动保存会写回撑高后的节点高度。
  */
 function nodeBoxOf(node) {
   const w = numberOr(node.w, FALLBACK_NODE_W)
@@ -1432,9 +1432,11 @@ function nodeBoxOf(node) {
   const x = numberOr(node.x, 0)
   const y = numberOr(node.y, 0)
   const table = parseCanvasTable(node)
-  const need = table ? tableNodeLayout(node, table).height : nodeTextFitHeight(node)
-  if (need > stored) return { x: x, y: y, w: w, h: snapTo(need, GRID), stored: stored }
-  return { x: x, y: y, w: w, h: stored, stored: stored }
+  if (table) {
+    const height = tableNodeLayout(node, table).height
+    return { x, y, w, h: height > stored ? snapTo(height, GRID) : stored, stored }
+  }
+  return { x, y, w, h: styleKernel.fitHeightToGrid(stored, nodeTextFitHeight(node), GRID), stored }
 }
 
 /**
@@ -9302,8 +9304,10 @@ function CanvasView(props) {
       closeMotionWorkbench()
     }
     try {
-      await saveNow()
-      if (dirtyRef.current) throw new Error('请先保存画布')
+      autoHeightIfNeeded()
+      const saveError = await saveNow()
+      if (saveError) throw new Error(saveError)
+      if (dirtyRef.current) throw new Error('画布有改动等待保存，请稍后重试')
       const result = await mediaAction('workbench-session', { page: pageIndex }, { throwOnError: true })
       if (!result || !result.url) throw new Error('宿主没有返回工作台地址')
       if (result.projectId) {
@@ -10019,7 +10023,7 @@ function CanvasView(props) {
     if (snapshot === null) return
     const pendingSave = performSave(snapshot)
     saveInFlightRef.current = pendingSave
-    try { await pendingSave }
+    try { return await pendingSave }
     finally { saveInFlightRef.current = null }
   }
 
@@ -10039,23 +10043,26 @@ function CanvasView(props) {
       })
       response = await raw.json()
     } catch (error) {
+      const message = error && error.message ? error.message : String(error)
       dirtyRef.current = true
-      reportSaveError('自动保存失败：' + (error && error.message ? error.message : String(error)))
-      setSaveNote('保存失败：' + (error && error.message ? error.message : String(error)))
-      return
+      reportSaveError('自动保存失败：' + message)
+      const note = '保存失败：' + message
+      setSaveNote(note)
+      return note
     }
     if (response === null || response.ok !== true) {
       const message = String(response !== null && response.error ? response.error : 'unknown')
-      if (message === 'revision conflict') {
-        dirtyRef.current = true
-        reportSaveError('自动保存遇到版本冲突，本地编辑已保留')
-        setSaveNote('保存冲突：本地编辑已保留，请先另存副本或处理外部修改')
-        return
-      }
       dirtyRef.current = true
+      if (message === 'revision conflict') {
+        reportSaveError('自动保存遇到版本冲突，本地编辑已保留')
+        const note = '保存冲突：本地编辑已保留，请先另存副本或处理外部修改'
+        setSaveNote(note)
+        return note
+      }
       reportSaveError('自动保存失败：' + message)
-      setSaveNote('保存被拒：' + message)
-      return
+      const note = '保存被拒：' + message
+      setSaveNote(note)
+      return note
     }
     revisionRef.current = response.revision
     if (response.backgroundPatch) mergeBackgroundHistory(response.backgroundPatch)
@@ -11547,12 +11554,11 @@ function CanvasView(props) {
     if (isVideo) {
       node.data = motionCore.motionNodeData()
     }
-    // 与 autoHeightPass 同一套规则：新建时就落成撑开后的高度，
+    // 新建时就落成撑开后的高度，
     // 免得"新节点先按原样画一帧、再被自动长高"多出一步莫名其妙的撤销历史。
     // 分区不自动长高（它是容器框，标题一行就够）。
     if (isSection === false && isVideo === false) {
-      const fit = nodeTextFitHeight(node)
-      if (fit > node.h) node.h = snapTo(fit, GRID)
+      node.h = styleKernel.fitHeightToGrid(node.h, nodeTextFitHeight(node), GRID)
     }
     return node
   }
@@ -12119,38 +12125,32 @@ function CanvasView(props) {
   /**
    * 文字撑高的节点：把"有效高度"写回文档。
    *
-   * 为什么需要这一步：`buildGeometry` 已经让**看到**的高度随机长，但文件里的 `h` 还是旧的。
-   * 不写回去的话，"盘上的图"与"屏幕上的图"不一致 —— 导出/别人用 drawio 打开、
-   * 以及 AI 读回来的坐标都会是溢出前的高度。
+   * `buildGeometry` 已经按排版需求撑高节点。同步文件里的 `h` 可让导出和 AI 读取相同的高度。
    *
    * 四个约定：
-   *   · **只长不缩**：`nodeTextFitHeight` 比现在矮时一个字都不动（不把用户拉大的空白吃掉）；
-   *   · 走 `applyLocal` 但用**同一个 coalesceKey**：一次加载里多个节点需要调整只压一步撤销历史；
-   *   · 高度取整格（`snapTo(…, GRID)`）—— 与"新建节点的尺寸都整格"同一条理由：
-   *     中心落在半像素上，连线的自动路由会多出"差一像素"的台阶；
-   *   · 没打开文件的空舞台不写（`hasPath`），否则"新建画布"会在用户还没命名时就把文件落盘。
+   *   · 保留已经够用的节点高度。
+   *   · 同次调整合并为一步撤销。
+   *   · 向上取整格，确保写回的高度足以容纳文字并结束自动调整。
+   *   · 只对已绑定路径的画布写回。
    */
-  React.useEffect(() => {
+  function autoHeightIfNeeded() {
     if (hasPath !== true) return
     const current = docRef.current
     if (current === null || Array.isArray(current.nodes) === false) return
-    let changed = false
-    for (let i = 0; i < current.nodes.length; i += 1) {
-      const n = current.nodes[i]
-      if (nodeTextFitHeight(n) > numberOr(n.h, FALLBACK_NODE_H)) {
-        changed = true
-        break
-      }
+    const heights = new Map()
+    for (const node of current.nodes) {
+      const stored = numberOr(node.h, FALLBACK_NODE_H)
+      const height = styleKernel.fitHeightToGrid(stored, nodeTextFitHeight(node), GRID)
+      if (height > stored) heights.set(node.id, height)
     }
-    if (changed === false) return
+    if (heights.size === 0) return
     applyLocal((next) => {
-      for (let i = 0; i < next.nodes.length; i += 1) {
-        const n = next.nodes[i]
-        const fit = nodeTextFitHeight(n)
-        if (fit > numberOr(n.h, FALLBACK_NODE_H)) n.h = snapTo(fit, GRID)
+      for (const node of next.nodes) {
+        if (heights.has(node.id)) node.h = heights.get(node.id)
       }
     }, 'auto-height')
-  }, [doc, hasPath])
+  }
+  React.useEffect(autoHeightIfNeeded, [doc, hasPath])
 
   function onEdgeDoubleClick(edgeId, event) {
     event.preventDefault()

@@ -171,6 +171,8 @@ const grown = exportBoxes({
 })
 assert.ok(grown[0].geo.h > 40, '文字超长时节点高度没有被撑开：' + grown[0].geo.h)
 assert.equal(grown[0].geo.h % 10, 0, '撑高后的高度应该吸附到整格')
+const slightlyShort = { id: 'b', x: 0, y: 0, w: 200, h: 100, label: '一\n二\n三', style: 'fontSize=22;' }
+assert.equal(exportBoxes({ nodes: [slightlyShort], layers: [] })[0].geo.h, 110, '导出使用与画布相同的向上取整规则')
 
 // ── 11. PNG 栅格化 ────────────────────────────────────────────────────
 const png = await rasterizeSvgToPng(plain.svg, { scale: 2 })
