@@ -33,7 +33,9 @@ function tarHeader(name, size, mtime) {
   let prefix = ''
   if (Buffer.byteLength(name) > 100) {
     const parts = name.split('/')
-    while (parts.length > 1 && Buffer.byteLength(parts.join('/')) > 100) prefix = parts.shift() + '/' + prefix
+    // 目录段按**原顺序**接在 prefix 后面：反着接会把两级以上的目录前缀写反，
+    // 读回来就是另一个路径，包自己的 manifest 校验都过不去。
+    while (parts.length > 1 && Buffer.byteLength(parts.join('/')) > 100) prefix += parts.shift() + '/'
     prefix = prefix.replace(/\/$/, '')
     short = parts.join('/')
     if (Buffer.byteLength(prefix) > 155 || Buffer.byteLength(short) > 100) throw new Error('路径太长，装不进 ustar：' + name)

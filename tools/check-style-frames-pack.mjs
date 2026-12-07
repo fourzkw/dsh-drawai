@@ -141,6 +141,8 @@ try {
     { path: `${'a'.repeat(80)}/${'frame'.repeat(8)}.png`, buf: Buffer.alloc(256 * 1024 + 13, 0x7f) },
     { path: 'index.json', buf: Buffer.from('{"styles":[]}\n') },
     { path: 'z-empty', buf: Buffer.alloc(0) },
+    // 两级目录前缀：ustar 的 prefix 字段必须按原顺序拼，反着拼读回来就是另一个路径。
+    { path: `${'b'.repeat(70)}/${'c'.repeat(60)}/${'d'.repeat(40)}.png`, buf: Buffer.from('两级 prefix') },
   ]
   const manifest = {
     path: 'manifest.json',
