@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -425,6 +427,60 @@ try {
     const cacheDir = join(root, 'unsupported')
     await assert.rejects(ensureFfmpeg({ platform: 'plan9', arch: 'x64', cacheDir, registry: {}, allowDevelopment: false }), /没有可自动下载/)
     console.log('  unsupported platform: OK')
+  }
+
+  // 14) 换目录失败不能把已有的缓存一起丢掉。
+  //
+  // 旧实现是先 rmSync 再 rename：最后一步被占用（EPERM）时新旧两份一起没，只能重新下载整份 FFmpeg。
+  {
+    const cacheDir = join(root, 'swap')
+    const target = join(cacheDir, 'linux-x64')
+    const first = await ensureFfmpeg(options(cacheDir, port))
+    assert.equal(first, join(target, 'ffmpeg'))
+    const before = readFileSync(join(target, '.ready.json'), 'utf8')
+    // 版本变了 → 重新下载安装；这次让"新目录换进缓存"这一步一直失败（rename 与复制兜底都不行）。
+    const realRename = fs.renameSync
+    const realCp = fs.cpSync
+    fs.renameSync = (from, to) => {
+      if (String(to) === target && String(from).includes('.staging-')) {
+        const error = new Error('EPERM: operation not permitted, rename')
+        error.code = 'EPERM'
+        throw error
+      }
+      return realRename(from, to)
+    }
+    fs.cpSync = (from, to, cpOptions) => {
+      if (String(to) === target) {
+        const error = new Error('ENOSPC: no space left on device')
+        error.code = 'ENOSPC'
+        throw error
+      }
+      return realCp(from, to, cpOptions)
+    }
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(ensureFfmpeg(options(cacheDir, port, { entry: { version: 'test-2' }, options: { refresh: true } })), /EPERM|ENOSPC/)
+    } finally {
+      fs.renameSync = realRename
+      fs.cpSync = realCp
+      syncBuiltinESMExports()
+    }
+    assert.equal(readFileSync(join(target, '.ready.json'), 'utf8'), before, '换目录失败时旧缓存必须原样还在')
+    assert.equal(readFileSync(join(target, 'ffmpeg'), 'utf8'), 'real-bundled-binary', '旧缓存里的二进制不能丢')
+    assert.ok(
+      !readdirSync(cacheDir).some((name) => name.startsWith('linux-x64.previous-')),
+      '旧缓存必须放回原位，不能留在备份名上',
+    )
+    // 恢复正常后重试：新版本装上，旧缓存被替换掉。
+    const retried = await ensureFfmpeg(options(cacheDir, port, { entry: { version: 'test-2' }, options: { refresh: true } }))
+    assert.equal(retried, join(target, 'ffmpeg'))
+    assert.equal(JSON.parse(readFileSync(join(target, '.ready.json'), 'utf8')).version, 'test-2')
+    assert.deepEqual(leftovers(cacheDir), [], '重试成功后不留 staging / 锁')
+    assert.ok(
+      !readdirSync(cacheDir).some((name) => name.startsWith('linux-x64.previous-')),
+      '换成功后旧缓存要删掉',
+    )
+    console.log('  cache swap keeps the previous install: OK')
   }
 
   console.log('check-ffmpeg-manager: OK (features, cache scope, checksum, zip, cancellation, concurrency, mirror, crc32 fallback)')
