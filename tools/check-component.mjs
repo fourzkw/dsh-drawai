@@ -221,6 +221,39 @@ console.log('\n「打开」与「选择目录…」职责必须分开')
   ok(pickFn !== null && /lastPickedDirRef\.current = picked/.test(pickFn), '选中后记住该目录')
 }
 
+console.log('\n「新建画布」预填下一个可用名称')
+{
+  const nameInputRef = { current: { value: '上次输入的名称' } }
+  const names = []
+  let menu = null
+  let request = null
+  let typed = false
+  const context = {
+    setDocMenu: (value) => { menu = value },
+    setFileList: () => {},
+    setNewName: (value) => names.push(value),
+    nameInputRef,
+    client: {},
+    sessionId: 's1',
+    SAVE_ENDPOINT: '/save',
+    SAVE_HEADER: 'x-drawai',
+    fetch: async (_url, options) => {
+      request = JSON.parse(options.body)
+      if (typed) nameInputRef.current = { value: '自己输入的名称' }
+      return { json: async () => ({ ok: true, name: 'untitled-2.drawai' }) }
+    },
+  }
+  const open = new Function(...Object.keys(context), 'return async function () ' + bodyOf('openNewCanvasPanel'))(...Object.values(context))
+  await open()
+  ok(menu === 'new' && request?.action === 'suggest' && request.base === 'untitled', '打开新建面板后向宿主探名')
+  ok(names.join(',') === 'untitled,untitled-2.drawai', '把宿主推荐的名称预填到输入框')
+
+  typed = true
+  names.length = 0
+  await open()
+  ok(names.join(',') === 'untitled', '等探名期间开始打字时保留用户输入')
+}
+
 console.log('\n「打开」一个文件 = 多出它的标签页（不是改名替换当前标签）')
 {
   // 之前 switchTo 走的是 onRebind —— 那会把**当前标签改名并替换**，

@@ -15359,7 +15359,7 @@ function CanvasView(props) {
     setDocMenu('new')
     setFileList(null)
     setNewName('untitled')
-    setNameInputRef.current = null
+    nameInputRef.current = null
     // 拉一个更准确的默认名（可能是 untitled-3 之类）
     if (client === null) return
     let suggested = null
