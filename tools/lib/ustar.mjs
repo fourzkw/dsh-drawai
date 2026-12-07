@@ -1,7 +1,7 @@
 /**
  * 打素材包用的最小 ustar 写入器（不依赖 tar 命令，Windows / macOS / Linux 行为一致）。
  *
- * 读回端在 `src/motion/asset-pack.js` 的 `readTar()`：只认普通文件的 ustar 头，
+ * 读回端在 `src/motion/asset-pack.js` 的 `readTarHeader()`：只认普通文件的 ustar 头，
  * 长路径走 prefix 字段。改这里的字节布局要同步改那边。
  */
 import { createHash } from 'node:crypto'

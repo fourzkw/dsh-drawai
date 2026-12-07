@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { createTarGz, sha256 } from './lib/ustar.mjs'
 
 // 参考帧素材包：lock 与 Release 地址的对应关系、安装位置必须是集合子目录、
 // 指定目录或用户自己放的集合都不许被覆盖。全程离线（这三条路径都在下载前就返回）。
@@ -132,6 +134,50 @@ try {
     console.log('参考帧素材包：lock、Release 地址、安装位置与拒绝覆盖通过（dist 包体 sha256 一致）')
   } else {
     console.log('参考帧素材包：lock、Release 地址、安装位置与拒绝覆盖通过（dist 里还没有 ' + STYLE_FRAMES_LOCK.file + '，跳过包体校验）')
+  }
+
+  // 用小包稳定覆盖流式安装，清单前后都有文件，并包含跨解压块的长路径文件和空文件。
+  const entries = [
+    { path: `${'a'.repeat(80)}/${'frame'.repeat(8)}.png`, buf: Buffer.alloc(256 * 1024 + 13, 0x7f) },
+    { path: 'index.json', buf: Buffer.from('{"styles":[]}\n') },
+    { path: 'z-empty', buf: Buffer.alloc(0) },
+  ]
+  const manifest = {
+    path: 'manifest.json',
+    buf: Buffer.from(JSON.stringify({ files: entries.map(({ path, buf }) => ({ path, sha256: sha256(buf) })) })),
+  }
+  const fixture = resolve(root, 'fixture.tar.gz')
+  const originalLock = { bytes: STYLE_FRAMES_LOCK.bytes, sha256: STYLE_FRAMES_LOCK.sha256 }
+  const installFixture = (gz) => {
+    Object.assign(STYLE_FRAMES_LOCK, { bytes: gz.length, sha256: sha256(gz) })
+    writeFileSync(fixture, gz)
+    return pack.installStyleFramesFromFile(fixture)
+  }
+  try {
+    const { gz } = createTarGz([...entries, manifest])
+    const installed = await installFixture(gz)
+    assert.equal(installed.files, entries.length)
+    for (const { path, buf } of [...entries, manifest]) {
+      assert.deepEqual(readFileSync(join(dir, path)), buf)
+    }
+    const ready = join(dir, '.ready.json')
+    const before = readFileSync(ready, 'utf8')
+    const badGzip = Buffer.from(gz)
+    badGzip[badGzip.length - 8] ^= 1
+    const failures = [
+      [createTarGz([...entries.slice(1), manifest]).gz, /素材包缺少文件/],
+      [createTarGz([{ ...entries[0], buf: Buffer.from('wrong') }, ...entries.slice(1), manifest]).gz, /素材包内容损坏/],
+      [gzipSync(gunzipSync(gz).subarray(0, 1024)), /tar 数据被截断/],
+      [badGzip, (error) => error.cause?.code === 'Z_DATA_ERROR'],
+    ]
+    for (const [bad, expected] of failures) {
+      await assert.rejects(installFixture(bad), expected)
+      assert.equal(readFileSync(ready, 'utf8'), before, '安装失败时保留之前的成品')
+      assert.ok(readdirSync(framesRoot).every((name) => !name.startsWith(basename(dir) + '.tmp-')), '安装失败后清理临时目录')
+    }
+    console.log('流式解包：长路径、大文件、空文件、清单核对、截断和 gzip 校验通过')
+  } finally {
+    Object.assign(STYLE_FRAMES_LOCK, originalLock)
   }
 } finally {
   for (const [name, value] of [
