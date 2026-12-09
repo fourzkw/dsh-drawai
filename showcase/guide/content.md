@@ -360,15 +360,17 @@ DrawAI 内置两类参考卡，它们只用于整理参考，**不需要连线**
 
 ### 4.2 界面
 
-<div class="guide-wire guide-wire-workbench" role="img" aria-label="剪辑工作台布局示意：顶栏、素材区、预览区、属性面板与时间轴">
-  <div class="wire-bar">顶栏：← 返回画布 · 工程规格 · 素材 · 撤销/重做 · 保存 · 属性 · 导出剪映草稿 · 导出成片</div>
-  <div class="wire-split">
-    <div class="wire-box"><b>剪辑素材</b><span>搜索 / 全部 / 媒体 / 镜头卡 / 风格卡；缩略图可直接送主轨或叠加轨</span></div>
-    <div class="wire-canvas-area"><b>预览</b><span>播放器、播放控制、帧号与总时长</span></div>
-    <div class="wire-box"><b>属性</b><span>工程规格、片段、字幕、音频、占位、Scene</span></div>
-  </div>
-  <div class="wire-timeline">时间轴：镜头语义轨 · 主轨 · 叠加轨 · 字幕轨 · 音频轨<span>拖动、裁剪、分割、编组、转场</span></div>
-</div>
+<figure class="guide-figure is-wide">
+  <a class="guide-figure-zoom" href="media/workbench.jpg" target="_blank" rel="noreferrer"><img src="media/workbench.jpg" alt="剪辑工作台实际界面（示例工程）：顶栏、左侧剪辑素材、中间预览、右侧属性、底部时间轴" width="2400" height="1500" loading="lazy" decoding="async"></a>
+  <figcaption>实际界面（v0.5.1，示例工程）：① 剪辑素材 ② 预览 ③ 属性 ④ 时间轴；点图看原尺寸。</figcaption>
+</figure>
+
+四个区域各管一段：
+
+- **① 剪辑素材**：搜索、分类和缩略图；卡片上直接「主轨 / 叠加轨」，把素材送到播放头。
+- **② 预览**：播放器与播放控制，右下角显示当前帧号和总时长。
+- **③ 属性**：跟着时间轴上的选中项变化——片段看入点和透明度，字幕改文字、颜色和位置，音频调音量，Scene 改用途和风格。
+- **④ 时间轴**：从左到右依次是画面叠加、主镜头、字幕、旁白、配乐、音效轨；上方是时间刻度，工具条提供分割、删除、加字幕、加素材占位、编组、解组。
 
 顶栏几个按钮的作用：
 

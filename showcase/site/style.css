@@ -1500,6 +1500,10 @@ button { font: inherit; }
   max-height: 740px;
   margin: 0 auto;
 }
+.guide-figure-zoom { display: block; border: 0; cursor: zoom-in; }
+.guide-figure-zoom:hover { border: 0; }
+.guide-figure-zoom img { transition: opacity .2s ease; }
+.guide-figure-zoom:hover img { opacity: .94; }
 .guide-figure-cap {
   margin: 9px 0 0;
   color: var(--muted);
