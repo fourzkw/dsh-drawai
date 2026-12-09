@@ -2,6 +2,10 @@ import React from 'react'
 
 const PREVIEW_LOAD_TIMEOUT = 30000
 const frameOf = (frame, total) => Math.max(0, Math.min(total - 1, Math.round(frame || 0)))
+const playheadOf = (state, total) => frameOf(
+  typeof state.getPlayhead === 'function' ? state.getPlayhead() : state.playhead,
+  total,
+)
 
 export function useWorkbenchPreview(inputs, options) {
   const stageRef = React.useRef(null)
@@ -14,7 +18,7 @@ export function useWorkbenchPreview(inputs, options) {
   React.useLayoutEffect(() => {
     if (!inputs) return
     for (const slot of [active.current, pending.current]) {
-      slot?.runtime?.render(inputs, frameOf(latest.current.playhead, inputs.total))
+      slot?.runtime?.render(inputs, playheadOf(latest.current, inputs.total))
     }
     if (playerRef.current?.getCurrentFrame() >= inputs.total) playerRef.current.seekTo(inputs.total - 1)
   }, [inputs])
@@ -56,7 +60,7 @@ export function useWorkbenchPreview(inputs, options) {
         if (!currentInputs) return fail(new Error('时间轴数据无效'))
         const previous = active.current
         const oldPlayer = previous?.runtime
-        const frame = frameOf(oldPlayer?.getCurrentFrame() ?? latest.current.playhead, currentInputs.total)
+        const frame = frameOf(oldPlayer?.getCurrentFrame() ?? latest.current.getPlayhead?.() ?? latest.current.playhead, currentInputs.total)
         const playing = oldPlayer?.isPlaying() === true
         try {
           slot.runtime.alignFrame(frame)
@@ -86,13 +90,13 @@ export function useWorkbenchPreview(inputs, options) {
             const previewWindow = iframe.contentWindow
             const doc = iframe.contentDocument
             if (!doc?.getElementById('root')) throw new Error('预览页面加载失败')
-            previewWindow.remotion_staticBase = latest.current.mediaBase
+            previewWindow.remotion_staticBase = latest.current.previewMediaBase || latest.current.mediaBase
             previewWindow.__DRAWAI_WORKBENCH_PREVIEW__ = {
               connect(runtime) {
                 if (pending.current !== slot) return
                 slot.runtime = runtime
-                const { inputs: currentInputs, playhead } = latest.current
-                if (currentInputs) runtime.render(currentInputs, frameOf(playerRef.current?.getCurrentFrame() ?? playhead, currentInputs.total))
+                const { inputs: currentInputs } = latest.current
+                if (currentInputs) runtime.render(currentInputs, frameOf(playerRef.current?.getCurrentFrame() ?? latest.current.getPlayhead?.() ?? latest.current.playhead, currentInputs.total))
               },
               ready: show,
               error: fail,

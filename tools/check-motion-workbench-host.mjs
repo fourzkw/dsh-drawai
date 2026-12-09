@@ -12,6 +12,7 @@ import { shotCardData } from '../src/shotcard-core.js'
 import { audioNodeData } from '../src/motion-core.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { videoRuntimeCacheKey, videoRuntimeFingerprint } from '../src/motion/video-runtime.js'
+import { videoNeedsPreview } from '../lib/motion/preview-media.js'
 import { canvasProjectDir } from '../lib/motion/canvas-project.js'
 import { apply } from '../lib/index.js'
 
@@ -34,12 +35,15 @@ const styleKey = card.styles[0].key
 const mgStyle = mgStyleCatalog.styles[0]
 
 const videoFixture = join(root, 'video-source.mp4')
+const largeVideoFixture = join(root, 'large-video-source.mp4')
 const audioFixture = join(root, 'audio-source.wav')
 const imageFixture = join(root, 'image-source.png')
 const alternateImageFixture = join(root, 'alternate-image-source.png')
+const largeImageFixture = join(root, 'large-image-source.png')
 const fixtureA = join(root, 'film-a.mp4')
 const fixtureB = join(root, 'film-b.mp4')
 await makeVideo(videoFixture, '0x1b6cff', 2)
+await makeVideo(largeVideoFixture, '0x244a73', 1, '1920x1080')
 await makeVideo(fixtureA, '0x1b6cff', 1)
 await makeVideo(fixtureB, '0xff6a2a', 1)
 await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
@@ -48,6 +52,8 @@ await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
   '-i', 'color=c=0xffffff:s=32x18:d=1', '-frames:v', '1', imageFixture], { cwd: root })
 await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
   '-i', 'color=c=0xffffff:s=16x9:d=1', '-frames:v', '1', alternateImageFixture], { cwd: root })
+await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+  '-i', 'testsrc2=s=1920x1080:d=1', '-frames:v', '1', largeImageFixture], { cwd: root })
 
 const videoNode = {
   id: 'video-node', label: '蓝色视频', x: 0, y: 0, w: 320, h: 180, style: '',
@@ -123,11 +129,17 @@ const routeOf = (kind, path) => routes.find((route) => route.kind === kind && ro
 const exactPage = routeOf('exact', '/drawai/workbench')
 const api = routeOf('prefix', '/drawai/workbench/api')
 const media = routeOf('prefix', '/drawai/workbench/media')
+const previewMedia = routeOf('prefix', '/drawai/workbench/preview-media')
 const output = routeOf('prefix', '/drawai/workbench/output')
 const bundle = routeOf('prefix', '/drawai/workbench/bundle')
 const save = routes[routes.length - 1]
-assert.ok(exactPage && api && media && output && bundle, '工作台页面、API、素材、成片与 bundle 路由都要注册')
+assert.ok(exactPage && api && media && previewMedia && output && bundle,
+  '工作台页面、API、素材、预览代理、成片与 bundle 路由都要注册')
 assert.equal(save.path, '/drawai/api/save', '写回路由必须最后注册')
+assert.equal(videoNeedsPreview({ recipeId: 'video', file: 'large.mp4', width: 2560, height: 1440 }), true,
+  '高于 720p 的视频要使用预览代理')
+assert.equal(videoNeedsPreview({ recipeId: 'video', file: 'small.mp4', width: 320, height: 180 }), false,
+  '已经足够小的视频不要重复转码')
 
 async function call(route, { method = 'POST', body, raw, url = route.path, headers = {} } = {}) {
   const listeners = {}
@@ -135,9 +147,9 @@ async function call(route, { method = 'POST', body, raw, url = route.path, heade
     async *[Symbol.asyncIterator]() { if (raw) yield raw },
     on(event, fn) { listeners[event] = fn; return this } }
   const chunks = []
-  let status
+  let status, responseHeaders = {}
   const res = {
-    writeHead(code) { status = code },
+    writeHead(code, headers = {}) { status = code; responseHeaders = { ...headers } },
     on() { return this }, once() { return this }, emit() { return false }, removeListener() { return this },
     destroy() {},
     write(chunk) { if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); return true },
@@ -149,7 +161,7 @@ async function call(route, { method = 'POST', body, raw, url = route.path, heade
   const text = buffer.toString('utf8')
   let payload = null
   try { payload = JSON.parse(text) } catch { /* binary/plain response */ }
-  return { status, payload, buffer, text }
+  return { status, headers: responseHeaders, payload, buffer, text }
 }
 
 async function sessionFor(path, page = 0) {
@@ -259,6 +271,8 @@ try {
   assert.equal(parallelTwo.dir, firstInfo.dir)
   const secondOpened = await openSession(secondPage)
   assert.equal(secondOpened.project.page, 2, '工作台保存当前画布页')
+  assert.equal(secondOpened.previewMediaBase,
+    '/drawai/workbench/preview-media/' + secondPage.token + '/', '预览 iframe 要拿到代理资源根路径')
 
   const otherInfo = await sessionFor('other.drawai', 0)
   const otherOpened = await openSession(otherInfo)
@@ -303,13 +317,28 @@ try {
   assert.equal(image.kind, 'image')
   assert.equal(image.width, 32, '图片同时有 data URI 和原文件时优先原文件')
   assert.equal(image.height, 18)
+  assert.match(image.previewFile, /^thumb-/, '图片要生成独立缩略图，不能把原图塞进素材卡预览')
+  assert.notEqual(image.previewFile, image.file)
+  assert.ok(existsSync(join(firstInfo.dir, 'assets', image.previewFile)), '图片缩略图要落在工程素材目录')
   assert.ok(readFileSync(join(firstInfo.dir, 'assets', image.file)).equals(readFileSync(imageFixture)),
     '图片导入必须复制原文件字节，而不是画布 data URI')
+  const smallPreview = await call(previewMedia, { method: 'GET',
+    url: previewMedia.path + '/' + firstInfo.token + '/' + encodeURIComponent(image.file) })
+  assert.equal(smallPreview.status, 200, '没有降采样副本的图片要回退原始素材')
+  assert.ok(smallPreview.buffer.equals(readFileSync(imageFixture)))
+  copyFileSync(largeImageFixture, join(firstInfo.dir, 'assets', 'scene-large.png'))
+  await openSession(firstInfo)
+  const largePreview = await call(previewMedia, { method: 'GET',
+    url: previewMedia.path + '/' + firstInfo.token + '/scene-large.png' })
+  assert.equal(largePreview.status, 200, '高分辨率场景图要能走预览代理')
+  assert.ok(largePreview.buffer.length < readFileSync(largeImageFixture).length,
+    '预览服务器要为高分辨率图片返回降采样副本')
   assert.equal(video.kind, 'video')
   assert.ok(video.seconds >= 1.9, '视频要读真实时长')
   assert.equal(video.width, 320)
   assert.equal(video.height, 180)
   assert.ok(video.previewFile, '视频要有缩略图')
+  assert.equal(video.previewVideo, undefined, '小视频直接使用原片，不生成冗余代理')
   assert.ok(existsSync(join(firstInfo.dir, 'assets', video.file)))
   assert.equal(shot.cardId, card.id)
   assert.equal(shot.styleKey, styleKey)
@@ -531,6 +560,13 @@ try {
   const preview = await call(media, { method: 'GET', url: previewUrl.pathname })
   assert.equal(preview.status, 200)
   assert.match(preview.text, /<svg/)
+  assert.equal(preview.headers['Cache-Control'], 'private, max-age=31536000, immutable',
+    '不可变媒体要允许浏览器长期缓存')
+  const manifest = await call(media, { method: 'GET',
+    url: '/drawai/workbench/media/' + firstInfo.token + '/manifest.json' })
+  assert.equal(manifest.status, 200)
+  assert.equal(manifest.headers['Cache-Control'], 'private, no-store',
+    '可变的素材清单不能长期缓存')
 
   installFakeRuntime()
   const readyOpen = await openSession(firstInfo)
@@ -556,6 +592,8 @@ try {
   const bundled = await call(bundle, { method: 'GET', url: bundleUrl.pathname + bundleUrl.search })
   assert.equal(bundled.status, 200, bundled.text)
   assert.match(bundled.text, /__DRAWAI_TEST_BUNDLE__/)
+  assert.equal(bundled.headers['Cache-Control'], 'private, max-age=31536000, immutable',
+    '带版本号的预览包要长期缓存')
   const dataEdit = structuredClone(readyOpen.timeline)
   dataEdit.audio.find((cue) => cue.id === importedCue.id).gainDb = -9
   const dataSaved = await call(api, { body: { action: 'save', token: firstInfo.token,
@@ -625,6 +663,8 @@ try {
   const outputA = await call(output, { method: 'GET', url: new URL('http://x' + jobA.outputUrl).pathname })
   assert.equal(outputA.status, 200)
   assert.ok(outputA.buffer.equals(readFileSync(fixtureA)), '打开成片必须读该任务自己的文件')
+  assert.equal(outputA.headers['Cache-Control'], 'private, max-age=31536000, immutable',
+    '已完成的成片内容不可变，要允许长期缓存')
 
   const latest = await sourcesOf(firstInfo.token)
   const replacement = structuredClone(latest.timeline)
@@ -703,8 +743,8 @@ try {
   assert.equal((await sourcesOf(firstInfo.token)).timeline.tracks[0].locked, false)
 
   const bytes = readFileSync(videoFixture)
-  const upload = (raw, headers = {}) => call(api, {
-    url: api.path + '/import-video?name=' + encodeURIComponent('操作演示.mp4'), raw,
+  const upload = (raw, headers = {}, name = '操作演示.mp4') => call(api, {
+    url: api.path + '/import-video?name=' + encodeURIComponent(name), raw,
     headers: { 'x-drawai-workbench-token': otherInfo.token, 'content-length': String(raw.length), ...headers },
   })
   const uploadReply = await upload(bytes)
@@ -713,6 +753,26 @@ try {
   assert.deepEqual([localVideo.recipeId, localVideo.width, localVideo.height, localVideo.fps, localVideo.seconds], ['video', 320, 180, 30, 2])
   assert.ok(readFileSync(join(otherInfo.dir, 'assets', localVideo.file)).equals(bytes))
   assert.ok(existsSync(join(otherInfo.dir, 'assets', localVideo.previewFile)))
+  const largeBytes = readFileSync(largeVideoFixture)
+  const largeUpload = await upload(largeBytes, {}, '高分辨率演示.mp4')
+  assert.equal(largeUpload.status, 200, largeUpload.payload?.error)
+  const largeVideo = largeUpload.payload.source
+  assert.match(largeVideo.previewVideo, /^__preview\/videos\//, '高分辨率视频导入时要生成预览代理')
+  const largeVideoPreview = await call(previewMedia, { method: 'GET',
+    url: previewMedia.path + '/' + otherInfo.token + '/' + encodeURIComponent(largeVideo.previewVideo) })
+  assert.equal(largeVideoPreview.status, 200, '预览代理路由要能返回视频')
+  assert.ok(largeVideoPreview.buffer.length < largeBytes.length, '预览代理必须明显小于原视频')
+  const previewSlice = await sourcesOf(otherInfo.token)
+  const previewDraft = structuredClone(previewSlice.timeline)
+  assert.match(previewDraft.shots.find((source) => source.id === largeVideo.id)?.previewVideo || '',
+    /^__preview\/videos\//, '工作台回执要带视频代理路径')
+  const previewSaved = await saveTimeline(otherInfo.token, previewDraft, previewSlice.revision)
+  assert.equal(previewSaved.payload.ok, true, previewSaved.payload?.error)
+  assert.match(previewSaved.payload.timeline.shots.find((source) => source.id === largeVideo.id)?.previewVideo || '',
+    /^__preview\/videos\//, '保存响应仍要给预览页返回代理路径')
+  const persistedPreview = JSON.parse(readFileSync(join(otherInfo.dir, 'timeline.json'), 'utf8'))
+  assert.equal(persistedPreview.shots.find((source) => source.id === largeVideo.id)?.previewVideo, undefined,
+    '派生代理路径不能写进 timeline.json')
   const duplicate = await upload(bytes)
   assert.equal(duplicate.payload.duplicate, true)
   assert.equal(duplicate.payload.source.id, localVideo.id)
@@ -731,7 +791,7 @@ try {
   try { rmSync(root, { recursive: true, force: true }) } catch { /* 文件占用不影响断言 */ }
 }
 
-async function makeVideo(file, color, seconds) {
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=' + color + ':s=320x180:r=30:d=' + seconds,
+async function makeVideo(file, color, seconds, size = '320x180') {
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=' + color + ':s=' + size + ':r=30:d=' + seconds,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file], { cwd: root, log: file + '.log' })
 }

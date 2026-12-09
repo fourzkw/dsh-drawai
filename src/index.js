@@ -68,6 +68,13 @@ import { BUNDLE_KEY_FILE } from './motion/bundle-cache.js'
 import { ensureWorkbenchBundle, ensureWorkbenchEditor, pruneWorkbenchPreviews, workbenchBundleDir, workbenchBundleKey } from './motion/workbench.js'
 import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
 import { importCanvasSources, importLocalVideo } from './motion/canvas-import.js'
+import {
+  attachVideoPreviews,
+  PREVIEW_VIDEO_PREFIX,
+  prepareWorkbenchPreviewMedia,
+  previewImageVariant,
+  previewVideoDirectory,
+} from './motion/preview-media.js'
 import { commitTimeline } from './motion/timeline-commit.js'
 import { analyzeBeats, snapFrame } from './motion/beats.js'
 import { resolveSync, verifySync, assetPath, filmHash } from './motion/sync.js'
@@ -5262,6 +5269,7 @@ function sanitizeNewName(raw) {
   const WORKBENCH_PAGE = '/drawai/workbench'
   const WORKBENCH_API = '/drawai/workbench/api'
   const WORKBENCH_MEDIA = '/drawai/workbench/media'
+  const WORKBENCH_PREVIEW_MEDIA = '/drawai/workbench/preview-media'
   const WORKBENCH_BUNDLE = '/drawai/workbench/bundle'
   const WORKBENCH_OUTPUT = '/drawai/workbench/output'
   const WORKBENCH_MAX_BODY = 8 * 1024 * 1024
@@ -5427,6 +5435,10 @@ function sanitizeNewName(raw) {
         previewUrl: previewFile ? mediaBase + encodeURIComponent(previewFile) : '',
       }
     })
+  }
+
+  function workbenchTimelineView(dir, timeline) {
+    return attachVideoPreviews(dir, serializeTimeline(timeline))
   }
 
   async function handleSave(req, res) {
@@ -7093,6 +7105,16 @@ function sanitizeNewName(raw) {
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.wasm': 'application/wasm',
   }
   const workbenchMimeOf = (file) => WORKBENCH_MIME[file.slice(file.lastIndexOf('.')).toLowerCase()] || 'application/octet-stream'
+  const WORKBENCH_IMMUTABLE_EXT = new Set([
+    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg',
+    '.mp4', '.webm', '.mov', '.mkv',
+    '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac',
+    '.woff', '.woff2', '.ttf', '.otf',
+  ])
+  const workbenchImmutableMedia = (file) => {
+    const name = String(file || '').toLowerCase()
+    return WORKBENCH_IMMUTABLE_EXT.has(name.slice(name.lastIndexOf('.')))
+  }
 
   function workbenchSameOrigin(req) {
     if (req.headers['sec-fetch-site'] === 'cross-site') return false
@@ -7102,7 +7124,7 @@ function sanitizeNewName(raw) {
   }
 
   /** 在 rootDir 内安全地取文件；支持 Range（音频/视频拖动、字体分块）。 */
-  async function serveWorkbenchFile(req, res, rootDir, relative, contentType) {
+  async function serveWorkbenchFile(req, res, rootDir, relative, contentType, cacheControl = 'private, no-store') {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' }); res.end('GET only'); return }
     try {
       const root = realpathSync(rootDir)
@@ -7127,7 +7149,7 @@ function sanitizeNewName(raw) {
         }
       }
       const headers = { 'Content-Type': contentType || workbenchMimeOf(real), 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+        'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff' }
       if (range) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + total
       res.writeHead(range ? 206 : 200, headers)
       if (req.method === 'HEAD') { res.end(); return }
@@ -7207,10 +7229,11 @@ function sanitizeNewName(raw) {
     if (!existsSync(joinPath(dir, 'timeline.json'))) throw new Error('工程里没有 timeline.json')
     session.dir = dir; session.page = loaded.pageIndex; session.pageId = loaded.pageId || session.pageId
     const timeline = readTimeline(dir)
-    const editable = serializeTimeline(timeline)
     const revision = timelineRevision(timeline)
     const mediaBase = WORKBENCH_MEDIA + '/' + token + '/'
-    const sources = workbenchSourcesView(editable, mediaBase)
+    const previewMediaBase = WORKBENCH_PREVIEW_MEDIA + '/' + token + '/'
+    const previewMediaTask = prepareWorkbenchPreviewMedia(dir, timeline)
+      .catch((error) => ({ warnings: ['预览代理准备失败：' + (error?.message || String(error))] }))
     const jobs = motionJobs.list(dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, token))
     let editorUrl = '', editorError = '', bundleUrl = '', bundleKey = '', bundleVersion = '', bundleError = ''
     const runtime = workbenchRuntimeState()
@@ -7234,13 +7257,17 @@ function sanitizeNewName(raw) {
         } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
       }
     }
+    const previewMedia = await previewMediaTask
+    const editable = workbenchTimelineView(dir, timeline)
+    const sources = workbenchSourcesView(editable, mediaBase)
     const bindings = workbenchBindingsOf(timeline)
     return {
       ok: true, token,
       project: { dir, name: session.label, projectId: session.projectId, page: session.page + 1, canvas: session.path,
         readOnly: policyFor(session.sessionId)?.mode === 'read-only' },
       timeline: editable, revision, bindings, sources,
-      mediaBase,
+      mediaBase, previewMediaBase,
+      ...(previewMedia.warnings?.length ? { previewWarnings: previewMedia.warnings } : {}),
       editorUrl, editorError, bundleUrl, bundleKey, bundleVersion, bundleError,
       fontFaces: bundleUrl ? builtinMotionFontFaces() : availableBundledFontFaces(dir), projectTheme: readTheme(dir), jobs,
       jobsRevision: workbenchJobsRevision(dir),
@@ -7319,7 +7346,7 @@ function sanitizeNewName(raw) {
       if (action === 'open') { sendJson(res, 200, await workbenchOpenPayload(session, body.token, body.clientId)); return }
       if (action === 'reload') {
         const timeline = readTimeline(session.dir)
-        const editable = serializeTimeline(timeline)
+        const editable = workbenchTimelineView(session.dir, timeline)
         const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
         const sources = workbenchSourcesView(editable, mediaBase)
         sendJson(res, 200, { ok: true, timeline: editable, sources, revision: timelineRevision(timeline), bindings: workbenchBindingsOf(timeline),
@@ -7328,7 +7355,7 @@ function sanitizeNewName(raw) {
       }
       if (action === 'sources') {
         const timeline = readTimeline(session.dir)
-        const editable = serializeTimeline(timeline)
+        const editable = workbenchTimelineView(session.dir, timeline)
         const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
         sendJson(res, 200, { ok: true, sources: workbenchSourcesView(editable, mediaBase),
           // 返回完整磁盘时间轴供客户端判断：本次变更是否只有 shots。
@@ -7365,7 +7392,7 @@ function sanitizeNewName(raw) {
           return
         }
         const saved = committed.timeline
-        const editable = serializeTimeline(saved)
+        const editable = workbenchTimelineView(session.dir, saved)
         const mediaBase = WORKBENCH_MEDIA + '/' + body.token + '/'
         sendJson(res, 200, {
           ok: true,
@@ -7400,7 +7427,7 @@ function sanitizeNewName(raw) {
             applied: committed.applied.length,
             warnings: committed.warnings,
             revision: committed.revision,
-            timeline: serializeTimeline(committed.timeline),
+            timeline: workbenchTimelineView(session.dir, committed.timeline),
             bindings: workbenchBindingsOf(committed.timeline),
             bundleStale: workbenchPreviewStale(session, committed.timeline, body.bundleKey),
           })
@@ -7415,7 +7442,9 @@ function sanitizeNewName(raw) {
         })
         if (committed.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }
         const bundleStale = workbenchPreviewStale(session, committed.timeline, body.bundleKey)
-        sendJson(res, 200, { ok: true, revision: committed.revision, timeline: serializeTimeline(committed.timeline), bindings: workbenchBindingsOf(committed.timeline), bundleStale })
+        sendJson(res, 200, { ok: true, revision: committed.revision,
+          timeline: workbenchTimelineView(session.dir, committed.timeline),
+          bindings: workbenchBindingsOf(committed.timeline), bundleStale })
         return
       }
       if (action === 'style') {
@@ -7441,7 +7470,7 @@ function sanitizeNewName(raw) {
         }
         const saved = committed.timeline
         const bundleStale = workbenchPreviewStale(session, saved, body.bundleKey)
-        sendJson(res, 200, { ok: true, timeline: serializeTimeline(saved), revision: committed.revision,
+        sendJson(res, 200, { ok: true, timeline: workbenchTimelineView(session.dir, saved), revision: committed.revision,
           bindings: workbenchBindingsOf(saved), bundleStale, style: saved.style || null })
         return
       }
@@ -7538,10 +7567,40 @@ function sanitizeNewName(raw) {
       const session = workbenchSession(token)
       const font = relative.startsWith('fonts/') ? relative.slice('fonts/'.length) : ''
       const fontDirectory = font && builtinFontForPreview(font)
-      if (fontDirectory && !existsSync(joinPath(session.dir, 'assets', 'fonts', font))) return serveWorkbenchFile(req, res, fontDirectory, font)
-      return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative)
+      const cacheControl = workbenchImmutableMedia(relative) ? 'private, max-age=31536000, immutable' : 'private, no-store'
+      if (fontDirectory && !existsSync(joinPath(session.dir, 'assets', 'fonts', font))) return serveWorkbenchFile(req, res, fontDirectory, font, undefined, cacheControl)
+      return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative, undefined, cacheControl)
     } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found') }
   }}), 'drawai: workbench media')
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: WORKBENCH_PREVIEW_MEDIA, handler: (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' }); res.end('GET only'); return }
+    const pathname = new URL(req.url || '/', 'http://localhost').pathname
+    const rest = pathname.slice(WORKBENCH_PREVIEW_MEDIA.length).replace(/^\/+/, '')
+    const slash = rest.indexOf('/')
+    const token = slash < 0 ? rest : rest.slice(0, slash)
+    try {
+      const relative = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
+      const session = workbenchSession(token)
+      const cacheControl = relative.startsWith(PREVIEW_VIDEO_PREFIX)
+        ? 'private, max-age=31536000, immutable'
+        : 'private, no-cache'
+      if (relative.startsWith(PREVIEW_VIDEO_PREFIX)) {
+        const name = relative.slice(PREVIEW_VIDEO_PREFIX.length)
+        if (!name || name.includes('/') || name.includes('\\') || name !== basenamePath(name)) throw new Error('视频预览路径无效')
+        return serveWorkbenchFile(req, res, previewVideoDirectory(session.dir), name, undefined, cacheControl)
+      }
+      const font = relative.startsWith('fonts/') ? relative.slice('fonts/'.length) : ''
+      const fontDirectory = font && builtinFontForPreview(font)
+      if (fontDirectory && !existsSync(joinPath(session.dir, 'assets', 'fonts', font)))
+        return serveWorkbenchFile(req, res, fontDirectory, font, undefined, cacheControl)
+      const image = previewImageVariant(session.dir, relative)
+      if (image) return serveWorkbenchFile(req, res, dirnamePath(image), basenamePath(image), undefined, cacheControl)
+      return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative, undefined, cacheControl)
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('not found')
+    }
+  }}), 'drawai: workbench preview media')
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: WORKBENCH_OUTPUT, handler: (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' }); res.end('GET only'); return }
     const pathname = new URL(req.url || '/', 'http://localhost').pathname
@@ -7555,7 +7614,7 @@ function sanitizeNewName(raw) {
       if (!job || job.outputOwned !== true || !job.output || !['film', 'pilot'].includes(job.kind)) throw new Error('成片不存在')
       const expected = jobOutputPath(session.dir, job.id, basenamePath(job.output))
       if (resolvePath(job.output) !== resolvePath(expected) || !existsSync(expected)) throw new Error('成片路径无效')
-      return serveWorkbenchFile(req, res, dirnamePath(expected), basenamePath(expected))
+      return serveWorkbenchFile(req, res, dirnamePath(expected), basenamePath(expected), undefined, 'private, max-age=31536000, immutable')
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found')
     }
@@ -7570,7 +7629,7 @@ function sanitizeNewName(raw) {
       if (!existsSync(joinPath(dir, BUNDLE_KEY_FILE))) throw new Error('预览版本尚未发布')
       const relative = decodeURIComponent(file.join('/'))
       const contentType = kind === 'preview' && relative === 'player.html' ? 'text/html; charset=utf-8' : undefined
-      return serveWorkbenchFile(req, res, dir, relative, contentType)
+      return serveWorkbenchFile(req, res, dir, relative, contentType, 'private, max-age=31536000, immutable')
     } catch { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('not found') }
   }}), 'drawai: workbench bundle')
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: DIAGNOSTICS_PATH, handler: handleDiagnostics }), 'drawai: ' + DIAGNOSTICS_PATH)

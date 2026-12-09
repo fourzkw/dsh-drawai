@@ -11,7 +11,9 @@ import { clipDirFor, findSourceFile, readManifest } from '../media.js'
 import { resolveMgStyle } from '../mgstyle-core.js'
 import { resolveShotStyle } from '../shotcard-core.js'
 import { motionCardContract, mgStyleCatalog, shotCardCatalog } from '../motion-library.js'
-import { AUDIO_EXT, VIDEO_EXT, captureAsset, captureAssetBytes, makeVideoThumbnail, readAssets, writeAssets, assetsDirectory } from './assets.js'
+import { AUDIO_EXT, VIDEO_EXT, captureAsset, captureAssetBytes, makeImageThumbnail, makeVideoThumbnail,
+  readAssets, writeAssets, assetsDirectory } from './assets.js'
+import { ensureVideoPreview } from './preview-media.js'
 import { addCue } from './audio.js'
 import { readTimeline } from './project.js'
 import { withCanvasProjectLock } from './canvas-project.js'
@@ -255,13 +257,20 @@ async function importSources({ projectDir, drawioAbs, items, atFrame: requestAtF
         const entry = await captureMedia(projectDir, file, { ...item, label,
           source: localVideo ? item.originKey : 'canvas:' + (item.nodeIds || []).join(',') })
         if (localVideo && (!(entry.seconds > 0) || !entry.width || !entry.height)) throw new Error('无法探测有效的视频流')
-        const thumbnail = await makeVideoThumbnail(projectDir, file, label)
+        const [thumbnail, previewVideo] = await Promise.all([
+          makeVideoThumbnail(projectDir, file, label),
+          ensureVideoPreview(projectDir, {
+            recipeId: 'video', file: entry.file, name: label, sha256: entry.sha256,
+            width: entry.width, height: entry.height, bytes: entry.bytes,
+          }).catch(() => ''),
+        ])
         source = {
           id: newSourceId(label), recipeId: 'video', kind: 'video', label, name: label,
           file: entry.file, assetId: entry.id, sha256: entry.sha256, bytes: entry.bytes,
           width: entry.width || null, height: entry.height || null, seconds: entry.seconds || 0,
           ...(entry.fps > 0 ? { fps: entry.fps } : {}),
           sourceNodeId: item.nodeIds?.[0] || '', previewFile: thumbnail || entry.file,
+          ...(previewVideo ? { previewVideo } : {}),
           previewKind: thumbnail ? 'image' : 'video', mediaClip: item.mediaClip || '',
           ...versionFields(item, entry.sha256),
         }
@@ -269,12 +278,15 @@ async function importSources({ projectDir, drawioAbs, items, atFrame: requestAtF
         const found = sourceFileForClip(drawioAbs, item.mediaClip)
         if (!found || !IMAGE_EXT.has(extname(found.abs).toLowerCase())) throw new Error('画布图片没有可读取的源文件')
         const entry = await captureMedia(projectDir, found.abs, { ...item, label })
+        const thumbnail = entry.kind === 'vector' || extname(entry.file).toLowerCase() === '.gif'
+          ? ''
+          : await makeImageThumbnail(projectDir, join(assetsDirectory(projectDir), entry.file), label)
         source = {
           id: newSourceId(label), recipeId: 'image', kind: 'image', label, name: label,
           file: entry.file, assetId: entry.id, sha256: entry.sha256, bytes: entry.bytes,
           width: entry.width || null, height: entry.height || null,
-          sourceNodeId: item.nodeIds?.[0] || '', previewFile: entry.file,
-          previewKind: entry.kind === 'vector' ? 'vector' : 'image',
+          sourceNodeId: item.nodeIds?.[0] || '', previewFile: thumbnail || entry.file,
+          previewKind: thumbnail ? 'image' : entry.kind === 'vector' ? 'vector' : 'image',
           ...(Array.isArray(item.elements) && item.elements.length ? { elements: item.elements.slice(0, 200) } : {}),
           ...versionFields(item, entry.sha256),
         }
@@ -284,12 +296,15 @@ async function importSources({ projectDir, drawioAbs, items, atFrame: requestAtF
           ext: decoded.ext, kind: 'image', name: label,
           source: 'canvas:' + (item.nodeIds || []).join(','), caption: label,
         })
+        const thumbnail = entry.kind === 'vector' || extname(entry.file).toLowerCase() === '.gif'
+          ? ''
+          : await makeImageThumbnail(projectDir, join(assetsDirectory(projectDir), entry.file), label)
         source = {
           id: newSourceId(label), recipeId: 'image', kind: 'image', label, name: label,
           file: entry.file, assetId: entry.id, sha256: entry.sha256, bytes: entry.bytes,
           width: entry.width || item.width || null, height: entry.height || item.height || null,
-          sourceNodeId: item.nodeIds?.[0] || '', previewFile: entry.file,
-          previewKind: entry.kind === 'vector' ? 'vector' : 'image',
+          sourceNodeId: item.nodeIds?.[0] || '', previewFile: thumbnail || entry.file,
+          previewKind: thumbnail ? 'image' : entry.kind === 'vector' ? 'vector' : 'image',
           ...(Array.isArray(item.elements) && item.elements.length ? { elements: item.elements.slice(0, 200) } : {}),
           ...versionFields(item, entry.sha256),
         }
