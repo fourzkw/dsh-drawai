@@ -8,6 +8,8 @@ on:
       - 'src/motion/mgstyles/**'
       - 'tools/showcase-*.mjs'
       - 'tools/check-showcase.mjs'
+      - 'tools/guide-*.mjs'
+      - 'tools/check-guide.mjs'
       - '.github/workflows/pages.yml'
       - 'package.json'
       - 'package-lock.json'
@@ -40,6 +42,12 @@ jobs:
 
       - name: 检查展示页
         run: node tools/check-showcase.mjs
+
+      - name: 构建使用指南
+        run: node tools/guide-build.mjs
+
+      - name: 检查使用指南
+        run: node tools/check-guide.mjs
 
       - name: 组装 Pages 目录
         run: |
