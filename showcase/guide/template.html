@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DrawAI 使用指南 · 从画布到成片</title>
+<meta name="description" content="DrawAI 图文使用指南：安装与快速开始、画布与 AI 绘图、动画与视频制作、剪辑工作台、创作技巧与风格参考、常见问题。">
+<meta name="theme-color" content="#0b0c0f">
+<link rel="icon" href="../site/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DrawAI 使用指南">
+<meta property="og:description" content="从安装到成片：画布、AI 绘图、动画与剪辑工作台的完整操作说明。">
+<meta property="og:url" content="{{GUIDE_URL}}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{GUIDE_URL}}">
+<link rel="stylesheet" href="../site/style.css">
+<script src="../site/app.js" defer></script>
+</head>
+<body class="guide-body">
+<a class="skip" href="#guide-main">跳到正文</a>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../">DrawAI <span>从画布到成片</span></a>
+    <a class="top-link" href="../">风格放映室</a>
+    <a class="top-link" href="../#start">开始</a>
+    <a class="top-link" href="{{GUIDE_URL}}" aria-current="page">使用指南</a>
+    <p class="now" id="now">{{GUIDE_CHAPTERS}} 章 · {{GUIDE_SECTIONS}} 节</p>
+    <a class="top-link" href="https://github.com/fourzkw/dsh-drawai" target="_blank" rel="noreferrer">GitHub ↗</a>
+  </div>
+</div>
+
+<header class="guide-hero">
+  <div class="wrap">
+    <p class="kicker">DrawAI · Guide</p>
+    <h1>从画布到成片</h1>
+    <p class="lede">一份可以直接照着做的使用指南：先装好插件画出第一张图，再理解画布、素材和剪辑工程的关系，最后把图表、动画和真实素材排成一条片子。</p>
+    <p class="guide-hero-meta"><strong>{{STYLE_COUNT}}</strong> 种整片风格 · <strong>{{GUIDE_CHAPTERS}}</strong> 个章节 · 全流程可手动编辑</p>
+    <nav class="guide-hero-links" aria-label="快速入口">
+      <a href="#ch-1">① 安装与快速开始</a>
+      <a href="#ch-2">② 画布与 AI 绘图</a>
+      <a href="#ch-3">③ 动画与视频制作</a>
+      <a href="#ch-4">④ 剪辑工作台</a>
+      <a href="#ch-5">⑤ 创作技巧</a>
+      <a href="#ch-6">⑥ 常见问题</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap guide-layout">
+  <aside class="guide-aside">
+    <nav class="guide-toc" aria-label="章节目录">
+      <p class="guide-toc-title">目录 <span>Contents</span></p>
+      {{GUIDE_TOC}}
+    </nav>
+    <p class="guide-aside-note">按 <kbd>Ctrl</kbd> + <kbd>F</kbd> 可以搜索本页；代码块右上角的按钮可直接复制提示词。</p>
+  </aside>
+
+  <main id="guide-main" class="guide-main">
+    {{GUIDE_CONTENT}}
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <p class="footer-title">DrawAI 使用指南</p>
+        <p class="footer-note">按 DrawAI 0.5 系列界面整理；功能入口可能随版本微调，以界面为准。示例截图来自实际使用过程。</p>
+      </div>
+      <div>
+        <p class="footer-title">相关</p>
+        <p class="footer-note"><a href="../">风格放映室</a> · <a href="../#start">开始使用</a> · <a href="../#template">制作模板</a> · <a href="https://github.com/fourzkw/dsh-drawai">仓库</a></p>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const toc = document.querySelector('.guide-toc');
+  const main = document.getElementById('guide-main');
+  if (!toc || !main) return;
+  const links = new Map();
+  for (const a of toc.querySelectorAll('a[href^="#"]')) links.set(a.getAttribute('href').slice(1), a);
+  const marks = [...main.querySelectorAll('.guide-chapter, h3[id]')];
+  const bar = document.createElement('div');
+  bar.className = 'guide-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  document.body.append(bar);
+  let frame = 0;
+  const sync = () => {
+    frame = 0;
+    let current = marks[0];
+    for (const el of marks) if (el.getBoundingClientRect().top <= 96) current = el;
+    for (const a of links.values()) a.classList.remove('is-active');
+    const active = current && links.get(current.id);
+    if (active) active.classList.add('is-active');
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+  };
+  const onScroll = () => { if (!frame) frame = requestAnimationFrame(sync); };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
+  sync();
+})();
+</script>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

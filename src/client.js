@@ -8673,6 +8673,14 @@ function CanvasView(props) {
   }
   /** 新建/另存为输入框的 DOM 引用：打开时要**全选**，用户直接输入即替换默认名。 */
   const nameInputRef = React.useRef(null)
+  /** 「新建」探名的请求序号：面板关了、换了别的面板、或重开一次之后，在途的响应一律作废。 */
+  const newNameRequestRef = React.useRef(0)
+  /** 用户在等探名期间动过输入框：宿主推荐的名字不许再覆盖他输入的内容。 */
+  const nameEditedRef = React.useRef(false)
+  /** 让在途的探名响应作废（面板关闭 / 切到别的面板 / 已经开始创建）。 */
+  function abandonNameSuggestion() {
+    newNameRequestRef.current += 1
+  }
   // 撤销/重做：快照栈。文档只有几十 KB，压快照比逐条写 undo/redo 逻辑可靠得多，也不会漏项。
   const historyRef = React.useRef({ past: [], future: [] })
   const lastCoalesceRef = React.useRef(null) // 同一次手势内的连续改动只记一个快照
@@ -15295,6 +15303,7 @@ function CanvasView(props) {
           value: newName,
           placeholder: '文件名，例如 my-flow',
           onChange: (event) => {
+            nameEditedRef.current = true
             setNewName(event.target.value)
             setFileList(null)
           },
@@ -15303,6 +15312,7 @@ function CanvasView(props) {
               if (isNew) createCanvasNamed(newName)
               else saveAs(newName)
             } else if (event.key === 'Escape') {
+              abandonNameSuggestion()
               setDocMenu(null)
             }
           },
@@ -15326,10 +15336,27 @@ function CanvasView(props) {
           { className: 'drawai-menu-row' },
           React.createElement(
             'button',
-            { className: 'drawai-btn', onClick: () => (isNew ? createCanvasNamed(newName) : saveAs(newName)) },
+            {
+              className: 'drawai-btn',
+              onClick: () => {
+                abandonNameSuggestion()
+                if (isNew) createCanvasNamed(newName)
+                else saveAs(newName)
+              },
+            },
             isNew ? '创建并打开' : '保存',
           ),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => setDocMenu(null) }, '取消'),
+          React.createElement(
+            'button',
+            {
+              className: 'drawai-btn',
+              onClick: () => {
+                abandonNameSuggestion()
+                setDocMenu(null)
+              },
+            },
+            '取消',
+          ),
         ),
       )
     }
@@ -15343,6 +15370,7 @@ function CanvasView(props) {
 
   /** 打开「另存为」面板。 */
   function openSaveAsPanel() {
+    abandonNameSuggestion()
     setDocMenu('saveAs')
     setNewName('')
     setFileList(null)
@@ -15356,10 +15384,12 @@ function CanvasView(props) {
    * 探名不落盘（宿主 action:'suggest'）：用户可能取消，不该留下空文件。
    */
   async function openNewCanvasPanel() {
+    const request = ++newNameRequestRef.current
     setDocMenu('new')
     setFileList(null)
     setNewName('untitled')
-    setNameInputRef.current = null
+    nameEditedRef.current = false
+    nameInputRef.current = null
     // 拉一个更准确的默认名（可能是 untitled-3 之类）
     if (client === null) return
     let suggested = null
@@ -15375,8 +15405,9 @@ function CanvasView(props) {
       suggested = null
     }
     if (suggested === null) return
-    // 用户可能已经开始打字了 —— 那就不覆盖他输入的内容。
-    if (nameInputRef.current !== null && nameInputRef.current.value !== 'untitled') return
+    // 面板已经关了 / 又开了一次（这时上一次的结果属于旧面板）/ 用户已经动过输入框：一律作废。
+    if (request !== newNameRequestRef.current) return
+    if (nameEditedRef.current) return
     setNewName(suggested)
   }
 
@@ -15421,6 +15452,7 @@ function CanvasView(props) {
     setDocMenu(null)
     setNewName('')
     setFileList(null)
+    abandonNameSuggestion()
     onOpenTab(String(payload.path))
     setSaveNote('已新建 ' + String(payload.path))
   }
@@ -15454,10 +15486,12 @@ function CanvasView(props) {
   /** 从工具条开一个下拉菜单（点同一个按钮则收起）。 */
   function toggleToolbarMenu(key) {
     if (docMenu === key) {
+      abandonNameSuggestion()
       setDocMenu(null)
       setDocMenuPos(null)
       return
     }
+    abandonNameSuggestion()
     setDocMenu(key)
     setDocMenuPos(menuPosFor(key))
   }

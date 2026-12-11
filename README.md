@@ -1,30 +1,79 @@
-# dsh-drawai
+<div align="center">
 
-[![npm version](https://img.shields.io/npm/v/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![npm downloads](https://img.shields.io/npm/dt/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+# DrawAI
 
-> **在线风格展示：<https://fourzkw.github.io/dsh-drawai/styles/>**  
-> 查看 15 种内置风格的样片、制作说明和可复制提示词。
+**AI 原生视觉创作工作台**
 
-**在 DeepSeek Harness 里，用可编辑画布整理素材，用剪辑工作台制作动画和剪辑视频。你和 AI 可以接着编辑同一份工程。**
+从一张图，到一部视频。<br>
+让 AI 和你在同一份可编辑工程中共同创作。
 
-DrawAI 在右侧栏提供画布，也向对话中的模型提供读图、改图和视频工程工具。你可以自己拖动、连线、改字，也可以让模型继续编辑同一份文件。
+[![npm version](https://img.shields.io/npm/v/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![npm downloads](https://img.shields.io/npm/dt/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![GitHub stars](https://img.shields.io/github/stars/fourzkw/dsh-drawai)](https://github.com/fourzkw/dsh-drawai/stargazers) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![DrawAI 画布与对话界面](docs/picture/整体界面图.png)
+[快速安装](#快速安装) · [第一次绘图](#第一次绘图) · [第一次做视频](#第一次做视频) · [作品展示](#作品展示) · [风格放映室](https://fourzkw.github.io/dsh-drawai/styles/)
 
-## 能做什么
+<a href="docs/media/motion-showcase.mp4"><img src="docs/media/motion-showcase.jpg" width="100%" alt="科幻 HUD 程序化动效样片"></a>
 
-- **绘图与排版**：用形状、文字、表格、图层和连线制作流程图、架构图、分镜表；支持多页、对齐、查找、撤销和 SVG / PNG 导出。
-- **对话改图**：描述需求，让模型读取画布、增加或调整节点和连线；选中的对象也可作为当前操作的上下文。
-- **图片复刻与视频素材**：导入图片，生成可编辑的 SVG 复刻；导入视频后播放、抽帧或导出，也可作为剪辑素材进入当前工程。
-- **画布与剪辑工作台**：画布负责绘图、素材整理和特殊卡片；每份 `.drawai` 文档共享一个剪辑工程。可从工作台素材区直接添加当前页元素，或从选区「加入剪辑素材」，再排主轨/叠加轨、预览并导出成片。
-- **剪辑与导出**：本地视频可直接入库，待补的录屏或口播区间可先设素材占位。时间轴支持独立字幕、关键帧、局部风格和切点转场；可导出 MP4 或剪映多轨草稿。
-- **声音**：导入音频，或从 Freesound 搜索音效；在视频时间轴上安排音乐、旁白、淡入淡出与节拍。
+<sub>程序化动效样片《TARGET ACQUIRED》 · 10 秒 · 点击播放</sub>
 
-文生图目前暂未开放；已有文生图节点中的图片和数据仍可显示与编辑。
+</div>
 
-## 安装
+DrawAI 是装进 DeepSeek Harness 的视觉创作插件：右侧栏是可编辑画布，从画布顶栏进入多轨剪辑工作台。对话中的 AI 读写的不是一张成品图，而是和你同一份 `.drawai` 工程——你拖动节点、改字、剪片段，AI 可以接着在同一份文件上继续改。它适合做流程图、架构图、信息图、图片矢量化，也适合做 MG 动画、数据可视化、产品演示和素材混剪。
 
-先安装并启动 DeepSeek Harness。选择实际使用的 profile 安装插件：
+> 文生图暂未开放；已有文生图节点里的图片和数据仍可显示与编辑。
+
+## 作品展示
+
+以下均为 DrawAI 实际产出的样片，封面可点击播放。
+
+| 赛博 HUD | 扁平矢量 | 等轴 2.5D |
+|:---:|:---:|:---:|
+| [<img src="showcase/media/22-hud.jpg" width="100%" alt="TARGET ACQUIRED · 赛博 HUD 动效">](showcase/media/22-hud.mp4) | [<img src="showcase/media/01-flat-vector.jpg" width="100%" alt="GROW DAY · 扁平矢量动画">](showcase/media/01-flat-vector.mp4) | [<img src="showcase/media/03-isometric.jpg" width="100%" alt="COAST CAFÉ · 等轴 2.5D 动画">](showcase/media/03-isometric.mp4) |
+| **TARGET ACQUIRED**<br>程序化动效 · 10 秒 | **GROW DAY**<br>品牌动画 · 11.1 秒 | **COAST CAFÉ**<br>三维场景 · 12.1 秒 |
+| [<img src="showcase/media/02-line-art.jpg" width="100%" alt="海的来信 · 一笔画动画">](showcase/media/02-line-art.mp4) | [<img src="showcase/media/06-collage.jpg" width="100%" alt="周末散步提案 · 拼贴动画">](showcase/media/06-collage.mp4) | [<img src="showcase/media/23-ink-wash.jpg" width="100%" alt="雨过荷香 · 水墨动画">](showcase/media/23-ink-wash.mp4) |
+| **海的来信**<br>线条叙事 · 12.1 秒 | **周末散步提案**<br>拼贴设计 · 12.1 秒 | **雨过荷香**<br>东方美学 · 12.1 秒 |
+
+更多样片、色板、字体、节奏和可复制提示词见[风格放映室](https://fourzkw.github.io/dsh-drawai/styles/)。
+
+## 核心能力
+
+### Canvas · 可编辑画布
+
+画布负责画图、排版和整理素材，产出的始终是节点和连线，不是压平的图片。
+
+- 形状、独立文字、表格、SVG 与位图节点，支持连线、图层、多页、对齐、查找和撤销。
+- 导入图片后可生成可编辑的 SVG 复刻；视频可播放、抽帧、导出，或加入剪辑工程。
+- 对话描述需求，AI 读取画布现状后直接增删改；你也可以拖动、双击改字、拉连线，或在选区内继续对话。
+- 导出 SVG / PNG。
+
+<img src="docs/picture/整体界面图.png" width="820" alt="DrawAI 画布：左侧原图与右侧 SVG 复刻">
+
+<sub>画布与图片复刻：左为原图，右为可编辑的 SVG 复刻。</sub>
+
+### Studio · 剪辑工作台
+
+从画布顶栏进入。每份 `.drawai` 文档对应一个剪辑工程，翻页、改名或移动都不会丢。
+
+- 多轨时间线：主轨、叠加轨、独立字幕、旁白、配乐与音效。
+- 片段裁剪、关键帧、切点转场、局部风格和素材占位。
+- 程序化动画、本地视频、录屏和画布元素可以混在同一条片子里。
+- 导出 MP4；需要继续精剪时，导出剪映多轨草稿。
+
+<img src="showcase/guide/media/workbench.jpg" width="900" alt="DrawAI 剪辑工作台：素材、预览、属性和多轨时间轴">
+
+<sub>剪辑工作台：左侧素材、中间预览、右侧属性、底部多轨时间轴。</sub>
+
+### Agent · AI 协作创作
+
+你描述目标，AI 读工程、拆解任务并直接操作；过程可打断，结果可接管。
+
+- **改画布**：加节点、连线、改样式，按选区或整页批量调整。
+- **做视频**：规划分镜、编写动画场景、组织时间轴、合成旁白、按音乐踩点。
+- **检查与修改**：先出关键帧和样片，跑工程审计与成片帧检，再按问题局部修。
+- **继续协作**：你的手动修改和 AI 的下一步修改落在同一份工程里，不需要导出再导入。
+
+## 快速安装
+
+先安装并启动 DeepSeek Harness，再按实际使用的 profile 安装插件：
 
 ```powershell
 # DeepSeek Harness 桌面版
@@ -34,146 +83,140 @@ dsh plugin --profile desktop add dsh-drawai@latest
 dsh plugin --profile web add dsh-drawai@latest
 ```
 
-桌面版和 Web 分别管理插件，只需运行需要的命令。安装完成后**完全重启对应的宿主**，然后在右侧栏找到「DrawAI 画布」。
-
-更新到最新版：
+安装后**完全重启宿主**（不是刷新页面），在右侧栏打开「DrawAI 画布」。
 
 ```powershell
-# 桌面版；Web 版将 desktop 改为 web
+# 更新
 dsh plugin --profile desktop update dsh-drawai@latest
+
+# 从 GitHub 安装仓库当前版本，适合提前试未发布的改动
+dsh plugin --profile web add github:fourzkw/dsh-drawai
 ```
 
-也可从 GitHub 安装仓库当前版本：`dsh plugin --profile web add github:fourzkw/dsh-drawai`。GitHub 版本可能包含尚未发布到 npm 的变更。
+## 快速开始
 
-> 本文说明 0.5.0 的工作流。`@latest` 安装 npm 当前发布的版本；版本变化见 [发布说明](docs/release.md)。
+### 第一次绘图
 
-## 第一次使用
-
-1. 打开右侧栏「DrawAI 画布」，选择 **文件 → 新建画布…**，输入名称并创建。也可以通过 **文件 → 打开…** 选择工作区中的 `.drawai` 或 `.drawio`。
-2. 从画布右侧元素条选择形状，在画布上放置；双击节点编辑文字。拖动节点、连接关系，或使用图层和对齐工具整理版面。
-3. 在对话里提出需求，例如：
+1. 打开右侧栏「DrawAI 画布」，点 **文件 → 新建画布…**。
+2. 在对话里描述你要的图，例如：
 
    > 在当前画布画一个用户登录流程：输入账号密码，验证成功进入首页，失败时提示重试。
 
-4. 模型完成后，可以继续手动调整，或选中节点后说「把这些步骤改成蓝色」；需要时通过画布的编辑菜单撤销 AI 改动。
+3. AI 会读取画布现状，把节点和连线作为一批操作写入，画布实时刷新。
+4. 不满意就继续对话，或直接拖动节点、双击改字；**编辑 → 撤销 AI 改动**可以只回退 AI 这一步。
+5. 完成后 **导出 → SVG / PNG**。
 
-画布文件保存在当前工作区。新建默认使用 `.drawai`；界面打开旧 `.drawio` 时会迁移到 `.drawai`，并保留原文件。格式、媒体目录和迁移限制见[原生画布与兼容说明](docs/native-canvas.md)。
+### 第一次做视频
 
-## 常用工作流
+首次使用视频功能，先让 AI 检查并准备运行时：
 
-### 画图和改图
+> 先用 motion_setup 的 status 检查视频运行时和 FFmpeg 是否就绪；缺什么就用 prepare 安装。
 
-画布支持形状、独立文字、表格、SVG 和位图节点，以及直线、折线、曲线、自环和悬空连线。可用多选、图层、顺序、对齐和页面切换整理内容；双击文字或表格编辑。
+首次会下载视频运行时与 FFmpeg（数百 MB），字体、素材和风格参考帧按需获取；之后复用缓存。
 
-模型通过 `diagram_read` 读取结构、样式、选区与文件版本，通过 `diagram_apply` 增删或修改节点和边。对于并发编辑，`expectRevision` 可在文件版本不匹配时阻止写入。要成品图时用 `diagram_export` 在宿主侧直接导成 SVG / PNG —— 不需要打开画布，QQ、CLI 这类没有侧栏的通道也能用。
+1. 新建或打开一张画布，点顶栏的「剪辑工作台」。
+2. 把主题、时长、画幅和风格说清，例如：
 
-例如可以继续对话：
+   > 帮我制作一段 15 秒的科技风产品介绍动画：深蓝色背景、流畅的文字动效、几何图形和适当的镜头转场。创建可编辑的视频工程，完成后打开剪辑工作台供我预览。
 
-> 在失败分支增加「找回密码」，并把验证和结果放在同一图层。
+3. AI 会创建剪辑工程、规划分镜、编写动画场景或导入素材，把片段排上时间轴，先出关键帧。
+4. 在工作台里预览、改片段、加字幕、上音乐；也可以回到画布改素材。
+5. 导出 MP4；需要继续精剪时，选「导出剪映草稿」。
 
-需要查看结构化操作、批量编辑和 `traceImage` 参数时，见[画布 AI 工具参考](docs/diagram-tools.md)。
+没有现成素材也能做：程序化动画由 AI 编写场景并按帧渲染；有实拍、录屏或图片时，导入后和动画混在同一条时间轴上。
 
-### 图片复刻与视频素材
+## 创作工作流
 
-- **图片**：将 PNG、JPEG、GIF 或 WebP 拖入画布或从剪贴板粘贴；选中图片节点，用工具栏「绘制」设置参数并生成 SVG 复刻。原图保留。
-- **视频**：导入后直接播放、预览、抽帧或导出。选中节点点「加入剪辑素材」，即登记到当前画布对应的剪辑工程；节点不提供编辑或绘制视频入口。
-
-图片复刻结果取决于原图、颜色数、细节参数及字符预算，不保证与原素材完全一致。视频格式、播放和导出条件见[视频节点说明](docs/video-nodes.md)。
-
-### 制作动效视频
-
-**效果展示：科幻 HUD 动效**（10 秒，1920 × 1080）
-
-[![科幻 HUD 动效视频封面，点击播放](docs/media/motion-showcase.jpg)](docs/media/motion-showcase.mp4)
-
-[▶ 播放完整视频](docs/media/motion-showcase.mp4)
-
-1. 点画布顶栏「剪辑工作台」进入当前文档唯一的剪辑工程；空白画布也能进入。
-2. 在工作台素材区点「＋ 从画布添加」多选当前页元素；也可以回到画布选中图表、图片、视频或成组元素，点「加入剪辑素材」。图片和视频优先使用原文件，静态元素按选区边界导出透明快照；音频节点会直接进入对应音轨。
-3. 在工作台素材区点「主轨」或「叠加轨」添加到播放头；同一素材可多次使用，每段独立保存裁入点、时长和变换。主轨片段改长会自动顺延后段，叠加冲突会自动分轨或换轨。按住 Ctrl/⌘ 或 Shift 可多选片段并编组；点任一成员选整组，纯叠加轨分组可整体平移，含主轨分组可整组删除但不能自由平移。未上轨、未被镜头参考占用的素材可从素材卡删除，画布原件不受影响。
-4. 镜头卡可作为单镜动效参考；风格卡可设为整片默认风格，也可以在场景或片段的属性面板选局部风格，为相邻主轨片段加切点转场。
-5. 在工作台预览并导出 MP4。要在剪映继续编辑，可选「导出剪映草稿」，保留画面分轨、独立音频和可编辑字幕；程序化场景与转场会预渲染，详见[导出与兼容说明](docs/motion-video.md#质量闭环与剪映导出)。导出不会回填或改写画布节点。
-
-AI 通过 `motion_project` 建工程或导入素材后，默认会自动打开对应画布并进入剪辑工作台；`motion_edit` 可读取时间线并批量执行插入、分割、裁剪、移动、编组、解组、替换和删除，整批操作要么全部写入、要么全部不写。工作台 UI 与 AI 共用同一套底层时间线命令，避免两套剪辑语义；工作台保存普通片段编辑时也提交这批命令及 `baseRevision`，由宿主在工程锁内重放并原子写盘。已打开的工作台会轮询工程版本，自动同步 AI 写入的时间轴或新素材。多页画布会先切到 AI 指定的页面再打开工作台。
-
-工程按画布文档的持久 ID 定位，翻页、改名、同工作区移动或重新打开都会回到同一工程。完整流程见[画布与剪辑工作台](docs/motion-video.md)。
-
-### 本地视频、录屏与素材占位
-
-在素材区点「导入本地视频」可导入 MP4、WebM、MOV 或 MKV。需要真实界面素材时，可让 AI 使用内置的 `drawai-screen-capture` 技能录制 Windows 界面，再把 MP4 导入同一工程。尚未拍摄的素材可以先在时间轴「加素材占位」，记录区间和采集要求，之后选中时间轴上的占位，在属性面板选择素材并点「填入空档」。详见[剪辑工作台指南](docs/motion-video.md#素材占位)。
-
-### 配音与音效
-
-画布音频节点负责保存和试听素材；从工作台「从画布添加」可把音频按播放头加入对应音轨，不需要连视频，时间轴再决定音量、淡入淡出等设置。`motion_voice` 可处理旁白，`motion_audio` 可分析节拍，`motion_audio_verify` 可回测成片音轨。
-
-Freesound 搜索结果带许可信息，使用前请自行确认是否符合用途及署名要求。详细操作见[声音制作说明](docs/motion-audio.md)。
-
-## 首次下载与配置
-
-基础画布可以先使用。首次使用视频功能时，可让 AI 运行 `motion_setup` 的 `status` 检查环境，再用 `prepare` 安装缺失的视频运行时和 FFmpeg。预览、渲染和导出工具在环境未就绪时会提示先准备，不会在该次调用内静默安装。
-
-| 组件 | 何时使用 | 默认位置与配置 |
+| 阶段 | 你做什么 | AI 做什么 |
 |---|---|---|
-| **视频运行环境** | 首次渲染或网页素材采集 | `~/.dsh/drawai-video-runtime/`；可用 `DRAWAI_VIDEO_RUNTIME_DIR` 指定目录、`DRAWAI_RUNTIME_REGISTRY` 指定 npm 镜像 |
-| **动效字体和素材库** | 建立视频工程或使用插件素材库时 | `~/.dsh/drawai-assets/v1/`；首次下载约 145 MB；可用 `DRAWAI_ASSETS_DIR` 指定目录、`DRAWAI_ASSETS_URL` 指定下载地址 |
-| **整片风格参考帧** | 第一次读某种风格的参考帧，或手动 `mg_style {action:"install"}` | `~/.dsh/drawai-style-reference-frames/collection-<日期>/`；首次下载约 40 MB，可选；可用 `DRAWAI_STYLE_FRAMES_DIR` 换父目录、`DRAWAI_STYLE_FRAMES_URL` 换下载地址，或用 `DRAWAI_STYLE_REFERENCE_DIR` 指向自己准备的集合；离线时用 `mg_style {action:"install", file:"<本地 .tar.gz 或解压后的集合目录>"}` 直接装，不联网 |
-| **FFmpeg** | 音频导入、素材探测、视频导出、帧检和混音等 | `~/.dsh/drawai-ffmpeg/<平台>-<架构>/`；也可用 `DRAWAI_FFMPEG_PATH` 指定已有程序，或用 `DRAWAI_FFMPEG_DIR` 设置缓存目录 |
-| **浏览器** | 动效预览与渲染、部分网页采集 | 使用可用的 Chrome / Edge；也可通过 `DRAWAI_CHROME_PATH` 指定。部分渲染路径可能下载 Chromium |
+| 定义 | 主题、时长、画幅、风格、交付目标 | 拆解分镜与制作方案 |
+| 搭建 | 建画布、导入参考和素材 | 建工程、写场景、排时间轴 |
+| 确认 | 看关键帧和样片，指出方向 | 先出预览，按反馈修改 |
+| 接管 | 改节点、剪片段、调字幕和音轨 | 在同一工程里继续改 |
+| 交付 | 确认成片 | 渲染 MP4、导出剪映草稿、跑质检 |
 
-FFmpeg 按显式路径、系统 PATH、缓存及自动下载的顺序查找，并检查所需功能。首次下载可能因网络环境长时间没有进度；当前下载器不会自动使用 `HTTP_PROXY` / `HTTPS_PROXY`。可通过 `DRAWAI_FFMPEG_MIRROR` 配置可直连的镜像，或安装完整 FFmpeg 后设置 `DRAWAI_FFMPEG_PATH`。下载失败时检查网络和宿主日志后重试。
+这条流程的关键不是「一次生成」，而是**工程可编辑、过程可干预、局部可修改**。不满意一个镜头、一句字幕或一个颜色，改那一处即可，不需要整段重做。
 
-在画布菜单的「偏好…」中可以设置网格、默认形状和配色。各组件来源和许可见 [LICENSE](LICENSE)。
+## 使用教程
+
+| 入口 | 内容 |
+|---|---|
+| [图文使用指南](showcase/guide/content.md)（[在线版](https://fourzkw.github.io/dsh-drawai/styles/guide/)） | 安装、画布、视频、工作台、风格与 FAQ，按截图逐步讲 |
+| [风格放映室](https://fourzkw.github.io/dsh-drawai/styles/) | 内置风格样片、色板、字体、节奏和可复制提示词 |
+| [动效视频制作流程与规范](docs/motion-video-playbook.md) | 从需求、分镜、制作到验收的完整流程 |
+| [通用提示词模板](showcase/native/prompt-template.md) | 填完主题、时长、画幅和风格，直接发给 AI |
+| [画布操作](docs/native-canvas.md) · [视频工程](docs/motion-video.md) | 画布交互、导入导出、时间轴、字幕、音频与转场的技术细节 |
+
+## 内置风格与素材
+
+DrawAI 内置多套整片视觉风格，覆盖扁平矢量、线条、等轴 2.5D、逐帧手绘、拼贴、液态、形变、包豪斯、复古霓虹、玻璃拟态、综艺花字、贴纸科普、像素、赛博 HUD、水墨等方向。每种风格包含色板、字体、节奏、动效语法和引擎要求。
+
+- **整片风格**：一条片子选一种，写入工程设置与主题。
+- **局部覆盖**：可以给某个 Scene 或单个片段指定风格；解析顺序是整片 → Scene → 片段。
+- **参考卡**：镜头卡用于单镜运动参考，风格卡用于整片视觉语言。卡片只帮助整理参考，不决定镜头顺序；顺序和时长由时间轴决定。
+- **素材**：画布元素、本地图片/视频/音频、录屏、品牌素材；没拍到的镜头可以先加素材占位，之后再补。
+
+入口：[风格放映室](https://fourzkw.github.io/dsh-drawai/styles/) · [素材与音频](docs/motion-audio.md) · [视频节点](docs/video-nodes.md)
 
 ## 常见问题
 
-**安装后没有看到画布？** 确认插件装到了正在使用的 `desktop` 或 `web` profile，并已完全重启对应宿主。
+**安装后右侧栏没有「DrawAI 画布」？** 确认插件装进了正在使用的 profile（桌面版是 `desktop`，`dsh web` 是 `web`），并完全重启宿主。只刷新页面不会重新加载服务端插件。
 
-**打开面板后是空的？** 先通过「文件 → 新建画布…」创建文件，或打开现有画布；空面板不会自动创建文件。
+**打开面板后是空的？** 面板不会自动建文件。用 **文件 → 新建画布…** 创建，或用 **文件 → 打开…** 选择已有的 `.drawai` / `.drawio`。
 
-**旧 `.drawio` 会怎样处理？** 界面打开时会尝试迁移到同目录的 `.drawai`，原文件保留；若原文件在迁移后被外部修改，会提示冲突。详见[迁移说明](docs/native-canvas.md)。
+**旧的 `.drawio` 文件还能用吗？** 可以。界面首次打开时会迁移到同目录的 `.drawai`，原文件和媒体目录保留；迁移后如果原文件被外部修改，会提示冲突，由你选择保留哪一版。详见[原生画布与兼容说明](docs/native-canvas.md)。
 
-**视频或音频第一次使用较慢？** 可能正在准备运行环境、字体素材或 FFmpeg。它们分别缓存；失败时查看界面提示和宿主日志，并确认下载地址可访问。
+**第一次做视频很慢，是在下载什么？** 可能在准备视频运行时（约 260 MB）、FFmpeg（约 110 MB）、动效字体与素材库（约 145 MB，按需）或风格参考帧（约 40 MB，可选）。它们分别缓存，只装一次；之后预览会复用打包缓存。
 
-## 已知限制
+**能导出到剪映继续编辑吗？** 可以。工作台「导出剪映草稿」会生成完整工程目录，主轨、叠加、配音、BGM、音效和可编辑字幕按原落点保留。程序化场景和转场会预渲染成片段，差异清单写在导出目录里。
 
-- 文生图当前未开放；界面语言目前为简体中文。
-- 多页可切换和编辑，但尚不支持在界面中新建页。
-- `.drawio.svg`、`.png`、`.html` 这类内嵌载体不支持；部分 drawio 特有样式和单元会保留但不渲染。外链或相对路径图片不会直接显示。
-- 画布导出支持 SVG 与 PNG，不提供 PDF 导出。部分大图、大画布场景的性能取决于文件规模和宿主环境。
-- 音频节点需要加入视频工程时间轴才会进入成片；旁白能力依赖本机可用的合成服务或系统语音。
+### 当前限制
 
-## 文档
+- 界面语言目前为简体中文；多页可切换和编辑，但尚不支持在界面中新建页。
+- `.drawio.svg`、`.png`、`.html` 这类内嵌载体不支持；部分 drawio 特有样式和单元会保留但不渲染，外链或相对路径图片不会直接显示。
+- 画布导出支持 SVG 与 PNG，不提供 PDF 导出。
+- 音频节点需要加入视频工程时间轴才会进入成片；旁白依赖本机可用的合成服务或系统语音，首次使用可能提示安装 `edge-tts`。
 
-| 文档 | 内容 |
+## 文档导航
+
+| 读者 | 入口 |
 |---|---|
-| [原生画布与兼容说明](docs/native-canvas.md) | `.drawai`、媒体目录与 `.drawio` 迁移 |
-| [画布 AI 工具参考](docs/diagram-tools.md) | `diagram_read`、`diagram_apply`、`diagram_export` 和图片矢量化 |
-| [视频节点说明](docs/video-nodes.md) | 视频导入、播放、抽帧、加入剪辑素材和导出 |
-| [画布与剪辑工作台](docs/motion-video.md) | 一画布一工程、素材导入、时间轴、预览与导出 |
-| [动效视频制作流程与规范](docs/motion-video-playbook.md) | 从立项、分镜到样片和交付 |
-| [剪辑工作台发展规划与优化方案](docs/motion-workbench-roadmap.md) | 产品边界、目标架构、分阶段路线与验收标准 |
-| [剪辑工程架构与代码地图](docs/motion-architecture.md) | 模块职责、关键不变量、技术债与整理顺序 |
-| [剪辑工程 S0 基线与差距审计](docs/motion-s0-baseline-audit.md) | S0 代码基线、S1 提交边界、验收证据与遗留项 |
-| [剪辑工程 S3 验收记录](docs/motion-s3-acceptance.md) | AI 查询、批量事务、撤销/重做与观察接口 |
-| [剪辑工程 S4 验收记录](docs/motion-s4-acceptance.md) | 镜头语义、独立字幕、元素级动画与人工作业面 |
-| [剪辑工程 S5 验收记录](docs/motion-s5-acceptance.md) | 工程质量审计、问题定位、关键帧观察、局部修复与轮次限制 |
-| [声音制作说明](docs/motion-audio.md) | 音轨、音效、旁白和节拍 |
-| [设计与安装细节](docs/design.md) | 宿主集成、本地开发与实现设计 |
-| [发布说明](docs/release.md) | 版本记录与素材包发布 |
+| 新用户 | [图文使用指南](showcase/guide/content.md) · [快速开始](#快速开始) · [常见问题](#常见问题) |
+| 创作 | [画布](docs/native-canvas.md) · [视频工程](docs/motion-video.md) · [音频](docs/motion-audio.md) · [视频节点](docs/video-nodes.md) |
+| 技术参考 | [系统架构](docs/motion-architecture.md) · [画布 AI 工具](docs/diagram-tools.md) · [设计文档](docs/design.md) |
+| 开发与发布 | [路线图](docs/motion-workbench-roadmap.md) · [制作规范](docs/motion-video-playbook.md) · [发布流程](docs/release.md) · [协作规范](AGENTS.md) |
 
-## 开发
+<details>
+<summary>历史设计与阶段验收记录</summary>
 
-源码位于 `src/`，`lib/` 是构建产物。Node.js 版本要求见 [package.json](package.json)。
+- [S0 基线与差距审计](docs/motion-s0-baseline-audit.md)
+- [S2 验收记录](docs/motion-s2-acceptance.md)
+- [S3 验收记录](docs/motion-s3-acceptance.md)
+- [S4 验收记录](docs/motion-s4-acceptance.md)
+- [S5 验收记录](docs/motion-s5-acceptance.md)
 
-```sh
-npm run build   # 构建宿主与客户端
-npm run check   # 安装前烟测及源码/产物同步检查
-npm test        # 回归测试
-npm run watch   # 开发时监听并重建
+</details>
+
+## 开发与贡献
+
+欢迎 Issue 和 PR。开始前先读 [AGENTS.md](AGENTS.md)：主线是 `develop`，一个 issue 一个分支，`src/` 与构建产物 `lib/` 必须放在同一个提交。
+
+```powershell
+npm install
+npm run build              # src/ → lib/
+npm run check              # 构建产物同步、工具注册、诊断端点
+npm test                   # 全量测试
+npm run test:motion-sync   # 改到视频/音频时额外跑
 ```
 
-测试需要能解析 `@deepseek-ai/dsh-tools`；本地开发安装和宿主重启方式见[设计文档](docs/design.md#安装)。
+CI 会在构建后校验 `src` 与 `lib` 没有差异。提交格式为 `<type>(<scope>): <结果>`，标题用中文，正文写原因、影响面和验证方式。
 
-## License
+- [Issues](https://github.com/fourzkw/dsh-drawai/issues)
+- [Pull requests](https://github.com/fourzkw/dsh-drawai/pulls)
+- [构建与发布](docs/release.md)
 
-插件采用 [MIT License](LICENSE)。第三方字体、素材及按需下载组件的许可和来源见同一文件；使用外部音效等素材时，请另行核对其许可。
+## 开源许可
+
+MIT © 2026 fourzkw。第三方字体、风格素材及按需下载组件的许可和来源见 [LICENSE](LICENSE) 与 [第三方素材许可](showcase/THIRD_PARTY_NOTICES.md)；使用外部音效等素材时，请另行核对其许可。
+
+<p align="center"><sub>DrawAI · 让 AI 和你一起创作</sub></p>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
@@ -179,8 +181,48 @@ try {
   assert.ok(!existsSync(canceled.output))
   assert.ok(!readdirSync(join(root, '.out')).some((entry) => entry.startsWith('jianying-stage-')))
   assert.throws(() => startJianyingExport(root, { timeline, name: '../外部目录' }), /目录名/)
+
+  // 发布导出目录时的一次瞬时占用（Windows 上 EPERM）不该让整份素材重做；一直换不进去也不能留下半个导出。
+  {
+    const realRename = fs.renameSync
+    const patchRename = (handler) => { fs.renameSync = handler; syncBuiltinESMExports() }
+    const eperm = () => {
+      const error = new Error('EPERM: operation not permitted, rename')
+      error.code = 'EPERM'
+      return error
+    }
+
+    const flaky = startJianyingExport(root, { timeline, name: '瞬时占用' })
+    let transient = 0
+    patchRename((from, to) => {
+      if (to === flaky.output && transient < 2) {
+        transient += 1
+        throw eperm()
+      }
+      return realRename(from, to)
+    })
+    try {
+      await flaky.promise
+    } finally {
+      patchRename(realRename)
+    }
+    assert.equal(transient, 2, '发布导出目录应当重试')
+    assert.ok(existsSync(flaky.output), '重试后导出目录应该发布')
+    assert.ok(readJSON(join(flaky.output, 'draft_content.json')).tracks.length > 0)
+
+    const blocked = startJianyingExport(root, { timeline, name: '一直占用' })
+    patchRename((from, to) => { if (to === blocked.output) throw eperm(); return realRename(from, to) })
+    try {
+      await assert.rejects(blocked.promise, /EPERM/)
+    } finally {
+      patchRename(realRename)
+    }
+    assert.ok(!existsSync(blocked.output), '发布失败不能留下半个导出目录')
+    assert.ok(!readdirSync(join(root, '.out')).some((entry) => entry.startsWith('jianying-stage-')), '发布失败要清掉临时目录')
+  }
+
   console.log('Jianying export checks passed: sources, gaps, overlays, audio lanes, fades, captions, cancellation'
-    + (doRender ? ', transparent scene rendering' : ''))
+    + ', publish retry' + (doRender ? ', transparent scene rendering' : ''))
   if (process.env.DRAWAI_KEEP_JIANYING_TEST) console.log(output)
 } finally {
   const child = relative(temp, root)

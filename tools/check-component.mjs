@@ -221,6 +221,67 @@ console.log('\n「打开」与「选择目录…」职责必须分开')
   ok(pickFn !== null && /lastPickedDirRef\.current = picked/.test(pickFn), '选中后记住该目录')
 }
 
+console.log('\n「新建画布」预填下一个可用名称')
+{
+  const nameInputRef = { current: { value: '上次输入的名称' } }
+  const newNameRequestRef = { current: 0 }
+  const nameEditedRef = { current: false }
+  const names = []
+  let menu = null
+  let request = null
+  let typed = false
+  let deferred = null
+  const context = {
+    setDocMenu: (value) => { menu = value },
+    setFileList: () => {},
+    setNewName: (value) => names.push(value),
+    nameInputRef,
+    newNameRequestRef,
+    nameEditedRef,
+    client: {},
+    sessionId: 's1',
+    SAVE_ENDPOINT: '/save',
+    SAVE_HEADER: 'x-drawai',
+    fetch: async (_url, options) => {
+      request = JSON.parse(options.body)
+      if (typed) nameEditedRef.current = true
+      if (deferred !== null) return deferred
+      return { json: async () => ({ ok: true, name: 'untitled-2.drawai' }) }
+    },
+  }
+  const open = new Function(...Object.keys(context), 'return async function () ' + bodyOf('openNewCanvasPanel'))(...Object.values(context))
+  await open()
+  ok(menu === 'new' && request?.action === 'suggest' && request.base === 'untitled', '打开新建面板后向宿主探名')
+  ok(names.join(',') === 'untitled,untitled-2.drawai', '把宿主推荐的名称预填到输入框')
+
+  typed = true
+  nameEditedRef.current = false
+  names.length = 0
+  await open()
+  ok(names.join(',') === 'untitled', '等探名期间开始打字时保留用户输入')
+
+  // 面板关掉又重开：上一次的在途响应属于**旧面板**，不能盖掉新面板的输入框
+  // （旧实现按输入框的值判断，重开后会把旧结果填进去、又把新结果判成"用户改过"丢掉）。
+  typed = false
+  names.length = 0
+  let release = null
+  deferred = new Promise((done) => { release = done })
+  const stale = open()
+  const fresh = open()
+  release({ json: async () => ({ ok: true, name: 'untitled-9.drawai' }) })
+  await stale
+  await fresh
+  ok(names.join(',') === 'untitled,untitled,untitled-9.drawai', '旧面板的响应作废，只留最新一次的结果：' + names.join(','))
+
+  // 面板关掉之后才到的响应：不再改输入框（重开时会重新探名）。
+  deferred = null
+  names.length = 0
+  const closed = open()
+  newNameRequestRef.current += 1
+  await closed
+  ok(names.join(',') === 'untitled', '面板关掉之后到达的响应不再预填：' + names.join(','))
+}
+
 console.log('\n「打开」一个文件 = 多出它的标签页（不是改名替换当前标签）')
 {
   // 之前 switchTo 走的是 onRebind —— 那会把**当前标签改名并替换**，

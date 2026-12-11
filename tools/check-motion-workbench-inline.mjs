@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs'
 const client = readFileSync('src/client.js', 'utf8')
 const panel = readFileSync('src/motion-panel.js', 'utf8')
 const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
+const previewFrame = readFileSync('src/motion/workbench-preview-frame.js', 'utf8')
+const picture = readFileSync('src/motion/motion-picture.jsx', 'utf8')
 const host = readFileSync('src/index.js', 'utf8')
 
 function functionSource(source, name) {
@@ -58,6 +60,29 @@ assert.equal(
   false,
   '轨道被另一个窗口修改时不能当作单纯素材导入',
 )
+
+const usageByIdOf = new Function(
+  functionSource(runtime, 'sourceUsageByIdOf') + '\nreturn sourceUsageByIdOf',
+)()
+const usage = usageByIdOf({
+  shots: [
+    { id: 'source-a-v1', originKey: 'source-a', referenceIds: ['source-b'] },
+    { id: 'source-a-v2', originKey: 'source-a' },
+    { id: 'source-b' },
+  ],
+  tracks: [{ clips: [
+    { id: 'clip-a1', shotId: 'source-a-v1' },
+    { id: 'clip-a2', shotId: 'source-a-v1', referenceSourceId: 'source-b' },
+  ] }],
+}, [
+  { id: 'source-a-v1', originKey: 'source-a' },
+  { id: 'source-a-v2', originKey: 'source-a' },
+  { id: 'source-b' },
+])
+assert.equal(usage.get('source-a-v1').usedByClips, 2, '素材使用次数要一次索引完成')
+assert.equal(usage.get('source-b').referencedByClips, 1, '片段动效参考要计入删除保护')
+assert.equal(usage.get('source-b').referencedBySources, 1, '素材间参考要计入删除保护')
+assert.equal(usage.get('source-a-v1').versionCount, 2, '同源版本数要按 originKey 聚合')
 
 const compactJournal = new Function(
   functionSource(runtime, 'compactCommandJournal') + '\nreturn compactCommandJournal',
@@ -174,8 +199,19 @@ assert.doesNotMatch(runtime, /刷新预览|重新打包预览/, '工作台不能
 assert.match(runtime, /request\('preview-status'\)/, '工作台要轮询预览版本')
 assert.match(runtime, /await activatePreview\(result\)/, '打包完只切换播放器')
 assert.doesNotMatch(runtime, /location\.reload\(/, '预览更新期间编辑器必须一直挂载')
+assert.match(runtime, /React\.useSyncExternalStore\(store\.subscribeUi, store\.getUiFrame/, '播放头 UI 必须订阅独立 store')
+assert.match(runtime, /subscribeFrame\(paint\)/, '时间轴红线要直接订阅逐帧位置，不触发 React 重渲染')
+assert.doesNotMatch(runtime, /setPlayhead\(/, '播放头不能再通过 App state 每帧重渲染整棵工作台')
+assert.match(runtime, /loading="lazy" decoding="async"/, '素材卡预览图要延迟解码，不能一次加载整库')
 assert.match(host, /action === 'preview-status'/, '宿主必须提供轻量的预览版本检查')
 assert.match(host, /bundleStale: workbenchPreviewStale\(session, timeline, body\.bundleKey\)/, '素材同步要检查当前播放器的版本')
+assert.match(runtime, /previewMediaBase:/, '工作台预览要显式使用代理资源根路径')
+assert.match(previewFrame, /latest\.current\.previewMediaBase \|\| latest\.current\.mediaBase/,
+  '预览 iframe 要优先指向降载后的媒体路由')
+assert.match(host, /\/drawai\/workbench\/preview-media/, '宿主必须注册预览代理媒体路由')
+assert.match(picture, /clip\.previewVideo/, '预览视频要用代理文件')
+assert.match(picture, /pauseWhenBuffering=\{clip\.preview === true \? false : undefined\}/,
+  '只在工作台预览关闭缓冲暂停，正式渲染保持 Remotion 默认值')
 assert.match(runtime, /removeSourceFromProject/, '素材区要提供删除动作')
 assert.match(runtime, /request\('remove-source'/, '删除素材要走工程 API，而不是只改界面')
 assert.match(runtime, /删除素材/, '素材卡要显示删除入口')
@@ -211,14 +247,14 @@ const libraryStart = runtime.indexOf('<SourceLibrary', mainStart)
 const previewStart = runtime.indexOf('<div className="wb-preview-col">', mainStart)
 assert.ok(libraryStart > mainStart && libraryStart < previewStart, '素材库要位于主工作区左侧、预览之前')
 assert.match(runtime, /CanvasNodePicker/, '画布元素选择要支持多选')
-assert.match(runtime, /atFrame: playhead/, '从工作台添加音频要落在当前播放头')
+assert.match(runtime, /atFrame: playheadStore\.getFrame\(\)/, '从工作台添加音频要落在当前播放头')
 assert.match(runtime, /overlayTracksOf/, '时间轴必须渲染全部叠加轨')
 assert.match(runtime, /overlays\.slice\(\)\.reverse\(\)\.map/, '叠加轨按上层在前显示')
 assert.match(runtime, /const \[selectedClipIds, setSelectedClipIds\] = React\.useState/,
   '时间轴必须支持多选片段')
-assert.match(runtime, /event\?\.ctrlKey \|\| event\?\.metaKey \|\| event\?\.shiftKey/,
+assert.match(runtime, /const additive = event\.ctrlKey \|\| event\.metaKey \|\| event\.shiftKey/,
   'Ctrl/⌘/Shift 点击应追加或取消片段选择')
-assert.match(runtime, /const additive = event\.ctrlKey \|\| event\.metaKey \|\| event\.shiftKey[\s\S]{0,120}if \(additive\) return/,
+assert.match(runtime, /const additive = event\.ctrlKey \|\| event\.metaKey \|\| event\.shiftKey[\s\S]{0,260}if \(additive\) return/,
   '修饰键多选不能同时启动片段或分组拖动')
 assert.match(runtime, /clipGroups\.get\(hit\.clip\.groupId\)/,
   '点击已分组片段要选中整组')

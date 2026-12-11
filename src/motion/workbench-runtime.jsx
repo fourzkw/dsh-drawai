@@ -22,6 +22,84 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 const frameOf = (value) => Math.round(Number(value) || 0)
 const fpsOf = (timeline) => Number(timeline?.fps) || 30
 const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
+const PLAYHEAD_UI_INTERVAL = 80
+
+/**
+ * 播放头分两路发布：
+ * - frame 每个预览帧都通知，只给时间轴红线这类不经过 React 的订阅者；
+ * - uiFrame 约 12.5Hz 通知，给时间码和属性面板，避免播放时整棵工作台重渲染。
+ */
+function createPlayheadStore(initialFrame) {
+  let frame = Math.max(0, frameOf(initialFrame))
+  let uiFrame = frame
+  const frameListeners = new Set()
+  const uiListeners = new Set()
+  let uiTimer = null
+  let lastUiPublish = 0
+
+  const publishUi = () => {
+    if (uiTimer) {
+      clearTimeout(uiTimer)
+      uiTimer = null
+    }
+    if (uiFrame === frame) return
+    uiFrame = frame
+    lastUiPublish = Date.now()
+    for (const listener of uiListeners) listener()
+  }
+
+  const scheduleUi = () => {
+    const wait = Math.max(0, PLAYHEAD_UI_INTERVAL - (Date.now() - lastUiPublish))
+    if (wait === 0) {
+      publishUi()
+      return
+    }
+    if (!uiTimer) uiTimer = setTimeout(publishUi, wait)
+  }
+
+  return {
+    getFrame: () => frame,
+    getUiFrame: () => uiFrame,
+    setFrame(next, options = {}) {
+      const value = Math.max(0, frameOf(next))
+      const changed = value !== frame
+      frame = value
+      if (changed) {
+        for (const listener of frameListeners) listener(frame)
+      }
+      if (options.immediate === true) publishUi()
+      else if (changed) scheduleUi()
+    },
+    flush: publishUi,
+    subscribeFrame(listener) {
+      frameListeners.add(listener)
+      return () => frameListeners.delete(listener)
+    },
+    subscribeUi(listener) {
+      uiListeners.add(listener)
+      return () => uiListeners.delete(listener)
+    },
+    dispose() {
+      if (uiTimer) clearTimeout(uiTimer)
+      uiTimer = null
+      frameListeners.clear()
+      uiListeners.clear()
+    },
+  }
+}
+
+const PlayheadContext = React.createContext(null)
+
+function usePlayheadStore() {
+  const store = React.useContext(PlayheadContext)
+  if (!store) throw new Error('PlayheadContext 未挂载')
+  return store
+}
+
+function useUiPlayhead() {
+  const store = usePlayheadStore()
+  return React.useSyncExternalStore(store.subscribeUi, store.getUiFrame, store.getUiFrame)
+}
 
 let LIVE_COMMAND_JOURNAL = null
 
@@ -194,6 +272,14 @@ function sourceTypeLabel(source) {
   return { scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
 }
 
+const SOURCE_CATEGORIES = [
+  { id: 'all', label: '全部', match: () => true },
+  { id: 'media', label: '媒体', match: isPlayableSource },
+  { id: 'shotcard', label: '镜头卡', match: (source) => recipeOf(source) === 'shotcard' },
+  { id: 'mgstyle', label: '风格卡', match: (source) => recipeOf(source) === 'mgstyle' },
+]
+const EMPTY_SOURCE_USAGE = Object.freeze({ usedByClips: 0, referencedByClips: 0, referencedBySources: 0, versionCount: 0 })
+
 function sourceLabel(source) {
   return source?.name || source?.label || source?.cardLabel || source?.id || '未命名素材'
 }
@@ -219,6 +305,47 @@ function latestSourceIdsOf(entries) {
     if (!current || sourceVersionOf(source) >= sourceVersionOf(current)) latest.set(key, source)
   }
   return new Set([...latest.values()].map((source) => source.id))
+}
+
+/** 素材卡需要的关系索引。时间轴变化时一次扫完，避免每张卡各自重复遍历。 */
+function sourceUsageByIdOf(timeline, entries) {
+  const usage = new Map()
+  const usageOf = (sourceId) => {
+    if (!sourceId) return { usedByClips: 0, referencedByClips: 0, referencedBySources: 0, versionCount: 0 }
+    let row = usage.get(sourceId)
+    if (!row) {
+      row = { usedByClips: 0, referencedByClips: 0, referencedBySources: 0, versionCount: 0 }
+      usage.set(sourceId, row)
+    }
+    return row
+  }
+  const versions = new Map()
+  for (const source of timeline.shots || []) {
+    const key = source.originKey || source.id
+    versions.set(key, (versions.get(key) || 0) + 1)
+  }
+  for (const track of timeline.tracks || []) {
+    for (const clip of track.clips || []) {
+      usageOf(clip.shotId).usedByClips += 1
+      usageOf(clip.referenceSourceId || clip.reference?.sourceId).referencedByClips += 1
+    }
+  }
+  for (const source of timeline.shots || []) {
+    for (const referenceId of source.referenceIds || []) {
+      if (referenceId !== source.id) usageOf(referenceId).referencedBySources += 1
+    }
+  }
+  for (const source of entries) {
+    usageOf(source.id).versionCount = versions.get(source.originKey || source.id) || 0
+  }
+  return usage
+}
+
+function sourceReferenceTargetsOf(timeline, sources) {
+  return (mainTrackOf(timeline)?.clips || []).map((clip, index) => ({
+    id: clip.id,
+    label: '主轨第 ' + (index + 1) + ' 段 · ' + sourceLabel(sources.get(clip.shotId)) + ' · ' + clip.startFrame + 'f',
+  }))
 }
 
 function stableJson(value) {
@@ -455,7 +582,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-scene-band[aria-pressed=true]{border-style:solid;background:color-mix(in srgb,var(--wb-accent) 22%,var(--wb-panel))}
 .wb-placeholder-band{top:5px;bottom:auto;height:24px;line-height:15px;border-color:var(--wb-warn-border);background:var(--wb-warn-bg);color:var(--wb-warn)}
 .wb-placeholder-band.filled{border-style:solid;background:var(--wb-bg-control);color:var(--wb-muted)}
-.wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none}
+.wb-playhead{position:absolute;top:0;bottom:0;width:1px;background:var(--wb-playhead);z-index:6;pointer-events:none;will-change:transform}
 .wb-playhead::before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--wb-playhead)}
 .wb-bound{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e0a94b;z-index:4;pointer-events:none}
 .wb-bound::after{content:"";position:absolute;top:2px;left:-4px;width:7px;height:7px;background:#e0a94b;transform:rotate(45deg)}
@@ -546,7 +673,11 @@ function App() {
     if (saved.length) return saved
     return RESTORED_UI?.selected?.kind === 'clip' ? [RESTORED_UI.selected.id] : []
   })
-  const [playhead, setPlayhead] = React.useState(() => clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
+  const playheadStoreRef = React.useRef(null)
+  if (!playheadStoreRef.current) {
+    playheadStoreRef.current = createPlayheadStore(clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
+  }
+  const playheadStore = playheadStoreRef.current
   const [playing, setPlaying] = React.useState(false)
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
@@ -585,6 +716,8 @@ function App() {
   const readOnly = BOOT.project?.readOnly === true
   const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
   const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
+  const sourceUsageById = React.useMemo(() => sourceUsageByIdOf(timeline, sourceList), [timeline, sourceList])
+  const sourceReferenceTargets = React.useMemo(() => sourceReferenceTargetsOf(timeline, sources), [timeline, sources])
   const resolution = React.useMemo(() => {
     const cueBindings = bindingsOf(timeline, bindings)
     return { cuts: cueBindings.cuts, sfxIds: cueBindings.sfx, musicCueId: cueBindings.musicCueId }
@@ -601,11 +734,20 @@ function App() {
   const previewInputs = React.useMemo(() => planState.plan && ({
     inputProps: { plan: planState.plan }, total, width: timeline.width, height: timeline.height, fps, loop,
   }), [planState.plan, total, timeline.width, timeline.height, fps, loop])
+  const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
+  const onPreviewFrame = React.useCallback((frame) => {
+    playheadStore.setFrame(clamp(frameOf(frame), 0, total - 1))
+  }, [playheadStore, total])
+  const onPreviewPlaying = React.useCallback((next) => {
+    setPlaying(next)
+    if (!next) playheadStore.flush()
+  }, [playheadStore])
   const { stageRef, playerRef, loadPreview } = useWorkbenchPreview(previewInputs, {
-    playhead,
+    getPlayhead,
     mediaBase: String(BOOT.mediaBase || '').replace(/\/$/, ''),
-    onFrame: (frame) => setPlayhead(clamp(frameOf(frame), 0, total - 1)),
-    onPlaying: setPlaying,
+    previewMediaBase: String(BOOT.previewMediaBase || '').replace(/\/$/, ''),
+    onFrame: onPreviewFrame,
+    onPlaying: onPreviewPlaying,
     onError: (error) => setPreviewRefresh({ status: 'broken', error: '预览渲染失败：' + (error.message || error) }),
   })
   const clipGroups = React.useMemo(() => {
@@ -649,6 +791,8 @@ function App() {
     document.head.appendChild(style)
     return () => style.remove()
   }, [])
+
+  React.useEffect(() => () => playheadStore.dispose(), [playheadStore])
 
   React.useEffect(() => {
     if (!fontFaces.length) return
@@ -776,9 +920,9 @@ function App() {
 
   const seek = React.useCallback((frame) => {
     const next = clamp(frameOf(frame), 0, total - 1)
-    setPlayhead(next)
+    playheadStore.setFrame(next, { immediate: true })
     try { playerRef.current?.seekTo(next) } catch { /* 预览还没挂载 */ }
-  }, [total])
+  }, [playheadStore, total])
 
   const togglePlay = React.useCallback((event) => {
     const player = playerRef.current
@@ -853,8 +997,8 @@ function App() {
 
   const splitSelected = React.useCallback(() => {
     if (!selected || selected.kind !== 'clip') return
-    run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playhead }))
-  }, [playhead, run, selected])
+    run((current) => runCommand(current, { op: 'split_clip', clipId: selected.id, frame: playheadStore.getFrame() }))
+  }, [playheadStore, run, selected])
 
   const removeSelected = React.useCallback(() => {
     if (!selected || selected.kind === 'project' || selected.kind === 'placeholder' && readOnly) return
@@ -873,7 +1017,7 @@ function App() {
     try {
       snapshot()
       const id = 'caption-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
-      const startFrame = Math.min(playhead, Math.max(0, total - 1))
+      const startFrame = Math.min(playheadStore.getFrame(), Math.max(0, total - 1))
       const endFrame = Math.min(total, startFrame + Math.max(1, Math.round(fps * 2.5)))
       const next = runCommand(timelineRef.current, {
         op: 'add_caption', subtitleId: id, text: '新字幕', startFrame, endFrame,
@@ -883,7 +1027,7 @@ function App() {
       setSelectedClipIds([])
       setMessage('已在播放头添加字幕')
     } catch (error) { setMessage(error.message || String(error)) }
-  }, [apply, fps, playhead, snapshot, total])
+  }, [apply, fps, playheadStore, snapshot, total])
 
   const save = React.useCallback(async (force = false) => {
     if (saving) return false
@@ -1088,12 +1232,12 @@ function App() {
         op: overwrite ? 'overwrite_clip' : 'insert_clip',
         shotId: source.id,
         role,
-        startFrame: playhead,
+        startFrame: playheadStore.getFrame(),
       })
       apply(next)
       setMessage('已把「' + sourceLabel(source) + '」' + (overwrite ? '覆盖到' : '添加到') + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
     } catch (error) { setMessage(error.message || String(error)) }
-  }, [apply, playhead, snapshot])
+  }, [apply, playheadStore, snapshot])
 
   const setSourceAsStyle = React.useCallback(async (source) => {
     if (styleBusy || readOnly) return
@@ -1184,7 +1328,7 @@ function App() {
   }, [])
 
   const [importingVideo, setImportingVideo] = React.useState(false)
-  const importVideo = async (file) => {
+  const importVideo = React.useCallback(async (file) => {
     if (!file || readOnly || importingVideo) return
     setImportingVideo(true)
     try {
@@ -1195,7 +1339,7 @@ function App() {
     } finally {
       setImportingVideo(false)
     }
-  }
+  }, [importingVideo, readOnly, refreshSources])
 
   const openCanvasPicker = React.useCallback(() => {
     if (readOnly) {
@@ -1207,6 +1351,7 @@ function App() {
       setCanvasPicker({ loading: false, busy: false, error: '画布窗口没有响应，请重新打开剪辑工作台', nodes: [], selectedIds: [] })
     }
   }, [readOnly])
+  const closeLibrary = React.useCallback(() => setLibraryOpen(false), [])
 
   const importPickedCanvasNodes = React.useCallback(() => {
     const selectedIds = Array.isArray(canvasPicker?.selectedIds) ? canvasPicker.selectedIds.slice(0, 32) : []
@@ -1215,10 +1360,10 @@ function App() {
       return
     }
     setCanvasPicker((current) => current ? { ...current, busy: true, error: '' } : current)
-    if (!postToParent({ type: 'drawai-workbench-import-canvas', nodeIds: selectedIds, atFrame: playhead })) {
+    if (!postToParent({ type: 'drawai-workbench-import-canvas', nodeIds: selectedIds, atFrame: playheadStore.getFrame() })) {
       setCanvasPicker((current) => current ? { ...current, busy: false, error: '无法连接到画布，请重新打开剪辑工作台' } : current)
     }
-  }, [canvasPicker?.selectedIds, playhead])
+  }, [canvasPicker?.selectedIds, playheadStore])
 
   const setSourceAsReference = React.useCallback((source, clipId) => {
     if (!clipId) {
@@ -1330,7 +1475,7 @@ function App() {
         }
         return (next.audio || []).some((cue) => cue.id === current.id) ? current : null
       })
-      setPlayhead((frame) => clamp(frame, 0, Math.max(0, durationOf(next) - 1)))
+      playheadStore.setFrame(clamp(playheadStore.getFrame(), 0, Math.max(0, durationOf(next) - 1)), { immediate: true })
       setBundleStale(result.bundleStale === true)
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
@@ -1340,7 +1485,7 @@ function App() {
       setMessage('同步后台工程失败：' + error.message)
       return false
     }
-  }, [refreshSources])
+  }, [playheadStore, refreshSources])
   remoteSyncRef.current = { sources: refreshSources, reload: syncDiskVersion, jobs: refreshJobs }
 
   const backToCanvas = React.useCallback(() => {
@@ -1426,14 +1571,14 @@ function App() {
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return }
       if (event.code === 'Space') { event.preventDefault(); togglePlay(event); return }
-      if (event.key === 'ArrowLeft') { event.preventDefault(); seek(playhead - (event.shiftKey ? fps : 1)); return }
-      if (event.key === 'ArrowRight') { event.preventDefault(); seek(playhead + (event.shiftKey ? fps : 1)); return }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); seek(playheadStore.getFrame() - (event.shiftKey ? fps : 1)); return }
+      if (event.key === 'ArrowRight') { event.preventDefault(); seek(playheadStore.getFrame() + (event.shiftKey ? fps : 1)); return }
       if (event.key === 's' || event.key === 'S') { event.preventDefault(); splitSelected(); return }
       if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeSelected(); return }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [backToCanvas, playhead, redo, removeSelected, save, seek, splitSelected, togglePlay, undo])
+  }, [backToCanvas, fps, playheadStore, redo, removeSelected, save, seek, splitSelected, togglePlay, undo])
 
   // 时间轴片段会在 pointerdown 里 preventDefault（拖拽时避免选中文本），
   // 那会连带阻止 iframe 取得键盘焦点。点击剪辑区任意非输入控件时显式聚焦根节点，
@@ -1460,48 +1605,50 @@ function App() {
   const selectedScene = selected?.kind === 'scene' ? timeline.scenes?.find((scene) => scene.id === selected.id) : null
   const placeholders = React.useMemo(() => OPS.placeholderRowsOf(timeline), [timeline])
   const selectedPlaceholder = selected?.kind === 'placeholder' ? placeholders.find((row) => row.id === selected.id) : null
-  const selectPlaceholder = (row) => {
+  const selectPlaceholder = React.useCallback((row) => {
     setSelected({ kind: 'placeholder', id: row.id })
     setSelectedClipIds([])
     setInspectorOpen(true)
     if (window.innerWidth <= 980) setLibraryOpen(false)
     seek(row.startFrame)
-  }
-  const addPlaceholder = () => {
-    const existing = placeholders.find((row) => row.startFrame <= playhead && playhead < row.endFrame)
+  }, [seek])
+  const addPlaceholder = React.useCallback(() => {
+    const frame = playheadStore.getFrame()
+    const existing = placeholders.find((row) => row.startFrame <= frame && frame < row.endFrame)
     if (existing) { selectPlaceholder(existing); return }
     const id = OPS.newClipId('placeholder')
-    const nextStart = placeholders.find((row) => row.startFrame > playhead)?.startFrame ?? total
-    const endFrame = Math.min(nextStart, playhead + fps * 3)
+    const nextStart = placeholders.find((row) => row.startFrame > frame)?.startFrame ?? total
+    const endFrame = Math.min(nextStart, frame + fps * 3)
     run((current) => {
-      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: '待补素材', startFrame: playhead, endFrame })
+      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: '待补素材', startFrame: frame, endFrame })
       selectPlaceholder(next.placeholders.find((row) => row.id === id))
       return next
     })
-  }
-  const selectScene = (scene) => {
+  }, [fps, placeholders, playheadStore, run, selectPlaceholder, total])
+  const selectScene = React.useCallback((scene) => {
     setSelected({ kind: 'scene', id: scene.id })
     setSelectedClipIds([])
     setInspectorOpen(true)
     seek(scene.startFrame)
-  }
+  }, [seek])
   const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
-  const editNative = (operation) => run((current) => runCommand(current, operation))
-  const createSceneFor = (clip, source) => {
+  const editNative = React.useCallback((operation) => run((current) => runCommand(current, operation)), [run])
+  const createSceneFor = React.useCallback((clip, source) => {
     const sceneId = OPS.newClipId('scene')
     run((current) => {
       const next = runCommand(current, { op: 'create_scene', sceneId, name: sourceLabel(source) || clip.id, clipIds: [clip.id] })
       selectScene(next.scenes.find((scene) => scene.id === sceneId))
       return next
     })
-  }
-  const overlays = overlayTracksOf(timeline)
-  const main = mainTrackOf(timeline)
-  const overlayClipCount = overlays.reduce((count, track) => count + track.clips.length, 0)
+  }, [run, selectScene])
+  const overlays = React.useMemo(() => overlayTracksOf(timeline), [timeline])
+  const main = React.useMemo(() => mainTrackOf(timeline), [timeline])
+  const overlayClipCount = React.useMemo(() => overlays.reduce((count, track) => count + track.clips.length, 0), [overlays])
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
 
   return (
-    <div className="wb-root" ref={rootRef} tabIndex={-1} onPointerDownCapture={focusWorkbench} onPointerUpCapture={focusWorkbench}>
+    <PlayheadContext.Provider value={playheadStore}>
+      <div className="wb-root" ref={rootRef} tabIndex={-1} onPointerDownCapture={focusWorkbench} onPointerUpCapture={focusWorkbench}>
       <header className="wb-header">
         <button type="button" className="wb-btn back" onClick={backToCanvas} title="返回画布；草稿、播放头和撤销历史都会保留" aria-label="返回画布">← 返回画布</button>
         <div className="wb-heading" title={BOOT.project?.canvas || BOOT.project?.dir || ''}>
@@ -1547,8 +1694,9 @@ function App() {
       <div className="wb-main">
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
         <SourceLibrary
-          open={libraryOpen} onClose={() => setLibraryOpen(false)}
-          sources={sourceList} timeline={timeline} fps={fps} playhead={playhead} latest={latestSourceIds}
+          open={libraryOpen} onClose={closeLibrary}
+          sources={sourceList} fps={fps} latest={latestSourceIds} usageById={sourceUsageById}
+          referenceTargets={sourceReferenceTargets} timelineStyleSlug={timeline.style?.slug || ''}
           readOnly={readOnly} onAdd={addSourceAtPlayhead} onStyle={setSourceAsStyle} onReference={setSourceAsReference}
           onDelete={removeSourceFromProject} deletingSourceId={sourceDeleting} styleBusy={styleBusy}
           onPickCanvas={openCanvasPicker} onImportVideo={importVideo} importingVideo={importingVideo}
@@ -1564,17 +1712,8 @@ function App() {
               {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error}
             </span> : null}
           </div>
-          <div className="wb-transport">
-            <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
-            <button className="wb-btn" onClick={() => seek(playhead - 1)} title="上一帧 ←">◀|</button>
-            <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
-            <button className="wb-btn" onClick={() => seek(playhead + 1)} title="下一帧 →">|▶</button>
-            <span className="tc">{timecode(playhead, fps)}</span>
-            <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
-            <span className="wb-spacer" />
-            <span className="wb-mini">帧 {playhead}</span>
-          </div>
+          <TransportControls fps={fps} total={total} loop={loop} setLoop={setLoop} seek={seek}
+            togglePlay={togglePlay} previewReady={previewReady} previewInputs={previewInputs} playing={playing} />
         </div>
 
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
@@ -1589,7 +1728,7 @@ function App() {
           ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
-              resolution={resolution} playhead={playhead}
+              resolution={resolution}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
               sources={sourceList} onReplace={replaceSelectedSource}
@@ -1639,7 +1778,7 @@ function App() {
       </div>
 
       <TimelinePanel
-        timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} playhead={playhead} total={total} fps={fps}
+        timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
         onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
         onSelectScene={selectScene} placeholders={placeholders} onSelectPlaceholder={selectPlaceholder}
@@ -1671,7 +1810,8 @@ function App() {
           onImport={importPickedCanvasNodes}
         />
       ) : null}
-    </div>
+      </div>
+    </PlayheadContext.Provider>
   )
 }
 
@@ -1887,8 +2027,9 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
   )
 }
 
-function ClipInspector({ timeline, track, clip, source, resolution, playhead, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
+function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
   readOnly, styleResolver, onCommand, onCreateScene }) {
+  const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset)
   const sourceLimited = Number.isFinite(maxDuration)
   const isMain = track.role === 'main'
@@ -2206,30 +2347,44 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   )
 }
 
-function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deleting, styleBusy }) {
+function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previewReady, previewInputs, playing }) {
+  const playheadStore = usePlayheadStore()
+  const playhead = useUiPlayhead()
+  return (
+    <div className="wb-transport">
+      <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
+      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() - 1)} title="上一帧 ←">◀|</button>
+      <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
+      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() + 1)} title="下一帧 →">|▶</button>
+      <span className="tc">{timecode(playhead, fps)}</span>
+      <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
+      <span className="wb-spacer" />
+      <span className="wb-mini">帧 {playhead}</span>
+    </div>
+  )
+}
+
+const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, referenceTargets, timelineStyleSlug, readOnly, onAdd, onStyle, onReference, onDelete, deleting, styleBusy }) {
   const type = recipeOf(source)
   const playable = isPlayableSource(source)
-  const mainClips = mainTrackOf(timeline).clips
-  const allClips = (timeline.tracks || []).flatMap((track) => track.clips)
   const [referenceTarget, setReferenceTarget] = React.useState('')
   const [confirmDelete, setConfirmDelete] = React.useState(false)
-  const selectedReference = referenceTarget || mainClips[0]?.id || ''
-  const usedByClips = allClips.filter((clip) => clip.shotId === source.id)
-  const referencedBy = allClips.filter((clip) => clip.referenceSourceId === source.id || clip.reference?.sourceId === source.id)
-  const referencedBySources = (timeline.shots || []).filter((item) =>
-    item.id !== source.id && Array.isArray(item.referenceIds) && item.referenceIds.includes(source.id))
-  const deleteBlocked = usedByClips.length > 0 || referencedBy.length > 0 || referencedBySources.length > 0
-  const deleteTitle = usedByClips.length
-    ? '仍在时间轴中使用（' + usedByClips.length + ' 个片段），先删除或替换片段'
-    : referencedBy.length
-      ? '仍是 ' + referencedBy.length + ' 个镜头的动效参考，先更换参考'
-      : referencedBySources.length
-        ? '仍被 ' + referencedBySources.length + ' 个其它素材引用，先移除引用'
+  const selectedReference = referenceTarget || referenceTargets[0]?.id || ''
+  const usedByClips = usage.usedByClips
+  const referencedByClips = usage.referencedByClips
+  const referencedBySources = usage.referencedBySources
+  const deleteBlocked = usedByClips > 0 || referencedByClips > 0 || referencedBySources > 0
+  const deleteTitle = usedByClips
+    ? '仍在时间轴中使用（' + usedByClips + ' 个片段），先删除或替换片段'
+    : referencedByClips
+      ? '仍是 ' + referencedByClips + ' 个镜头的动效参考，先更换参考'
+      : referencedBySources
+        ? '仍被 ' + referencedBySources + ' 个其它素材引用，先移除引用'
         : '从剪辑素材中删除；画布原件不受影响'
-  const isCurrentStyle = source.styleSlug && timeline.style?.slug === source.styleSlug
+  const isCurrentStyle = source.styleSlug && timelineStyleSlug === source.styleSlug
   const isLatest = latest.has(source.id)
-  const versionKey = source.originKey || source.id
-  const versionCount = (timeline.shots || []).filter((item) => (item.originKey || item.id) === versionKey).length
+  const versionCount = usage.versionCount
   const versionTime = source.versionAt ? new Date(source.versionAt) : null
   const versionLabel = versionTime && !Number.isNaN(versionTime.getTime()) ? versionTime.toLocaleString() : source.id
   const preview = source.previewUrl || ''
@@ -2253,7 +2408,7 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
   return (
     <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
       <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
-        {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} /> : null}
+        {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} loading="lazy" decoding="async" draggable={false} /> : null}
         {!preview ? <span className="placeholder">{sourceTypeLabel(source)}</span> : null}
         <span className="wb-source-kind">{sourceTypeLabel(source)}</span>
         {isLatest && versionCount > 1 ? <span className="wb-source-new">NEW</span> : null}
@@ -2266,18 +2421,18 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
           {!playable ? <span className="wb-source-tag">仅参考</span> : null}
           {!isLatest ? <span className="wb-source-tag old">旧版</span> : null}
           {isCurrentStyle ? <span className="wb-source-tag new">整片风格</span> : null}
-          {usedByClips.length ? <span className="wb-source-tag">时间轴 {usedByClips.length} 段</span> : null}
-          {referencedBy.length ? <span className="wb-source-tag">参考 {referencedBy.length} 段</span> : null}
+          {usedByClips ? <span className="wb-source-tag">时间轴 {usedByClips} 段</span> : null}
+          {referencedByClips ? <span className="wb-source-tag">参考 {referencedByClips} 段</span> : null}
         </div>
 
         {playable ? (
           <div className="wb-source-actions">
             <button type="button" className="wb-btn primary" onClick={() => onAdd(source, 'main')}
-              title={'添加到播放头第 ' + playhead + ' 帧，作为主轨画面'}>＋ 主轨</button>
+              title="添加到当前播放头，作为主轨画面">＋ 主轨</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
-              title={'叠加到播放头第 ' + playhead + ' 帧'}>＋ 叠加</button>
+              title="叠加到当前播放头">＋ 叠加</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'main', 'overwrite')}
-              title={'覆盖播放头第 ' + playhead + ' 帧之后的主轨内容，不移动后续片段'}>覆盖</button>
+              title="覆盖当前播放头之后的主轨内容，不移动后续片段">覆盖</button>
           </div>
         ) : null}
         {confirmDelete && !deleteBlocked ? (
@@ -2298,12 +2453,10 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
           {type === 'shotcard' ? <>
             {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
             <pre>{detailText}</pre>
-            {mainClips.length ? (
+            {referenceTargets.length ? (
               <>
                 <select aria-label="镜头参考目标" value={selectedReference} onChange={(event) => setReferenceTarget(event.target.value)}>
-                  {mainClips.map((clip, index) => <option key={clip.id} value={clip.id}>
-                    主轨第 {index + 1} 段 · {sourceLabel(sourcesGetSafe(timeline, clip.shotId))} · {clip.startFrame}f
-                  </option>)}
+                  {referenceTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
                 </select>
                 <div className="row">
                   <button type="button" className="wb-btn primary" disabled={readOnly || !selectedReference} onClick={() => onReference(source, selectedReference)}>
@@ -2336,32 +2489,34 @@ function SourceCard({ source, timeline, fps, playhead, latest, readOnly, onAdd, 
       </div>
     </article>
   )
+})
+
+function LibraryPlayhead({ fps }) {
+  const playhead = useUiPlayhead()
+  return <><span>播放头</span><strong>{timecode(playhead, fps)}</strong></>
 }
 
-function sourcesGetSafe(timeline, shotId) {
-  return (timeline.shots || []).find((source) => source.id === shotId) || null
-}
-
-function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest, readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas, onImportVideo, importingVideo }) {
+const SourceLibrary = React.memo(function SourceLibrary({ open, onClose, sources, fps, latest, usageById, referenceTargets, timelineStyleSlug,
+  readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas, onImportVideo, importingVideo }) {
   const [query, setQuery] = React.useState('')
   const [category, setCategory] = React.useState('all')
   const videoInput = React.useRef(null)
   const needle = query.trim().toLowerCase()
-  const categories = [
-    { id: 'all', label: '全部', match: () => true },
-    { id: 'media', label: '媒体', match: isPlayableSource },
-    { id: 'shotcard', label: '镜头卡', match: (source) => recipeOf(source) === 'shotcard' },
-    { id: 'mgstyle', label: '风格卡', match: (source) => recipeOf(source) === 'mgstyle' },
-  ]
-  const activeCategory = categories.find((item) => item.id === category) || categories[0]
-  const filtered = sources.filter((source) => {
-    if (!activeCategory.match(source)) return false
-    if (!needle) return true
-    return [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
-      .filter(Boolean).join('\n').toLowerCase().includes(needle)
-  })
+  const categoryCounts = React.useMemo(() => new Map(SOURCE_CATEGORIES.map((item) => [
+    item.id, sources.filter(item.match).length,
+  ])), [sources])
+  const filtered = React.useMemo(() => {
+    const activeCategory = SOURCE_CATEGORIES.find((item) => item.id === category) || SOURCE_CATEGORIES[0]
+    return sources.filter((source) => {
+      if (!activeCategory.match(source)) return false
+      if (!needle) return true
+      return [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
+        .filter(Boolean).join('\n').toLowerCase().includes(needle)
+    })
+  }, [category, needle, sources])
   return (
     <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} aria-label="剪辑素材">
+      {open ? <>
       <div className="wb-library-head">
         <div className="wb-library-title">
           <h3>剪辑素材</h3>
@@ -2384,8 +2539,8 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
         </label>
         <div className="wb-library-filters" role="group" aria-label="素材分类">
-          {categories.map((item) => {
-            const count = sources.filter(item.match).length
+          {SOURCE_CATEGORIES.map((item) => {
+            const count = categoryCounts.get(item.id) || 0
             return (
               <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
                 onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
@@ -2395,7 +2550,8 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
       </div>
       <div className="wb-library-grid">
         {filtered.length ? filtered.map((source) => (
-          <SourceCard key={source.id} source={source} timeline={timeline} fps={fps} playhead={playhead} latest={latest}
+          <SourceCard key={source.id} source={source} fps={fps} latest={latest} usage={usageById.get(source.id) || EMPTY_SOURCE_USAGE}
+            referenceTargets={referenceTargets} timelineStyleSlug={timelineStyleSlug}
             readOnly={readOnly} onAdd={onAdd} onStyle={onStyle} onReference={onReference} onDelete={onDelete}
             deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
         )) : (
@@ -2404,20 +2560,40 @@ function SourceLibrary({ open, onClose, sources, timeline, fps, playhead, latest
           </div>
         )}
       </div>
-      <div className="wb-library-foot"><span>播放头</span><strong>{timecode(playhead, fps)}</strong><span className="wb-spacer" /><span>{filtered.length} 项</span></div>
+      <div className="wb-library-foot"><LibraryPlayhead fps={fps} /><span className="wb-spacer" /><span>{filtered.length} 项</span></div>
+      </> : null}
     </aside>
   )
+})
+
+function TimelinePlayhead({ ppf }) {
+  const playheadStore = usePlayheadStore()
+  const ref = React.useRef(null)
+  React.useLayoutEffect(() => {
+    const paint = (frame) => {
+      if (ref.current) ref.current.style.transform = 'translate3d(' + (HEADER_W + frame * ppf) + 'px,0,0)'
+    }
+    paint(playheadStore.getFrame())
+    return playheadStore.subscribeFrame(paint)
+  }, [playheadStore, ppf])
+  return <div ref={ref} className="wb-playhead"
+    style={{ left: 0, transform: 'translate3d(' + (HEADER_W + playheadStore.getFrame() * ppf) + 'px,0,0)' }} />
 }
 
-function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, playhead, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+const TimelinePanel = React.memo(function TimelinePanel(props) {
+  const { timeline, sources, ppf, setPpf, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const { readOnly, placeholders, onSelectPlaceholder, onAddPlaceholder } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
-  const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
-  const ticks = []
-  for (let sec = 0; sec <= total / fps + stepSec; sec += stepSec / 2) ticks.push({ sec, major: Math.round((sec / stepSec) * 2) % 2 === 0 })
-  const lanes = [
+  const ticks = React.useMemo(() => {
+    const stepSec = [0.25, 0.5, 1, 2, 5, 10, 30, 60].find((step) => step * fps * ppf >= 68) || 60
+    const rows = []
+    for (let sec = 0; sec <= total / fps + stepSec; sec += stepSec / 2) {
+      rows.push({ sec, major: Math.round((sec / stepSec) * 2) % 2 === 0 })
+    }
+    return rows
+  }, [fps, ppf, total])
+  const lanes = React.useMemo(() => [
     { role: 'voice', name: '旁白' },
     { role: 'bgm', name: '配乐' },
     { role: 'sfx', name: '音效' },
@@ -2428,9 +2604,17 @@ function TimelinePanel(props) {
       name: rows.length > 1 ? name + ' ' + (index + 1) : name,
       cues,
     }))
-  })
-  const selectionLocked = timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
-    selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId)))
+  }), [timeline.audio])
+  const selectionLocked = React.useMemo(() => timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
+    selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId))),
+  [selectedClipIds, selectedGroupId, timeline.tracks])
+  const onReorderMain = React.useCallback((clipId, frame) => {
+    try {
+      apply(runCommand(LIVE_TIMELINE, {
+        op: 'reorder_main_clip', clipId, toIndex: OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId),
+      }))
+    } catch (error) { message(error.message) }
+  }, [apply, message])
 
   const frameAt = (event, element) => {
     const rect = element.getBoundingClientRect()
@@ -2517,28 +2701,24 @@ function TimelinePanel(props) {
           ) : null}
 
           {overlays.slice().reverse().map((track) => (
-            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
+            <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps}
               selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
               resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
               onReorder={null} label={track.name || '画面叠加'} />
           ))}
-          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps} playhead={playhead}
+          <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps}
             selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
-            onReorder={(clipId, frame) => { try {
-              apply(runCommand(LIVE_TIMELINE, {
-                op: 'reorder_main_clip', clipId, toIndex: OPS.mainReorderIndex(LIVE_TIMELINE, frame, clipId),
-              }))
-            } catch (error) { message(error.message) } }} label="主镜头" />
+            onReorder={onReorderMain} label="主镜头" />
 
           <div className="wb-track-row caption">
             <div className="wb-track-head"><span>字幕</span><small>{(timeline.subtitles || []).length}</small></div>
             <div className="wb-lane" style={{ width: contentW }}
               onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
               {(timeline.subtitles || []).map((caption) => (
-                <CaptionBlock key={caption.id} caption={caption} ppf={ppf} total={total} fps={fps} playhead={playhead}
+                <CaptionBlock key={caption.id} caption={caption} ppf={ppf} total={total} fps={fps}
                   selected={selected?.kind === 'caption' && selected.id === caption.id}
-                  onSelect={() => onSelectCaption(caption.id)} snapshot={snapshot} apply={apply} message={message} />
+                  onSelectCaption={onSelectCaption} snapshot={snapshot} apply={apply} message={message} />
               ))}
             </div>
           </div>
@@ -2548,9 +2728,9 @@ function TimelinePanel(props) {
               <div className="wb-track-head"><span>{lane.name}</span><small>{lane.cues.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {lane.cues.map((cue) => (
-                  <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} playhead={playhead} selected={selected?.kind === 'audio' && selected.id === cue.id}
+                  <AudioBlock key={cue.id} cue={cue} ppf={ppf} total={total} fps={fps} selected={selected?.kind === 'audio' && selected.id === cue.id}
                     bound={resolution.sfxIds.has(cue.id) || resolution.musicCueId === cue.id}
-                    onSelect={() => onSelectAudio(cue.id)} snapshot={snapshot} apply={apply} message={message} />
+                    onSelectAudio={onSelectAudio} snapshot={snapshot} apply={apply} message={message} />
                 ))}
               </div>
             </div>
@@ -2560,14 +2740,14 @@ function TimelinePanel(props) {
             <div key={'bound-' + cut.id} className="wb-bound" style={{ left: HEADER_W + cut.frame * ppf, top: 28 }}
               title={'卡点 ' + cut.id + ' · 第 ' + cut.frame + ' 帧'} />
           ))}
-          <div className="wb-playhead" style={{ left: HEADER_W + playhead * ppf }} />
+          <TimelinePlayhead ppf={ppf} />
         </div>
       </div>
     </section>
   )
-}
+})
 
-function TrackRow({ track, sources, ppf, total, fps, playhead, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
+const TrackRow = React.memo(function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
   if (!track) return null
   const locked = track.locked === true
   const toggleLock = () => {
@@ -2587,22 +2767,23 @@ function TrackRow({ track, sources, ppf, total, fps, playhead, selectedClipIds, 
       <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
         onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
         {track.clips.map((clip) => (
-          <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps} playhead={playhead}
+          <VideoBlock key={clip.id} clip={clip} track={track} ppf={ppf} total={total} fps={fps}
             source={sources.get(clip.shotId)}
             selected={selectedClipIds.has(clip.id)}
             group={clip.groupId ? clipGroups.get(clip.groupId) : null}
             boundStart={track.role === 'main' && resolution.cuts.has(clip.startFrame)} boundEnd={track.role === 'main' && resolution.cuts.has(clip.startFrame + clip.durationFrames)}
-            onSelect={(event) => onSelectClip(clip.id, event?.ctrlKey || event?.metaKey || event?.shiftKey)}
+            onSelectClip={onSelectClip}
             snapshot={snapshot} apply={apply} message={message}
             drag={drag} setDrag={setDrag} onReorder={onReorder} />
         ))}
       </div>
     </div>
   )
-}
+})
 
-function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, group, boundStart, boundEnd, onSelect, snapshot, apply, message, drag, setDrag, onReorder }) {
+const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, boundStart, boundEnd, onSelectClip, snapshot, apply, message, drag, setDrag, onReorder }) {
   const [trimEdge, setTrimEdge] = React.useState('')
+  const playheadStore = usePlayheadStore()
   const locked = track.locked === true
   const keyframeFrames = [...new Set((clip.keyframes || []).map((item) => Number(item.frame)).filter(Number.isFinite))]
   const offset = drag && drag.clipId === clip.id ? drag.delta : 0
@@ -2611,7 +2792,7 @@ function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, 
     if (event.button !== 0) return
     event.stopPropagation()
     const additive = event.ctrlKey || event.metaKey || event.shiftKey
-    onSelect(event)
+    onSelectClip(clip.id, additive)
     if (locked) {
       message('轨道「' + track.name + '」已锁定；先点轨道头解锁再移动片段。')
       return
@@ -2631,7 +2812,7 @@ function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, 
         const memberIds = (LIVE_TIMELINE.tracks || []).flatMap((item) => item.clips
           .filter((row) => row.groupId === group.id).map((row) => row.id))
         const snap = OPS.snapClipStart(clip.startFrame + rawDelta, group.endFrame - group.startFrame,
-          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, excludeClipIds: memberIds, playhead }), 4)
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, excludeClipIds: memberIds, playhead: playheadStore.getFrame() }), 4)
         const delta = clamp(snap.frame - clip.startFrame, minDelta, maxDelta)
         try {
           apply(runCommand(LIVE_TIMELINE, {
@@ -2667,7 +2848,7 @@ function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, 
       const move = (ev) => {
         const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
         const frame = clamp(OPS.snapClipStart(rawFrame, clip.durationFrames,
-          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame,
+          OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead: playheadStore.getFrame() }), 4).frame,
         0, total - clip.durationFrames)
         try { apply(runCommand(LIVE_TIMELINE, { op: 'move_clip', clipId: clip.id, startFrame: frame })) } catch (error) { message(error.message) }
       }
@@ -2686,13 +2867,13 @@ function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, 
       message('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。')
       return
     }
-    onSelect(event); snapshot(); setTrimEdge(edge)
+    onSelectClip(clip.id, event.ctrlKey || event.metaKey || event.shiftKey); snapshot(); setTrimEdge(edge)
     const startX = event.clientX
     const origin = edge === 'left' ? clip.startFrame : clip.startFrame + clip.durationFrames
     const move = (ev) => {
       const rawFrame = Math.round(origin + (ev.clientX - startX) / ppf)
       const frame = OPS.snapFrameToTargets(rawFrame,
-        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead }), 4).frame
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeClipId: clip.id, playhead: playheadStore.getFrame() }), 4).frame
       try { apply(runCommand(LIVE_TIMELINE, { op: 'trim_clip', clipId: clip.id, edge, frame })) } catch (error) { message(error.message) }
     }
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setTrimEdge('') }
@@ -2714,20 +2895,21 @@ function VideoBlock({ clip, track, ppf, total, fps, playhead, source, selected, 
       {boundStart || boundEnd ? <div className="meta" style={{ left: 'auto', right: 8, color: '#e0a94b' }}>🔒</div> : null}
     </div>
   )
-}
+})
 
-function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect, snapshot, apply, message }) {
+const AudioBlock = React.memo(function AudioBlock({ cue, ppf, total, fps, selected, bound, onSelectAudio, snapshot, apply, message }) {
   const [trimEdge, setTrimEdge] = React.useState('')
+  const playheadStore = usePlayheadStore()
   const onBodyDown = (event) => {
     if (event.button !== 0) return
-    event.stopPropagation(); onSelect()
+    event.stopPropagation(); onSelectAudio(cue.id)
     if (bound) { message('这条音轨被卡点绑定，位置不能直接移动；音量仍可调。'); return }
     snapshot()
     const startX = event.clientX, origin = cue.from
     const move = (ev) => {
       const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
       const frame = clamp(OPS.snapClipStart(rawFrame, cue.durationInFrames,
-        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame,
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead: playheadStore.getFrame() }), 4).frame,
       0, total - cue.durationInFrames)
       try { apply(editCue(LIVE_TIMELINE, cue.id, { from: frame })) } catch (error) { message(error.message) }
     }
@@ -2746,13 +2928,13 @@ function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect,
       try {
         if (edge === 'left') {
           const snappedFrom = OPS.snapFrameToTargets(originFrom + delta,
-            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead: playheadStore.getFrame() }), 4).frame
           const nextFrom = clamp(snappedFrom, 0, originFrom + originDuration - 1)
           const shift = nextFrom - originFrom
           apply(editCue(LIVE_TIMELINE, cue.id, { from: nextFrom, durationInFrames: originDuration - shift, trimStart: Math.max(0, originTrim + shift / fps) }))
         } else {
           const snappedEnd = OPS.snapFrameToTargets(originFrom + originDuration + delta,
-            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead }), 4).frame
+            OPS.snapTargetsOf(LIVE_TIMELINE, { excludeCueId: cue.id, playhead: playheadStore.getFrame() }), 4).frame
           const nextDuration = clamp(snappedEnd - cue.from, 1, total - cue.from)
           apply(editCue(LIVE_TIMELINE, cue.id, { durationInFrames: nextDuration }))
         }
@@ -2771,21 +2953,22 @@ function AudioBlock({ cue, ppf, total, fps, playhead, selected, bound, onSelect,
       <div className="trim r" onPointerDown={onTrimDown('right')} />
     </div>
   )
-}
+})
 
-function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, snapshot, apply, message }) {
+const CaptionBlock = React.memo(function CaptionBlock({ caption, ppf, total, fps, selected, onSelectCaption, snapshot, apply, message }) {
+  const playheadStore = usePlayheadStore()
   const duration = Math.max(1, caption.endFrame - caption.startFrame)
   const onBodyDown = (event) => {
     if (event.button !== 0) return
     event.stopPropagation()
-    onSelect()
+    onSelectCaption(caption.id)
     snapshot()
     const startX = event.clientX
     const origin = caption.startFrame
     const move = (ev) => {
       const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
       const snapped = OPS.snapClipStart(rawFrame, duration,
-        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead: playheadStore.getFrame() }), 4).frame
       const startFrame = clamp(snapped, 0, total - duration)
       try {
         apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame, endFrame: startFrame + duration }))
@@ -2798,14 +2981,14 @@ function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, 
     if (event.button !== 0) return
     event.stopPropagation()
     event.preventDefault()
-    onSelect()
+    onSelectCaption(caption.id)
     snapshot()
     const startX = event.clientX
     const origin = edge === 'left' ? caption.startFrame : caption.endFrame
     const move = (ev) => {
       const rawFrame = origin + Math.round((ev.clientX - startX) / ppf)
       const snapped = OPS.snapFrameToTargets(rawFrame,
-        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead }), 4).frame
+        OPS.snapTargetsOf(LIVE_TIMELINE, { excludeSubtitleId: caption.id, playhead: playheadStore.getFrame() }), 4).frame
       try {
         if (edge === 'left') apply(editCaption(LIVE_TIMELINE, caption.id, { startFrame: clamp(snapped, 0, caption.endFrame - 1) }))
         else apply(editCaption(LIVE_TIMELINE, caption.id, { endFrame: clamp(snapped, caption.startFrame + 1, total) }))
@@ -2825,7 +3008,7 @@ function CaptionBlock({ caption, ppf, total, fps, playhead, selected, onSelect, 
       <div className="trim r" onPointerDown={onTrimDown('right')} />
     </div>
   )
-}
+})
 
 // 事件处理器里读最新 timeline：避免闭包拿到指针按下那一刻的旧 state。
 let LIVE_TIMELINE = null

@@ -2,6 +2,8 @@
 
 独立静态站，展示 DrawAI 的 15 种视频风格、样片、参考提示词与移植说明。它不嵌入插件，风格目录从 `src/motion/mgstyles/` 读取，构建后发布到 GitHub Pages。
 
+站内还有一份图文使用指南（`guide/`）：按「安装 → 画布绘图 → 动画视频 → 剪辑工作台 → 技巧 → 常见问题」六章组织，正文在 `showcase/guide/content.md`，构建时和站点共用同一套模板与样式。
+
 页面编号按展示顺序编为 01–15；URL 深链仍使用风格库原始 slug（如 `#05-cel-boil`），所以页面编号和提示词文件名里的编号可能不同。
 
 首屏之后是「开始使用」（`#start`）：先让 DrawAI 检查并按需准备视频运行时和 FFmpeg，再选通用制作模板或风格样片。动效字体、素材包和风格参考帧不由 `motion_setup` 安装，按相关功能的需要获取。
@@ -27,17 +29,28 @@
 水墨样片保留已知不足：制作时参考帧接口不可用，改按施工包与源码推进；自动化质检 `energy-ppt` 未通过（多个镜头整体动能量偏低），声音未人工试听。它的提示词已合并首次主题、12 秒时间线与后续制作约束，要求先看关键帧、避免规则数字椭圆叶形、伞状辐射叶脉和透明矩形叠块，并在同一审美细节调整两轮仍不理想时保留可审阅版本。
 
 - 线上地址：<https://fourzkw.github.io/dsh-drawai/styles/>
+- 使用指南：<https://fourzkw.github.io/dsh-drawai/styles/guide/>
 - 页面入口：`showcase/template.html`
-- 生成结果：`showcase/index.html`（不进 git）
+- 使用指南入口：`showcase/guide/template.html` + `showcase/guide/content.md`
+- 生成结果：`showcase/index.html`、`showcase/guide/index.html`（都不进 git）
 
 ## 本地
 
 ```powershell
 npm install
-npm run showcase:build   # 生成 index.html
+npm run showcase:build   # 生成 index.html 与 guide/index.html
 npm run showcase:dev     # http://127.0.0.1:4173/
-npm run showcase:check   # 结构、深链、提示词与移植说明检查
+npm run showcase:check   # 结构、深链、提示词、移植说明与使用指南检查
 ```
+
+## 使用指南
+
+指南是和站点一起构建的独立页面，复用 `site/style.css` 与 `site/app.js`：
+
+- `guide/content.md`：正文，`## N.` 分章、`### N.M` 分节，构建时自动生成锚点、目录和右侧导航；提示词块用 `<pre class="code prompt" id="g-pN">`，复制按钮由 `app.js` 统一处理。
+- `guide/template.html`：页面外壳，只负责 topbar、hero、目录位和正文位。
+- `guide/media/`：正文引用的截图与示意图；样片直接引用 `showcase/media/`。
+- 改内容后跑 `node tools/guide-build.mjs`，再跑 `node tools/check-guide.mjs` 验证章节、锚点、提示词块、FAQ 和本地引用。
 
 ## 数据从哪来
 
@@ -56,6 +69,8 @@ npm run showcase:check   # 结构、深链、提示词与移植说明检查
 
 - `tools/showcase-build.mjs`：把 catalog、brief、本地提示词和通用制作模板渲染成静态 HTML；不依赖浏览器运行时。只有 `showcase/native/prompts/` 里有文件的风格才显示提示词 tab，其余不显示提示词 tab。模板正文取 `## 提示词全文` 之后的部分，填空项和每节「用此风格创作」的数据（风格名、画幅帧率、时长）也在这里生成。「开始使用」节同样由这里渲染：环境提示词读 `showcase/native/start-prompt.txt`，七项填空复用模板的槽位。
 - `tools/check-showcase.mjs`：15 个 section、深链、本地引用；按实际提示词数量计算 tab（当前 30 个）与提示词展示块（当前 15 个），并校验通用制作模板：`#template`、正文、7 个填空项、复制入口、`promptCount` 个「用此风格创作」按钮，以及指向它的入口链接。它也校验「开始使用」：`#start` 存在、复制条与 `start-prompt.txt` 首尾一致、三个步骤编号齐全、并能链到模板与风格索引。它要求当前列出的 15 段提示词和 15 支样片都存在，但不把数量或未展示的风格写成永久限制。
+- `tools/guide-build.mjs`：把 `showcase/guide/content.md` 渲染成 `showcase/guide/index.html`，自动生成章节锚点、目录、提示词复制块和 hero 统计；风格数取自 `src/motion/mgstyles/catalog.json`，站点地址可用 `SHOWCASE_URL` 覆盖。
+- `tools/check-guide.mjs`：校验 6 章 38 节、目录锚点、提示词块、FAQ 数量、四张配图与样片引用、关键命令与入口文案，并检查生成物里没有残留占位符。
 - `.github/workflows/pages.yml`：推 `develop` 或手动触发，构建后发布到 Pages 的 `/styles/`。仓库已在 **Settings → Pages → Build and deployment → Source** 启用 **GitHub Actions**（2026-11-14）；若 `configure-pages` 报 `Resource not accessible by integration`，先确认这里仍是 GitHub Actions，再重跑工作流。
 
 新增风格时只改 `src/motion/mgstyles/catalog.json` 和对应的 brief；需要提示词时把本地中文提示词放到 `showcase/native/prompts/<slug>.md`，并在 `showcase/native/styles.json` 里写本地色板/字体/节奏（可选）。以后有 DrawAI 样片时，把完整源片转成 H.264 MP4 放到 `showcase/media/`，按视频同尺寸生成 JPEG 封面，并在 `manifest.json` 里写实际宽高、容器时长、来源与 sha256；媒体文件随站点一起提交。

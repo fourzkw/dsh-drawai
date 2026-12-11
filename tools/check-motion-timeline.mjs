@@ -868,6 +868,28 @@ try {
     assert.deepEqual(plan.audio.map(audioContract), composition.audio.map(audioContract))
     assert.equal(plan.shots.find((shot) => shot.trackRole === 'overlay').opacity, 0.6)
   })
+  check('工作台预览计划带图片缩略图与视频代理，导出数据不被预览资源替换', () => {
+    const previewTimeline = normalizeTimeline({
+      ...resolved,
+      shots: resolved.shots.map((source, index) => index === 0
+        ? { ...source, kind: 'image', recipeId: 'image', file: 'photo.jpg', previewFile: 'thumb-photo.png' }
+        : source),
+    })
+    const plan = workbenchPlanOf(previewTimeline)
+    assert.ok(plan.shots.every((shot) => shot.preview === true), '预览 plan 的每个镜头都要声明预览模式')
+    assert.equal(plan.shots[0].previewFile, 'thumb-photo.png')
+    assert.equal(plan.shots[0].file, 'photo.jpg', '预览缩略图不能替换原始文件字段')
+    const videoTimeline = normalizeTimeline({
+      ...resolved,
+      shots: resolved.shots.map((source, index) => index === 0
+        ? { ...source, kind: 'video', recipeId: 'video', file: 'clip.mp4',
+          previewVideo: '__preview/videos/v-cover.mp4' }
+        : source),
+    })
+    const videoPlan = workbenchPlanOf(videoTimeline)
+    assert.equal(videoPlan.shots[0].previewVideo, '__preview/videos/v-cover.mp4')
+    assert.equal(videoPlan.shots[0].file, 'clip.mp4', '视频代理不能替换正式渲染文件')
+  })
 
   // 24fps：同样的整数帧规则，不出现秒转帧的累计误差。
   const palette = normalizeTimeline({ ...legacy, fps: 24, durationInFrames: 144, shots: [

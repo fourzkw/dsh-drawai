@@ -992,6 +992,58 @@ console.log('\n写回路由：list / read / save / create 都只认 .drawio')
   const suggested = await api({ action: 'suggest', sessionId: 's1', base: 'untitled' })
   ok(suggested.payload.ok === true && suggested.payload.name === 'untitled.drawai', 'suggest 预填的名字带 .drawai：' + String(suggested.payload && suggested.payload.name))
 
+  // ── create 并发：'x' 与 'x.drawai' 落的是同一个文件，只能成一份 ──
+  //
+  // 锁以前按请求里的原名算，两个名字各走一把锁，于是双双通过"同名不存在"的检查、写同一个文件。
+  const realStat = fs.stat
+  const realWriteText = fs.writeText
+  const pause = () => new Promise((done) => { setTimeout(done, 10) })
+  fs.stat = async (target) => { if (/race-canvas/.test(String(target.path))) await pause(); return realStat(target) }
+  fs.writeText = async (target, text, ...rest) => { if (/race-canvas/.test(String(target.path))) await pause(); return realWriteText(target, text, ...rest) }
+  let racers
+  try {
+    racers = await Promise.all([
+      api({ action: 'create', sessionId: 's1', name: 'race-canvas' }),
+      api({ action: 'create', sessionId: 's1', name: 'race-canvas.drawai' }),
+    ])
+  } finally {
+    fs.stat = realStat
+    fs.writeText = realWriteText
+  }
+  ok(racers.filter((item) => item.payload.ok === true).length === 1, '并发新建同一个文件只成一份：' + JSON.stringify(racers.map((item) => item.payload)))
+  ok(racers.filter((item) => item.payload.exists === true).length === 1, '另一个请求收到"已存在"而不是把文件再写一遍')
+  ok(typeof store.get(WORKSPACE + '\\race-canvas.drawai') === 'string', '盘上只有一份 race-canvas.drawai')
+
+  // ── suggest 边界：最后一个后缀、用完、探不出来、名字非法 ──
+  for (let n = 1; n <= 998; n += 1) {
+    store.set(WORKSPACE + '\\' + (n === 1 ? 'untitled.drawai' : 'untitled-' + n + '.drawai'), 'x')
+  }
+  const lastSuffix = await api({ action: 'suggest', sessionId: 's1', base: 'untitled' })
+  ok(lastSuffix.payload.ok === true && lastSuffix.payload.name === 'untitled-999.drawai', 'untitled-999 也要真的探一次：' + String(lastSuffix.payload && lastSuffix.payload.name))
+  store.set(WORKSPACE + '\\untitled-999.drawai', 'x')
+  const exhausted = await api({ action: 'suggest', sessionId: 's1', base: 'untitled' })
+  ok(exhausted.payload.ok !== true && /占用/.test(String(exhausted.payload.error)), '一串名字都用完时明确失败，而不是回落到已占用的 base：' + JSON.stringify(exhausted.payload))
+  for (let n = 1; n <= 999; n += 1) {
+    store.delete(WORKSPACE + '\\' + (n === 1 ? 'untitled.drawai' : 'untitled-' + n + '.drawai'))
+  }
+  fs.stat = async (target) => {
+    if (/probe-error/.test(String(target.path))) {
+      const error = new Error('EACCES: permission denied')
+      error.code = 'EACCES'
+      throw error
+    }
+    return realStat(target)
+  }
+  let unknown
+  try {
+    unknown = await api({ action: 'suggest', sessionId: 's1', base: 'probe-error' })
+  } finally {
+    fs.stat = realStat
+  }
+  ok(unknown.payload.ok !== true && /无法确认/.test(String(unknown.payload.error)), '探不出占用情况时明确失败，而不是当成"可用"：' + JSON.stringify(unknown.payload))
+  const invalidBase = await api({ action: 'suggest', sessionId: 's1', base: 'a/b' })
+  ok(invalidBase.status === 400 && invalidBase.payload.ok !== true, '非法 base 报错，而不是把非法名字当结果返回：' + JSON.stringify(invalidBase.payload))
+
   // ── focus：记录"用户在看哪张"，AI 不传 path 时改它 ──
   const focus = await api({ action: 'focus', sessionId: 's1', path: 'flow.drawio' })
   ok(focus.payload.ok === true && focus.payload.focused === 'flow.drawio', 'focus 记下当前画布')

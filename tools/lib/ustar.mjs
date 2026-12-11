@@ -1,7 +1,7 @@
 /**
  * 打素材包用的最小 ustar 写入器（不依赖 tar 命令，Windows / macOS / Linux 行为一致）。
  *
- * 读回端在 `src/motion/asset-pack.js` 的 `readTar()`：只认普通文件的 ustar 头，
+ * 读回端在 `src/motion/asset-pack.js` 的 `readTarHeader()`：只认普通文件的 ustar 头，
  * 长路径走 prefix 字段。改这里的字节布局要同步改那边。
  */
 import { createHash } from 'node:crypto'
@@ -33,7 +33,9 @@ function tarHeader(name, size, mtime) {
   let prefix = ''
   if (Buffer.byteLength(name) > 100) {
     const parts = name.split('/')
-    while (parts.length > 1 && Buffer.byteLength(parts.join('/')) > 100) prefix = parts.shift() + '/' + prefix
+    // 目录段按**原顺序**接在 prefix 后面：反着接会把两级以上的目录前缀写反，
+    // 读回来就是另一个路径，包自己的 manifest 校验都过不去。
+    while (parts.length > 1 && Buffer.byteLength(parts.join('/')) > 100) prefix += parts.shift() + '/'
     prefix = prefix.replace(/\/$/, '')
     short = parts.join('/')
     if (Buffer.byteLength(prefix) > 155 || Buffer.byteLength(short) > 100) throw new Error('路径太长，装不进 ustar：' + name)

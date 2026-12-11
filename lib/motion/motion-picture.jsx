@@ -20,12 +20,15 @@ function styleCss(style, background) {
 function MediaClip({ clip, localFrame, fit, held, hiddenElements }) {
   const style = { width: '100%', height: '100%', objectFit: fit, display: 'block' }
   if (clip.recipeId === 'video') {
-    return <OffthreadVideo src={staticFile(clip.file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} muted={held} style={style} />
+    const file = clip.preview === true && clip.previewVideo ? clip.previewVideo : clip.file
+    return <OffthreadVideo src={staticFile(file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} muted={held}
+      pauseWhenBuffering={clip.preview === true ? false : undefined} style={style} />
   }
   if (hiddenElements.length || Object.keys(clip.elementKeyframes || {}).length) {
     return <AnimatedElementImage key={clip.file} clip={clip} localFrame={localFrame} fit={fit} hiddenElements={hiddenElements} />
   }
-  return <Img src={staticFile(clip.file)} style={style} />
+  const file = clip.preview === true && clip.previewFile ? clip.previewFile : clip.file
+  return <Img src={staticFile(file)} style={style} />
 }
 
 function pictureAt(clip, frame) {
