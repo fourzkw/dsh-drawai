@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { detectElementOverlaps, intersectionArea, OVERLAP_MIN_FRAMES } from '../src/motion/overlap.js'
-import { auditTimelineQuality } from '../src/motion/quality.js'
+import { auditTimelineQuality, renderQualityMarkdown } from '../src/motion/quality.js'
 
 let passed = 0
 const check = (name, fn) => { fn(); passed++; console.log('PASS ' + name) }
@@ -59,6 +59,7 @@ check('文字压文字：报 element_overlap_text / error，range 是全局帧',
   assert.deepEqual(issues[0].elementIds, ['label', 'title'])
   assert.equal(issues[0].range.startFrame, 30)
   assert.equal(issues[0].range.endFrame, 150)
+  assert.match(issues[0].message, /1\.00s–5\.00s/)
   assert.equal(issues[0].evidence.overlapRatio, 0.4)
 })
 
@@ -140,6 +141,37 @@ check('接入 auditTimelineQuality：没有帧检报告也能抓出字压字', (
 
 check('OVERLAP_MIN_FRAMES 保持保守阈值', () => {
   assert.equal(OVERLAP_MIN_FRAMES, 2)
+})
+
+check('两段不相连的采样命中单独报告', () => {
+  const issues = detectElementOverlaps(timelineWith([
+    text('title', bounds(0, 0, 100, 40)),
+    text('label', bounds(60, 0, 100, 40)),
+  ], { label: [0, 12, 30, 42].map((frame, i) => ({
+    frame, property: 'transform.x', value: i % 2 ? 300 : 0, easing: 'step',
+  })) }))
+  assert.deepEqual(issues.map(({ range }) => range), [
+    { startFrame: 30, endFrame: 37 },
+    { startFrame: 60, endFrame: 67 },
+  ])
+})
+
+check('没有可用边界的片段和跨轨叠放明确标为未验证', () => {
+  const report = auditTimelineQuality(timelineWith([
+    text('title', bounds(0, 0, 100, 40)), text('unknown'),
+  ]))
+  const checks = report.analysis.deterministic
+  assert.equal(checks.elementLayout, false)
+  assert.equal(checks.elementLayoutCoverage.crossTrack, 'unverified')
+  assert.equal(checks.elementLayoutCoverage.clips[0].status, 'unverified')
+  assert.match(renderQualityMarkdown(report), /1 段未验证；跨轨叠放未验证/)
+})
+
+check('有可检查元素但存在缺失边界时只报告部分覆盖', () => {
+  const report = auditTimelineQuality(timelineWith([
+    text('title', bounds(0, 0, 100, 40)), text('label', bounds(200, 0, 100, 40)), text('unknown'),
+  ]))
+  assert.equal(report.analysis.deterministic.elementLayoutCoverage.clips[0].status, 'partial')
 })
 
 console.log('ALL PASS ' + passed)

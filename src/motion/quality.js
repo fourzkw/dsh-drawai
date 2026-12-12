@@ -11,7 +11,7 @@ import { validateProjectTimeline } from './commands.js'
 import { parseProjectJson } from './json.js'
 import { inspectTimelineStyleQuality } from './style-engine.js'
 import { transitionRowsOf } from './transitions.js'
-import { detectElementOverlaps } from './overlap.js'
+import { inspectElementLayout } from './overlap.js'
 
 export const QUALITY_REPORT_VERSION = 1
 export const QUALITY_LOOP_VERSION = 1
@@ -578,7 +578,8 @@ export function auditTimelineQuality(input, options = {}) {
   addAssetIssues(issues, timeline, options.projectDir || '')
   addReferenceIssues(issues, timeline)
   // 元素重叠是确定性的几何判定，不依赖成片：没有帧检报告时同样能抓出"字压字"。
-  issues.push(...detectElementOverlaps(timeline))
+  const layout = inspectElementLayout(timeline)
+  issues.push(...layout.issues)
   if (options.projectDir && (timeline.style || timeline.scenes.some((scene) => scene.styleSlug || Object.keys(scene.style).length)
     || clipRows(timeline).some(({ clip }) => clip.styleSlug || clip.style))) {
     issues.push(...inspectTimelineStyleQuality(options.projectDir, timeline).issues)
@@ -626,7 +627,8 @@ export function auditTimelineQuality(input, options = {}) {
       deterministic: {
         timelineValidation: true,
         projectFiles: !!options.projectDir,
-        elementLayout: true,
+        elementLayout: layout.coverage.clips.some((clip) => clip.status !== 'unverified'),
+        elementLayoutCoverage: layout.coverage,
       },
       heuristic: {
         frameQa: !!frameReport && !frameStale,
@@ -702,6 +704,13 @@ export function renderQualityMarkdown(report) {
   }
   const deterministic = report.analysis?.deterministic || {}
   const heuristic = report.analysis?.heuristic || {}
+  const layoutClips = deterministic.elementLayoutCoverage?.clips || []
+  if (deterministic.elementLayoutCoverage) {
+    const sampled = layoutClips.filter((clip) => clip.status === 'sampled').length
+    const partial = layoutClips.filter((clip) => clip.status === 'partial').length
+    lines.push('布局抽样（仅同片段）：' + sampled + ' 段已抽样、' + partial + ' 段部分抽样、'
+      + (layoutClips.length - sampled - partial) + ' 段未验证；跨轨叠放未验证。')
+  }
   lines.push(
     '确定性检查：' + (deterministic.timelineValidation ? '已运行' : '未运行')
       + (deterministic.projectFiles ? '，素材文件已检查' : '，素材文件未检查'),

@@ -148,21 +148,32 @@ function formatSeconds(frame, fps) {
  * 输出可直接并入 auditTimelineQuality 的问题项。
  * 只读：不改时间线，不改元素，返回的 range 是全局帧。
  */
-export function detectElementOverlaps(timeline) {
+export function inspectElementLayout(timeline) {
   const issues = []
+  const clips = []
   const fps = Number(timeline?.fps) > 0 ? Number(timeline.fps) : 30
   const sources = new Map((timeline?.shots || []).map((source) => [source.id, source]))
   for (const track of timeline?.tracks || []) {
     for (const clip of track.clips || []) {
       const source = sources.get(clip.shotId)
-      const elements = (Array.isArray(source?.elements) ? source.elements : [])
+      if (track.kind !== 'video') continue
+      const candidates = (Array.isArray(source?.elements) ? source.elements : [])
+        .filter((element) => !allowsOverlap(element))
         .map((element) => ({ element, bounds: boundsOf(element) }))
-        .filter(({ element, bounds }) => bounds && !allowsOverlap(element))
+      const elements = candidates.filter(({ bounds }) => bounds)
         .map(({ element, bounds }) => ({ id: String(element.id), type: elementType(element), bounds }))
-      if (elements.length < 2) continue
+      const canCheck = elements.length >= 2 && elements.some((element) => element.type === 'text')
+      clips.push({
+        clipId: clip.id,
+        status: canCheck ? (elements.length < candidates.length ? 'partial' : 'sampled') : 'unverified',
+        boundedElements: elements.length,
+        missingBounds: candidates.length - elements.length,
+      })
+      if (!canCheck) continue
       const frames = sampleFrames(clip, elements)
-      const runs = new Map()
-      for (const frame of frames) {
+      const latest = new Map()
+      const runs = []
+      for (const [sampleIndex, frame] of frames.entries()) {
         const states = elements.map((element) => {
           const state = elementState(clip, element.id, frame)
           const corners = rectCorners(element.bounds, state)
@@ -178,30 +189,28 @@ export function detectElementOverlaps(timeline) {
             const area = Math.min(a.area, b.area)
             if (area <= 0) continue
             const ratio = overlap / area
-            if (ratio < OVERLAP_MIN_RATIO) continue
-            const pair = [a.id, b.id].sort()
-            const key = pair.join('|')
-            const run = runs.get(key) || {
-              pair,
-              types: pair.map((id) => (id === a.id ? a.type : b.type)),
-              first: frame,
-              last: frame,
-              frames: 0,
-              ratio: 0,
+            const bothText = a.type === 'text' && b.type === 'text'
+            const oneText = (a.type === 'text') !== (b.type === 'text')
+            if ((!bothText && !oneText) || ratio < (bothText ? OVERLAP_MIN_RATIO : OVERLAP_DEEP_RATIO)) continue
+            const key = left + ':' + right
+            let run = latest.get(key)
+            if (!run || run.lastSample + 1 !== sampleIndex) {
+              const [first, second] = a.id < b.id ? [a, b] : [b, a]
+              run = { pair: [first.id, second.id], types: [first.type, second.type], first: frame, frames: 0, ratio: 0 }
+              runs.push(run)
+              latest.set(key, run)
             }
-            run.last = Math.max(run.last, frame)
+            run.last = frame
+            run.lastSample = sampleIndex
             run.frames += 1
             run.ratio = Math.max(run.ratio, ratio)
-            runs.set(key, run)
           }
         }
       }
-      for (const run of runs.values()) {
+      for (const run of runs) {
         if (run.frames < OVERLAP_MIN_FRAMES) continue
         const [firstType, secondType] = run.types
         const bothText = firstType === 'text' && secondType === 'text'
-        const oneText = firstType === 'text' !== (secondType === 'text')
-        if (!bothText && !(oneText && run.ratio >= OVERLAP_DEEP_RATIO)) continue
         const startFrame = Math.max(0, Number(clip.startFrame) + run.first)
         const endFrame = Math.max(startFrame + 1, Number(clip.startFrame) + run.last + 1)
         const percent = Math.round(run.ratio * 100)
@@ -209,7 +218,7 @@ export function detectElementOverlaps(timeline) {
           severity: bothText ? 'error' : 'warning',
           code: bothText ? 'element_overlap_text' : 'element_overlap',
           message: '元素 ' + run.pair[0] + '（' + firstType + '）与 ' + run.pair[1] + '（' + secondType + '）重叠 '
-            + percent + '%，持续 ' + formatSeconds(run.first, fps) + '–' + formatSeconds(run.last + 1, fps)
+            + percent + '%，在工程时间 ' + formatSeconds(startFrame, fps) + '–' + formatSeconds(endFrame, fps) + ' 的连续采样中命中'
             + (bothText ? '——文字压字' : '——标签盖住了图形主体'),
           detector: 'layout',
           objectType: 'clip',
@@ -232,5 +241,16 @@ export function detectElementOverlaps(timeline) {
       }
     }
   }
-  return issues
+  return {
+    issues,
+    coverage: {
+      scope: 'same-clip-geometry',
+      crossTrack: 'unverified',
+      clips,
+    },
+  }
+}
+
+export function detectElementOverlaps(timeline) {
+  return inspectElementLayout(timeline).issues
 }
