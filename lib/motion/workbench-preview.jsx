@@ -44,7 +44,8 @@ export function registerWorkbenchPreview(scenes) {
     if (notified) return
     // The new frame stays underneath the active preview while its media and fonts load.
     const loadingMedia = [...document.querySelectorAll('#root video, #root img')].some((media) =>
-      media.tagName === 'VIDEO' ? media.readyState < 2 || media.seeking : !media.complete)
+      !media.closest('[data-drawai-prewarm]') &&
+      (media.tagName === 'VIDEO' ? media.readyState < 2 || media.seeking : !media.complete))
     if (!player || !frameRendered || loadingMedia || document.fonts?.status === 'loading') {
       requestAnimationFrame(waitForFrame)
       return

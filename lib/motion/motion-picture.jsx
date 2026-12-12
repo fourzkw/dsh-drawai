@@ -1,5 +1,5 @@
 import React from 'react'
-import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, interpolateColors } from 'remotion'
+import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, interpolateColors } from 'remotion'
 import { clipKeyframeValue, easeProgress } from './keyframes.js'
 import { AnimatedElementImage, SharedElementPicture } from './structured-svg.jsx'
 
@@ -17,11 +17,16 @@ function styleCss(style, background) {
   return css
 }
 
-function MediaClip({ clip, localFrame, fit, held, hiddenElements }) {
+function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {
+  const [failedWarmup, setFailedWarmup] = React.useState(null)
   const style = { width: '100%', height: '100%', objectFit: fit, display: 'block' }
   if (clip.recipeId === 'video') {
     const file = clip.preview === true && clip.previewVideo ? clip.previewVideo : clip.file
+    // A speculative load failure must not take down the playing clip. Retry
+    // normally at the cut, with the player's usual error reporting.
+    if (prewarm && failedWarmup === file) return null
     return <OffthreadVideo src={staticFile(file)} startFrom={Math.max(0, Number(clip.inOffset) || 0)} muted={held}
+      onError={prewarm ? () => setFailedWarmup(file) : undefined}
       pauseWhenBuffering={clip.preview === true ? false : undefined} style={style} />
   }
   if (hiddenElements.length || Object.keys(clip.elementKeyframes || {}).length) {
@@ -49,12 +54,12 @@ function pictureAt(clip, frame) {
   }
 }
 
-function ClipPicture({ clip, frame, assets, scenes, render, effect, palette, hiddenElements = [] }) {
+function ClipPicture({ clip, frame, assets, scenes, render, effect, palette, prewarmFrame, hiddenElements = [] }) {
   const duration = Math.max(1, Number(clip.durationFrames) || 1)
-  if (!effect && (frame < clip.startFrame || frame >= clip.startFrame + duration)) return null
-  const state = pictureAt(clip, frame)
+  const prewarm = prewarmFrame !== null
+  const state = pictureAt(clip, prewarmFrame ?? frame)
   const inOffset = Math.max(0, Number(clip.inOffset) || 0)
-  const held = state.projectFrame !== frame
+  const held = prewarm || state.projectFrame !== frame
   const { transform } = state
   const style = palette ? { ...clip.resolvedStyle, palette: { ...clip.resolvedStyle?.palette, ...palette } } : clip.resolvedStyle
   const scene = clip.recipeId === 'scene'
@@ -69,7 +74,8 @@ function ClipPicture({ clip, frame, assets, scenes, render, effect, palette, hid
     sourceDurationFrames: Number(clip.sourceDurationFrames) || sourceDuration, clipDurationFrames: duration,
     inOffset, anchors: clip.anchors || {}, resolvedStyle: style }
   return (
-    <AbsoluteFill style={effect}>
+    <AbsoluteFill data-drawai-prewarm={prewarm ? '' : undefined}
+      style={prewarm ? { opacity: 0, pointerEvents: 'none' } : effect}>
       <Freeze active={held} frame={state.projectFrame}>
         <Sequence from={clip.startFrame - (scene ? inOffset : 0)} durationInFrames={scene ? sourceDuration : duration}>
           <AbsoluteFill style={{ opacity: state.opacity }}>
@@ -80,7 +86,7 @@ function ClipPicture({ clip, frame, assets, scenes, render, effect, palette, hid
             }}>
               {scene
                 ? <Component shot={shot} anchors={shot.anchors} assets={allowed} render={render} style={style} />
-                : <MediaClip clip={clip} localFrame={state.frame} fit={transform.fit} held={held} hiddenElements={hiddenElements} />}
+                : <MediaClip clip={clip} localFrame={state.frame} fit={transform.fit} held={held} prewarm={prewarm} hiddenElements={hiddenElements} />}
             </AbsoluteFill>
           </AbsoluteFill>
         </Sequence>
@@ -109,8 +115,22 @@ function mixedPalette(from, to, progress) {
     .map((key) => [key, interpolateColors(progress, [0, 1], [left[key], right[key]])]))
 }
 
+// Only the next workbench video gets an extra decoder. A transition can expose
+// the incoming clip before its cut; at progress 0 it must still be hidden.
+function previewVideoSchedule(plan) {
+  const incoming = new Map((plan.transitions || []).map((row) =>
+    [row.toClipId, row.easing === 'step' ? row.endFrame - 1 : row.startFrame + 1]))
+  return plan.shots.filter((clip) => clip.preview === true && clip.recipeId === 'video')
+    .map((clip) => ({ clip, first: incoming.get(clip.id) ?? clip.startFrame }))
+    .sort((a, b) => a.first - b.first || Number(a.clip.trackRole === 'overlay') - Number(b.clip.trackRole === 'overlay'))
+}
+
 export function MotionPicture({ plan, assets, scenes }) {
   const frame = useCurrentFrame()
+  const { isPlayer, isRendering } = useRemotionEnvironment()
+  const schedule = React.useMemo(() => isPlayer && !isRendering ? previewVideoSchedule(plan) : [], [isPlayer, isRendering, plan])
+  const next = schedule.find(({ first }) => first > frame)
+  const prewarm = next && next.first - frame <= plan.fps ? next : null
   const transition = plan.transitions?.find((row) => frame >= row.startFrame && frame < row.endFrame)
   const from = transition && plan.shots.find((clip) => clip.id === transition.fromClipId)
   const to = transition && plan.shots.find((clip) => clip.id === transition.toClipId)
@@ -121,8 +141,13 @@ export function MotionPicture({ plan, assets, scenes }) {
   const draw = (clip) => {
     const incoming = clip === to
     const part = progress !== null && (incoming || clip === from)
-    if (part && (incoming ? progress === 0 : progress === 1)) return null
-    return <ClipPicture key={clip.id} clip={clip} frame={frame} assets={assets} scenes={scenes} render={plan.render || {}}
+    const prewarmFrame = prewarm?.clip === clip ? prewarm.first : null
+    if (prewarmFrame === null) {
+      if (part && (incoming ? progress === 0 : progress === 1)) return null
+      if (!part && (frame < clip.startFrame || frame >= clip.startFrame + Math.max(1, Number(clip.durationFrames) || 1))) return null
+    }
+    // Reuse the same keyed video and Freeze it muted at the trimmed first frame.
+    return <ClipPicture key={clip.id} clip={clip} frame={frame} assets={assets} scenes={scenes} render={plan.render || {}} prewarmFrame={prewarmFrame}
       effect={part ? transitionEffect(transition, incoming, progress) : undefined} palette={part ? palette : undefined}
       hiddenElements={part && shared ? transition.elements.map((pair) => incoming ? pair.toElementId : pair.fromElementId) : undefined} />
   }
