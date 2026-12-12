@@ -12,7 +12,7 @@ import { shotCardData } from '../src/shotcard-core.js'
 import { audioNodeData } from '../src/motion-core.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { videoRuntimeCacheKey, videoRuntimeFingerprint } from '../src/motion/video-runtime.js'
-import { videoNeedsPreview } from '../lib/motion/preview-media.js'
+import { orderedWorkbenchVideoSources, prepareWorkbenchPreviewMedia, videoNeedsPreview } from '../lib/motion/preview-media.js'
 import { canvasProjectDir } from '../lib/motion/canvas-project.js'
 import { apply } from '../lib/index.js'
 
@@ -140,6 +140,15 @@ assert.equal(videoNeedsPreview({ recipeId: 'video', file: 'large.mp4', width: 25
   '高于 720p 的视频要使用预览代理')
 assert.equal(videoNeedsPreview({ recipeId: 'video', file: 'small.mp4', width: 320, height: 180 }), false,
   '已经足够小的视频不要重复转码')
+{
+  const large = (id) => ({ id, recipeId: 'video', file: id + '.mp4', width: 1920, height: 1080 })
+  const rows = orderedWorkbenchVideoSources({
+    shots: ['unused', 'second', 'first'].map(large),
+    tracks: [{ clips: [{ shotId: 'second', startFrame: 90 }] },
+      { clips: [{ shotId: 'first', startFrame: 10 }, { shotId: 'second', startFrame: 130 }] }],
+  })
+  assert.deepEqual(rows.map((row) => row.id), ['first', 'second', 'unused'], '按真正上轨时间预处理，未上轨的素材排最后')
+}
 
 async function call(route, { method = 'POST', body, raw, url = route.path, headers = {} } = {}) {
   const listeners = {}
@@ -262,6 +271,12 @@ try {
   assert.ok(existsSync(join(firstInfo.dir, 'timeline.json')))
   assert.match(firstOpened.bundleError, /视频运行时/)
   assert.equal(firstOpened.fontFaces.length, 0, '运行时未就绪时不下载也不登记字体')
+  assert.deepEqual(firstOpened.previewMedia, { pending: false, warnings: [], videos: [] },
+    '不可播放时不启动后台代理')
+  const proxyState = await call(api, { body: { action: 'preview-media-status', token: firstInfo.token } })
+  assert.equal(proxyState.status, 200, proxyState.payload?.error)
+  assert.deepEqual(proxyState.payload.previewMedia, firstOpened.previewMedia,
+    '代理状态单独读取，不改工程或回传整个时间轴')
 
   const [secondPage, parallelOne, parallelTwo] = await Promise.all([
     sessionFor('first.drawai', 1), sessionFor('first.drawai', 0), sessionFor('first.drawai', 1),
@@ -327,7 +342,9 @@ try {
   assert.equal(smallPreview.status, 200, '没有降采样副本的图片要回退原始素材')
   assert.ok(smallPreview.buffer.equals(readFileSync(imageFixture)))
   copyFileSync(largeImageFixture, join(firstInfo.dir, 'assets', 'scene-large.png'))
-  await openSession(firstInfo)
+  // The test disables Remotion. Prepare the image fixture explicitly rather than expecting open to do hidden work.
+  const imagePreparation = await prepareWorkbenchPreviewMedia(firstInfo.dir, { shots: [] })
+  assert.deepEqual(imagePreparation.warnings, [])
   const largePreview = await call(previewMedia, { method: 'GET',
     url: previewMedia.path + '/' + firstInfo.token + '/scene-large.png' })
   assert.equal(largePreview.status, 200, '高分辨率场景图要能走预览代理')

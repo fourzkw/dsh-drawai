@@ -294,7 +294,8 @@ async function checkCanvasMotion() {
     "import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'",
     "import { accent } from './scene-color.js'",
     '',
-    'export default function Scene() {',
+    'export default function Scene({ render }) {',
+    '  const scale = render?.preview?.resolutionScale || 1',
     '  const frame = useCurrentFrame()',
     '  const { durationInFrames } = useVideoConfig()',
     '  const left = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [40, 560], {',
@@ -302,6 +303,7 @@ async function checkCanvasMotion() {
     '  })',
     '  return (',
     '    <AbsoluteFill>',
+    "      <canvas data-quality-probe={scale} width={640 * scale} height={360 * scale} style={{ display: 'none' }} />",
     "      <div style={{ position: 'absolute', left, top: 40, width: 80, height: 80, background: accent }} />",
     '    </AbsoluteFill>',
     '  )',
@@ -417,6 +419,32 @@ async function checkCanvasMotion() {
         return /帧 5/.test(value.frame) ? value : null
       }, 5000, '无法把播放头移动到第 5 帧')
       assert.match(beforeUpdate.frame, /帧 5/)
+      const selectQuality = (value) => evaluate(send, `(() => {
+        const select = document.querySelector('select[aria-label="动效预览画质"]');
+        if (!select) throw new Error('没有动效画质设置');
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return select.value;
+      })()`)
+      const jump = (key) => evaluate(send, `(async () => {
+        for (let i = 0; i < 19; i++) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 24));
+        }
+        return true;
+      })()`)
+      const drawingSize = () => evaluate(send, `(() => {
+        const canvas = document.querySelector('.wb-stage-frame.active')?.contentDocument?.querySelector('[data-quality-probe]');
+        return canvas && [canvas.width, canvas.height].join('x');
+      })()`)
+      await jump('ArrowRight')
+      await waitFor(async () => (await drawingSize()) === '640x360', 5000, '标准预览画布尺寸出错')
+      assert.equal(await selectQuality('low'), 'low')
+      await waitFor(async () => (await drawingSize()) === '320x180', 5000, '低画质应实减绘制缓冲尺寸')
+      assert.equal(await selectQuality('full'), 'full')
+      await waitFor(async () => (await drawingSize()) === '640x360', 5000, '返回标准画质失败')
+      await jump('ArrowLeft')
+      await waitFor(() => evaluate(send, `document.querySelector('.wb-mini')?.innerText === '帧 5'`), 5000, '不能恢复播放头')
       await evaluate(send, `(() => {
         const probe = window.__DRAWAI_PREVIEW_PROBE__ = {
           root: document.querySelector('.wb-root'),

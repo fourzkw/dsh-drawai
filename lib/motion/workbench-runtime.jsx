@@ -640,6 +640,14 @@ function clipDisplayName(clip, sources) {
   return source?.id || clip.shotId
 }
 
+function openingProxyReady(plan, failedSrc, mediaBase) {
+  if (!failedSrc || !mediaBase || !plan) return false
+  const path = failedSrc.split(/[?#]/, 1)[0]
+  const base = mediaBase.replace(/\/$/, '') + '/'
+  return plan.shots.some((clip) => clip.recipeId === 'video' && clip.previewVideo &&
+    path === base + clip.file.split('/').map(encodeURIComponent).join('/'))
+}
+
 function App() {
   const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
@@ -679,7 +687,17 @@ function App() {
   }
   const playheadStore = playheadStoreRef.current
   const [playing, setPlaying] = React.useState(false)
+  const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
+  const [previewQuality, setPreviewQuality] = React.useState(() => {
+    try { return window.localStorage.getItem('drawai.workbench.scene-preview-quality') === 'low' ? 'low' : 'full' }
+    catch { return 'full' }
+  })
+  const choosePreviewQuality = React.useCallback((quality) => {
+    const next = quality === 'low' ? 'low' : 'full'
+    setPreviewQuality(next)
+    try { window.localStorage.setItem('drawai.workbench.scene-preview-quality', next) } catch { /* storage optional */ }
+  }, [])
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
   const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
   const [conflict, setConflict] = React.useState(null)
@@ -726,14 +744,20 @@ function App() {
   const fps = fpsOf(timeline)
   const planState = React.useMemo(() => {
     try {
-      return { plan: OPS.workbenchPlanOf(timeline, fontFaces, projectTheme), error: '' }
+      const proxies = new Map((previewMedia.videos || []).map((row) => [row.id, row]))
+      const previewTimeline = proxies.size ? { ...timeline, shots: (timeline.shots || []).map((shot) => {
+        const proxy = proxies.get(shot.id)
+        return !shot.previewVideo && proxy && proxy.file === shot.file && proxy.sha256 === shot.sha256
+          ? { ...shot, previewVideo: proxy.previewVideo } : shot
+      }) } : timeline
+      return { plan: OPS.workbenchPlanOf(previewTimeline, fontFaces, projectTheme), error: '' }
     } catch (error) {
       return { plan: null, error: error?.message || String(error) }
     }
-  }, [timeline, fontFaces, projectTheme])
+  }, [timeline, fontFaces, projectTheme, previewMedia.videos])
   const previewInputs = React.useMemo(() => planState.plan && ({
-    inputProps: { plan: planState.plan }, total, width: timeline.width, height: timeline.height, fps, loop,
-  }), [planState.plan, total, timeline.width, timeline.height, fps, loop])
+    inputProps: { plan: { ...planState.plan, previewQuality } }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [planState.plan, total, timeline.width, timeline.height, fps, loop, previewQuality])
   const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
   const onPreviewFrame = React.useCallback((frame) => {
     playheadStore.setFrame(clamp(frameOf(frame), 0, total - 1))
@@ -750,6 +774,25 @@ function App() {
     onPlaying: onPreviewPlaying,
     onError: (error) => setPreviewRefresh({ status: 'broken', error: '预览渲染失败：' + (error.message || error) }),
   })
+  React.useEffect(() => {
+    if (playing || !previewMedia.pending) return
+    let disposed = false, busy = false
+    const check = async () => {
+      if (busy || document.hidden) return
+      busy = true
+      try {
+        const { previewMedia: next } = await request('preview-media-status')
+        // Never change the video URL of the currently playing clip.
+        if (!disposed && !playerRef.current?.isPlaying?.() && next) {
+          setPreviewMedia((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next)
+        }
+      } catch { /* keep the already healthy preview and try again while paused */ }
+      finally { busy = false }
+    }
+    void check()
+    const timer = setInterval(check, 2000)
+    return () => { disposed = true; clearInterval(timer) }
+  }, [playing, previewMedia.pending, playerRef])
   const clipGroups = React.useMemo(() => {
     const groups = new Map()
     for (const track of timeline.tracks || []) {
@@ -1092,22 +1135,35 @@ function App() {
     setPreviewReady(true)
   }, [loadPreview])
 
+  const openPreview = React.useCallback(async (retry) => {
+    previewRefreshLock.current = true
+    try {
+      await activatePreview(BOOT)
+    } catch (error) {
+      const failedSrc = !retry && BOOT.previewMedia?.pending && error.name === 'MediaPlaybackError' ? error.src : ''
+      if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message, failedSrc })
+    } finally { previewRefreshLock.current = false }
+  }, [activatePreview])
+
   React.useEffect(() => {
     workbenchMounted.current = true
-    if (BOOT.bundleUrl) {
-      previewRefreshLock.current = true
-      activatePreview(BOOT).catch((error) => {
-        if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message })
-      }).finally(() => { previewRefreshLock.current = false })
-    }
+    if (BOOT.bundleUrl) void openPreview(false)
     return () => {
       workbenchMounted.current = false
       clearTimeout(previewRetryTimer.current)
     }
-  }, [activatePreview])
+  }, [openPreview])
+
+  // 原片无法解码时首个 iframe 已移除。只在对应代理可用后重试一次，只读工作台也可恢复。
+  React.useEffect(() => {
+    if (previewReady || previewRefreshLock.current ||
+      !openingProxyReady(planState.plan, previewRefresh.failedSrc, BOOT.previewMediaBase || BOOT.mediaBase)) return
+    setPreviewRefresh({ status: 'idle', error: '' })
+    void openPreview(true)
+  }, [previewReady, previewRefresh.failedSrc, planState.plan, openPreview])
 
   const autoRefreshPreview = React.useCallback(async () => {
-    if (readOnly || previewSuspended.current || conflictRef.current || previewRefreshLock.current
+    if (playerRef.current?.isPlaying?.() || readOnly || previewSuspended.current || conflictRef.current || previewRefreshLock.current
       || remoteSyncBusy.current || previewRetryTimer.current) return
     previewRefreshLock.current = true
     setPreviewRefresh({ status: 'refreshing', error: '' })
@@ -1115,7 +1171,7 @@ function App() {
       const result = await request('bundle')
       if (!workbenchMounted.current) return
       if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
-      if (conflictRef.current) {
+      if (conflictRef.current || playerRef.current?.isPlaying?.()) {
         setPreviewRefresh({ status: 'idle', error: '' })
         return
       }
@@ -1133,7 +1189,7 @@ function App() {
     } finally {
       previewRefreshLock.current = false
     }
-  }, [activatePreview, readOnly])
+  }, [activatePreview, readOnly, playerRef])
   autoRefreshRef.current = autoRefreshPreview
 
   const checkPreviewFreshness = React.useCallback(async () => {
@@ -1166,9 +1222,9 @@ function App() {
   }, [readOnly])
 
   React.useEffect(() => {
-    if (!bundleStale || readOnly || conflict) return
+    if (playing || !bundleStale || readOnly || conflict) return
     void autoRefreshRef.current?.()
-  }, [bundleStale, conflict, readOnly])
+  }, [playing, bundleStale, conflict, readOnly])
 
   React.useEffect(() => {
     const check = () => {
@@ -1712,8 +1768,15 @@ function App() {
               {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error}
             </span> : null}
           </div>
+          {previewMedia.pending || previewMedia.warnings?.length ? <div className="wb-banner" role="status">
+            <span title={(previewMedia.warnings || []).join('\n')}>
+              {previewMedia.pending ? '正在后台准备代理素材，暂停后自动启用。'
+                : '部分预览代理不可用，将使用原素材。' + (previewMedia.warnings?.[0] || '')}
+            </span>
+          </div> : null}
           <TransportControls fps={fps} total={total} loop={loop} setLoop={setLoop} seek={seek}
-            togglePlay={togglePlay} previewReady={previewReady} previewInputs={previewInputs} playing={playing} />
+            togglePlay={togglePlay} previewReady={previewReady} previewInputs={previewInputs} playing={playing}
+            previewQuality={previewQuality} choosePreviewQuality={choosePreviewQuality} />
         </div>
 
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
@@ -2347,7 +2410,7 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   )
 }
 
-function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previewReady, previewInputs, playing }) {
+function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previewReady, previewInputs, playing, previewQuality, choosePreviewQuality }) {
   const playheadStore = usePlayheadStore()
   const playhead = useUiPlayhead()
   return (
@@ -2360,6 +2423,11 @@ function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previe
       <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
       <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
       <span className="wb-spacer" />
+      <select className="wb-btn" aria-label="动效预览画质" value={previewQuality} disabled={playing}
+        onChange={(event) => choosePreviewQuality(event.target.value)} title="只影响支持降画质的程序化场景，不影响正式导出">
+        <option value="full">动效预览：标准</option>
+        <option value="low">动效预览：低画质</option>
+      </select>
       <span className="wb-mini">帧 {playhead}</span>
     </div>
   )
