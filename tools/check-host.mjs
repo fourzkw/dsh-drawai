@@ -45,17 +45,12 @@ function ok(condition, label) {
   return false
 }
 
-/** @deepseek-ai/dsh-tools 必须在 profile 里可解析；工作区自测先建 junction（见 README）。 */
+/** @deepseek-ai/dsh-tools 由宿主提供，工作区自测使用开发依赖。 */
 const require = createRequire(import.meta.url)
 try {
   await import('@deepseek-ai/dsh-tools')
 } catch (error) {
-  console.log('无法解析 @deepseek-ai/dsh-tools —— 宿主半边 import 不了，本自测无法运行。')
-  console.log('')
-  console.log('在工作区里先建 junction：')
-  console.log('  New-Item -ItemType Directory -Force -Path node_modules\\@deepseek-ai | Out-Null')
-  console.log('  New-Item -ItemType Junction -Path node_modules\\@deepseek-ai\\dsh-tools `')
-  console.log('    -Target "$env:APPDATA\\npm\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh-tools"')
+  console.error('无法加载 @deepseek-ai/dsh-tools，请先在仓库根目录运行 npm ci。', error.message)
   process.exit(1)
 }
 

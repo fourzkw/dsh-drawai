@@ -73,6 +73,8 @@ DrawAI 是装进 DeepSeek Harness 的视觉创作插件：右侧栏是可编辑�
 
 ## 快速安装
 
+当前源码支持 DSH 0.3.x，已在 `0.3.0-rc.1` 上验证，并保留原有的 0.1 和 0.2 版本范围。具体范围见 [package.json](package.json) 的 `engines.dsh`。
+
 先安装并启动 DeepSeek Harness，再按实际使用的 profile 安装插件：
 
 ```powershell
@@ -204,7 +206,7 @@ DrawAI 内置多套整片视觉风格，覆盖扁平矢量、线条、等轴 2.5
 ```powershell
 npm install
 npm run build              # src/ → lib/
-npm run check              # 构建产物同步、工具注册、诊断端点
+npm run check              # DSH 版本兼容性、构建产物同步、工具注册、诊断端点
 npm test                   # 全量测试
 npm run test:motion-sync   # 改到视频/音频时额外跑
 ```
