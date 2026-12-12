@@ -105,6 +105,44 @@ check('显式 allowOverlap：不报', () => {
   assert.equal(issues.length, 0)
 })
 
+check('底板仅在明确允许叠放时忽略，未标明用途的大图形仍给出建议', () => {
+  const panel = shape('panel', bounds(0, 0, 500, 250))
+  const label = text('label', bounds(20, 30, 100, 40))
+  const report = auditTimelineQuality(timelineWith([panel, label]))
+  const issue = report.issues.find((item) => item.code === 'element_overlap')
+  assert.match(issue.recommendation, /allowOverlap/)
+  assert.equal(detectElementOverlaps(timelineWith([{ ...panel, keys: { allowOverlap: 1 } }, label])).length, 0)
+})
+
+check('完全透明的片段不报，片段和元素的透明度相乘后再做判断', () => {
+  const timeline = timelineWith([
+    text('title', bounds(0, 0, 100, 40)),
+    text('label', bounds(60, 0, 100, 40)),
+  ])
+  const clip = timeline.tracks[0].clips[0]
+  clip.opacity = 0
+  assert.equal(auditTimelineQuality(timeline).issues.some((issue) => issue.detector === 'layout'), false)
+  clip.opacity = 0.5
+  clip.elementKeyframes.label = [{ frame: 0, property: 'opacity', value: 0.2 }]
+  assert.equal(detectElementOverlaps(timeline).length, 0)
+})
+
+check('片段透明度关键帧覆盖静态值，短暂可见时段按关键帧抽样', () => {
+  const timeline = timelineWith([
+    text('title', bounds(0, 0, 100, 40)),
+    text('label', bounds(60, 0, 100, 40)),
+  ])
+  const clip = timeline.tracks[0].clips[0]
+  clip.keyframes = [{ frame: 0, property: 'opacity', value: 0, easing: 'step' }]
+  assert.equal(detectElementOverlaps(timeline).length, 0)
+  clip.opacity = 0
+  clip.keyframes.push(
+    { frame: 2, property: 'opacity', value: 1, easing: 'step' },
+    { frame: 4, property: 'opacity', value: 0, easing: 'step' },
+  )
+  assert.deepEqual(detectElementOverlaps(timeline).map((issue) => issue.range), [{ startFrame: 32, endFrame: 34 }])
+})
+
 check('缺 bounds 的元素：忽略而不是误报', () => {
   const issues = detectElementOverlaps(timelineWith([
     text('title', bounds(0, 0, 100, 40)),
@@ -136,6 +174,7 @@ check('接入 auditTimelineQuality：没有帧检报告也能抓出字压字', (
   assert.ok(issue)
   assert.equal(issue.severity, 'error')
   assert.equal(issue.detector, 'layout')
+  assert.match(issue.recommendation, /set_element_keyframes/)
   assert.ok(issue.issueId && issue.issueId.startsWith('qi-'))
 })
 

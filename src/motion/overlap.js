@@ -11,7 +11,7 @@
 //   text 压进其它元素过半 —— 报 warning（多半是标签盖住了图形主体）；
 //   非文字元素之间 —— 不报（装饰层叠放是常见手法）。
 
-import { keyframeValueAt } from './keyframes.js'
+import { clipKeyframeValue, keyframeValueAt } from './keyframes.js'
 
 export const OVERLAP_MIN_RATIO = 0.12 // 交集占较小元素面积的比例，低于它算擦边
 export const OVERLAP_MIN_FRAMES = 2 // 连续采样命中帧数下限，单帧擦边不算问题
@@ -122,16 +122,18 @@ export function sampleFrames(clip, elements) {
   const duration = Math.max(1, Number(clip.durationFrames) || 1)
   const frames = new Set([0, duration - 1])
   for (let frame = 0; frame < duration; frame += SAMPLE_STEP) frames.add(frame)
-  for (const element of elements) {
-    const rows = clip?.elementKeyframes?.[element.id]
-    if (!Array.isArray(rows)) continue
+  function addKeyframes(rows, property) {
+    if (!Array.isArray(rows)) return
     for (const row of rows) {
+      if (property && row.property !== property) continue
       const frame = Math.round(Number(row.frame))
       if (!Number.isFinite(frame)) continue
       if (frame >= 0 && frame < duration) frames.add(frame)
       if (frame + 1 >= 0 && frame + 1 < duration) frames.add(frame + 1)
     }
   }
+  addKeyframes(clip.keyframes, 'opacity')
+  for (const element of elements) addKeyframes(clip.elementKeyframes?.[element.id])
   return [...frames].sort((left, right) => left - right)
 }
 
@@ -171,9 +173,13 @@ export function inspectElementLayout(timeline) {
       })
       if (!canCheck) continue
       const frames = sampleFrames(clip, elements)
+      const baseOpacity = Number.isFinite(Number(clip.opacity)) ? Number(clip.opacity) : 1
       const latest = new Map()
       const runs = []
       for (const [sampleIndex, frame] of frames.entries()) {
+        // 与 ClipPicture 一致，片段的不透明度作用于整个 SVG。
+        const clipOpacity = Math.max(0, Math.min(1, clipKeyframeValue(clip, 'opacity', frame, baseOpacity)))
+        if (clipOpacity < MIN_OPACITY) continue
         const states = elements.map((element) => {
           const state = elementState(clip, element.id, frame)
           const corners = rectCorners(element.bounds, state)
@@ -183,7 +189,7 @@ export function inspectElementLayout(timeline) {
           for (let right = left + 1; right < states.length; right += 1) {
             const a = states[left]
             const b = states[right]
-            if (a.state.opacity < MIN_OPACITY || b.state.opacity < MIN_OPACITY) continue
+            if (a.state.opacity * clipOpacity < MIN_OPACITY || b.state.opacity * clipOpacity < MIN_OPACITY) continue
             const overlap = intersectionArea(a.corners, b.corners)
             if (overlap < MIN_AREA) continue
             const area = Math.min(a.area, b.area)
