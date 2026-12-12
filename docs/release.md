@@ -402,28 +402,15 @@ description:
 
 ---
 
-## 四、peer 范围为什么长这样
+## 四、DSH 版本兼容性
 
-```jsonc
-"peerDependencies": {
-  "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.1.0 || >=0.1.5-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0"
-}
-```
+DSH 0.3 在安装和启动时优先检查 `engines.dsh`。旧宿主会检查 `peerDependencies` 里的 `@deepseek-ai/dsh-tools`。两处使用[同一版本范围](../package.json)，修改后运行 `node tools/check-package.mjs` 检查。详见 [DSH 插件发布指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/user/develop/basic/publish.zh.md)。
 
-node-semver 只有当范围里**某个比较符与该版本的 `major.minor.patch` 元组完全一致、且自身带预发布标签**时，
-才放行预发布版本。本机用真实 semver 对着下列版本跑过：
+保留既有的 0.1 和 0.2 范围，追加 `>=0.3.0-rc.1 <0.4.0-0`。npm 默认匹配预发布版时要求同一组比较符中有带预发布标识的相同主、次、补丁版本，因此下限显式写出 `0.3.0-rc.1`。上限的 `-0` 也能在宿主计入预发布版时排除整个 0.4 系列。
 
-| peer 范围 | `0.1.0-rc.6` | `0.1.5-rc.2` | `0.1.5` | `0.2.0-rc.2` |
-|---|---|---|---|---|
-| `>=0.0.1-rc.1 <0.2.0`（看着宽） | ✗ | ✗ | ✓ | ✗ |
-| `>=0.0.0-0 <0.2.0-0`（"匹配一切"） | ✗ | ✗ | ✓ | ✗ |
-| `>=0.1.0-rc.1 <0.2.0-0` | ✓ | ✗ | ✓ | ✗ |
-| `>=0.1.0-rc.1 <0.1.0 \|\| >=0.1.5-rc.1 <0.2.0-0`（旧） | ✓ | ✓ | ✓ | ✗ |
-| **`… \|\| >=0.2.0-rc.1 <0.3.0-0`**（采用） | ✓ | ✓ | ✓ | ✓ |
+开发和 CI 用 `npm ci` 安装锁定的 `@deepseek-ai/dsh-tools@0.3.0-rc.1`。发布安装后由宿主提供 SDK。升级 SDK 时应在目标宿主安装打包后的插件，登录后访问同源的 `/drawai/api/diagnostics`，确认 `failed` 和 `pending` 都为空，并实际读写画布。
 
-不这么写的后果是用户 `npm install` / `dsh plugin add` 时撞不兼容门禁还得手工绕 —— 而这个范围用户根本看不见原因。
-
-客户端变更流也按代兼容：DSH 0.1 的 `workspaceFiles.changes(sessionId, signal)` 与 0.2 的
+客户端变更流也按代兼容：DSH 0.1 的 `workspaceFiles.changes(sessionId, signal)` 与 0.2、0.3 的
 `changes(sessionId, path, signal)` 在 `src/client.js` 的 `openWorkspaceFileChanges` 里按 arity 分支
 （失败再退回两参 / 轮询兜底）。
 

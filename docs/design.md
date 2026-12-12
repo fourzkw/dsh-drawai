@@ -831,24 +831,14 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 
 ## 烟测
 
-不需要 DSH 在跑，也不需要安装。先让它能解析 `@deepseek-ai/dsh-tools`：
+在仓库根目录安装锁定的开发依赖即可运行烟测，无需启动 DSH。插件安装到 profile 后，实际使用的 `@deepseek-ai/dsh-tools` 由宿主提供。
 
 ```powershell
-New-Item -ItemType Directory -Force -Path node_modules\@deepseek-ai | Out-Null
-New-Item -ItemType Junction -Path node_modules\@deepseek-ai\dsh-tools `
-  -Target "$env:APPDATA\npm\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-tools"
-```
-
-然后：
-
-```sh
+npm ci
 node tools/check-package.mjs
 ```
 
-它会验证宿主半边能否 import、`apply` 能否注册工具、以及 DSH 那套严格的 schema DSL 是否接受本包声明。
-
-> 这个 junction 只是本机自测用的**机器相关**路径，不要提交，也不要在安装后保留：
-> 装进 profile 后应当让包走部署自己的模块解析（同 `dsh-better-sidebar` 的做法）。
+它会验证 DSH 版本范围、宿主模块加载、工具的参数声明与注册结果，以及诊断接口的返回值。
 
 ---
 

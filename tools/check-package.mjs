@@ -1,20 +1,18 @@
 /**
  * 安装前烟测 —— 不需要 DSH 在跑，也不修改任何东西。
  *
- * 验证两件在"装进 profile 之后才发现"会很贵的事：
+ * 验证 DSH 版本声明与安装后的行为：
  *   1. 宿主半边能否被 Node 真正 import（ESM 形式、依赖是否可解析）
  *   2. defineTool 是否接受本包声明的参数/输出 schema（DSH 的 schema DSL 很严格）
  *
- * 依赖 @deepseek-ai/dsh-tools 可解析：在 profile 里安装后天然满足；
- * 在工作区里跑需要先把它链进来，例如：
- *   New-Item -ItemType Junction -Path node_modules\@deepseek-ai\dsh-tools `
- *     -Target <DSH>\node_modules\@deepseek-ai\dsh-tools
+ * 工作区通过 npm ci 安装测试用的 @deepseek-ai/dsh-tools，用户安装时由宿主提供。
  *
  * 用法：node tools/check-package.mjs
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import semver from 'semver'
 import { composeClientBody, dedentBody, extractBody } from './build.mjs'
 
 const EXPECTED_INJECT = ['tools', 'fs', 'sessions', 'sandboxPolicy', 'webServer']
@@ -43,6 +41,20 @@ function listFiles(root, prefix = '') {
 }
 
 console.log('dsh-drawai 安装前烟测\n')
+
+console.log('DSH 版本兼容性')
+{
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const peer = pkg.peerDependencies['@deepseek-ai/dsh-tools']
+  // 新宿主优先检查 engines.dsh，旧宿主检查 DSH peer。npm 默认只接受显式列出的预发布版本线。
+  check('engines.dsh 与 dsh-tools peer 范围一致', pkg.engines.dsh === peer, peer)
+  for (const version of ['0.1.0-rc.6', '0.1.5-rc.2', '0.2.0-rc.2', '0.2.0', '0.3.0-rc.1', '0.3.0']) {
+    check('允许 DSH ' + version, semver.satisfies(version, peer))
+  }
+  for (const version of ['0.3.0-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+    check('排除未支持的 DSH ' + version, !semver.satisfies(version, peer, { includePrerelease: true }))
+  }
+}
 
 console.log('[0] lib/ 是否与 src/ 同步（防止改了源文件忘了构建）')
 try {
@@ -95,8 +107,7 @@ try {
 } catch (error) {
   console.log('  [FAIL] 无法 import lib/index.js')
   console.log('         ' + (error && error.message ? error.message : String(error)))
-  console.log('\n  提示：本机若未安装本包，@deepseek-ai/dsh-tools 不可解析。')
-  console.log('        工作区内自测请先建 node_modules/@deepseek-ai/dsh-tools junction。')
+  console.log('\n  工作区自测请先运行 npm ci 安装锁定版本的 SDK 和其他依赖。')
   process.exit(1)
 }
 

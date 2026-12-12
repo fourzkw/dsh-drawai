@@ -25,13 +25,11 @@ jobs:
       - name: 安装依赖
         run: npm ci --no-audit --no-fund
 
-      # check-package 需要 @deepseek-ai/dsh-tools（peer 依赖），CI 里没有，所以跳过；
-      # 构建 + 同步检查这一步不依赖它。
-      - name: tag 前必须 build（构建产物必须已提交）
-        run: node tools/check-release.mjs --skip-tests --skip-package
+      - name: 校验构建产物、DSH 版本范围与工具注册
+        run: node tools/check-release.mjs --skip-tests
 
       - name: 客户端渲染用例
-        run: node tools/check-render.mjs
+        run: node tools/check-render.mjs && node tools/check-component.mjs
 
       - name: 布局审计回归
         run: npm run test:motion-overlap

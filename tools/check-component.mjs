@@ -100,12 +100,11 @@ const fakeDocument = {
   body: { appendChild() {}, removeChild() {} },
 }
 
-/** 渲染一次；返回 { error } 表示渲染期抛了错。 */
-function renderOnce(seed) {
+function loadClient() {
   const React = makeReact()
   const mod = { exports: {} }
   // 注意：别把 React 当形参传进去 —— 源码里有 `const React = require('react')`，同名形参会撞。
-  new Function('module', 'exports', 'require', 'window', 'document', src)(
+  const CanvasStage = new Function('module', 'exports', 'require', 'window', 'document', src + '\nreturn CanvasStage')(
     mod,
     mod.exports,
     (s) => {
@@ -116,6 +115,7 @@ function renderOnce(seed) {
     fakeDocument,
   )
   const slots = []
+  let tab
   mod.exports.apply({
     effect: (fn) => {
       fn()
@@ -128,13 +128,23 @@ function renderOnce(seed) {
         return () => {}
       },
     },
-    sidebarRightTabs: { register: () => () => {} },
+    sidebarRightTabs: {
+      register(definition) {
+        tab = definition
+        return () => {}
+      },
+    },
     sidebarRight: { registerCloseHandler: () => () => {} },
     timeout: () => () => {},
     interval: () => () => {},
     get: () => undefined,
   })
-  const Comp = slots[0]
+  return { React, Comp: slots[0], tab, CanvasStage }
+}
+
+/** 渲染一次；返回 { error } 表示渲染期抛了错。 */
+function renderOnce(seed) {
+  const { React, Comp } = loadClient()
   if (typeof Comp !== 'function') return { error: '没拿到画布组件（slot 注册形状变了？）' }
   if (seed !== undefined) for (const [i, v] of Object.entries(seed)) React.__store[i] = v
   React.__reset()
@@ -167,6 +177,20 @@ function bodyOf(name) {
     }
   }
   return null
+}
+
+console.log('DSH 右侧栏入口和文件地址')
+{
+  const { tab, CanvasStage } = loadClient()
+  // DSH 以 kind:id 标识右侧栏可固定的入口。
+  ok(tab?.kind === 'diagram' && tab.guide?.[0]?.id === 'canvas', '右侧栏画布入口有稳定标识 diagram:canvas')
+  const propsOf = (hostTab) => CanvasStage({ sessionId: 's1', useTabInfo: () => ({ tab: hostTab }) }).props
+  const page = propsOf({ navigation: { address: 'sidebar://diagram' } })
+  ok(page.tabPath === undefined && page.infoError === '', '从侧栏直接打开空画布时不读文件，也不报地址错误')
+  const file = propsOf({ contentId: 'dsh-resource://file/session/s1/demo.drawai' })
+  ok(file.tabPath === 'demo.drawai' && file.infoError === '', '从工作区打开文件时可从 contentId 取回路径')
+  const invalid = propsOf({ navigation: { address: 'dsh-resource://file/session/s1/' } })
+  ok(invalid.tabPath === undefined && invalid.infoError.length > 0, '缺失文件路径的资源地址仍有错误提示')
 }
 
 console.log('整组件渲染：状态形状不对时也不能整块降级\n')

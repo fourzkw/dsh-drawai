@@ -442,9 +442,9 @@ function motionWorkbenchCloseGuardForTab(sessionId, tab, guards) {
 
 const POLL_MS = 3000
 /**
- * 打开 workspaceFiles 变更流，兼容 DSH 0.1 与 0.2 的不同签名：
+ * 打开 workspaceFiles 变更流，兼容不同版本的 DSH：
  *   0.1：changes(sessionId, signal) —— 会话级观测写入
- *   0.2：changes(sessionId, path, signal) —— 按路径订阅
+ *   0.2 起：changes(sessionId, path, signal) —— 按路径订阅
  *
  * `changes.length < 3` 时走 0.1；否则（含 length 为 0 / 不可靠的 Remote 代理）在
  * 有 path 时先试三参，迭代启动失败再退回两参。外层仍有轮询兜底。
@@ -13291,7 +13291,7 @@ function CanvasView(props) {
 
     // 主通道：宿主变更流（只报告经 ctx.fs 的"被观测"写入）。
     // 失败不致命 —— 下面的兜底轮询继续工作。
-    // 0.2 要按路径订阅（传当前标签的 target）；0.1 仍是会话级两参，见 openWorkspaceFileChanges。
+    // 0.2 起按路径订阅（传当前标签的 target），0.1 仍是会话级两参，见 openWorkspaceFileChanges。
     if (client.remote !== undefined && client.remote.workspaceFiles !== undefined && typeof client.remote.workspaceFiles.changes === 'function') {
       ;(async () => {
         try {
@@ -16094,21 +16094,17 @@ function CanvasStage(props) {
   const hook = props.useTabInfo
   const info = typeof hook === 'function' ? hook() : null
   const address = info && info.tab && info.tab.navigation ? info.tab.navigation.address : undefined
-  // 诊断：把"画布实际拿到的地址"显示出来。
-  //
-  // 为什么留着：tab 的地址来源有两处 —— `tab.contentId`（资源 tab 的真实地址）
-  // 与 `tab.navigation.address`（最后一次导航的地址）。两者在"页面 tab"下都是
-  // `sidebar://<kind>`，只有在资源 tab 下才是 `dsh-resource://...`。
-  // 到底是哪一个，只能在真实页面上看 —— 拿不到就无从判断，而这个值直接决定
-  // 画布"绑没绑上文件"。显示出来比反复猜测便宜得多。
+  // 从右侧栏入口打开时，DSH 给页面分配 sidebar://diagram。此时还没有绑定文件。
   const contentId = info && info.tab && typeof info.tab.contentId === 'string' ? info.tab.contentId : ''
   const shown = address !== undefined && address !== null && String(address).length > 0 ? String(address) : contentId
+  const isPage = shown === 'sidebar://' + KIND
+  const tabPath = isPage ? undefined : pathFromAddress(shown)
   return React.createElement(CanvasTabs, {
     key: props.sessionId || '',
     sessionId: props.sessionId,
     hostTabId: info && info.tab && typeof info.tab.id === 'string' ? info.tab.id : '',
-    tabPath: pathFromAddress(shown),
-    infoError: shown.length > 0 && pathFromAddress(shown) === undefined ? 'tab 地址无法解析为文件：' + shown : '',
+    tabPath,
+    infoError: shown.length > 0 && !isPage && tabPath === undefined ? 'tab 地址无法解析为文件：' + shown : '',
   })
 }
 
@@ -16417,6 +16413,7 @@ function apply(ctx) {
       },
       guide: [
         {
+          id: 'canvas',
           order: 30,
           title: () => 'DrawAI 画布',
           description: () => '打开 .drawai / .drawio 画布；AI 与用户共同编辑，旧画布自动迁移',
