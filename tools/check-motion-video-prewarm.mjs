@@ -17,7 +17,16 @@ const { outputFiles } = buildSync({
 })
 const mod = { exports: {} }
 compileFunction(outputFiles[0].text, ['module', 'require'])(mod, require)
-const { MotionPicture } = mod.exports
+const { MotionPicture, sceneRenderOptions } = mod.exports
+{
+  const fullRender = { samples: 8, shutter: 0.4 }
+  assert.equal(sceneRenderOptions(fullRender, 'low', false), fullRender, '正式导出不应用工作台的低画质')
+  assert.equal(sceneRenderOptions(fullRender, 'full', true), fullRender, '标准预览保持原有场景参数')
+  assert.deepEqual(sceneRenderOptions(fullRender, 'low', true), {
+    ...fullRender, preview: { quality: 'low', resolutionScale: 0.5, maxMultisamples: 0, waitForGpu: false },
+  })
+  assert.equal(Object.hasOwn(fullRender, 'preview'), false)
+}
 
 function Picture({ plan, rendering }) {
   const env = useRemotionEnvironment()

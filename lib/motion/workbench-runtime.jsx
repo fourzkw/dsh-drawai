@@ -681,6 +681,15 @@ function App() {
   const [playing, setPlaying] = React.useState(false)
   const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
+  const [previewQuality, setPreviewQuality] = React.useState(() => {
+    try { return window.localStorage.getItem('drawai.workbench.scene-preview-quality') === 'low' ? 'low' : 'full' }
+    catch { return 'full' }
+  })
+  const choosePreviewQuality = React.useCallback((quality) => {
+    const next = quality === 'low' ? 'low' : 'full'
+    setPreviewQuality(next)
+    try { window.localStorage.setItem('drawai.workbench.scene-preview-quality', next) } catch { /* storage optional */ }
+  }, [])
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
   const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
   const [conflict, setConflict] = React.useState(null)
@@ -739,8 +748,8 @@ function App() {
     }
   }, [timeline, fontFaces, projectTheme, previewMedia.videos])
   const previewInputs = React.useMemo(() => planState.plan && ({
-    inputProps: { plan: planState.plan }, total, width: timeline.width, height: timeline.height, fps, loop,
-  }), [planState.plan, total, timeline.width, timeline.height, fps, loop])
+    inputProps: { plan: { ...planState.plan, previewQuality } }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [planState.plan, total, timeline.width, timeline.height, fps, loop, previewQuality])
   const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
   const onPreviewFrame = React.useCallback((frame) => {
     playheadStore.setFrame(clamp(frameOf(frame), 0, total - 1))
@@ -1745,7 +1754,8 @@ function App() {
             </span>
           </div> : null}
           <TransportControls fps={fps} total={total} loop={loop} setLoop={setLoop} seek={seek}
-            togglePlay={togglePlay} previewReady={previewReady} previewInputs={previewInputs} playing={playing} />
+            togglePlay={togglePlay} previewReady={previewReady} previewInputs={previewInputs} playing={playing}
+            previewQuality={previewQuality} choosePreviewQuality={choosePreviewQuality} />
         </div>
 
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
@@ -2379,7 +2389,7 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   )
 }
 
-function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previewReady, previewInputs, playing }) {
+function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previewReady, previewInputs, playing, previewQuality, choosePreviewQuality }) {
   const playheadStore = usePlayheadStore()
   const playhead = useUiPlayhead()
   return (
@@ -2392,6 +2402,11 @@ function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previe
       <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
       <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
       <span className="wb-spacer" />
+      <select className="wb-btn" aria-label="动效预览画质" value={previewQuality} disabled={playing}
+        onChange={(event) => choosePreviewQuality(event.target.value)} title="只影响支持降画质的程序化场景，不影响正式导出">
+        <option value="full">动效预览：标准</option>
+        <option value="low">动效预览：低画质</option>
+      </select>
       <span className="wb-mini">帧 {playhead}</span>
     </div>
   )

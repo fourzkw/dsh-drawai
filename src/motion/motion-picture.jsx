@@ -125,9 +125,18 @@ function previewVideoSchedule(plan) {
     .sort((a, b) => a.first - b.first || Number(a.clip.trackRole === 'overlay') - Number(b.clip.trackRole === 'overlay'))
 }
 
+const LOW_SCENE_PREVIEW = Object.freeze({ quality: 'low', resolutionScale: 0.5, maxMultisamples: 0, waitForGpu: false })
+
+export function sceneRenderOptions(render, previewQuality, isPreview) {
+  const base = render || {}
+  return isPreview && previewQuality === 'low' ? { ...base, preview: LOW_SCENE_PREVIEW } : base
+}
+
 export function MotionPicture({ plan, assets, scenes }) {
   const frame = useCurrentFrame()
   const { isPlayer, isRendering } = useRemotionEnvironment()
+  const render = React.useMemo(() => sceneRenderOptions(plan.render, plan.previewQuality, isPlayer && !isRendering),
+    [plan.render, plan.previewQuality, isPlayer, isRendering])
   const schedule = React.useMemo(() => isPlayer && !isRendering ? previewVideoSchedule(plan) : [], [isPlayer, isRendering, plan])
   const next = schedule.find(({ first }) => first > frame)
   const prewarm = next && next.first - frame <= plan.fps ? next : null
@@ -147,7 +156,7 @@ export function MotionPicture({ plan, assets, scenes }) {
       if (!part && (frame < clip.startFrame || frame >= clip.startFrame + Math.max(1, Number(clip.durationFrames) || 1))) return null
     }
     // Reuse the same keyed video and Freeze it muted at the trimmed first frame.
-    return <ClipPicture key={clip.id} clip={clip} frame={frame} assets={assets} scenes={scenes} render={plan.render || {}} prewarmFrame={prewarmFrame}
+    return <ClipPicture key={clip.id} clip={clip} frame={frame} assets={assets} scenes={scenes} render={render} prewarmFrame={prewarmFrame}
       effect={part ? transitionEffect(transition, incoming, progress) : undefined} palette={part ? palette : undefined}
       hiddenElements={part && shared ? transition.elements.map((pair) => incoming ? pair.toElementId : pair.fromElementId) : undefined} />
   }
