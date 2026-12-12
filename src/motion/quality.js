@@ -11,6 +11,7 @@ import { validateProjectTimeline } from './commands.js'
 import { parseProjectJson } from './json.js'
 import { inspectTimelineStyleQuality } from './style-engine.js'
 import { transitionRowsOf } from './transitions.js'
+import { detectElementOverlaps } from './overlap.js'
 
 export const QUALITY_REPORT_VERSION = 1
 export const QUALITY_LOOP_VERSION = 1
@@ -88,6 +89,8 @@ const RECOMMENDATIONS = {
   render_stale: '工程已变化：重新运行 motion_qa inspect，用当前 revision 的成片复查。',
   render_not_inspected: '先运行 motion_qa inspect 渲染一版并生成帧检报告。',
   invalid_timeline: '修复 timeline.json 结构错误后重新打开工程。',
+  element_overlap_text: '把文字元素错开或改小：motion_edit 的 set_element_keyframes 调整 transform.x/y/scale，只改命中的片段。',
+  element_overlap: '标签压住了图形主体：调整该元素的 transform 或缩小尺寸；有意叠放可在画布元素上标 allowOverlap。',
 }
 
 const stableHash = (value) => {
@@ -531,7 +534,7 @@ function baseReport() {
     summary: { error: 1, warning: 0, info: 0, total: 1 },
     issues: [],
     analysis: {
-      deterministic: { timelineValidation: false, projectFiles: false },
+      deterministic: { timelineValidation: false, projectFiles: false, elementLayout: false },
       heuristic: { frameQa: false, frameVerdict: '', frameRevision: '', frameStale: false },
       timeline: false,
       frameQa: false,
@@ -574,6 +577,8 @@ export function auditTimelineQuality(input, options = {}) {
   for (const item of validation.warnings) issues.push(locateValidationIssue(timeline, item, 'warning'))
   addAssetIssues(issues, timeline, options.projectDir || '')
   addReferenceIssues(issues, timeline)
+  // 元素重叠是确定性的几何判定，不依赖成片：没有帧检报告时同样能抓出"字压字"。
+  issues.push(...detectElementOverlaps(timeline))
   if (options.projectDir && (timeline.style || timeline.scenes.some((scene) => scene.styleSlug || Object.keys(scene.style).length)
     || clipRows(timeline).some(({ clip }) => clip.styleSlug || clip.style))) {
     issues.push(...inspectTimelineStyleQuality(options.projectDir, timeline).issues)
@@ -621,6 +626,7 @@ export function auditTimelineQuality(input, options = {}) {
       deterministic: {
         timelineValidation: true,
         projectFiles: !!options.projectDir,
+        elementLayout: true,
       },
       heuristic: {
         frameQa: !!frameReport && !frameStale,
