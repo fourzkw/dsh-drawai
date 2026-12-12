@@ -640,6 +640,14 @@ function clipDisplayName(clip, sources) {
   return source?.id || clip.shotId
 }
 
+function openingProxyReady(plan, failedSrc, mediaBase) {
+  if (!failedSrc || !mediaBase || !plan) return false
+  const path = failedSrc.split(/[?#]/, 1)[0]
+  const base = mediaBase.replace(/\/$/, '') + '/'
+  return plan.shots.some((clip) => clip.recipeId === 'video' && clip.previewVideo &&
+    path === base + clip.file.split('/').map(encodeURIComponent).join('/'))
+}
+
 function App() {
   const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
@@ -1127,19 +1135,32 @@ function App() {
     setPreviewReady(true)
   }, [loadPreview])
 
+  const openPreview = React.useCallback(async (retry) => {
+    previewRefreshLock.current = true
+    try {
+      await activatePreview(BOOT)
+    } catch (error) {
+      const failedSrc = !retry && BOOT.previewMedia?.pending && error.name === 'MediaPlaybackError' ? error.src : ''
+      if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message, failedSrc })
+    } finally { previewRefreshLock.current = false }
+  }, [activatePreview])
+
   React.useEffect(() => {
     workbenchMounted.current = true
-    if (BOOT.bundleUrl) {
-      previewRefreshLock.current = true
-      activatePreview(BOOT).catch((error) => {
-        if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message })
-      }).finally(() => { previewRefreshLock.current = false })
-    }
+    if (BOOT.bundleUrl) void openPreview(false)
     return () => {
       workbenchMounted.current = false
       clearTimeout(previewRetryTimer.current)
     }
-  }, [activatePreview])
+  }, [openPreview])
+
+  // 原片无法解码时首个 iframe 已移除。只在对应代理可用后重试一次，只读工作台也可恢复。
+  React.useEffect(() => {
+    if (previewReady || previewRefreshLock.current ||
+      !openingProxyReady(planState.plan, previewRefresh.failedSrc, BOOT.previewMediaBase || BOOT.mediaBase)) return
+    setPreviewRefresh({ status: 'idle', error: '' })
+    void openPreview(true)
+  }, [previewReady, previewRefresh.failedSrc, planState.plan, openPreview])
 
   const autoRefreshPreview = React.useCallback(async () => {
     if (playerRef.current?.isPlaying?.() || readOnly || previewSuspended.current || conflictRef.current || previewRefreshLock.current

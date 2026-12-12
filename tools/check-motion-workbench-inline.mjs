@@ -195,6 +195,39 @@ assert.match(openSource, /mediaAction\('workbench-session', \{ page: pageIndex \
   '工作台会话只能提交画布页码，工程由宿主按文档持久 ID 定位')
 
 // 预览由素材/场景版本自动更新，不再把“刷新预览”当作用户步骤。
+{
+  // 模拟只读工作台，不触发打包轮询。首个播放器因原片解码失败而被移除。
+  const opening = runtime.slice(runtime.indexOf('const openPreview ='), runtime.indexOf('const autoRefreshPreview ='))
+  const actions = []
+  const source = '/preview/token/trimmed/%E7%89%87%201.mov#t=1,3'
+  const boot = { bundleUrl: '/bundle.js', previewMediaBase: '/preview/token/', previewMedia: { pending: true } }
+  const mounted = { current: false }, lock = { current: false }
+  let refresh = { status: 'idle' }
+  const simulate = new Function('React', 'BOOT', 'activatePreview', 'workbenchMounted', 'previewRefreshLock',
+    'setPreviewRefresh', 'previewRefresh', 'previewReady', 'planState',
+    functionSource(runtime, 'openingProxyReady') + '\n' + opening)
+  async function render(shots, ready = false) {
+    let index = 0
+    simulate({
+      useCallback: (fn) => fn,
+      useEffect: (fn) => { if (index++ || !mounted.current) fn() },
+    }, boot, async (bundle) => {
+      actions.push(bundle.bundleUrl)
+      throw Object.assign(new Error('decode'), { name: 'MediaPlaybackError', src: source })
+    }, mounted, lock, (state) => { refresh = state }, refresh, ready, { plan: { shots } })
+    await Promise.resolve()
+  }
+  const clip = { recipeId: 'video', file: 'trimmed/片 1.mov' }
+  const proxy = { ...clip, previewVideo: '__preview/videos/clip.mp4' }
+  await render([clip])
+  await render([clip, { ...proxy, file: 'other.mov' }])
+  await render([proxy], true)
+  assert.equal(actions.length, 1, '其他素材的代理和健康播放器都不应触发重试')
+  await render([proxy])
+  await render([proxy])
+  assert.deepEqual(actions, ['/bundle.js', '/bundle.js'], '对应代理就绪后只重试一次，即使再次失败')
+  assert.equal(refresh.status, 'error')
+}
 assert.doesNotMatch(runtime, /刷新预览|重新打包预览/, '工作台不能保留手动刷新预览入口')
 assert.match(runtime, /request\('preview-status'\)/, '工作台要轮询预览版本')
 assert.match(runtime, /await activatePreview\(result\)/, '打包完只切换播放器')
