@@ -85,7 +85,7 @@
     "npm": "10.9.4"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.1.0 || >=0.1.5-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.1.0 || >=0.1.5-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -98,6 +98,12 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-api-workspace-files"
       ]
+    },
+    "compatibility": {
+      "dsh": ">=0.2.0-rc.1 <0.4.0-0",
+      "dshReleases": {
+        "0.3.0-rc.1": "compatible"
+      }
     }
   },
   "devDependencies": {
