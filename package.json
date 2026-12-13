@@ -1,6 +1,6 @@
 {
   "name": "dsh-drawai",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "type": "module",
   "description": "DeepSeek Harness 的 AI 视觉创作插件。和 AI 在同一份工程里绘图、制作 MG 动画、剪辑视频，可导出 SVG、PNG、MP4 和剪映草稿。",
   "homepage": "https://fourzkw.github.io/dsh-drawai/",
