@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { marked } from 'marked';
+import { common, icon } from './showcase-ui.mjs';
 import { nativePromptBody } from './creator-archive.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -148,12 +149,71 @@ function renderBrief(markdown) {
   return parts.join('\n');
 }
 
-function renderMarkdown(markdown) {
-  try {
-    return marked.parse(markdown);
-  } catch {
-    return `<p>${esc(markdown)}</p>`;
-  }
+// Display titles and groups are editorial. The source film names, timings,
+// prompts and canonical fragment identifiers come from the manifests.
+const program = {
+  '01-flat-vector': ['一颗种子的奇妙生长', '图形设计'],
+  '02-line-art': ['海的来信', '手绘插画'],
+  '03-isometric': ['海上咖啡馆', '图形设计'],
+  '05-cel-boil': ['猫爪下的红线', '手绘插画'],
+  '06-collage': ['周末散步提案', '字体与拼贴'],
+  '07-liquid': ['一滴灵感', '光影特效'],
+  '08-morph': ['一形万象', '图形设计'],
+  '09-bauhaus': ['今天的节奏', '图形设计'],
+  '10-synthwave': ['霓虹律动', '复古科技'],
+  '12-aurora-glass': ['夜空电台', '光影特效'],
+  '18-hanazi': ['今天的小确幸', '字体与拼贴'],
+  '19-paperclip': ['水滴的旅行', '手绘插画'],
+  '20-pixel': ['屋顶追星记', '复古科技'],
+  '22-hud': ['TARGET ACQUIRED', '复古科技'],
+  '23-ink-wash': ['雨过荷香', '手绘插画'],
+};
+const features = [
+  ['20-pixel', '和小机器人一起，越过屋顶追星。'],
+  ['02-line-art', '金线游过深海，绘出一封来信。'],
+  ['10-synthwave', '跟着节拍，沿霓虹街道驶向落日。'],
+];
+
+function genre(style) {
+  return style.name.split('·')[0];
+}
+
+function tile(style, film, index) {
+  const [title, group] = program[style.slug] || [film?.title || style.name, '其他'];
+  const slug = esc(style.slug);
+  const poster = film?.poster ? `<img src="${esc(film.poster)}" width="${film.w}" height="${film.h}" alt="" ${index > 2 ? 'loading="lazy"' : ''}>` : '';
+  const preview = fs.existsSync(path.join(ROOT, 'src/creator-previews', style.slug + '.mp4'))
+    ? ` data-preview="../previews/${slug}.mp4"` : '';
+  return `<article class="tile" data-group="${esc(group)}">
+    <a class="index-item" href="#${slug}" data-slug="${slug}"${preview}>
+      <span class="still${film?.h > film?.w ? ' portrait' : ''}">${poster}
+        <span class="index-num">${displayNumber(index)}</span>
+        ${film?.duration ? `<time>${formatSeconds(film.duration)}</time>` : ''}
+        <span class="watch">${icon('play')}</span>
+      </span>
+      <span class="title-line"><strong>${esc(title)}</strong></span>
+      <span class="genre">${esc(genre(style))} · ${film?.h > film?.w ? '竖屏' : '横屏'}</span>
+    </a>
+    <button class="bookmark" type="button" aria-label="收藏《${esc(title)}》" aria-pressed="false" title="保存在当前浏览器" hidden>${icon('mark')}</button>
+  </article>`;
+}
+
+function renderFeature([slug, copy], index) {
+  const style = styles.find(item => item.slug === slug);
+  const film = media.get(slug);
+  if (!style || !film?.poster) return '';
+  return `<article class="feature"${index ? ' hidden' : ''}>
+    <img class="feature-art" src="${esc(film.poster)}" width="${film.w}" height="${film.h}" alt="" ${index ? 'loading="lazy"' : 'fetchpriority="high"'}>
+    <div class="feature-copy">
+      <h2>${esc(program[slug][0])}</h2>
+      <p class="film-meta">${esc(genre(style))}<span>·</span>${formatSeconds(film.duration)}<span>·</span>${esc(style.rhythm.aspect)}</p>
+      <p class="logline">${esc(copy)}</p>
+      <div class="feature-actions">
+        <a href="#${slug}" class="primary" data-screen>${icon('play')}观看样片</a>
+        <a href="#${slug}:prompt">查看提示词 ${icon('next')}</a>
+      </div>
+    </div>
+  </article>`;
 }
 
 /* ---------- 通用制作模板 ---------- */
@@ -192,143 +252,63 @@ function templateSpec(style) {
   return [size, fps].filter(Boolean).join('、');
 }
 
-function renderTemplate(markdown, styleCount) {
+function renderTemplate(markdown) {
   const body = nativePromptBody(markdown);
   if (!body) return '';
-
   const fill = templateFillBlock(body);
   const slots = templateSlots(fill);
-  const lineCount = body.split('\n').length;
-
-  const slotHtml = slots.map(([name, hint], index) => `
-        <li class="slot">
-          <span class="slot-num">${String(index + 1).padStart(2, '0')}</span>
-          <span class="slot-body">
-            <span class="slot-name">${esc(name)}</span>
-            <span class="slot-hint">${esc(hint)}</span>
-          </span>
-        </li>`).join('');
-
+  const presets = styles.map(style => `<option value="${esc(style.slug)}">${esc(style.name)}</option>`).join('');
+  const fields = slots.map(([label, hint], i) => {
+    const attrs = `name="slot${i}" data-slot="${esc(label)}"`;
+    const placeholder = `placeholder="${esc(hint)}"`;
+    const control = i === 0
+      ? `<select ${attrs}><option value="">选择一种风格</option>${presets}</select>`
+      : i === 4 ? `<textarea ${attrs} ${placeholder} rows="2"></textarea>`
+        : `<input ${attrs} ${placeholder}>`;
+    return `<label class="slot"><span>${esc(label)}</span>${control}</label>`;
+  }).join('');
   return `<section class="briefing" id="template" aria-labelledby="template-title">
-  <div class="wrap">
-    <header class="briefing-head">
-      <p class="briefing-kicker">Template · 开工之前</p>
+    <div class="wrap">
+      <p class="eyebrow">制作短片</p>
       <h2 id="template-title">通用制作模板</h2>
-      <p class="briefing-lede">后面 ${styleCount} 节说明“这一支长什么样”，这份模板说明“这条片子怎么交”。把这几项填掉，整段发给 DrawAI：它会读完风格、做分镜、渲染、自检，再按交付报告回报。</p>
-    </header>
-    <div class="briefing-body">
-      <div class="briefing-fill">
-        <p class="briefing-label"><span>填空 ${slots.length} 项</span><span>Fill in</span></p>
-        <ol class="slots">${slotHtml}
-        </ol>
-        <p class="briefing-note">模板用于填写新主题和交付要求；也可以按需参考各样片的提示词。</p>
-      </div>
-      <div class="briefing-doc">
-        <div class="doc-bar">
-          <p class="doc-meta"><span class="doc-kicker">模板正文</span><span>${body.length} 字符 · 复制后可改</span></p>
-          <div class="doc-actions">
-            <button class="copy" type="button" data-copy-fill title="只复制【本次内容】，方便和某一节的风格提示词拼着用">复制填空段</button>
-            <button class="copy is-primary" type="button" data-copy="template-text">复制完整模板</button>
+      <p>选择风格，填入故事，再复制到 DSH 会话。未填项会保留示例。<a href="#start">准备视频环境 ↑</a></p>
+      <div class="briefing-body">
+        <div class="slots" hidden>${fields}<button type="button" class="link" data-reset>重置模板</button></div>
+        <div class="briefing-doc">
+          <div class="doc-bar">
+            <span>提示词预览</span>
+            <button class="copy" type="button" data-copy-fill>复制填空段</button>
+            <button class="copy is-accent" type="button" data-copy="template-text">复制完整模板</button>
           </div>
+          <div class="doc-view" data-doc><pre class="code doc-text" id="template-text">${esc(body)}</pre></div>
+          <button class="doc-toggle" type="button" data-expand aria-expanded="false" aria-controls="template-text">展开全文</button>
+          <pre id="template-fill" hidden>${esc(fill)}</pre>
         </div>
-        <div class="doc-view" data-doc>
-          <pre class="code doc-text" id="template-text">${esc(body)}</pre>
-        </div>
-        <button class="doc-toggle" type="button" data-expand aria-expanded="false" aria-controls="template-text">
-          <span>展开全文</span><span class="doc-toggle-meta">${lineCount} 行</span>
-        </button>
-        <pre id="template-fill" hidden>${esc(fill)}</pre>
       </div>
     </div>
-  </div>
-</section>`;
+  </section>`;
 }
 
-/* ---------- 开始使用 ---------- */
-
-function renderStart(prompt, slots, styleCount) {
-  const text = String(prompt || '').replace(/\r\n?/g, '\n').trim();
+function renderStart(prompt) {
+  const text = prompt.replace(/\r\n?/g, '\n').trim();
   if (!text) return '';
-
-  const chips = slots.map(([name]) => `<span class="start-chip">${esc(name)}</span>`).join('');
-
   return `<section class="briefing start" id="start" aria-labelledby="start-title">
-  <div class="wrap">
-    <header class="briefing-head">
-      <p class="briefing-kicker">Start · 第一次用</p>
-      <h2 id="start-title">开始使用</h2>
-      <p class="briefing-lede">先检查视频环境，再填通用制作模板或从下方选一种风格。「用此风格创作」会按新版剪辑工作台流程生成可复制的提示词。</p>
-    </header>
-    <ol class="start-steps">
-      <li class="start-step">
-        <div class="start-step-head">
-          <span class="start-num">01</span>
-          <div class="start-step-body">
-            <h3 class="start-step-title">检查并准备视频环境</h3>
-            <p class="start-note">新装插件、换机器或升级后，把下面这段发给 DrawAI。<code>motion_setup</code> 只负责视频运行时和 FFmpeg；字体、素材包与风格参考帧由相关功能按需获取。实际下载量取决于本机已有组件。</p>
-          </div>
-        </div>
-        <div class="briefing-doc start-doc">
-          <div class="doc-bar">
-            <p class="doc-meta"><span class="doc-kicker">环境提示词</span><span>先检查 · 再下载</span></p>
-            <div class="doc-actions">
-              <button class="copy is-primary" type="button" data-copy="start-prompt">复制提示词</button>
-            </div>
-          </div>
-          <pre class="code prompt start-prompt" id="start-prompt">${esc(text)}</pre>
-        </div>
-        <ul class="start-points">
-          <li><b>浏览器</b>：用本机的 Chrome 或 Edge；一个都没有时，渲染会自己下一个精简内核。</li>
-          <li><b>随时复查</b>：说一句「motion_setup status」：只读当前状态，不会重复下载。</li>
-          <li><b>参考帧</b>：不是每种风格都有可用参考帧；没有时仍可按风格说明制作。</li>
-        </ul>
-      </li>
-      <li class="start-step">
-        <div class="start-step-head">
-          <span class="start-num">02</span>
-          <div class="start-step-body">
-            <h3 class="start-step-title">填一份通用制作模板</h3>
-            <p class="start-note">下面 ${slots.length} 项就是一条片子的全部交代。填完把整段发给 DrawAI，它会先读风格目录、做分镜表，再渲染和自检。</p>
-          </div>
-        </div>
-        <ul class="start-chips">${chips}</ul>
-        <p class="start-links"><a class="start-link" href="#template">去填模板 ↓</a><span>每个风格节的「用此风格创作」会先把风格、画幅与帧率、时长填好。</span></p>
-      </li>
-      <li class="start-step">
-        <div class="start-step-head">
-          <span class="start-num">03</span>
-          <div class="start-step-body">
-            <h3 class="start-step-title">挑一种风格开工</h3>
-            <p class="start-note">从下面 ${styleCount} 种风格里挑一个方向。先看片，再点「用此风格创作」复制新版模板；原提示词作为作品档案保留。</p>
-          </div>
-        </div>
-        <p class="start-links"><a class="start-link" href="#index">看风格索引 ↓</a><span>页面顶部也能按风格名、标签或关键词搜索。</span></p>
-      </li>
-    </ol>
-    <div class="start-table">
-      <p class="briefing-label"><span>它装了什么</span><span>What gets installed</span></p>
-      <table>
-        <thead><tr><th>组件</th><th>位置</th><th>体积</th><th>什么时候装</th></tr></thead>
-        <tbody>
-          <tr><td>视频运行时（Remotion + three）</td><td><code>~/.dsh/drawai-video-runtime/</code></td><td>约 260MB</td><td>第 01 步</td></tr>
-          <tr><td>FFmpeg</td><td>本机已有就直接用，否则 <code>~/.dsh/drawai-ffmpeg/</code></td><td>约 110MB</td><td>第 01 步</td></tr>
-          <tr><td>动效字体与素材库</td><td><code>~/.dsh/drawai-assets/v1/</code></td><td>约 145MB</td><td>建工程时按需获取</td></tr>
-          <tr><td>整片风格参考帧</td><td><code>~/.dsh/drawai-style-reference-frames/</code></td><td>约 40MB</td><td>查询风格参考帧时按需获取</td></tr>
-          <tr><td>浏览器</td><td>本机的 Chrome / Edge</td><td>—</td><td>装好即可，不用另外下</td></tr>
-        </tbody>
-      </table>
+    <div class="wrap">
+      <p class="eyebrow">第一次用 DrawAI</p>
+      <h2 id="start-title">把喜欢的风格用到自己的片子里</h2>
+      <ol class="start-steps">
+        <li class="start-step"><h3>准备视频环境</h3><p><a href="guide/#ch-1-2">安装插件</a>后，将下方提示词发给 AI，检查视频运行时和 FFmpeg。</p></li>
+        <li class="start-step"><h3>选一支样片</h3><p>打开<a href="#index">样片详情</a>，点「用此风格创作」。复制的模板已填入风格、时长和画幅。</p></li>
+        <li class="start-step"><h3>换成你的故事</h3><p>在<a href="#template">制作模板</a>里补上主题和结尾文字。发给 AI 后，在剪辑工作台调整和导出。</p></li>
+      </ol>
+      <details class="setup"><summary>环境检查提示词与下载说明</summary>
+        <div class="doc-bar"><a href="guide/#ch-3-3">查看组件大小和安装位置 ↗</a><button class="copy is-accent" type="button" data-copy="start-prompt">复制提示词</button></div>
+        <pre class="code prompt" id="start-prompt">${esc(text)}</pre>
+        <p>本机已有组件会复用。字体、素材包和参考帧会按需获取。使用本地 Chrome 或 Edge 渲染，缺少浏览器时可能额外下载内核。</p>
+        <p>在线音效和品牌素材需要网络。旁白优先使用 edge-tts，也可使用本机语音。网络受限时，可通过 <code>DRAWAI_RUNTIME_REGISTRY</code> 指定运行时镜像，或用 <code>DRAWAI_FFMPEG_PATH</code> 指向已有的 FFmpeg。</p>
+      </details>
     </div>
-    <div class="start-net">
-      <p class="start-net-title">还要联网的几件事</p>
-      <ul class="start-points">
-        <li><b>音效</b>：按关键词去 freesound.org 找，要联网。</li>
-        <li><b>旁白</b>：走 edge-tts（Python 3 + edge-tts）；拿不到时退回系统自带语音，离线也能出声。</li>
-        <li><b>品牌素材</b>：按网站抓取，要联网；自有素材和截图直接放进画布。</li>
-        <li><b>走代理</b>：素材包与参考帧认 <code>HTTPS_PROXY</code>；FFmpeg 那条不吃代理，用 <code>DRAWAI_FFMPEG_PATH</code> 指现成的；运行时用 <code>DRAWAI_RUNTIME_REGISTRY</code> 换镜像。</li>
-      </ul>
-    </div>
-  </div>
-</section>`;
+  </section>`;
 }
 
 function renderPrompt(style, markdown) {
@@ -354,9 +334,10 @@ function renderPrompt(style, markdown) {
           title="复制模板，填写自己的主题">用此风格创作</button>
       </div>
     </div>
-    <p class="prompt-hint">原提示词是这支样片的制作记录，可能含旧版视频节点与回填步骤。在新版 DrawAI 开工，请选「用此风格创作」，再填写自己的主题。</p>
+    <p class="prompt-hint">原提示词是这支样片的制作记录，可能含旧版视频节点与回填步骤。</p>
+    <p class="prompt-new">「用此风格创作」会复制适用于当前工作台的模板。也可以<a href="#template" data-edit="${esc(style.slug)}">先填写自己的主题 ${icon('next')}</a></p>
     <details class="prompt-fold">
-      <summary>提示词正文<span>展开 / 收起 · ${body.length} 字符</span></summary>
+      <summary>阅读原提示词</summary>
       <div class="prompt-fold-body">
         <pre class="code prompt" id="${bodyId}">${esc(body)}</pre>
       </div>
@@ -532,7 +513,7 @@ function renderSignature(style) {
 }
 
 function renderSection(style, film, mediaState, number) {
-  const accent = isHex(style.palette?.accent) ? style.palette.accent : '#e8c547';
+  const title = program[style.slug]?.[0] || film?.title || style.name;
   const rhythm = style.rhythm || {};
   const engines = Array.isArray(style.engines) && style.engines.length ? style.engines : (style.engine ? [style.engine] : []);
   const portrait = rhythm.aspect === '9:16' || (film && film.h > film.w);
@@ -540,7 +521,8 @@ function renderSection(style, film, mediaState, number) {
   if (player.hasVideo) mediaState.filmCount += 1;
 
   const searchText = [
-    style.slug,
+    style.slug, number, film?.title, ...(program[style.slug] || []),
+    film?.h > film?.w ? '竖屏 9:16' : '横屏 16:9',
     style.name,
     style.en,
     style.heading,
@@ -556,7 +538,7 @@ function renderSection(style, film, mediaState, number) {
 
   const tabs = [
     ...(hasPrompt ? [['prompt', '提示词']] : []),
-    ['brief', '移植说明'],
+    ['brief', '制作说明'],
   ];
 
   const tabButtons = tabs.map(([key, label], index) => {
@@ -578,18 +560,12 @@ function renderSection(style, film, mediaState, number) {
 
     `;
 
-  return `<section class="style${portrait ? ' is-portrait' : ''}" id="${esc(style.slug)}" data-slug="${esc(style.slug)}" data-search="${esc(searchText)}" data-film="${player.hasVideo}" style="--accent:${esc(accent)}">
+  return `<section class="style${portrait ? ' is-portrait' : ''}" id="${esc(style.slug)}" data-slug="${esc(style.slug)}" data-search="${esc(searchText)}" data-film="${player.hasVideo}">
     <header class="style-head">
-      <span class="style-num">${esc(number)}</span>
-      <div class="style-title">
-        <h2>${esc(style.name)}</h2>
-        <p class="style-en">${esc(style.en)}</p>
-        <p class="style-lede">${esc(style.oneLiner)}</p>
-        <div class="tags">${(style.tags || []).slice(0, 10).map((tag) => `<span class="tag">${esc(tag)}</span>`).join('')}</div>
-      </div>
-      <a class="style-anchor" href="#${esc(style.slug)}" aria-label="链接到 ${esc(style.name)}">#</a>
+      <p class="eyebrow">${esc(style.name)}</p>
+      <h2 tabindex="-1">${esc(title)}</h2>
+      <p class="style-lede">${esc(style.oneLiner)}</p>
     </header>
-
     <div class="style-body">
       <div class="stage">
         ${player.html}
@@ -597,27 +573,25 @@ function renderSection(style, film, mediaState, number) {
         <div class="panes">${panes}</div>
       </div>
       <aside class="spec">
+        <h3>风格参数</h3>
         ${renderFacts(style, engines, film)}
 
         <div class="spec-block">
-          <h3>色板</h3>
+          <h3>色板 <small>点击复制色值</small></h3>
           ${renderPalette(style)}
         </div>
 
         <div class="spec-block">
-          <h3>字体</h3>
+          <details><summary>字体与动效</summary><h3>字体</h3>
           ${renderFonts(style)}
-        </div>
-
-        <div class="spec-block">
           <h3>动效默认值</h3>
-          ${renderMotion(style)}
+          ${renderMotion(style)}</details>
         </div>
 
         <div class="spec-block">
-          <h3>参考风格细节</h3>
+          <details><summary>参考风格细节</summary>
           <p class="note">以下为参考风格的实现细节，不一定出现在上方样片中。</p>
-          ${renderSignature(style)}
+          ${renderSignature(style)}</details>
         </div>
 
         ${style.engineNote ? `<div class="spec-block"><h3>引擎说明</h3><p class="note">${esc(style.engineNote)}</p></div>` : ''}
@@ -644,7 +618,7 @@ const styles = catalog.styles.map((style) => (
   nativeStyles[style.slug] ? { ...style, ...nativeStyles[style.slug] } : style
 ));
 
-let media = new Map();
+const media = new Map();
 if (fs.existsSync(MEDIA_MANIFEST)) {
   try {
     const manifest = JSON.parse(fs.readFileSync(MEDIA_MANIFEST, 'utf8'));
@@ -663,30 +637,31 @@ if (fs.existsSync(MEDIA_MANIFEST)) {
 const mediaState = { filmCount: 0 };
 const sections = styles.map((style, index) => renderSection(style, media.get(style.slug), mediaState, displayNumber(index)));
 
-const index = styles.map((style, index) => `
-  <a class="index-item" href="#${esc(style.slug)}" data-slug="${esc(style.slug)}">
-    <span class="index-num">${esc(displayNumber(index))}</span>
-    <span class="index-name">${esc(style.name)}</span>
-  </a>`).join('');
-
-const firstFilm = [...media.values()].find((item) => item.film !== false && item.poster && fs.existsSync(path.join(SHOWCASE, item.poster)));
+const index = styles.map((style, i) => tile(style, media.get(style.slug), i)).join('');
+const shortNames = { '图形设计': '图形', '手绘插画': '手绘', '字体与拼贴': '拼贴', '复古科技': '科技', '光影特效': '光影' };
+const groups = new Set(styles.map(style => program[style.slug]?.[1] || '其他'));
+const filters = ['', ...groups].map(group =>
+  `<button type="button" data-group="${esc(group)}" aria-pressed="${!group}">${group ? `<span class="wide">${esc(group)}</span><span class="short">${esc(shortNames[group] || group)}</span>` : '全部 <span class="count">' + styles.length + '</span>'}</button>`
+).join('');
+const featuredFilms = features.filter(([slug]) => media.get(slug)?.poster);
+const firstFilm = media.get(featuredFilms[0]?.[0]);
 const ogImage = firstFilm ? new URL(firstFilm.poster, SITE_URL).toString() : '';
 const ogImageMeta = ogImage ? `<meta property="og:image" content="${esc(ogImage)}">` : '';
 
 const templateMarkdown = readText(NATIVE_TEMPLATE, '通用制作模板');
-const templateHtml = renderTemplate(templateMarkdown, styles.length);
+const templateHtml = renderTemplate(templateMarkdown);
 if (!templateHtml) throw new Error('通用制作模板没有正文：showcase/native/prompt-template.md');
 
-const startSlots = templateSlots(templateFillBlock(nativePromptBody(templateMarkdown)));
-const startHtml = renderStart(readText(NATIVE_START, '开始使用提示词'), startSlots, styles.length);
+const startHtml = renderStart(readText(NATIVE_START, '开始使用提示词'));
 if (!startHtml) throw new Error('开始使用提示词为空：showcase/native/start-prompt.txt');
 
 const values = {
+  ...common(),
+  FEATURES: featuredFilms.map(renderFeature).join(''),
+  FILTERS: filters,
   SITE_URL,
   OG_IMAGE_META: ogImageMeta,
-  STYLE_COUNT: String(styles.length),
   FILM_COUNT: String(mediaState.filmCount),
-  PROMPT_COUNT: String(styles.filter((style) => readOptional(path.join(NATIVE_PROMPTS, `${style.slug}.md`))?.trim()).length),
   INDEX: index,
   SECTIONS: sections.join('\n'),
   TEMPLATE: templateHtml,

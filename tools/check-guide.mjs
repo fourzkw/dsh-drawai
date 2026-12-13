@@ -5,6 +5,7 @@
  * 需要在 `node tools/guide-build.mjs` 之后运行。
  */
 import fs from 'node:fs';
+import { common } from './showcase-ui.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,13 +62,13 @@ const html = fs.readFileSync(OUTPUT, 'utf8');
 
 if (html.includes('{{')) fail('指南产物里还有未替换的 {{占位符}}');
 
-const sections = [...html.matchAll(/<section class="guide-chapter" id="(ch-\d+)">/g)].map((m) => m[1]);
+const sections = [...html.matchAll(/<section class="guide-chapter" id="(ch-\d+)" aria-labelledby="heading-\d+">/g)].map((m) => m[1]);
 if (sections.length !== 6) fail(`章节数应为 6，实际 ${sections.length}：${sections.join(', ')}`);
 sections.forEach((id, index) => {
   if (id !== `ch-${index + 1}`) fail(`章节 id 不连续：第 ${index + 1} 个是 ${id}`);
 });
 
-const headings = [...html.matchAll(/<h2 id="(ch-\d+)">/g)].map((m) => m[1]);
+const headings = [...html.matchAll(/<h2 id="heading-(\d+)">/g)].map((m) => `ch-${m[1]}`);
 if (headings.length !== sections.length) fail(`h2 数量 ${headings.length} 与章节数 ${sections.length} 不一致`);
 headings.forEach((id, index) => {
   if (id !== sections[index]) fail(`第 ${index + 1} 个 h2 的 id ${id} 与章节 ${sections[index]} 不一致`);
@@ -82,13 +83,15 @@ if (!toc) {
   if (hrefs.length < 30) fail(`目录条目太少：${hrefs.length}`);
   const ids = new Set([...html.matchAll(/id="(ch-[\d-]+)"/g)].map((m) => m[1]));
   for (const href of hrefs) if (!ids.has(href)) fail(`目录指向不存在的锚点：#${href}`);
+  for (const id of ids) if (!hrefs.includes(id)) fail('目录缺少条目 #' + id);
+  if (ids.size - sections.length !== 38) fail('应保留 38 个小节锚点');
   const unique = new Set(hrefs);
   if (unique.size !== hrefs.length) fail('目录里有重复锚点');
 }
 
 /* ---------- 提示词复制块 ---------- */
 const promptIds = [...html.matchAll(/<pre class="code prompt" id="(g-p\d+)">/g)].map((m) => m[1]);
-if (promptIds.length < 5) fail(`可复制提示词太少：${promptIds.length}`);
+if (promptIds.length < 8) fail(`可复制提示词太少：${promptIds.length}`);
 if (new Set(promptIds).size !== promptIds.length) fail('提示词 id 有重复');
 for (const id of promptIds) {
   if (!html.includes(`data-copy="${id}"`)) fail(`提示词 ${id} 没有对应的复制按钮`);
@@ -96,7 +99,8 @@ for (const id of promptIds) {
 
 /* ---------- FAQ ---------- */
 const faqCount = (html.match(/<details class="guide-faq">/g) || []).length;
-if (faqCount < 12) fail(`常见问题条目太少：${faqCount}`);
+if ((html.match(/<summary id="faq-\d+">/g) || []).length !== faqCount) fail('常见问题需要逐项锚点');
+if (faqCount < 13) fail(`常见问题条目太少：${faqCount}`);
 
 /* ---------- 本地引用 ---------- */
 const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
@@ -129,7 +133,7 @@ if (!html.includes(`${styleCount} 种整片风格`)) fail(`正文里的风格数
 
 /* ---------- 模板占位符 ---------- */
 const template = fs.readFileSync(path.join(GUIDE, 'template.html'), 'utf8');
-const allowed = new Set(['GUIDE_URL', 'GUIDE_TOC', 'GUIDE_CONTENT', 'GUIDE_CHAPTERS', 'GUIDE_SECTIONS', 'STYLE_COUNT']);
+const allowed = new Set([...Object.keys(common(true)), 'PROJECT', 'POSTER', 'GUIDE_URL', 'GUIDE_TOC', 'GUIDE_CONTENT', 'GUIDE_CHAPTERS', 'GUIDE_SECTIONS', 'STYLE_COUNT']);
 for (const match of template.matchAll(/\{\{([A-Z_]+)\}\}/g)) {
   if (!allowed.has(match[1])) fail(`模板里有未定义的占位符：${match[0]}`);
 }

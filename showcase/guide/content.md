@@ -1,71 +1,58 @@
-> DrawAI 是 DeepSeek Harness 的视觉创作插件。你和 AI 可以在同一份工程里画图、做动画、剪视频。第一次使用可以先在[官网](https://fourzkw.github.io/dsh-drawai/)改改海报上的优惠，下载工程后跟着第一章继续编辑。
-
-<div class="guide-lead">
-  <p><strong>适合谁读：</strong>第一次安装 DrawAI 的新用户；已经会画图、想试着做视频的用户；想把 AI 生成的内容继续编辑、而不是只拿一张成品图的用户。</p>
-  <p><strong>怎么读：</strong>第 1 章装好并跑通第一个作品；第 2、4 章是画布和剪辑工作台的操作主体；第 3 章讲视频从想法到成片的完整流程；第 5 章讲怎么把作品做得更好看；遇到问题直接翻第 6 章。</p>
-  <p><strong>不会编程也能用：</strong>所有功能都能通过对话和界面完成；会写代码的用户可以在第 3、5 章找到更细的控制方式。</p>
-</div>
-
 ## 1. 安装与快速开始
 
-### 1.1 DrawAI 是什么
+### 1.1 认识 DrawAI
 
-DrawAI 不是独立的绘图软件，而是装进 DeepSeek Harness 的一个插件。它给对话中的模型提供一套读写画布、编排视频工程的工具，同时给你一个可以自己拖动、连线、改字的界面。**你和 AI 操作的是同一份文件**，不存在「AI 生成一份、你再导入另一份」的中间态。
+DrawAI 是 DeepSeek Harness（DSH）的视觉创作插件。AI 画好一张海报后，你可以双击改字，再让 AI 只调整这行字的颜色。**你们编辑的是同一份 `.drawai` 工程。**
 
-在支持全局面板的宿主中，可以从左侧进入创作中心。右侧画布和剪辑工作台用于编辑同一份工程。
-
-| 页面 | 负责什么 | 典型操作 |
-|---|---|---|
-| **创作中心** | 找到练习、作品案例和最近打开的画布 | 选课、回看样片分镜、继续上次练习 |
-| **画布** | 画图、排版、整理素材 | 形状、文字、表格、连线、图层、多页；导入图片和视频；图片转矢量 |
-| **剪辑工作台** | 剪辑工程、时间轴、预览与导出 | 素材上轨、裁剪、字幕、音频、转场、渲染 MP4 |
-
-每份 `.drawai` 画布对应一个剪辑工程，切换画布页不会切换剪辑工程。
-
-它有三个和传统软件不太一样的地方，后面的章节都会围绕这三点展开：
-
-- **AI 主导创作**：你描述目标，模型负责拆解、画图、写动画场景、排时间轴，不需要从零手动摆每一个元素。
-- **作品可以继续编辑**：AI 产出的是节点、连线和工程文件，不是一张压平的图片；你可以接着改，也可以让 AI 接着改。
-- **形式自由**：同一套工具可以从一张流程图做到 10 秒 MG 动画，也可以把真实录屏、照片和程序化动画混在一条片子里。
+- **创作中心**　从左侧选练习、看样片分镜，或继续最近的作品。这个入口需要宿主支持全局面板。
+- **DrawAI 画布**　从右侧打开工程，编辑图形和文字，导入图片、视频与声音。
+- **剪辑工作台**　从画布顶栏进入，调整时间轴，预览并导出成片。同一画布的各页共用一个剪辑工程。
 
 ### 1.2 安装与更新
 
-先安装并启动 [DeepSeek Harness](https://www.deepseek.com/zh/harness/)，再根据使用的 profile 安装插件。DrawAI 支持 DSH 0.3.x，已验证 `0.3.0-rc.1`。0.1 和 0.2 系列的具体范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/master/package.json) 的 `engines.dsh`。
+先启动 [DeepSeek Harness](https://www.deepseek.com/zh/harness/)。在终端里运行与你使用的版本对应的**一条**命令。
 
-```powershell
-# DeepSeek Harness 桌面版
-dsh plugin --profile desktop add dsh-drawai@latest
-
-# 使用 dsh web 时，安装到 web profile
-dsh plugin --profile web add dsh-drawai@latest
-```
-
-桌面版和 Web 版分别管理插件，只需要运行对应的那一条。安装完成后**完全重启宿主**（不是刷新页面），然后在右侧栏找到「DrawAI 画布」。
-
-更新到最新版：
-
-```powershell
-dsh plugin --profile desktop update dsh-drawai@latest
-```
-
-也可以从 GitHub 安装仓库当前版本，适合想提前试未发布改动的人：
-
-```powershell
-dsh plugin --profile web add github:fourzkw/dsh-drawai
-```
-
-<div class="guide-note">
-  <p><strong>装完看不到画布？</strong>先确认插件装进了正在使用的 profile（<code>desktop</code> 还是 <code>web</code>），再确认宿主是「完全重启」而不是刷新。两个 profile 的插件互不相通。</p>
+<div class="commands">
+  <div class="guide-command"><div><strong>桌面版</strong><button type="button" class="copy" data-copy="add-desktop" aria-label="复制桌面版安装命令">复制命令</button></div><pre id="add-desktop">dsh plugin --profile desktop add dsh-drawai@latest</pre></div>
+  <div class="guide-command"><div><strong>Web 版</strong><button type="button" class="copy" data-copy="add-web" aria-label="复制Web 版安装命令">复制命令</button></div><pre id="add-web">dsh plugin --profile web add dsh-drawai@latest</pre></div>
 </div>
 
-### 1.3 第一次打开画布
+完全退出再启动 DSH，进入一个会话。右侧出现 **DrawAI 画布** 就表示安装成功。
+
+<details class="advanced">
+  <summary>更新、兼容版本与 GitHub 安装</summary>
+  <p>已有插件时，选择对应的更新命令，然后完全重启 DSH。</p>
+
+<div class="commands">
+  <div class="guide-command"><div><strong>桌面版</strong><button type="button" class="copy" data-copy="update-desktop" aria-label="复制桌面版更新命令">复制命令</button></div><pre id="update-desktop">dsh plugin --profile desktop update dsh-drawai@latest</pre></div>
+  <div class="guide-command"><div><strong>Web 版</strong><button type="button" class="copy" data-copy="update-web" aria-label="复制Web 版更新命令">复制命令</button></div><pre id="update-web">dsh plugin --profile web update dsh-drawai@latest</pre></div>
+</div>
+
+  <p>桌面版和 Web 版分别管理插件。DrawAI 支持 DSH 0.3.x，已验证 <code>0.3.0-rc.1</code>。0.1 和 0.2 系列的兼容范围见 <a href="https://github.com/fourzkw/dsh-drawai/blob/master/package.json">package.json</a> 中的 <code>engines.dsh</code>。</p>
+  <p>要从 GitHub 安装默认分支，把安装命令里的 <code>dsh-drawai@latest</code> 换成 <code>github:fourzkw/dsh-drawai</code>。</p>
+</details>
+
+<div class="guide-note"><p><strong>没看到画布？</strong>核对命令中的 <code>desktop</code> 或 <code>web</code> 是否和当前环境一致。只刷新窗口无法加载新插件。</p></div>
+
+### 1.3 打开画布，改一张海报
+
+<button type="button" class="primary" id="download" hidden>下载山野咖啡.drawai ↓</button>
+
+1. 将练习工程放进当前会话的工作区，打开 **DrawAI 画布 → 文件 → 打开**。也可以使用你从[官网](../../)下载的版本。
+2. 双击海报上的优惠，改成「全场八折」，然后选中这行字。
+3. 将下面的提示词发给 AI。检查店名、日期和插画是否仍在原位，满意后在 **导出** 菜单里选 PNG。
+
+<div class="guide-prompt">
+  <div class="guide-prompt-bar"><span>只调整选中的文字</span><button class="copy" type="button" data-copy="g-p7">复制提示词</button></div>
+  <pre class="code prompt" id="g-p7">请用 DrawAI 重读当前画布。保留我刚改好的优惠文字，只把选中的这行字改成深橘色粗体，其他元素保持原位。</pre>
+</div>
 
 首次打开左侧 **DrawAI** 或右侧空白的 **DrawAI 画布** 时，可以从欢迎窗选课或看样片。关闭后，去创作中心点 **公告**，或在画布里选 **文件 → 欢迎与公告** 重看。
 
 **跟着课程练习**　先进入一个会话，再点左侧 **DrawAI → 学习中心**。可以选「山野咖啡开业海报」「让咖啡标志动起来」或「让 AI 剪探店短片」。点 **开始实战** 会创建独立练习画布。每一步可选「快速体验」「标准创作」「专业制作」三版提示词，复制到会话中发送，核对结果后再点下一步。探店练习要自备至少两段实拍，建议合计 15 秒以上。
 
 <div class="guide-figure">
-  <img src="media/learning.jpg" alt="学习中心的三门入门练习与局部修改提示" loading="lazy">
+  <img src="media/learning.jpg" width="1120" height="720" alt="学习中心的三门入门练习与局部修改提示" loading="lazy">
   <p class="guide-figure-cap">在「作品案例」中可以离线看 15 支样片，点击分镜时间段回看对应镜头。「我的创作」保留当前会话最近打开的 24 份画布。</p>
 </div>
 
@@ -73,8 +60,6 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 
 1. 点工作栏的 **文件 → 新建画布…**，输入名称（不填扩展名时默认 `.drawai`）。
 2. 或者 **文件 → 打开…**，选择工作区里已有的 `.drawai` 或 `.drawio`。
-
-如果已在[官网](https://fourzkw.github.io/dsh-drawai/)下载「山野咖啡.drawai」，先把文件放进会话工作区，再用第二种方式打开。双击优惠文字，输入新优惠并保存。选中这行字，告诉 AI「重读画布，只把选中的字改成深橘色粗体，其他元素保持原位」。
 
 旧 `.drawio` 在第一次打开时会自动迁移成同目录的 `.drawai`，原文件和原媒体目录都会保留；迁移后如果原文件被外部修改，界面会提示冲突，由你决定保留哪一版。
 
@@ -97,11 +82,11 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 不满意 AI 这一次的改动，用 **编辑 → 撤销 AI 改动** 回退（它和普通撤销分开，避免把你自己刚做的编辑一起撤掉）。
 
 <div class="guide-figure is-tall">
-  <img src="media/flow.png" alt="一次 AI 绘图的闭环：读画布、结构化改图、实时刷新、满意后导出" loading="lazy">
+  <img src="media/flow.png" width="1470" height="2656" alt="一次 AI 绘图的闭环：读画布、结构化改图、实时刷新、满意后导出" loading="lazy">
   <p class="guide-figure-cap">一次 AI 绘图的闭环：读画布 → 结构化改图 → 实时刷新 → 满意后导出，不满意就继续对话或在画布上手工微调（<a href="media/flow.png" target="_blank" rel="noreferrer">查看原图</a>）。</p>
 </div>
 
-### 1.5 四个概念：工作区、画布、素材、剪辑工程
+### 1.5 工程和素材存在哪里
 
 先把文件关系理清，后面不容易迷路：
 
@@ -152,7 +137,7 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 - **状态栏**：显示当前选区、节点与边数量、文件 revision 和「已保存 / 保存中」。看到 revision 变化，说明 AI 刚写入过一批操作。
 
 <div class="guide-figure">
-  <img src="media/canvas.jpg" alt="DrawAI 画布里的山野咖啡海报，优惠已改成全场八折" loading="lazy">
+  <img src="media/canvas.jpg" width="1120" height="720" alt="DrawAI 画布里的山野咖啡海报，优惠已改成全场八折" loading="lazy">
   <p class="guide-figure-cap">海报的文字和插画可以单独选中。顶部可进入剪辑工作台，右边是元素条，底部显示文件版本与保存状态。</p>
 </div>
 
@@ -196,7 +181,7 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 
 如果模型没有调用 DrawAI（比如它只是用文字描述了图），直接补一句「用 DrawAI 的工具直接画到画布上」即可。
 
-### 2.4 人机协同：改，而不是重新生成
+### 2.4 让 AI 只改选区
 
 AI 画完不满意时，最有效的做法不是「重新画一张」，而是在现有结构上提修改。因为画布保存的是节点和连线，AI 可以精确定位到你选中的对象：
 
@@ -215,12 +200,12 @@ AI 画完不满意时，最有效的做法不是「重新画一张」，而是�
 - **视频节点**：导入后可以播放、抽帧、导出；选中视频点「加入剪辑素材」即可登记进当前画布的剪辑工程。
 
 <div class="guide-figure is-tall">
-  <img src="media/trace.png" alt="图片复刻示例：左侧为原图，右侧为生成的矢量复刻" loading="lazy">
+  <img src="media/trace.png" width="2194" height="1790" alt="图片复刻示例：左侧为原图，右侧为生成的矢量复刻" loading="lazy">
   <p class="guide-figure-cap">图片复刻：左侧是原图，右侧是用「绘制」生成的 SVG 结果。复刻质量取决于原图、颜色数、细节参数和字符预算，不保证与原图完全一致（<a href="media/trace.png" target="_blank" rel="noreferrer">查看原图</a>）。</p>
 </div>
 
 <div class="guide-figure">
-  <img src="media/icons.png" alt="用 SVG 节点绘制的图标与流程图" loading="lazy">
+  <img src="media/icons.png" width="2136" height="1072" alt="用 SVG 节点绘制的图标与流程图" loading="lazy">
   <p class="guide-figure-cap">用 SVG 节点拼出的图标和流程图。图标本身可以单独选中、复制到别的页面或导出成素材。</p>
 </div>
 
@@ -234,7 +219,7 @@ AI 画完不满意时，最有效的做法不是「重新画一张」，而是�
 
 当前版本不提供 PDF 导出；需要 PDF 时先导出 SVG，再在其它工具里转换。
 
-### 2.7 完整案例：从一句话到一张架构图
+### 2.7 画一张架构图
 
 以 2.3 的课程平台为例，一次完整的操作通常是：
 
@@ -306,9 +291,18 @@ DrawAI 的视频能力不是单一模板，而是三种可以混用的方式：
 
 这些组件分别缓存，不会每次重下。下载失败时先检查网络；FFmpeg 也可以设置 `DRAWAI_FFMPEG_PATH` 指向本机已有程序。
 
-### 3.4 从一句提示词开始
+### 3.4 做一段 10 秒片头
 
-最简单的起点，是把「主题 + 时长 + 画幅 + 风格」一次说清：
+先[检查视频环境](#ch-3-3)。看一遍样片，留意扫描环什么时候出现、标题在结尾停留了多久。
+
+<div class="guide-video">
+  <video controls playsinline preload="none" width="1280" height="720" poster="../media/22-hud.jpg" aria-label="科幻 HUD 动效样片">
+    <source src="../media/22-hud.mp4" type="video/mp4">
+  </video>
+  <p class="guide-figure-cap">科幻 HUD 样片 · 10 秒 · 1280 × 720　<a href="../#22-hud:prompt">看原提示词和色板 ↗</a></p>
+</div>
+
+打开当前画布的 **剪辑工作台**，把下面的要求发到会话中。确认关键帧后，再请 AI 渲染整片。
 
 <div class="guide-prompt">
   <div class="guide-prompt-bar"><span>提示词 · 10 秒片头</span><button class="copy" type="button" data-copy="g-p6">复制提示词</button></div>
@@ -353,16 +347,9 @@ DrawAI 内置两类参考卡，它们只用于整理参考，**不需要连线**
 - 已经有**大量素材**、主要工作是挑镜头和卡节奏：选素材剪辑。
 - 需要**真实产品画面 + 动画包装**：选混合创作，把实拍或录屏放主轨，动画和字幕放叠加轨。
 
-<div class="guide-video">
-  <video controls playsinline preload="none" poster="../media/22-hud.jpg" aria-label="科幻 HUD 动效样片">
-    <source src="../media/22-hud.mp4" type="video/mp4">
-  </video>
-  <p class="guide-figure-cap">程序化动画样片：科幻 HUD（10 秒，1280×720）。更多样片见<a href="../#styles">风格放映室</a>。</p>
-</div>
-
 ## 4. 剪辑工作台使用
 
-### 4.1 进入与「一画布一工程」
+### 4.1 打开工作台
 
 画布顶栏的「剪辑工作台」是统一入口，空白画布也能进。第一次点击会为当前文档创建工程，以后从任何一页进入都是同一个工程。
 
@@ -396,7 +383,18 @@ DrawAI 内置两类参考卡，它们只用于整理参考，**不需要连线**
 | **导出剪映草稿** | 生成可继续在剪映里编辑的多轨草稿 |
 | **导出成片** | 渲染 MP4 |
 
-### 4.3 素材区与上轨
+### 4.3 导入素材，剪一支短片
+
+1. 在工作区新建 `探店素材/`，放入至少两段实拍视频，建议合计 15 秒以上。
+2. 先让 AI 挑镜头。核对候选片段的文件名和时间范围，确认哪些现场声要保留。
+3. 选好后请 AI 把片段排到主轨。播放一遍，检查开场是否清楚、切点是否自然，再[调整剪点](#ch-4-4)或[添加字幕](#ch-4-6)。
+
+<div class="guide-prompt">
+  <div class="guide-prompt-bar"><span>先选镜头，再剪片</span><button class="copy" type="button" data-copy="g-p8">复制提示词</button></div>
+  <pre class="code prompt" id="g-p8">请用 DrawAI 查看工作区「探店素材/」中的视频，为一支 8 到 12 秒的探店短片挑出开场、过程和收尾。先列出每段的文件名、起止时间、选用理由和原声情况，等我确认后再剪初稿。</pre>
+</div>
+
+**手动上轨**
 
 素材区按剪映式素材库组织：顶部可以直接从当前画布页多选元素，下面依次是搜索、分类和双列缩略图。普通素材卡显示类型、时长和最新版本角标，卡片上可以直接点「主轨」或「叠加轨」。
 
@@ -500,7 +498,7 @@ AI 和工作台共用同一套底层命令：工作台保存时把改动作为�
 
 没有一成不变的排名。比较靠谱的做法是：拿同一条提示词让两三个模型各做一版 5 秒样片，看哪一版的**方向**更接近你要的，再在那个模型上继续迭代。风格放映室里的样片也可以作为对照基准。
 
-### 5.2 提示词：把六件事说清
+### 5.2 写提示词的六个要点
 
 一条视频提示词至少包含：
 
@@ -526,29 +524,29 @@ AI 和工作台共用同一套底层命令：工作台保存时把改动作为�
 
 差别不在文采，而在**可执行的约束**：主体、时间、画幅、镜头、转场方式、结尾都明确了，模型不需要猜。
 
-### 5.3 风格：15 种整片视觉语言
+### 5.3 怎么选视频风格
 
 DrawAI 内置 15 种整片风格，每一种都有自己的色板、字体、节奏和动效语法：
 
-| 编号 | 风格 | 适合的内容 |
-|---|---|---|
-| 01 | 扁平矢量 | 产品介绍、科普、SaaS 演示 |
-| 02 | 一笔画·金线 | 品牌故事、极简叙事 |
-| 03 | 等轴 2.5D | 场景漫游、城市/空间示意 |
-| 05 | 逐帧手绘 | 有温度的小故事、角色动画 |
-| 06 | 拼贴剪贴 | 创意短片、杂志感叙事 |
-| 07 | 液态流动 | 美妆、食品、抽象概念 |
-| 08 | 一形万象（形变） | 概念阐释、转场创意 |
-| 09 | 几何构成·包豪斯 | 设计感强的标题与海报动画 |
-| 10 | 复古霓虹 | 音乐、夜生活、复古科技 |
-| 12 | 弥散渐变·玻璃拟态 | 科技产品、UI 演示 |
-| 18 | 综艺花字 | 短视频、娱乐内容、口播包装 |
-| 19 | 粗描边贴纸 | 知识科普、儿童内容 |
-| 20 | 像素 8-bit | 游戏、怀旧、极客主题 |
-| 22 | 赛博 HUD | 科幻、数据、监控界面 |
-| 23 | 水墨写意 | 文化、东方美学、诗意叙事 |
+| 选风格看样片 | 适合的内容 |
+|---|---|
+| [扁平矢量](../#01-flat-vector) | 产品介绍、科普、SaaS 演示 |
+| [一笔画·金线](../#02-line-art) | 品牌故事、极简叙事 |
+| [等轴 2.5D](../#03-isometric) | 场景漫游、城市/空间示意 |
+| [逐帧手绘](../#05-cel-boil) | 有温度的小故事、角色动画 |
+| [拼贴剪贴](../#06-collage) | 创意短片、杂志感叙事 |
+| [液态流动](../#07-liquid) | 美妆、食品、抽象概念 |
+| [一形万象（形变）](../#08-morph) | 概念阐释、转场创意 |
+| [几何构成·包豪斯](../#09-bauhaus) | 设计感强的标题与海报动画 |
+| [复古霓虹](../#10-synthwave) | 音乐、夜生活、复古科技 |
+| [弥散渐变·玻璃拟态](../#12-aurora-glass) | 科技产品、UI 演示 |
+| [综艺花字](../#18-hanazi) | 短视频、娱乐内容、口播包装 |
+| [粗描边贴纸](../#19-paperclip) | 知识科普、儿童内容 |
+| [像素 8-bit](../#20-pixel) | 游戏、怀旧、极客主题 |
+| [赛博 HUD](../#22-hud) | 科幻、数据、监控界面 |
+| [水墨写意](../#23-ink-wash) | 文化、东方美学、诗意叙事 |
 
-挑风格时先看[风格放映室](../)：每种风格都有样片、色板、字体、节奏和施工说明。选定后，让 AI 把对应的风格卡放到画布上，再「加入剪辑素材」导入工程，在工作台点「设为整片风格」。
+在[风格放映室](../#index)选一支样片，点「先填写自己的主题」，补上故事和交付要求，再复制完整模板。选定后，让 AI 把对应的风格卡放到画布上，再「加入剪辑素材」导入工程，在工作台点「设为整片风格」。
 
 想微调时不必换风格：可以在 `theme.ts` 或风格参数里改色板、字体；也可以在 Scene 或片段级覆盖局部参数。注意已有场景里手写的十六进制颜色不会自动跟着主题变。
 
@@ -574,7 +572,7 @@ DrawAI 内置 15 种整片风格，每一种都有自己的色板、字体、节
 - 首帧不是黑场，转场没有闪白或跳帧。
 - 需要二次剪辑时，导出剪映草稿并在一台目标机器上打开验证一次。
 
-### 5.7 工具速查（给进阶用户）
+### 5.7 工具速查
 
 | 工具 | 用途 |
 |---|---|
@@ -589,6 +587,8 @@ DrawAI 内置 15 种整片风格，每一种都有自己的色板、字体、节
 | `shotcraft_search` / `mg_style` | 镜头卡与整片风格 |
 
 ## 6. 常见问题
+
+搜索问题关键词可以直接打开对应答案。需要反馈时，请附上插件版本、DSH 版本、复现步骤和已脱敏的报错信息。
 
 <details class="guide-faq">
   <summary>为什么 AI 没有调用 DrawAI？</summary>

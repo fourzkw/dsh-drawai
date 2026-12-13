@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { marked } from 'marked';
+import { common, icon } from './showcase-ui.mjs';
+import { illustration, project } from './showcase-poster.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GUIDE_DIR = path.join(ROOT, 'showcase', 'guide');
@@ -75,24 +77,28 @@ function parseChapters(markdown) {
 }
 
 function renderChapter(chapter) {
-  let html = marked.parse(chapter.text, { gfm: true });
   let subIndex = 0;
-  html = html
-    .replace(/<h2>/, `<h2 id="ch-${chapter.num}">`)
-    .replace(/<h3>/g, () => `<h3 id="ch-${chapter.num}-${chapter.subs[subIndex++]?.minor ?? subIndex}">`);
-  return `<section class="guide-chapter" id="ch-${chapter.num}">\n${html}\n</section>`;
+  let question = 0;
+  const html = marked.parse(chapter.text, { gfm: true })
+    .replace(/<h2>.*?<\/h2>/, `<h2 id="heading-${chapter.num}"><span>${String(chapter.num).padStart(2, '0')}</span>${esc(chapter.title)}</h2>`)
+    .replace(/<h3>/g, () => `<h3 id="ch-${chapter.num}-${chapter.subs[subIndex++].minor}">`)
+    .replace(/<details class="guide-faq">\s*<summary>/g, () =>
+      `<details class="guide-faq"><summary id="faq-${++question}">`)
+    .replace(/<table>([\s\S]*?)<\/table>/g,
+      '<div class="table-scroll" tabindex="0"><table>$1</table></div>')
+    .replace(/<div class="guide-figure[^"]*">\s*(<img src="([^"]+)"[^>]*>)/g,
+      (match, img, src) => match.replace(img, `<a class="guide-figure-zoom" href="${src}" target="_blank" rel="noreferrer">${img}</a>`));
+  return `<section class="guide-chapter" id="ch-${chapter.num}" aria-labelledby="heading-${chapter.num}">\n${html}\n</section>`;
 }
 
 function renderToc(chapters) {
-  const items = chapters.map((chapter) => {
-    const subs = chapter.subs.length
-      ? `<ul class="guide-toc-sub">${chapter.subs
-          .map((sub) => `<li><a href="#ch-${chapter.num}-${sub.minor}">${esc(sub.num)}.${esc(sub.minor)} ${esc(sub.title)}</a></li>`)
-          .join('')}</ul>`
-      : '';
+  const items = chapters.map(({ num, title, subs }) => {
+    const list = subs.map(({ minor, title: subtitle }) =>
+      `<li><a href="#ch-${num}-${minor}"><span>${num}.${minor}</span>${esc(subtitle)}</a></li>`).join('');
     return `<li class="guide-toc-item">
-      <a class="guide-toc-chapter" href="#ch-${chapter.num}">${esc(chapter.num)}. ${esc(chapter.title)}</a>
-      ${subs}
+      <div><a class="guide-toc-chapter" href="#ch-${num}"><span>${String(num).padStart(2, '0')}</span>${esc(title)}</a>
+      ${list ? `<button type="button" aria-expanded="true" aria-label="${esc(title)}小节" aria-controls="subs-${num}" hidden>${icon('more')}</button>` : ''}</div>
+      ${list ? `<ul class="guide-toc-sub" id="subs-${num}">${list}</ul>` : ''}
     </li>`;
   });
   return `<ol class="guide-toc-list">\n${items.join('\n')}\n</ol>`;
@@ -110,6 +116,9 @@ function build() {
     .join('\n');
 
   const values = {
+    ...common(true),
+    POSTER: illustration.replace('<svg ', '<svg aria-hidden="true" '),
+    PROJECT: JSON.stringify(project).replaceAll('<', '\\u003c'),
     GUIDE_URL,
     GUIDE_TOC: renderToc(chapters),
     GUIDE_CONTENT: content,

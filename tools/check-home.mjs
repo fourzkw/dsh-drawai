@@ -30,7 +30,9 @@ function elements(html) {
 const pages = new Map(paths.map(path => {
   const html = read(join(out, path, 'index.html'));
   const nodes = elements(html);
-  const ids = new Set(nodes.map(n => n.attrs.id).filter(Boolean));
+  const names = nodes.map(n => n.attrs.id).filter(Boolean);
+  const ids = new Set(names);
+  assert.equal(ids.size, names.length, path + ' ID 重复');
   return [path, { html, nodes, ids }];
 }));
 
@@ -55,16 +57,41 @@ for (const [path, { nodes, ids, html }] of pages) {
       if (attrs[key]) checkLink(new URL(attrs[key], page), page);
     }
     if (attrs['data-copy']) assert(ids.has(attrs['data-copy']), page + ' 复制目标不存在');
+    for (const key of ['aria-controls', 'aria-labelledby']) {
+      for (const id of attrs[key]?.split(/\s+/) || []) assert(ids.has(id), page + ' 缺少 ' + key + ' 目标 ' + id);
+    }
     if (attrs.property === 'og:image') checkLink(new URL(attrs.content, page), page);
   }
+  assert.equal(nodes.filter(n => n.tag === 'h1').length, 1);
   if (path.startsWith('styles/')) {
     assert(nodes.some(n => n.attrs.class === 'brand' && new URL(n.attrs.href, page).href === host.href));
+    assert(ids.has('search'), page + ' 搜索框缺失');
+  }
+  if (path === 'styles/') {
+    const films = JSON.parse(read(join(out, 'styles/media/manifest.json'))).films.filter(f => f.film);
+    const cards = nodes.filter(n => n.attrs.class === 'index-item');
+    assert.equal(cards.length, films.length);
+    assert.equal(nodes.filter(n => n.attrs.class === 'bookmark').length, cards.length);
+    for (const { slug } of films) {
+      const card = cards.find(n => n.attrs['data-slug'] === slug);
+      assert.equal(card?.attrs.href, '#' + slug, '缺少样片入口 ' + slug);
+      assert.equal(card.attrs['data-preview'], '../previews/' + slug + '.mp4');
+      assert(nodes.some(n => n.attrs['data-edit'] === slug), '模板缺少入口 ' + slug);
+      assert(nodes.some(n => n.tag === 'option' && n.attrs.value === slug), '模板缺少选项 ' + slug);
+      assert(pages.get('styles/guide/').nodes.some(n => n.attrs.href === '../#' + slug), '指南缺少对应样片 ' + slug);
+    }
+    assert.deepEqual(nodes.map(n => n.attrs['data-slot']).filter(Boolean),
+      ['风格', '主题', '时长', '画幅与帧率', '画面内容与节奏', '结尾文字', '其他要求']);
     continue;
   }
   assert(!html.includes('{{') && !html.includes('undefined'), page + ' 模板未填完整');
-  assert.equal(nodes.filter(n => n.tag === 'h1').length, 1);
-  assert.equal(nodes.filter(n => n.attrs['data-preview']).length, 6);
-  assert.equal(nodes.filter(n => n.attrs['data-hint']).length, 3);
+  if (path === 'styles/guide/') {
+    assert.equal(nodes.find(n => n.attrs.id === 'project').value, pages.get('').nodes.find(n => n.attrs.id === 'project').value);
+    for (const id of ['download', 'g-p7', 'g-p8', 'update-web', 'update-desktop']) assert(ids.has(id), '缺少 ' + id);
+  } else {
+    assert.equal(nodes.filter(n => n.attrs['data-preview']).length, 6);
+    assert.equal(nodes.filter(n => n.attrs['data-hint']).length, 3);
+  }
   for (const profile of ['desktop', 'web']) {
     assert(html.includes('dsh plugin --profile ' + profile + ' add dsh-drawai@latest'));
   }
@@ -85,4 +112,4 @@ for (const file of ['README.md', 'README.en.md']) {
     }
   }
 }
-console.log('[home] 中英文首页、下载模板、六支预览、跨页锚点和 README 资源通过检查');
+console.log('[home] 中英文首页、放映室预览、指南、工程下载、跨页锚点和 README 资源通过检查');

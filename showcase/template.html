@@ -3,79 +3,70 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DrawAI 风格放映室 · {{STYLE_COUNT}} 种视频风格</title>
-<meta name="description" content="用 DrawAI 剪辑工作台制作动画视频：{{STYLE_COUNT}} 种风格、{{FILM_COUNT}} 条样片与 {{PROMPT_COUNT}} 段中文参考提示词。">
-<meta name="theme-color" content="#0b0c0f">
+<title>风格放映室 · DrawAI</title>
+<meta name="description" content="看 {{FILM_COUNT}} 支 DrawAI 短片，收藏风格、复制色板和中文提示词。填上你的主题，做一支自己的短片。">
+<meta name="theme-color" content="#101113">
 <link rel="icon" href="site/favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:title" content="DrawAI 风格放映室">
-<meta property="og:description" content="探索 {{STYLE_COUNT}} 种视频风格，观看 {{FILM_COUNT}} 条样片，用剪辑工作台制作自己的视频。">
+<meta property="og:description" content="看 {{FILM_COUNT}} 支短片，选一种风格，换成你的故事。">
 <meta property="og:url" content="{{SITE_URL}}">
 {{OG_IMAGE_META}}
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="{{SITE_URL}}">
 <link rel="stylesheet" href="site/style.css">
+<link rel="stylesheet" href="site/library.css">
 <script src="site/app.js" defer></script>
+<script src="site/library.js" defer></script>
 </head>
-<body>
-<a class="skip" href="#styles">跳到风格列表</a>
-
-<div class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="../" aria-label="DrawAI 产品首页">DrawAI <span>风格放映室</span></a>
-    <a class="top-link" href="#start">开始</a>
-    <a class="top-link" href="#index">索引</a>
-    <a class="top-link" href="#template">模板</a>
-    <a class="top-link" href="guide/">使用指南</a>
-    <p class="now" id="now">{{STYLE_COUNT}} 种视频风格</p>
-    <a class="top-link" href="https://github.com/fourzkw/dsh-drawai" target="_blank" rel="noreferrer">GitHub ↗</a>
-  </div>
-</div>
-
-<header class="hero" id="top">
-  <div class="wrap">
-    <p class="kicker">DrawAI · Motion Style Library</p>
-    <h1>风格放映室</h1>
-    <p class="lede">探索 {{STYLE_COUNT}} 种视频风格，观看 {{FILM_COUNT}} 条 DrawAI 样片，查看 {{PROMPT_COUNT}} 段中文参考提示词。</p>
-    <div class="hero-actions">
-      <label class="search">
-        <span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.5 15.5 5 5"></path></svg></span>
-        <input id="search" type="search" placeholder="搜索风格、标签或关键词…" aria-label="搜索风格、标签或关键词" autocomplete="off" spellcheck="false">
-        <kbd>/</kbd>
-      </label>
-      <p class="hero-stat"><strong>{{STYLE_COUNT}}</strong> 种风格 · <strong>{{FILM_COUNT}}</strong> 条 DrawAI 样片</p>
+<body class="library">
+<a class="skip" href="#index">跳到全部样片</a>
+{{NAV}}
+<main id="styles">
+  <div id="browse">
+    <div class="wrap">
+      <section class="premiere" aria-label="精选放映">
+        <h1 class="eyebrow">风格放映室</h1>
+        <div aria-live="polite">{{FEATURES}}</div>
+        <div class="reel-nav" hidden>
+          <span id="position"></span>
+          <button type="button" aria-label="上一部精选" data-step="-1">{{BACK_ICON}}</button>
+          <button type="button" aria-label="下一部精选" data-step="1">{{NEXT_ICON}}</button>
+        </div>
+      </section>
+      <section id="index" aria-label="风格索引">
+        <h2 class="sr-only">全部样片</h2>
+        <div class="filter-bar" hidden>
+          <div class="filters" role="group" aria-label="按风格筛选">{{FILTERS}}</div>
+          <div class="find">
+            <button id="favorites" type="button" aria-pressed="false" title="查看在本机收藏的样片">{{MARK_ICON}}收藏</button>
+            <label class="search">
+              {{SEARCH_ICON}}<input type="search" id="search" placeholder="搜片名、风格或关键词" aria-label="搜索片名、风格或关键词" autocomplete="off"><kbd>/</kbd>
+            </label>
+          </div>
+        </div>
+        <p id="search-status" class="sr-only" role="status"></p>
+        <div class="no-results" hidden><p></p><button type="button" class="link">查看全部样片</button></div>
+        <div class="index">{{INDEX}}</div>
+      </section>
     </div>
-    <p class="hero-cue">DrawAI 是 DeepSeek Harness 的可编辑画布与剪辑插件。画布用来画图、整理素材；从顶栏打开「剪辑工作台」，就能把图表、动画和真实录屏排进多轨时间轴。风格可用于整片，也能按场景或片段设置。</p>
-    <p class="hero-cue">第一次用？先看<a href="../#install">插件安装说明</a>，再按<a href="#start">开始使用</a>准备环境、<a href="#template">复制制作模板</a>。</p>
-    <p class="search-status" id="search-status" hidden></p>
-    <p class="index-label"><span>风格索引</span><span>INDEX / {{STYLE_COUNT}}</span></p>
-    <nav class="index" id="index" aria-label="风格索引">{{INDEX}}</nav>
   </div>
-</header>
-
-{{START}}
-
-{{TEMPLATE}}
-
-<main id="styles" class="wrap">
-{{SECTIONS}}
+  <div class="wrap" id="screening">
+    <div class="screen-nav" hidden>
+      <a class="return" href="#index">{{BACK_ICON}}返回片库</a>
+      <button type="button" data-return-film title="回到播放器"></button>
+      <button type="button" data-share>复制链接</button>
+      <a class="prev" href="#index" aria-label="上一支样片">{{BACK_ICON}}</a>
+      <span id="now"></span>
+      <a class="next" href="#index" aria-label="下一支样片">{{NEXT_ICON}}</a>
+    </div>
+    {{SECTIONS}}
+  </div>
+  <div id="studio">
+    {{START}}
+    {{TEMPLATE}}
+  </div>
 </main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <div class="footer-grid">
-      <div>
-        <p class="footer-title">DrawAI 风格放映室</p>
-        <p class="footer-note">风格目录与移植说明参考 MIT 许可资料整理；提示词与样片为 DrawAI 本地创作。版权与许可全文见<a href="THIRD_PARTY_NOTICES.md">第三方声明</a>。</p>
-      </div>
-      <div>
-        <p class="footer-title">相关</p>
-        <p class="footer-note"><a href="guide/">使用指南</a> · <a href="#start">开始使用</a> · <a href="#template">通用制作模板</a> · <a href="THIRD_PARTY_NOTICES.md">第三方声明</a> · <a href="https://github.com/fourzkw/dsh-drawai">仓库</a></p>
-      </div>
-    </div>
-  </div>
-</footer>
-
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+{{FOOTER}}
 </body>
 </html>

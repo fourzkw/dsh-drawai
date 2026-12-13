@@ -1,6 +1,6 @@
 # DrawAI 官网、风格放映室与使用指南
 
-产品首页有[中文](https://fourzkw.github.io/dsh-drawai/)和[英文](https://fourzkw.github.io/dsh-drawai/en/)两版。`home/template.html` 共用页面结构，`home/copy.json` 的每项按中文、英文排列。`home/home.js` 负责海报交互、下载、产品演示、样片预览和复制。首次访问只在用户主动预览时加载视频。
+产品首页有[中文](https://fourzkw.github.io/dsh-drawai/)和[英文](https://fourzkw.github.io/dsh-drawai/en/)两版。`home/template.html` 共用页面结构，`home/copy.json` 的每项按中文、英文排列。`home/home.js` 负责海报交互、演示、样片预览和复制。首页和指南共用 `tools/showcase-poster.mjs` 和 `site/project.js` 生成、下载练习工程。首次访问只在用户主动预览时加载视频。
 
 海报在浏览器内演示三步修改，不调用在线模型。下载会新建文档 ID，把六个可编辑节点和内嵌插画放进同一份 `.drawai`。24 秒无声演示在本地测试宿主中运行实际插件界面，使用 `diagram_read` 和 `diagram_apply` 回读并修改海报。录屏配有英文字幕。界面截图复用 `guide/media/`。
 
@@ -8,13 +8,13 @@
 
 独立静态站，展示 DrawAI 的 15 种视频风格、样片、参考提示词与移植说明。它不嵌入插件，风格目录从 `src/motion/mgstyles/` 读取，构建后发布到 GitHub Pages。
 
-站内还有一份图文使用指南（`guide/`）：按「安装 → 画布绘图 → 动画视频 → 剪辑工作台 → 技巧 → 常见问题」六章组织，正文在 `showcase/guide/content.md`，构建时和站点共用同一套模板与样式。
+首屏精选三支短片，可手动切换。下方作品墙（`#index`）支持分类、搜索和本机收藏。按 `/` 搜索片名、风格、标签或画幅，按回车进入首个结果。收藏保存在当前浏览器的 `drawai.gallery.bookmarks`，存储受限时只在当前页有效。鼠标悬停时按需加载静音预览，启用减少动态效果或节省流量时跳过预览。
 
-页面编号按展示顺序编为 01–15；URL 深链仍使用风格库原始 slug（如 `#05-cel-boil`），所以页面编号和提示词文件名里的编号可能不同。
+卡片按目录顺序编号 01–15。样片详情仍使用原始 slug（如 `#05-cel-boil`），`:prompt` 定位并展开原提示词，`:brief` 定位制作说明。详情前后切换遵循筛选范围，返回片库保留筛选条件。点色块可复制色值。
 
-首屏之后是「开始使用」（`#start`）：先让 DrawAI 检查并按需准备视频运行时和 FFmpeg，再选通用制作模板或风格样片。动效字体、素材包和风格参考帧不由 `motion_setup` 安装，按相关功能的需要获取。
+「准备视频环境」（`#start`）提供环境提示词，可检查视频运行时和 FFmpeg，下载大小和位置见指南 3.3。动效字体、素材包和风格参考帧由相关功能按需获取。
 
-「通用制作模板」（`#template`）可以展开、复制全文或仅复制【本次内容】。在风格详情点「用此风格创作」，会填入风格、画幅、帧率和时长，生成适用于当前剪辑工作台的提示词。样片原提示词保留为制作档案，可能包含旧版视频节点和回填步骤。
+「用此风格创作」直接复制带风格、时长、画幅和帧率的通用模板。「先填写自己的主题」进入 `#template` 编辑七项内容，支持复制填空段或完整模板。字段仅在当前页面内使用。样片原提示词作为制作档案保留，可能包含旧版视频节点和回填步骤。
 
 **当前有十五支本地样片和十五段本地提示词**：`01-flat-vector`（11 秒，声音修订版）、`02-line-art`（12.05 秒，一笔画）、`03-isometric`（12.05 秒，无闪修订版）、`05-cel-boil`（10 秒，Canvas2D 重制版）、`06-collage`（12 秒）、`08-morph`（10.1 秒，DrawAI Riso 版）、`22-hud`（10 秒）、`20-pixel`（12.1 秒）、`07-liquid`（10.05 秒）、`09-bauhaus`（10.1 秒）、`10-synthwave`（10.1 秒）、`23-ink-wash`（12.1 秒）、`12-aurora-glass`（10.6 秒）、`18-hanazi`（10.1 秒，竖屏）、`19-paperclip`（12.05 秒）。样片按作品实际长度播放，不强制 10 秒。
 
@@ -51,12 +51,12 @@ npm run showcase:dev     # 构建后预览 http://127.0.0.1:4173/
 
 ## 使用指南
 
-指南是和站点一起构建的独立页面，复用 `site/style.css` 与 `site/app.js`：
+指南保留六章、38 节和 13 条常见问题。三个上手练习分别指向 `#ch-1-3`、`#ch-3-4` 和 `#ch-4-3`。安装命令按桌面版、Web 版分别复制。点标题旁的 # 复制小节链接，点截图放大，按 Esc 关闭。
 
-- `guide/content.md`：正文，`## N.` 分章、`### N.M` 分节，构建时自动生成锚点、目录和右侧导航；提示词块用 `<pre class="code prompt" id="g-pN">`，复制按钮由 `app.js` 统一处理。
-- `guide/template.html`：页面外壳，只负责 topbar、hero、目录位和正文位。
-- `guide/media/`：正文引用的截图与示意图；样片直接引用 `showcase/media/`。
-- 改内容后跑 `node tools/guide-build.mjs`，再跑 `node tools/check-guide.mjs` 验证章节、锚点、提示词块、FAQ 和本地引用。
+- `guide/content.md` 是正文。使用 `## N.` 分章、`### N.M` 分节，构建时生成章节锚点与目录。保留既有编号以维持外部链接。提示词块使用 `<pre class="code prompt" id="g-pN">` 和指向该 ID 的复制按钮。
+- `guide/template.html` 提供练习入口和正文布局。`site/guide.js` 按正文和折叠答案建立搜索索引，目录随滚动更新，窄屏改用顶部目录。搜索可用 `/` 快捷键，按回车跳转首个结果。
+- `guide/media/` 存放教程截图和示意图。提供图片原始宽高，避免延迟载入改变章节位置。样片直接引用 `showcase/media/`。
+- 两页共用 `tools/showcase-ui.mjs` 生成的导航、页脚与图标，`site/style.css` 和 `site/app.js` 负责通用控件，两页各自的样式和脚本使用 `library`、`guide` 前缀。
 
 ## 数据从哪来
 
@@ -73,14 +73,13 @@ npm run showcase:dev     # 构建后预览 http://127.0.0.1:4173/
 
 ## 构建与部署
 
-- `tools/showcase-build.mjs`：把 catalog、brief、本地提示词和通用制作模板渲染成静态 HTML；不依赖浏览器运行时。只有 `showcase/native/prompts/` 里有文件的风格才显示提示词 tab，其余不显示提示词 tab。模板正文取 `## 提示词全文` 之后的部分，填空项和每节「用此风格创作」的数据（风格名、画幅帧率、时长）也在这里生成。「开始使用」节同样由这里渲染：环境提示词读 `showcase/native/start-prompt.txt`，七项填空复用模板的槽位。
-- `tools/check-showcase.mjs`：15 个 section、深链、本地引用；按实际提示词数量计算 tab（当前 30 个）与提示词展示块（当前 15 个），并校验通用制作模板：`#template`、正文、7 个填空项、复制入口、`promptCount` 个「用此风格创作」按钮，以及指向它的入口链接。它也校验「开始使用」：`#start` 存在、复制条与 `start-prompt.txt` 首尾一致、三个步骤编号齐全、并能链到模板与风格索引。它要求当前列出的 15 段提示词和 15 支样片都存在，但不把数量或未展示的风格写成永久限制。
-- `tools/guide-build.mjs`：把 `showcase/guide/content.md` 渲染成 `showcase/guide/index.html`，自动生成章节锚点、目录、提示词复制块和 hero 统计；风格数取自 `src/motion/mgstyles/catalog.json`，站点地址可用 `SHOWCASE_URL` 覆盖。
-- `tools/check-guide.mjs`：校验 6 章 38 节、目录锚点、提示词块、FAQ 数量、四张配图与样片引用、关键命令与入口文案，并检查生成物里没有残留占位符。
-- `tools/showcase-site.mjs` 组装两个语言版本的首页和六支精选预览，保留 `/styles/` 与 `/styles/guide/` 的原链接。修改源文件后重跑 `npm run showcase:build`，再刷新本地页面。
+- `tools/showcase-build.mjs` 从风格目录、制作说明、本地提示词和通用模板生成放映室静态 HTML。展示短标题、分类与精选片单在该脚本的 `program`、`features` 中配置。
+- `tools/guide-build.mjs` 从正文生成章节、目录、可分享的 FAQ 锚点和截图放大入口。站点地址可用 `SHOWCASE_URL` 覆盖。
+- `tools/showcase-site.mjs` 组装两种语言的首页、放映室和指南，所有样片的轻量预览从 `src/creator-previews/` 复制到 `previews/`。保留 `/styles/` 与 `/styles/guide/` 的原链接。
+- `npm run showcase:check` 校验风格数据、样片与原提示词、制作模板、章节目录、复制目标、练习工程、预览和跨页链接。每次改动后先执行 `npm run showcase:build` 再检查。
 - `.github/workflows/pages.yml` 在 `develop` 收到相关推送或手动触发时，构建并检查站点，将 `.tmp/drawai-pages/` 发布到 Pages 根目录。仓库 Pages 的发布来源为 GitHub Actions。
 
-新增风格时只改 `src/motion/mgstyles/catalog.json` 和对应的 brief；需要提示词时把本地中文提示词放到 `showcase/native/prompts/<slug>.md`，并在 `showcase/native/styles.json` 里写本地色板/字体/节奏（可选）。以后有 DrawAI 样片时，把完整源片转成 H.264 MP4 放到 `showcase/media/`，按视频同尺寸生成 JPEG 封面，并在 `manifest.json` 里写实际宽高、容器时长、来源与 sha256；媒体文件随站点一起提交。
+新增风格时更新 `src/motion/mgstyles/catalog.json`、对应的 brief、放映室的分类以及指南 5.3 的样片链接。需要提示词时把本地中文提示词放到 `showcase/native/prompts/<slug>.md`，并在 `showcase/native/styles.json` 里写本地色板/字体/节奏（可选）。以后有 DrawAI 样片时，把完整源片转成 H.264 MP4 放到 `showcase/media/`，按视频同尺寸生成 JPEG 封面，并在 `manifest.json` 里写实际宽高、容器时长、来源与 sha256；在 `src/creator-previews/` 提供对应的同名预览。改动 `src/` 后按仓库约定重建并一同提交 `lib/`。
 
 ## 许可
 

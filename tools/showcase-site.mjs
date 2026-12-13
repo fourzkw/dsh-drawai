@@ -3,7 +3,7 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { styleWithSvgMarkup } from '../src/style-kernel.js';
+import { project } from './showcase-poster.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const showcase = join(root, 'showcase');
@@ -32,29 +32,12 @@ for (const file of ['index.html', 'site', 'media', 'native', 'guide/index.html',
 for (const file of ['home.css', 'home.js', 'mountains.svg', 'cover.jpg', 'tour.jpg', 'tour.mp4', 'tour.en.vtt']) {
   cpSync(join(home, file), join(out, file));
 }
-for (const [slug] of featured) {
+// The library and product homepage share these small, muted previews.
+for (const { slug } of films) {
+  if (!/^[0-9a-z-]+$/.test(slug)) throw new Error('无效的样片编号');
   cpSync(join(root, 'src/creator-previews', slug + '.mp4'), join(out, 'previews', slug + '.mp4'));
 }
 
-// Mirror the recorded poster. Embed the illustration in the document, so the
-// download can be opened in a different workspace without a media directory.
-const label = (id, text, y, h, size, bold = false) => ({
-  id, label: text, x: 72, y, w: 456, h,
-  style: 'text=1;html=0;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;fontFamily=Microsoft YaHei;'
-    + (size ? 'fontSize=' + size + ';fontColor=#243f32;fontStyle=' + Number(bold) + ';' : ''),
-});
-const nodes = [
-  { id: 'paper', label: '', x: 60, y: 35, w: 480, h: 640, style: 'rounded=0;fillColor=#fbf1da;strokeColor=none;' },
-  label('shop', '山野咖啡', 77, 96, 64, true),
-  label('brand', 'M O U N T A I N   C O F F E E', 173, 40, 18, true),
-  { id: 'landscape', label: '', x: 60, y: 227, w: 480, h: 248, style: styleWithSvgMarkup('', read('mountains.svg').trim()) },
-  label('date', '周六开业', 485, 50, 28),
-  label('offer', '第二杯半价', 545, 88),
-];
-const project = {
-  format: 'dsh-drawai', schemaVersion: 1,
-  pages: [{ id: 'poster', name: '山野咖啡', doc: { version: 2, meta: { layout: 'none' }, nodes, edges: [] } }],
-};
 const escape = s => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 for (const [index, lang] of ['zh-CN', 'en'].entries()) {
   const base = index ? '../' : './';
