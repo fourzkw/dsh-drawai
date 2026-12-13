@@ -35,4 +35,4 @@ jobs:
         run: npm run test:motion-overlap
 
       - name: 展示页构建与静态检查
-        run: node tools/showcase-build.mjs && node tools/check-showcase.mjs --allow-missing-media
+        run: npm run showcase:build && npm run showcase:check

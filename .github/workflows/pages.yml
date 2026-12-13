@@ -6,10 +6,14 @@ on:
     paths:
       - 'showcase/**'
       - 'src/motion/mgstyles/**'
+      - 'src/creator-previews/**'
+      - 'src/style-kernel.js'
       - 'tools/showcase-*.mjs'
       - 'tools/check-showcase.mjs'
       - 'tools/guide-*.mjs'
       - 'tools/check-guide.mjs'
+      - 'tools/check-home.mjs'
+      - 'tools/creator-archive.mjs'
       - '.github/workflows/pages.yml'
       - 'package.json'
       - 'package-lock.json'
@@ -37,33 +41,11 @@ jobs:
 
       - run: npm ci
 
-      - name: 构建展示页
-        run: node tools/showcase-build.mjs
+      - name: 构建产品首页、风格放映室与使用指南
+        run: npm run showcase:build
 
-      - name: 检查展示页
-        run: node tools/check-showcase.mjs
-
-      - name: 构建使用指南
-        run: node tools/guide-build.mjs
-
-      - name: 检查使用指南
-        run: node tools/check-guide.mjs
-
-      - name: 组装 Pages 目录
-        run: |
-          mkdir -p _site/styles
-          cp -R showcase/. _site/styles/
-          cat > _site/index.html <<'HTML'
-          <!doctype html>
-          <html lang="zh-CN">
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <meta http-equiv="refresh" content="0; url=./styles/">
-          <title>DrawAI 风格展示</title>
-          <p><a href="./styles/">进入 DrawAI 风格展示</a></p>
-          </html>
-          HTML
-          touch _site/.nojekyll
+      - name: 检查发布内容
+        run: npm run showcase:check
 
       - uses: actions/configure-pages@v5
         with:
@@ -71,14 +53,14 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: .tmp/drawai-pages
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}styles/
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4

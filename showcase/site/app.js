@@ -103,9 +103,13 @@
     }
 
     openTab(section, state.tab, false);
-    if (scroll) {
+    // 官网的「查看提示词」链接直达正文。普通风格链接仍从样片开始。
+    const prompt = window.location.hash.endsWith(':prompt') && $('.prompt-fold', section);
+    if (prompt) prompt.open = true;
+    if (scroll || prompt) {
       window.requestAnimationFrame(() => {
-        section.scrollIntoView({ behavior: 'auto', block: 'start' });
+        const target = prompt ? $('.prompt-wrap', section) : section;
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
       });
     }
   }

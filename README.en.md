@@ -1,0 +1,81 @@
+# DrawAI
+
+**Draw, animate and edit video with AI inside DeepSeek Harness.**
+
+[中文](README.md) · [Try the editable poster](https://fourzkw.github.io/dsh-drawai/en/) · [Watch the 24-second tour](https://fourzkw.github.io/dsh-drawai/en/#tour) · [Browse 15 films](https://fourzkw.github.io/dsh-drawai/styles/)
+
+[![A coffee shop poster in the DrawAI canvas](showcase/home/tour.jpg)](https://fourzkw.github.io/dsh-drawai/en/#tour)
+
+DrawAI gives you and the assistant the same editable project. Change the discount on a poster by hand, then ask AI to emphasize only the new text. In the video editor, you can move a cut, adjust a caption or change one scene and keep editing together.
+
+The plugin UI and the full guide are currently in Simplified Chinese. The [English home page](https://fourzkw.github.io/dsh-drawai/en/) includes a subtitled tour and starter prompts.
+
+## Install
+
+Install and launch [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Run the command for **one** profile in a terminal.
+
+**Desktop**
+
+```powershell
+dsh plugin --profile desktop add dsh-drawai@latest
+```
+
+**Web** (`dsh web`)
+
+```powershell
+dsh plugin --profile web add dsh-drawai@latest
+```
+
+Fully quit and restart the host. Open a session and select **DrawAI 画布** in the right sidebar. If it is missing, check the profile you installed to. For updates, replace `add` with `update`. See [package.json](package.json) for supported DSH versions.
+
+## Try a project
+
+On hosts with global panels, open **DrawAI → 学习中心** in the left sidebar. Pick a lesson and select **开始实战** to create a separate practice file. Send the prompt in your current chat. You can also start with **文件 → 新建画布…** on the canvas.
+
+### Make a coffee shop poster
+
+```text
+Use DrawAI to make a portrait poster on a warm ivory background.
+Draw mountains and a coffee cup. Put “Mountain Coffee”, “Opens Saturday”
+and “Second cup half price” in three separate editable text nodes.
+```
+
+Double-click the offer and change it to “20% off everything”. Select it and ask AI to read the current canvas, enlarge the selected text by 20% and make it burnt orange. Export an SVG or PNG from **导出**.
+
+### Animate the logo
+
+Ask AI to check `motion_setup` status and prepare the missing video runtime and FFmpeg components. The first download can take several hundred MB. Drawing alone skips this step.
+
+```text
+Make a silent six-second landscape intro in DrawAI. Draw a mountain ridge
+that becomes a coffee cup rim, then animate the steam. Hold the shop name
+for the last second. Show a preview and keep the editable project.
+```
+
+### Edit footage
+
+Put at least two clips in a workspace folder called `footage/`. Start with a shot list.
+
+```text
+Review footage/ and suggest an opening, middle and ending for an 8–12 second
+café short. List filenames and timecodes. Wait for my approval before
+assembling the rough cut in DrawAI. Keep the original audio.
+```
+
+Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an MP4 or a multitrack Jianying draft. Procedural scenes and transitions are rendered to clips, so keep your DrawAI project for later revisions.
+
+[![DrawAI learning center and coffee shop exercises](showcase/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/en/#learn)
+
+## What to keep
+
+- Save the `.drawai` file, its adjacent media folder and the workspace's `.drawai-motion/` directory when moving a video project.
+- Opening a legacy `.drawio` document creates a native copy and preserves the original. Some draw.io styles may not render.
+- Text-to-image generation is currently disabled. AI can still draw shapes, connectors and SVGs, and you can trace images or import footage.
+
+## Resources and development
+
+[Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](AGENTS.md)
+
+Branch from `develop`. Use `npm ci`, `npm run build`, `npm run check` and `npm test`. Commit source and generated library changes together. To preview the site, run `npm run showcase:dev`.
+
+MIT © 2026 fourzkw. See [LICENSE](LICENSE) and [third-party notices](showcase/THIRD_PARTY_NOTICES.md) for the terms covering fonts, media, styles and other components.

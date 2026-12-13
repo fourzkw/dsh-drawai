@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 155" role="img" aria-label="夕阳、松林和远山，一杯热咖啡">
+  <defs>
+    <path id="da-pine" d="M0 0L-5 16 -2 14 -8 24 -3 22 -11 35 -2 32 -2 39 2 39 2 32 11 35 4 22 8 24 3 14 5 16Z"/>
+    <pattern id="da-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M1 0V5" stroke="#faebc7" stroke-width="1.2"/></pattern>
+  </defs>
+  <circle cx="193" cy="44" r="36" fill="#df6432"/>
+  <path d="M0 69L32 55 45 55 68 40 78 44 87 42 126 9 150 32 163 27 188 46 201 41 218 52 261 23 282 39 300 42V121H0Z" fill="#9ba78c"/>
+  <path d="M78 65L126 9 109 46 123 39 113 54 140 30 152 34 172 61 125 74ZM212 76L261 23 244 57 256 54 251 70Z" fill="url(#da-hatch)"/>
+  <path d="M0 88L52 67 72 69 112 48 148 67 176 54 197 65 220 58 260 75 300 66V124H0Z" fill="#547465"/>
+  <path d="M0 68Q53 75 105 97T195 96T300 55V137Q243 145 150 139T0 137Z" fill="#243f32"/>
+  <g fill="#243f32">
+    <use href="#da-pine" x="13" y="45"/><use href="#da-pine" x="33" y="52"/><use href="#da-pine" x="64" y="58"/><use href="#da-pine" x="47" y="49"/>
+    <use href="#da-pine" x="231" y="54"/><use href="#da-pine" x="251" y="44"/><use href="#da-pine" x="267" y="39"/><use href="#da-pine" x="282" y="30"/><use href="#da-pine" x="295" y="38"/>
+    <use href="#da-pine" transform="translate(18 34) scale(1.5)"/><use href="#da-pine" transform="translate(276 14) scale(1.55)"/>
+  </g>
+  <g fill="none" stroke="#faf0d9" stroke-width="1.1" opacity=".68">
+    <path d="M0 103Q35 94 87 113 M0 110Q38 97 85 117 M0 117Q42 102 85 122 M0 125Q37 106 65 119 M228 105Q267 81 300 92 M231 109Q268 88 300 97 M229 116Q273 93 300 104 M239 118Q275 101 300 109"/>
+  </g>
+  <ellipse cx="150" cy="137" rx="75" ry="10" fill="#fbf1da" stroke="#233c30" stroke-width="2.6"/>
+  <path d="M195 89C239 69 226 124 193 119" fill="none" stroke="#faf0d9" stroke-width="8"/>
+  <path d="M97 82Q102 140 149 140Q196 140 201 82Z" fill="#fbf1da" stroke="#233c30" stroke-width="3"/>
+  <ellipse cx="149" cy="82" rx="52" ry="13" fill="#fbf1da" stroke="#233c30" stroke-width="3"/>
+  <ellipse cx="149" cy="84" rx="45" ry="8.5" fill="#5e3924"/>
+  <path d="M140 83C154 71 121 63 145 47Q152 42 150 34 M153 79C167 65 140 60 160 46" stroke="#fbf1da" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+  <path d="M115 104Q124 126 144 130 M121 107Q129 123 150 127" stroke="#d96a36" stroke-width="2.5" fill="none"/>
+  <path d="M32 22q5 -2 9 4q1 -6 9 -7 M55 10q5 -1 8 4q1 -5 7 -6" fill="none" stroke="#263c2c" stroke-width="1.6"/>
+</svg>

@@ -1,4 +1,10 @@
-# DrawAI 风格放映室
+# DrawAI 官网、风格放映室与使用指南
+
+产品首页有[中文](https://fourzkw.github.io/dsh-drawai/)和[英文](https://fourzkw.github.io/dsh-drawai/en/)两版。`home/template.html` 共用页面结构，`home/copy.json` 的每项按中文、英文排列。`home/home.js` 负责海报交互、下载、产品演示、样片预览和复制。首次访问只在用户主动预览时加载视频。
+
+海报在浏览器内演示三步修改，不调用在线模型。下载会新建文档 ID，把六个可编辑节点和内嵌插画放进同一份 `.drawai`。24 秒无声演示在本地测试宿主中运行实际插件界面，使用 `diagram_read` 和 `diagram_apply` 回读并修改海报。录屏配有英文字幕。界面截图复用 `guide/media/`。
+
+## 风格放映室
 
 独立静态站，展示 DrawAI 的 15 种视频风格、样片、参考提示词与移植说明。它不嵌入插件，风格目录从 `src/motion/mgstyles/` 读取，构建后发布到 GitHub Pages。
 
@@ -37,10 +43,10 @@
 ## 本地
 
 ```powershell
-npm install
-npm run showcase:build   # 生成 index.html 与 guide/index.html
-npm run showcase:dev     # http://127.0.0.1:4173/
-npm run showcase:check   # 结构、深链、提示词、移植说明与使用指南检查
+npm ci
+npm run showcase:build   # 组装 .tmp/drawai-pages/
+npm run showcase:check   # 校验首页、放映室、指南与跨页链接
+npm run showcase:dev     # 构建后预览 http://127.0.0.1:4173/
 ```
 
 ## 使用指南
@@ -71,7 +77,8 @@ npm run showcase:check   # 结构、深链、提示词、移植说明与使用�
 - `tools/check-showcase.mjs`：15 个 section、深链、本地引用；按实际提示词数量计算 tab（当前 30 个）与提示词展示块（当前 15 个），并校验通用制作模板：`#template`、正文、7 个填空项、复制入口、`promptCount` 个「用此风格创作」按钮，以及指向它的入口链接。它也校验「开始使用」：`#start` 存在、复制条与 `start-prompt.txt` 首尾一致、三个步骤编号齐全、并能链到模板与风格索引。它要求当前列出的 15 段提示词和 15 支样片都存在，但不把数量或未展示的风格写成永久限制。
 - `tools/guide-build.mjs`：把 `showcase/guide/content.md` 渲染成 `showcase/guide/index.html`，自动生成章节锚点、目录、提示词复制块和 hero 统计；风格数取自 `src/motion/mgstyles/catalog.json`，站点地址可用 `SHOWCASE_URL` 覆盖。
 - `tools/check-guide.mjs`：校验 6 章 38 节、目录锚点、提示词块、FAQ 数量、四张配图与样片引用、关键命令与入口文案，并检查生成物里没有残留占位符。
-- `.github/workflows/pages.yml`：推 `develop` 或手动触发，构建后发布到 Pages 的 `/styles/`。仓库已在 **Settings → Pages → Build and deployment → Source** 启用 **GitHub Actions**（2026-11-14）；若 `configure-pages` 报 `Resource not accessible by integration`，先确认这里仍是 GitHub Actions，再重跑工作流。
+- `tools/showcase-site.mjs` 组装两个语言版本的首页和六支精选预览，保留 `/styles/` 与 `/styles/guide/` 的原链接。修改源文件后重跑 `npm run showcase:build`，再刷新本地页面。
+- `.github/workflows/pages.yml` 在 `develop` 收到相关推送或手动触发时，构建并检查站点，将 `.tmp/drawai-pages/` 发布到 Pages 根目录。仓库 Pages 的发布来源为 GitHub Actions。
 
 新增风格时只改 `src/motion/mgstyles/catalog.json` 和对应的 brief；需要提示词时把本地中文提示词放到 `showcase/native/prompts/<slug>.md`，并在 `showcase/native/styles.json` 里写本地色板/字体/节奏（可选）。以后有 DrawAI 样片时，把完整源片转成 H.264 MP4 放到 `showcase/media/`，按视频同尺寸生成 JPEG 封面，并在 `manifest.json` 里写实际宽高、容器时长、来源与 sha256；媒体文件随站点一起提交。
 

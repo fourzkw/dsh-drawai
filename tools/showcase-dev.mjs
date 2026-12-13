@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 展示站本地预览：静态托管 showcase/，支持 mp4 的 Range 请求。
+ * 按 GitHub Pages 的目录结构预览产品首页、放映室与指南，支持 mp4 的 Range 请求。
  *
  *   node tools/showcase-dev.mjs
  *   PORT=4174 node tools/showcase-dev.mjs
@@ -13,9 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SHOWCASE = path.join(ROOT, 'showcase');
-const INDEX = path.join(SHOWCASE, 'index.html');
-const BUILD = path.join(ROOT, 'tools', 'showcase-build.mjs');
+const SHOWCASE = path.join(ROOT, '.tmp', 'drawai-pages');
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || '127.0.0.1';
@@ -38,6 +36,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.vtt': 'text/vtt; charset=utf-8',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.woff': 'font/woff',
@@ -46,9 +45,8 @@ const MIME = {
   '.otf': 'font/otf',
 };
 
-if (!fs.existsSync(INDEX)) {
-  console.log('[showcase] 没有 index.html，先构建一次');
-  const result = spawnSync(process.execPath, [BUILD], { cwd: ROOT, stdio: 'inherit' });
+for (const script of ['showcase-build', 'guide-build', 'showcase-site']) {
+  const result = spawnSync(process.execPath, [path.join(ROOT, 'tools', script + '.mjs')], { cwd: ROOT, stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status || 1);
 }
 
@@ -69,7 +67,7 @@ function serve(request, response) {
     return;
   }
 
-  if (pathname === '/') pathname = '/index.html';
+  if (pathname.endsWith('/')) pathname += 'index.html';
   const relative = pathname.replace(/^\/+/, '');
   const file = path.resolve(SHOWCASE, relative);
 

@@ -101,22 +101,25 @@ button { font: inherit; }
 }
 
 .brand {
-  font: 600 14px var(--serif);
-  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 18px var(--sans);
+  letter-spacing: -0.03em;
   text-decoration: none;
   white-space: nowrap;
 }
-.brand span { color: var(--muted); font-weight: 400; }
+.brand::before { content: ""; width: 25px; height: 25px; background: url(favicon.svg) center / contain no-repeat; }
+.brand span { color: var(--ink-2); font: 400 14px var(--sans); letter-spacing: normal; }
 
 .top-link {
-  color: var(--muted);
-  font: 10px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--ink-2);
+  font: 13px var(--sans);
   text-decoration: none;
   white-space: nowrap;
 }
 .top-link:hover { color: var(--accent); }
+.prompt-wrap { scroll-margin-top: 70px; }
 
 .now {
   margin: 0 0 0 auto;
@@ -1227,7 +1230,10 @@ button { font: inherit; }
 }
 
 @media (max-width: 640px) {
-  .topbar-inner { gap: 10px; }
+  .topbar-inner { gap: 8px 12px; flex-wrap: wrap; padding-block: 8px; }
+  .brand span, .top-link[href="https://github.com/fourzkw/dsh-drawai"] { display: none; }
+  .brand { margin-right: auto; }
+  .top-link { min-height: 32px; display: inline-flex; align-items: center; }
   .now { display: none; }
   .hero h1 { letter-spacing: -0.05em; }
   .hero-actions { gap: 14px; }

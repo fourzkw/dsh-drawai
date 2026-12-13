@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="theme-color" content="#101113">
+<link rel="canonical" href="{{url}}">
+<link rel="alternate" hreflang="zh-CN" href="{{site}}">
+<link rel="alternate" hreflang="en" href="{{site}}en/">
+<link rel="icon" href="{{base}}styles/site/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{site}}cover.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="{{coverAlt}}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="{{base}}home.css">
+<script src="{{base}}home.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+<header class="top">
+  <nav class="wrap" aria-label="{{navigation}}">
+    <a href="#main" class="wordmark"><img src="{{base}}styles/site/favicon.svg" width="34" height="34" alt="">DrawAI</a>
+    <div id="links" class="links">
+      <a href="#tour">{{tour}}</a>
+      <a href="#films">{{films}}</a>
+      <a href="#learn">{{learn}}</a>
+      <a href="{{base}}styles/">{{library}}</a>
+      <a href="{{base}}styles/guide/">{{guide}}</a>
+    </div>
+    <a href="{{switchUrl}}" hreflang="{{switchLang}}" lang="{{switchLang}}">{{switchName}}</a>
+    <a class="github" href="https://github.com/fourzkw/dsh-drawai">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="mobile-install" href="#install">{{install}}</a>
+    <button class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="{{navigation}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  </nav>
+</header>
+<main id="main">
+  <section class="wrap hero" aria-labelledby="headline">
+    <div class="intro">
+      <p class="eyebrow">{{platform}}</p>
+      <h1 id="headline">{{headOne}}<br><em>{{headTwo}}</em>{{period}}</h1>
+      <p class="lead">{{lead}}</p>
+      <div class="actions">
+        <a class="primary" href="#install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>{{install}}</a>
+        <a class="watch" href="#tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8z"/></svg>{{watch}}</a>
+      </div>
+    </div>
+    <section class="demo" data-step="1" aria-label="{{demoLabel}}">
+      <div class="file">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h5"/></svg>
+        <span lang="zh-CN">山野咖啡.drawai</span>
+        <button id="download" type="button" hidden>{{download}} ↓</button>
+      </div>
+      <div class="board">
+        <div class="poster" lang="zh-CN">
+          <p class="shop">山野咖啡</p>
+          <p class="latin">MOUNTAIN COFFEE</p>
+          <img src="{{base}}mountains.svg" width="300" height="155" alt="{{art}}">
+          <p class="opening">周六开业</p>
+          <div class="offer">
+            <input id="offer" value="全场八折" maxlength="6" autocomplete="off" spellcheck="false" aria-label="{{offer}}" aria-describedby="hint">
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+        <p id="hint" role="status">{{editHint}}</p>
+      </div>
+      <div class="steps" role="group" aria-label="{{stages}}" hidden>
+        <button type="button" data-hint="{{draftHint}}" aria-pressed="false"><span>01</span>{{draft}}</button>
+        <button type="button" data-hint="{{editHint}}" aria-pressed="true"><span>02</span>{{edit}}</button>
+        <button type="button" data-hint="{{styleHint}}" aria-pressed="false"><span>03</span>{{style}}</button>
+      </div>
+    </section>
+  </section>
+
+  <section id="tour" class="wrap section">
+    <div class="heading">
+      <div><p class="eyebrow">{{tour}}</p><h2>{{tourTitle}}</h2></div>
+      <a href="{{base}}styles/guide/">{{guideLink}} ↗</a>
+    </div>
+    <div class="workspace">
+      <div class="choices" role="group" aria-label="{{views}}">
+        <a href="{{base}}tour.mp4" aria-current="true"><strong>{{demo}}</strong><span>{{demoCopy}}</span></a>
+        <a href="{{base}}styles/guide/media/canvas.jpg"><strong>{{canvas}}</strong><span>{{canvasCopy}}</span></a>
+        <a href="{{base}}styles/guide/media/trace.png"><strong>{{trace}}</strong><span>{{traceCopy}}</span></a>
+        <a href="{{base}}styles/guide/media/workbench.jpg"><strong>{{editor}}</strong><span>{{editorCopy}}</span></a>
+        <a href="{{base}}styles/guide/media/creator.jpg"><strong>{{creator}}</strong><span>{{creatorCopy}}</span></a>
+      </div>
+      <figure>
+        <video id="movie" controls preload="none" playsinline width="1600" height="900" poster="{{base}}tour.jpg" src="{{base}}tour.mp4" aria-label="{{demo}}">
+          <track kind="subtitles" src="{{base}}tour.en.vtt" srclang="en" label="English" {{defaultTrack}}>
+        </video>
+        <a class="shot" href="{{base}}styles/guide/media/canvas.jpg" hidden><img alt=""></a>
+        <figcaption>{{demoNote}}</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="films" class="wrap section">
+    <div class="heading">
+      <div><p class="eyebrow">{{films}}</p><h2>{{filmsTitle}}</h2></div>
+      <a href="{{base}}styles/#index">{{stylesLink}} ↗</a>
+    </div>
+    <div class="gallery">{{gallery}}</div>
+  </section>
+
+  <section id="learn" class="wrap section">
+    <div class="heading">
+      <div><p class="eyebrow">{{learn}}</p><h2>{{learnTitle}}</h2></div>
+    </div>
+    <div class="lessons">
+      <a href="{{base}}styles/guide/media/learning.jpg"><img src="{{base}}styles/guide/media/learning.jpg" alt="{{learningImage}}" width="1120" height="720" loading="lazy"></a>
+      <div>
+        <p>{{openLesson}}</p>
+        <details name="course" open>
+          <summary>{{posterLesson}}</summary>
+          <p id="coffee">{{posterPrompt}}</p>
+          <button class="copy" type="button" data-copy="coffee" hidden>{{copyPrompt}}</button>
+        </details>
+        <details name="course">
+          <summary>{{logoLesson}}</summary>
+          <p id="logo">{{logoPrompt}}</p>
+          <button class="copy" type="button" data-copy="logo" hidden>{{copyPrompt}}</button>
+        </details>
+        <details name="course">
+          <summary>{{videoLesson}}</summary>
+          <p id="edit">{{videoPrompt}}</p>
+          <button class="copy" type="button" data-copy="edit" hidden>{{copyPrompt}}</button>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section setup" id="install">
+    <div>
+      <p class="eyebrow">{{start}}</p><h2>{{install}}</h2>
+      <p>{{prereq}} <a href="{{hostUrl}}">{{hostLink}} ↗</a></p>
+      <a href="{{base}}styles/guide/#ch-1-2">{{docs}} ↗</a>
+    </div>
+    <div>
+      <div class="profiles" role="group" aria-label="{{profiles}}" hidden>
+        <button type="button" aria-pressed="true">{{desktop}}</button>
+        <button type="button" aria-pressed="false">Web</button>
+      </div>
+      <div class="command">
+        <code id="desktop">dsh plugin --profile desktop add dsh-drawai@latest</code>
+        <button class="copy" type="button" data-copy="desktop" hidden>{{copyCommand}}</button>
+      </div>
+      <div class="command">
+        <code id="web">dsh plugin --profile web add dsh-drawai@latest</code>
+        <button class="copy" type="button" data-copy="web" hidden>{{copyCommand}}</button>
+      </div>
+      <p>{{restart}}</p>
+    </div>
+  </section>
+
+  <section id="faq" class="wrap section faq">
+    <h2>{{faq}}</h2>
+    <div>
+      <details><summary>{{q1}}</summary><p>{{a1}}</p></details>
+      <details><summary>{{q2}}</summary><p>{{a2}}</p></details>
+      <details><summary>{{q3}}</summary><p>{{a3}}</p></details>
+      <details><summary>{{q4}}</summary><p>{{a4}}</p></details>
+      <details><summary>{{q5}}</summary><p>{{a5}}</p></details>
+      <a href="{{base}}styles/guide/#ch-6">{{moreFaq}} ↗</a>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  <a href="#main" class="wordmark"><img src="{{base}}styles/site/favicon.svg" width="30" height="30" alt="">DrawAI</a>
+  <a href="{{base}}styles/">{{library}}</a>
+  <a href="{{base}}styles/guide/">{{guide}}</a>
+  <a href="https://github.com/fourzkw/dsh-drawai/issues">{{feedback}}</a>
+  <a href="{{base}}styles/THIRD_PARTY_NOTICES.md">{{notices}}</a>
+  <a href="https://github.com/fourzkw/dsh-drawai/blob/master/LICENSE">MIT © fourzkw</a>
+</footer>
+<div id="notice" role="status" data-copied="{{copied}}" data-failed="{{failed}}" data-saved="{{saved}}"></div>
+<script type="application/json" id="project">{{project}}</script>
+</body>
+</html>
