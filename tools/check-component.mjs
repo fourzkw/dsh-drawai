@@ -402,6 +402,7 @@ console.log('\n工具条：按类型合并为下拉菜单')
       openPrefsPanel: () => {},
       dissolveSection: () => {},
       openNewCanvasPanel: () => {},
+      props: { onWelcome: () => {} },
       openFilePicker: () => {},
       copySelection: () => {},
       cutSelection: () => {},
@@ -495,6 +496,11 @@ console.log('\n工具条：按类型合并为下拉菜单')
   }
 
   if (menus !== null) {
+    let reopened = false
+    const emptyStage = evalMenus({ empty: true, props: { onWelcome: () => { reopened = true } } })
+    const announcement = emptyStage.menus?.find((menu) => menu.key === 'file')?.items.find((row) => row.label === '欢迎与公告')
+    if (announcement && !announcement.disabled) announcement.onClick()
+    ok(reopened, '未打开画布也能从文件菜单重看欢迎公告')
     ok(menus.map((m) => m.key).join(',') === 'file,edit,layers,view,export', '恰好 5 类：文件 / 编辑 / 图层 / 视图 / 导出（实际 ' + menus.map((m) => m.key).join(',') + '）')
     const total = menus.reduce((n, m) => n + m.items.length, 0)
     // 固定项会随功能增减；只断言「图层」菜单就是 layerMenuItems，且总数 = 非图层固定项 + 图层项

@@ -1,6 +1,8 @@
 // 全局创作中心与会话内画布的桥。导航是一次性的，学习记录按会话隔离。
 const creatorPanelId = 'drawai'
 const creatorMemory = new Map()
+let creatorLearningRequest = null
+let creatorOpenLearning = null
 
 function creatorRead(key, fallback) {
   if (creatorMemory.has(key)) return creatorMemory.get(key)
@@ -100,9 +102,17 @@ function registerCreatorCenter(ctx) {
   // 两个槽都可用时才显示入口。缺少全局面板的老宿主仍能用右侧画布。
   ctx.effect(() => ctx.slots.inject('main', () => {
     const removePage = ctx.slots.register({ name: 'main', key: creatorPanelId }, CreatorCenter)
-    const removeIcon = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-      name: 'sidebar.panellist', id: creatorPanelId, order: 50, label: 'DrawAI',
-    }, CreatorMark))
+    const removeIcon = ctx.slots.inject('sidebar.panellist', () => {
+      const unregister = ctx.slots.register({
+        name: 'sidebar.panellist', id: creatorPanelId, order: 50, label: 'DrawAI',
+      }, CreatorMark)
+      const layout = ctx.get?.('layout')
+      if (layout?.selectPanel) creatorOpenLearning = (request) => {
+        creatorLearningRequest = request
+        layout.selectPanel(creatorPanelId)
+      }
+      return () => { creatorOpenLearning = null; creatorLearningRequest = null; unregister?.() }
+    })
     return () => { removeIcon?.(); removePage?.() }
   }))
 }

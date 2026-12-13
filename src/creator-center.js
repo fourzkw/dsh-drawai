@@ -17,6 +17,8 @@ function creatorIcon(icon, size = 16, fill = false) {
     time: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
     file: 'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
     copy: 'M9 9h11v12H9zM5 15H3V3h11v2', plus: 'M5 12h14M12 5v14',
+    external: 'M6 18 18 6M7 6h11v11',
+    announce: 'M4 8h4l11-5v17L8 15H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2ZM8 8v7m-4 0 2 6h4l-2-6m14-5v3',
     search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   }
   return React.createElement('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: fill ? 'currentColor' : 'none',
@@ -125,16 +127,22 @@ function CreatorPage({ sessionId }) {
   const [warning, setWarning] = React.useState(creatorNotice)
   const [recent, setRecent] = React.useState(() => creatorHistory(sessionId))
   const page = React.useRef(null)
+  const welcome = useCreatorWelcome(page, !detail && !busy)
   const alive = React.useRef(true)
   React.useEffect(() => {
     creatorNotice = ''
     alive.current = true
+    if (creatorLearningRequest) {
+      learn(creatorLearningRequest)
+      creatorLearningRequest = null
+    }
     return () => { alive.current = false }
   }, [])
   function navigate(to) {
     setTab(to); setQuery(''); setWarning(''); page.current.scrollTop = 0
   }
   function show(item) { if (!busy) { setWarning(''); setDetail(item) } }
+  function learn({ lesson, examples }) { navigate(examples ? 2 : 1); show(lesson || null) }
   function toggle(id) {
     const next = favorites.includes(id) ? favorites.filter((key) => key !== id) : [...favorites, id]
     creatorWrite('favorites', next); setFavorites(next)
@@ -193,10 +201,13 @@ function CreatorPage({ sessionId }) {
         h('div', { className: 'dc-logo' }, h('span', null, h(CreatorMark, { size: 21 })), 'DrawAI'),
         h('nav', { 'aria-label': '创作中心' }, creatorNav.map((label, index) => h('button', { key: label,
           'aria-current': tab === index ? 'page' : undefined, onClick: () => navigate(index) }, label))),
-        h('button', { className: 'dc-primary dc-new', disabled: busy, onClick: () => launch(null) }, creatorIcon('plus'), '新建画布')),
+        h('div', { className: 'dc-tools' },
+          h('button', { type: 'button', className: 'dc-announcements', title: '欢迎与公告', 'aria-label': '欢迎与公告',
+            disabled: busy, onClick: welcome.show }, creatorIcon('announce', 17), h('span', null, '公告')),
+          h('button', { className: 'dc-primary dc-new', disabled: busy, onClick: () => launch(null) }, creatorIcon('plus'), '新建画布'))),
       warning && !detail && h('div', { className: 'dc-warning', role: 'alert' }, warning),
       tab === 0 && h(React.Fragment, null,
-        h(CreatorHero, { show, start: launch, busy, obscured: !!detail }), section('快速入门', 1), courses,
+        h(CreatorHero, { show, start: launch, busy, obscured: !!detail || welcome.visible }), section('快速入门', 1), courses,
         section('灵感广场', 2), gallery(creatorExamples.slice(3, 9))),
       tab === 1 && h(React.Fragment, null,
         section('学习中心'), h('p', { className: 'dc-intro' }, '从一张海报到一支探店短片，练习给 AI 讲需求、看初稿和提修改。任选一课开始。'),
@@ -216,6 +227,7 @@ function CreatorPage({ sessionId }) {
             creatorIcon('next'))
         }) : h('p', { className: 'dc-empty' }, sessionId ? '当前会话还没有打开过画布。' : '从左侧工作区打开会话后，在这里继续练习。'),
         section('收藏的作品', 2), saved.length ? gallery(saved) : h('p', { className: 'dc-empty' }, '在作品封面点亮星标，就能在这里找到它。')),
+      welcome.visible && h(CreatorWelcome, { dismiss: welcome.dismiss, onLearn: learn }),
       detail && h(CreatorDetail, { key: detail.id, item: detail, sessionId, busy, warning, start: launch, resume,
         record: recent.find((item) => item.lessonId === detail.id), close: () => show(null) })))
 }
