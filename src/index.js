@@ -5885,6 +5885,11 @@ function sanitizeNewName(raw) {
       }
       try {
         const info = await ctx.fs.stat(readTarget)
+        // 创作中心恢复练习前只确认文件还在。完整读取会消费待处理的选区、导出等画布指令。
+        if (body.statOnly === true) {
+          sendJson(res, 200, { ok: true, exists: info !== undefined })
+          return
+        }
         if (info === undefined) {
           sendJson(res, 200, { ok: true, exists: false, path: rawPath, absolute: absoluteHint(readTarget, rawPath), revision: '', doc: emptyDoc(), notes: [] })
           return
@@ -7601,6 +7606,15 @@ function sanitizeNewName(raw) {
       failed: toolRegistrations.filter((item) => !item.ok && !item.deferred).map((item) => ({ name: item.name, error: item.error })),
     })
   }
+
+  // 创作中心只提供随插件分发的样片和封面，不访问会话或工作区素材。
+  const previewPrefix = '/drawai/creator-previews'
+  const previewRoot = fileURLToPath(new URL('./creator-previews/', import.meta.url))
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: previewPrefix, handler: (req, res) => {
+    const file = new URL(req.url || '/', 'http://localhost').pathname.slice(previewPrefix.length + 1)
+    if (!/^\d{2}-[a-z0-9-]+\.(jpg|mp4)$/.test(file)) { res.writeHead(404); res.end(); return }
+    return serveWorkbenchFile(req, res, previewRoot, file, file.endsWith('.jpg') ? 'image/jpeg' : 'video/mp4', 'private, max-age=86400')
+  } }), 'drawai: creator previews')
 
   // 诊断路由排在写回路由之前：自测按 routes[last] 取写回路由，这个顺序不能反过来。
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: WORKBENCH_PAGE, handler: handleWorkbenchPage }), 'drawai: workbench page')

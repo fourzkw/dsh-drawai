@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { marked } from 'marked';
+import { nativePromptBody } from './creator-archive.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MG = path.join(ROOT, 'src', 'motion', 'mgstyles');
@@ -153,13 +154,6 @@ function renderMarkdown(markdown) {
   } catch {
     return `<p>${esc(markdown)}</p>`;
   }
-}
-
-function nativePromptBody(markdown) {
-  const text = String(markdown || '').replace(/\r\n?/g, '\n').trim();
-  // 必须匹配独立成行的标题：维护者说明里可能提到 `## 提示词全文`，按 indexOf 会切错。
-  const match = /^##\s*提示词全文\s*$/m.exec(text);
-  return match ? text.slice(match.index + match[0].length).trim() : text;
 }
 
 /* ---------- 通用制作模板 ---------- */

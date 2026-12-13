@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve, join } from 'node:path'
+import { creatorArchive } from './creator-archive.mjs'
 
 const GENERATED = '/* 由 tools/build.mjs 生成 —— 请勿直接编辑；改 src/ 下的源文件。 */\n'
 
@@ -130,6 +131,11 @@ function composeClientBodyRaw() {
   const source = readFileSync('src/client.js', 'utf8').replace(/\s+$/, '')
   const cut = source.indexOf(CLIENT_SOURCE_START)
   const body = cut < 0 ? source : source.slice(cut)
+  const creatorCss = ['creator-center', 'creator-learning'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
+  const center = 'const creatorCss = ' + JSON.stringify(normalizeNewlines(creatorCss)) + '\n' +
+    'const creatorArchive = ' + JSON.stringify(creatorArchive()).replaceAll(String.fromCharCode(96), '\\u0060') + '\n' +
+    ['creator-course-data', 'creator-film-data', 'creator-examples', 'creator-learning', 'creator-lessons', 'creator-bridge', 'creator-detail', 'creator-center']
+      .map((file) => readFileSync('src/' + file + '.js', 'utf8')).join('\n')
   const player = readFileSync('src/video-player.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const sessions = readFileSync('src/canvas-sessions.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const timing = readFileSync('src/performance-metrics.js', 'utf8').replace(/^export /gm, '')
@@ -146,7 +152,7 @@ function composeClientBodyRaw() {
     + 'const mgCatalog = ' + mgCatalogJson.replaceAll('`', '\\u0060') + ';\n' + mgCore + '\n' + readFileSync('src/motion-core.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
   return kernelInline() + routingInline() + '\nconst motionCore = (() => {\n' + motion + '\nreturn { catalog, shotCatalog, mgCatalog, resolveShotStyle, searchShotCards, isShotCardNode, shotCardData, shotCardSelections, resolveMgStyle, searchMgStyles, isMgStyleNode, mgStyleData, mgStyleSelection, MOTION_ROLES, isAudioNode, audioNodeData, audioNodeSettings, validateAudioTimeline, motionSettings, isMotionNode, motionNodeData, bindMotionReference, motionReferenceEdges, motionReferenceRole, motionInput, motionInputKey, assertMotionEditable, validateMotionPlan, applyMotionResult }\n})()\n' + '\nconst documentCore = (() => {\nconst normalizeDrawioDoc = styleKernel.normalizeDrawioDoc\n' + documentCore + '\nreturn { cloneDocument, emptyDocument, normalizeDocument, documentTransaction }\n})()\n' + commands.replaceAll('documentTransaction(current,', 'documentCore.documentTransaction(current,') + '\nconst documentCommands = createDocumentCommands({ mutate: (draft, command) => command.mutate(draft) })\n' + '\n\nfunction applyTaskPatches' + patches + '\n\n' + timing + '\n\n' + queue + '\nconst drawingQueue = createDrawingQueue()\n\nconst canvasSessions = (() => {\n' + sessions +
     '\nreturn createCanvasSessionStore({ onClose: (sessionId, path) => drawingQueue.closeScope(sessionId, path), onDispose: () => drawingQueue.dispose(), onApplied: (id) => drawingQueue.applied(id), onSaved: (id) => drawingQueue.saved(id), onRestore: (id) => drawingQueue.restore(id) })\n})()\n\nconst videoPlayer = (() => {\n' + player +
-    '\nreturn { createVideoController, VideoSurface, VideoControls, VideoPreview }\n})()\n\n' + readFileSync('src/background-task-panel.js', 'utf8') + '\n' + readFileSync('src/audio-panel.js', 'utf8') + '\n' + readFileSync('src/motion-panel.js', 'utf8') + '\n' + readFileSync('src/shotcard-panel.js', 'utf8') + '\n' + readFileSync('src/mgstyle-panel.js', 'utf8') + '\n' + readFileSync('src/table-node.js', 'utf8') + '\n\n' + body
+    '\nreturn { createVideoController, VideoSurface, VideoControls, VideoPreview, desktopRasterUrl }\n})()\n\n' + readFileSync('src/background-task-panel.js', 'utf8') + '\n' + readFileSync('src/audio-panel.js', 'utf8') + '\n' + readFileSync('src/motion-panel.js', 'utf8') + '\n' + readFileSync('src/shotcard-panel.js', 'utf8') + '\n' + readFileSync('src/mgstyle-panel.js', 'utf8') + '\n' + readFileSync('src/table-node.js', 'utf8') + '\n\n' + center + '\n' + body
 }
 
 /** 从内核尾部的 `export { ... }` 列表里取出符号名（单源：符号表不用手抄第二遍）。 */
@@ -262,6 +268,13 @@ function motionOutputs(dir = 'lib/motion') {
 }
 
 export function buildAll() {
+  // 使用预先压制的短片，构建时不依赖 FFmpeg，也不打包展示站的高清原片。
+  mkdirSync('lib/creator-previews', { recursive: true })
+  for (const file of readdirSync('src/creator-previews').filter((name) => name.endsWith('.mp4'))) {
+    const cover = file.replace(/\.mp4$/, '.jpg')
+    cpSync('src/creator-previews/' + file, 'lib/creator-previews/' + file)
+    cpSync('showcase/media/' + cover, 'lib/creator-previews/' + cover)
+  }
   mkdirSync('lib/routing', { recursive: true })
   cpSync('src/routing', 'lib/routing', { recursive: true })
   mkdirSync('lib/motion', { recursive: true })

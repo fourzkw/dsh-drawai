@@ -76,6 +76,12 @@ try {
   const recorderSrc = readFileSync(new URL('../src/screen-capture-recorder.py', import.meta.url))
   const recorderLib = readFileSync(new URL('../lib/screen-capture-recorder.py', import.meta.url))
   check('录屏脚本随构建产物一起发布且与源码一致', recorderSrc.equals(recorderLib))
+  const previews = readdirSync('src/creator-previews').filter((name) => name.endsWith('.mp4'))
+  check('创作中心预览片与封面随包分发且与源文件一致', previews.length > 0 && previews.every((name) => {
+    const poster = name.replace(/\.mp4$/, '.jpg')
+    return readFileSync('src/creator-previews/' + name).equals(readFileSync('lib/creator-previews/' + name))
+      && readFileSync('showcase/media/' + poster).equals(readFileSync('lib/creator-previews/' + poster))
+  }))
   for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches']) {
     const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
     const built = readFileSync(new URL('../lib/' + name + '.js', import.meta.url), 'utf8')

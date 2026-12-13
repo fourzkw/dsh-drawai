@@ -1,0 +1,120 @@
+/* 详情页左边保留步骤或播放器，右边按需查阅长提示词。 */
+.drawai-center { --violet:color-mix(in srgb,#8174ff 68%,var(--ink)); --tint:color-mix(in srgb,#8477fc 11%,transparent) }
+.drawai-center .dc-detail {
+  border:1px solid var(--edge); padding:0; width:min(1000px,94vw); max-width:none; max-height:none;
+  color:var(--ink); background:var(--dsw-alias-bg-base,var(--surface)); border-radius:20px; box-shadow:0 24px 110px #08092440;
+  font:inherit; margin:auto; overflow:hidden; backdrop-filter:blur(38px)
+}
+.drawai-center .dc-detail::backdrop { background:#0d10248c; backdrop-filter:blur(7px) }
+.drawai-center .dc-detail-inner { display:flex; flex-direction:column; height:min(760px,90dvh) }
+.drawai-center :is(.dc-detail-head,.dc-feedback-head,.dc-feedback-foot,.dc-detail-footer,.dc-detail-head strong,.dc-outline button,.dc-breakdown span) {
+  display:flex; align-items:center; justify-content:space-between; gap:10px
+}
+.drawai-center .dc-detail-head { border-bottom:1px solid var(--edge); padding:12px 18px 12px 24px }
+.drawai-center .dc-detail-head .dc-close { position:static; color:inherit; background:var(--wash) }
+.drawai-center .dc-detail-head .dc-close:hover { background:var(--tint) }
+.drawai-center .dc-detail-body { display:grid; grid-template-columns:40% minmax(0,1fr); flex:1; min-height:0 }
+.drawai-center .dc-course-detail .dc-detail-body { grid-template-columns:34% minmax(0,1fr) }
+.drawai-center :is(.dc-context,.dc-reading) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:24px }
+.drawai-center .dc-context { background:color-mix(in srgb,var(--ink) 2.8%,transparent); border-right:1px solid var(--edge) }
+.drawai-center .dc-detail video { display:block; width:100%; max-height:42dvh; aspect-ratio:16/9; background:#111; border-radius:12px }
+.drawai-center .dc-detail video[data-portrait=true] { width:auto; max-width:100%; height:42dvh; aspect-ratio:9/16; margin-inline:auto }
+.drawai-center .dc-spec { display:block; margin:20px 0 8px; font-size:12px; color:var(--soft) }
+.drawai-center .dc-description, .drawai-center .dc-reading p { margin:6px 0 16px; color:var(--soft); line-height:1.75 }
+.drawai-center .dc-description { font-size:13px; margin:12px 0 20px }
+.drawai-center .dc-reading h3 { font-size:18px; line-height:1.5; font-weight:660; margin:0 }
+.drawai-center .dc-reading small { color:var(--violet); font-size:12px; display:block; margin-bottom:8px }
+.drawai-center .dc-cover { position:relative; isolation:isolate; border-radius:12px; padding:20px 12px 20px 16px; overflow:hidden }
+.drawai-center .dc-cover h2 { font-size:17px; margin-top:7px }
+.drawai-center .dc-cover .dc-art { width:30%; right:0; top:4% }
+.drawai-center .dc-outline { display:grid; gap:6px }
+.drawai-center .dc-outline button { border-radius:10px; padding:11px; justify-content:flex-start; font-size:13px; font-weight:540 }
+.drawai-center .dc-outline button span { color:var(--soft); font-size:12px; font-variant-numeric:tabular-nums }
+.drawai-center .dc-outline button svg { margin-left:auto; visibility:hidden }
+.drawai-center .dc-outline button:hover { background:var(--wash) }
+.drawai-center .dc-outline button[aria-current] { color:var(--violet); background:var(--tint); font-weight:650 }
+.drawai-center .dc-outline button[aria-current] span { color:inherit }
+.drawai-center .dc-outline button[aria-current] svg { visibility:visible }
+.drawai-center .dc-material { margin:22px 0 0; padding:14px; border:1px solid var(--edge); font-size:12px; line-height:1.7; color:var(--soft); border-radius:12px }
+.drawai-center .dc-material b { display:block; color:var(--ink); margin-bottom:4px }
+.drawai-center .dc-study { display:flex; flex-direction:column; min-height:0; min-width:0 }
+.drawai-center .dc-switch { display:grid; grid-template-columns:repeat(4,1fr); margin:0 18px; border-bottom:1px solid var(--edge) }
+.drawai-center .dc-switch button { text-align:center; padding:14px 0; font-size:13px; border-bottom:2px solid transparent }
+.drawai-center .dc-switch button[aria-pressed=true] { color:var(--violet); border-color:currentColor; font-weight:630 }
+.drawai-center .dc-breakdown button { display:block; width:100%; border:1px solid var(--edge); border-radius:12px; padding:12px 16px; margin:0 0 12px }
+.drawai-center .dc-breakdown button:hover, .drawai-center .dc-breakdown button[aria-pressed=true] { background:var(--tint); border-color:var(--violet) }
+.drawai-center .dc-breakdown span { float:right; font-size:12px; color:var(--violet); gap:4px }
+.drawai-center .dc-breakdown button p { margin:4px 0 0; font-size:13px }
+.drawai-center .dc-detail-footer { padding:14px 24px; border-top:1px solid var(--edge); flex-wrap:wrap }
+.drawai-center .dc-detail-footer .dc-actions { margin:0 }
+.drawai-center .dc-note { color:var(--soft); font-size:12px; flex:1 1 230px }
+.drawai-center .dc-remix { margin:18px 0 0; font-size:13px; border-top:1px solid var(--edge); padding-top:14px }
+.drawai-center .dc-archive-note { padding:10px; font-size:12px; border-radius:8px; background:var(--wash) }
+.drawai-center .dc-feedback { margin:32px 0 0; padding:22px 24px; border:1px solid var(--edge); border-radius:16px; background:var(--dsw-alias-bg-layer-1,transparent) }
+.drawai-center .dc-feedback-head, .drawai-center .dc-feedback-foot { flex-wrap:wrap }
+.drawai-center .dc-feedback h2 { font-size:18px }
+.drawai-center .dc-feedback p { margin:0; line-height:1.75 }
+.drawai-center .dc-compare { margin:17px 0; display:grid; grid-template-columns:1fr auto 2fr; align-items:center; gap:18px }
+.drawai-center .dc-compare div { padding:16px 20px; border-radius:12px; background:var(--wash); height:100% }
+.drawai-center .dc-compare div:last-child { background:var(--tint) }
+.drawai-center .dc-compare small { display:block; margin-bottom:7px; color:var(--soft) }
+.drawai-center .dc-feedback-foot p { color:var(--soft); font-size:13px; flex:1 1 200px }
+
+/* 跟做浮层也能独立切换版本和复制全文。 */
+.drawai-lesson {
+  --ink:var(--lesson-ink); --soft:color-mix(in srgb,currentColor 80%,transparent);
+  --wash:color-mix(in srgb,currentColor 6%,transparent); --edge:var(--dsw-alias-border-l2,#dfe1eb);
+  container-type:inline-size; width:min(362px,100% - var(--lesson-edge) - 10px)
+}
+.drawai-lesson.is-mini { container-type:normal }
+:is(.drawai-center,.drawai-lesson) .dc-levels { display:flex; align-items:center; padding:3px; gap:3px; background:var(--wash); border-radius:10px }
+:is(.drawai-center,.drawai-lesson) .dc-levels button { border-radius:8px; font-size:13px; flex:1; min-width:0; text-align:center; color:var(--soft); padding:7px 11px; line-height:1.45; white-space:nowrap }
+:is(.drawai-center,.drawai-lesson) .dc-levels button[aria-pressed=true] { color:white; background:#6156d9; font-weight:600; box-shadow:0 2px 5px #2a226c1a }
+:is(.drawai-center,.drawai-lesson) .dc-levels button:hover:not([aria-pressed=true]) { color:var(--ink); background:var(--wash) }
+:is(.drawai-center,.drawai-lesson) .dc-script { border-radius:12px; margin:12px 0; padding:14px 16px; border:1px solid var(--edge); background:var(--wash) }
+:is(.drawai-center,.drawai-lesson) .dc-script-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; color:var(--soft); font-size:12px }
+:is(.drawai-center,.drawai-lesson) .dc-copy { display:inline-flex; align-items:center; gap:6px; font-weight:550; color:var(--ink); border-radius:8px; background:var(--wash); padding:6px 10px; font-size:12px }
+:is(.drawai-center,.drawai-lesson) .dc-copy:hover { background:color-mix(in srgb,#7f72ff 20%,transparent) }
+:is(.drawai-center,.drawai-lesson) .dc-verbatim { font-size:13px; line-height:1.85; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; cursor:text }
+:is(.drawai-center,.drawai-lesson) .dc-reason { font-size:13px; margin:15px 0 }
+:is(.drawai-center,.drawai-lesson) summary { font-weight:600; cursor:pointer }
+:is(.drawai-center,.drawai-lesson) .dc-reason p { margin:6px 0 0; color:var(--soft); line-height:1.75 }
+:is(.drawai-center,.drawai-lesson) .dc-verify { display:flex; align-items:baseline; gap:6px; font-size:13px; line-height:1.75; padding:10px 12px; border-radius:9px; background:color-mix(in srgb,#2ab181 11%,transparent) }
+:is(.drawai-center,.drawai-lesson) .dc-verify svg { flex-shrink:0; align-self:flex-start; margin-top:4px }
+:is(.drawai-center,.drawai-lesson) .dc-folder { display:block; margin:12px 0; font-size:13px; font-weight:600 }
+:is(.drawai-center,.drawai-lesson) .dc-folder input { display:block; width:100%; box-sizing:border-box; border-radius:8px; border:1px solid var(--edge); background:var(--wash); color:var(--ink); margin:5px 0; padding:8px 10px; font:inherit; font-weight:400; user-select:text }
+:is(.drawai-center,.drawai-lesson) .dc-folder input:focus { outline:2px solid #9387ff; outline-offset:1px }
+:is(.drawai-center,.drawai-lesson) .dc-folder small { font-weight:400; color:var(--soft); font-size:12px }
+.drawai-lesson .dc-prompt { margin:12px 0 6px }
+.drawai-lesson .dc-levels button { padding-inline:2px; font-size:12px }
+.drawai-lesson .dc-script { padding:10px 11px }
+.drawai-lesson .dc-verbatim[data-folded=true] { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden }
+.drawai-lesson .dc-expand { padding:3px 0; text-decoration:underline; margin-top:4px }
+.drawai-lesson .dc-verify { font-size:12px }
+@container (max-width:230px) {
+  .drawai-lesson .dc-levels { flex-direction:column; align-items:stretch }
+}
+@media (max-width:840px) {
+  .drawai-center .dc-detail-body, .drawai-center .dc-course-detail .dc-detail-body { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain }
+  .drawai-center :is(.dc-context,.dc-reading,.dc-study) { overflow:visible; min-height:auto; padding:16px; flex:none }
+  .drawai-center .dc-study { padding:0 }
+  .drawai-center .dc-context { border:0; border-bottom:1px solid var(--edge) }
+  .drawai-center .dc-cover { padding:12px 16px }
+  .drawai-center .dc-description { margin:8px 0 0 }
+  .drawai-center .dc-material { margin-top:10px; padding:8px 10px }
+  .drawai-center .dc-outline { margin-top:10px; display:flex; overflow:auto; scroll-snap-type:x proximity; scrollbar-width:thin }
+  .drawai-center .dc-outline button { flex-shrink:0; padding:8px 10px; scroll-snap-align:start }
+  .drawai-center .dc-outline button svg { display:none }
+  .drawai-center .dc-detail-footer { padding:12px 16px }
+  .drawai-center .dc-switch { margin-inline:8px }
+  .drawai-center .dc-switch button { font-size:12px }
+  .drawai-center .dc-detail-head { padding:8px 16px }
+}
+@container (max-width:600px) {
+  .drawai-center .dc-feedback { padding:16px }
+  .drawai-center .dc-compare { grid-template-columns:1fr; gap:8px }
+  .drawai-center .dc-compare div { padding:12px }
+  .drawai-center .dc-compare svg { display:none }
+  .drawai-center .dc-feedback .dc-levels { width:100% }
+  .drawai-center .dc-levels button { padding-inline:3px; font-size:12px }
+}
