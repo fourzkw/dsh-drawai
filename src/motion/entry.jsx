@@ -1,31 +1,8 @@
 import React from 'react'
 import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
 import { MotionPicture } from './motion-picture.jsx'
+import { cueGain, duckWindows } from './audio-plan.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
-
-// 音频条目的增益曲线：dB → 线性，再叠淡入淡出。
-// volume 回调收到的是"本条 Audio 自己的局部帧"（从 0 开始）。
-function gainOf(cue, local) {
-  let gain = Math.pow(10, (Number(cue.gainDb) || 0) / 20)
-  if (cue.fadeIn > 0) gain *= Math.min(1, local / cue.fadeIn)
-  if (cue.fadeOut > 0) gain *= Math.min(1, (cue.durationInFrames - local) / cue.fadeOut)
-  return Math.max(0, Math.min(4, gain))
-}
-
-// 旁白避让：进入旁白区间压到 -12dB，两端各留 6 帧斜坡。
-function duckFactor(local, windows, depthDb, ramp) {
-  const depth = Math.pow(10, depthDb / 20)
-  let factor = 1
-  for (const window of windows) {
-    if (local >= window.from && local <= window.to) factor = Math.min(factor, depth)
-    else if (local >= window.from - ramp && local < window.from) {
-      factor = Math.min(factor, 1 - (1 - depth) * ((local - (window.from - ramp)) / ramp))
-    } else if (local > window.to && local <= window.to + ramp) {
-      factor = Math.min(factor, depth + (1 - depth) * ((local - window.to) / ramp))
-    }
-  }
-  return factor
-}
 
 function SubtitleText({ row }) {
   const frame = useCurrentFrame()
@@ -75,7 +52,7 @@ function SubtitleTrack({ subtitles }) {
 }
 
 /**
- * 画面 + 声音的唯一合成器。正式渲染（registerMotionRoot）和浏览器预览（Remotion Player）
+ * Remotion 的画面与声音合成器。正式渲染（registerMotionRoot）和兼容预览（Remotion Player）
  * 都用这个组件，保证轨道顺序、透明度、裁剪与声音语义一致。
  *
  * plan.shots 是片段实例，不是场景来源：
@@ -90,22 +67,20 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
   }, [fontWait])
   const fps = plan.fps || 30
   const audio = Array.isArray(plan.audio) ? plan.audio : []
-  const voices = audio.filter((cue) => cue.role === 'voice')
-    .map((cue) => ({ from: Math.max(0, cue.from - 4), to: cue.from + cue.durationInFrames + 8 }))
+  const voices = duckWindows(audio)
   return (
     <AbsoluteFill>
       {plan.bundledFonts && <style>{(plan.fontFaces || []).map(face => `@font-face{font-family:${JSON.stringify(face.family)};src:url(${JSON.stringify(staticFile('fonts/' + face.file))}) format("truetype");font-weight:${face.weight};font-style:${face.style};font-display:block}`).join('\n')}</style>}
       <MotionPicture plan={plan} assets={assets} scenes={scenes} />
       <SubtitleTrack subtitles={plan.subtitles} />
       {audio.map((cue) => {
-        const local = cue.duck ? voices.map((window) => ({ from: window.from - cue.from, to: window.to - cue.from })) : []
         return (
           <Sequence key={cue.id} from={cue.from} durationInFrames={cue.durationInFrames}>
             <Audio
               src={staticFile(cue.file)}
               startFrom={Math.max(0, Math.round((Number(cue.trimStart) || 0) * fps))}
               loop={cue.loop === true}
-              volume={(frame) => gainOf(cue, frame) * (cue.duck ? duckFactor(frame, local, -12, 6) : 1)}
+              volume={(frame) => cueGain(cue, frame, voices)}
             />
           </Sequence>
         )

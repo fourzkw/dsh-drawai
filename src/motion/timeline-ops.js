@@ -1,3 +1,6 @@
+import { sequenceTimeline, validateSequences } from './sequences.js'
+import { normalizeAppearance, sourceAdapter } from './source-adapters.js'
+import { readTrack } from './audio-plan.js'
 // 多轨时间轴：工程数据模型与纯函数编辑操作。
 //
 // 落盘仍是 timeline.json：version 2 起多了 tracks（主镜头轨 + 画面叠加轨），
@@ -31,8 +34,8 @@ export const TIMELINE_VERSION = 2
 export const MAIN_TRACK_ID = 'main'
 export const OVERLAY_TRACK_ID = 'overlay-1'
 export const VIDEO_MIN_DURATION = 2
-export const PLAYABLE_RECIPES = new Set(['scene', 'image', 'video'])
-export const SOURCE_RECIPES = new Set(['scene', 'image', 'video', 'shotcard', 'mgstyle'])
+export const PLAYABLE_RECIPES = new Set(['sequence', 'scene', 'image', 'video'])
+export const SOURCE_RECIPES = new Set(['sequence', 'scene', 'image', 'video', 'shotcard', 'mgstyle'])
 
 let clipSequence = 0
 
@@ -67,9 +70,12 @@ export function isStaticSource(source) {
 }
 
 /** 视频不能超过素材本身；图片和动画场景可以先占住时间轴，时长由剪辑决定。 */
-export function maxClipDurationFor(source, inOffset = 0) {
-  if (recipeOfSource(source) !== 'video') return Infinity
-  return Math.max(VIDEO_MIN_DURATION, sourceDurationOf(source) - Math.max(0, integer(inOffset, 0)))
+export function maxClipDurationFor(source, inOffset = 0, speed = 1) {
+  const recipeId = recipeOfSource(source)
+  if (!PLAYABLE_RECIPES.has(recipeId) || !sourceAdapter({ recipeId }).bounded) return Infinity
+  if (recipeId === 'sequence') return Math.max(1, sourceDurationOf(source) - inOffset)
+  const remaining = sourceDurationOf(source) - Math.max(0, Number(inOffset) || 0)
+  return Math.max(speed === 1 ? VIDEO_MIN_DURATION : 1, Math.ceil(remaining / speed))
 }
 
 export function isPlayableSource(source) {
@@ -98,7 +104,12 @@ function normalizeClip(raw, track, timeline, index) {
   if (!isPlayableSource(source)) throw new Error('这个素材不能直接上轨：' + shotId)
   const startFrame = Math.max(0, integer(raw.startFrame ?? raw.start, 0))
   const durationFrames = Math.max(1, integer(raw.durationFrames ?? raw.duration, 1))
-  const inOffset = isStaticSource(source) ? 0 : Math.max(0, integer(raw.inOffset, 0))
+  const speed = raw.speed ?? 1
+  if (![0.5, 1, 1.5, 2, 3, 4].includes(speed) || (speed !== 1 && source.recipeId !== 'video'))
+    throw new Error('视频倍速仅支持 0.5、1、1.5、2、3 或 4')
+  const offset = source.recipeId === 'video' && Number.isFinite(raw.inOffset)
+    ? Math.round(raw.inOffset * 2) / 2 : integer(raw.inOffset, 0)
+  const inOffset = isStaticSource(source) ? 0 : Math.max(0, offset)
   const sourceDurationFrames = sourceDurationOf(source)
   if (!isStaticSource(source) && inOffset >= sourceDurationFrames) throw new Error('片段裁入点超出场景长度：' + (raw.id || shotId))
   // 时长可以超过场景的原始长度：Remotion 场景是帧的纯函数，旁白重排/拉长时按新时长重算
@@ -111,6 +122,9 @@ function normalizeClip(raw, track, timeline, index) {
     startFrame,
     durationFrames,
     inOffset,
+    ...(speed !== 1 ? { speed } : {}),
+    ...normalizeAppearance(raw.appearance),
+    ...(raw.parameters && typeof raw.parameters === 'object' && !Array.isArray(raw.parameters) ? { parameters: structuredClone(raw.parameters) } : {}),
     ...(track.kind === 'video' ? { opacity, transform: clipTransformOf(raw.transform) } : {}),
     ...(typeof raw.referenceSourceId === 'string' && raw.referenceSourceId ? { referenceSourceId: raw.referenceSourceId } : {}),
     ...(raw.reference && typeof raw.reference === 'object' ? { reference: structuredClone(raw.reference) } : {}),
@@ -292,6 +306,7 @@ export function normalizeTimeline(input) {
   if (!Array.isArray(timeline.audio)) timeline.audio = []
   if (timeline.transitions !== undefined) timeline.transitions = normalizeTransitions(timeline.transitions, timeline)
   if (timeline.placeholders !== undefined) timeline.placeholders = normalizePlaceholders(timeline.placeholders, timeline.durationInFrames)
+  validateSequences(timeline, normalizeTrack, normalizeTransitions)
   return normalizeNativeProduction(timeline)
 }
 
@@ -368,6 +383,7 @@ export function editShotsOf(timeline) {
       startFrame: clip.startFrame,
       durationFrames: clip.durationFrames,
       inOffset: clip.inOffset,
+      ...(clip.speed ? { speed: clip.speed } : {}),
       opacity: clip.opacity,
       sourceDurationFrames: sourceDurationOf(source),
     }
@@ -694,13 +710,17 @@ function rippleRemoveRange(timeline, start, end) {
       ...row, startFrame: collapse(row.startFrame), endFrame: collapse(row.endFrame),
     })).filter((row) => row.endFrame > row.startFrame)
   }
+  fitContentDuration(timeline, timeline.durationInFrames - delta)
+}
+
+function fitContentDuration(timeline, duration) {
   const contentEnds = [
     ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)),
     ...(timeline.audio || []).map((cue) => integer(cue.from, 0) + Math.max(1, integer(cue.durationInFrames, 1))),
     ...(timeline.subtitles || []).map((row) => integer(row.endFrame, 0)),
     ...(timeline.placeholders || []).map((row) => row.endFrame),
   ]
-  timeline.durationInFrames = Math.max(1, timeline.durationInFrames - delta, ...contentEnds)
+  timeline.durationInFrames = Math.max(1, duration, ...contentEnds)
 }
 
 export function addOverlayClip(timeline, { shotId, startFrame, durationFrames, inOffset = 0, opacity = 1, clipId = '', trackId = '' }) {
@@ -735,7 +755,7 @@ export function addClipAtPlayhead(timeline, {
     : Math.max(0, Math.min(integer(inOffset, 0), Math.max(0, sourceDuration - 1)))
   const start = Math.max(0, integer(startFrame, 0))
   const recipeId = recipeOfSource(source)
-  const fallback = recipeId === 'video' || recipeId === 'scene'
+  const fallback = ['sequence', 'video', 'scene'].includes(recipeId)
     ? Math.max(VIDEO_MIN_DURATION, sourceDuration - offset)
     : Math.max(VIDEO_MIN_DURATION, Math.round(next.fps * 5))
   const duration = Math.min(
@@ -921,7 +941,7 @@ export function splitClipAt(timeline, clipId, frame, rightClipId = '') {
   const source = sourceOf(next, hit.clip.shotId)
   if (!isStaticSource(source)) {
     if (hit.clip.inOffset >= sourceDurationOf(source)) return null
-    if (hit.clip.inOffset + local >= sourceDurationOf(source)) return null
+    if (sourceFrameAt(hit.clip, at) >= sourceDurationOf(source)) return null
   }
   const right = {
     ...structuredClone(hit.clip),
@@ -967,7 +987,7 @@ export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
   if (edge === 'left') {
     const minStart = previousClip ? previousClip.startFrame + previousClip.durationFrames : 0
     let start = Math.max(minStart, Math.min(at, right - VIDEO_MIN_DURATION))
-    if (!isStaticSource(source) && sourceFrameAt(hit.clip, start) < 0) start = hit.clip.startFrame - hit.clip.inOffset
+    if (!isStaticSource(source) && sourceFrameAt(hit.clip, start) < 0) start = projectFrameAt(hit.clip, 0)
     const finalDelta = start - hit.clip.startFrame
     const duration = right - start
     if (duration < VIDEO_MIN_DURATION) throw new Error('片段太短')
@@ -1021,25 +1041,49 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
   }
   const source = sourceOf(next, hit.clip.shotId)
   const staticSource = isStaticSource(source)
+  const originalDuration = hit.clip.durationFrames
+  if (patch.speed !== undefined) {
+    if (recipeOfSource(source) !== 'video' || ![0.5, 1, 1.5, 2, 3, 4].includes(patch.speed)) throw new Error('不支持的素材类型或视频倍速')
+    const span = hit.clip.durationFrames * (hit.clip.speed || 1)
+    hit.clip.speed = patch.speed
+    patch = { ...patch, durationFrames: patch.durationFrames ?? Math.ceil(span / patch.speed) }
+  }
   if (patch.opacity !== undefined) hit.clip.opacity = Math.min(1, Math.max(0, Number(patch.opacity)))
   if (patch.inOffset !== undefined) {
     hit.clip.inOffset = staticSource
       ? 0
       : Math.max(0, Math.min(integer(patch.inOffset, hit.clip.inOffset), Math.max(0, sourceDurationOf(source) - 1)))
     if (patch.durationFrames === undefined) {
-      hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset))
+      hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset, hit.clip.speed))
     }
   }
   if (patch.durationFrames !== undefined) {
     const duration = Math.max(VIDEO_MIN_DURATION, integer(patch.durationFrames, hit.clip.durationFrames))
-    hit.clip.durationFrames = Math.min(duration, maxClipDurationFor(source, hit.clip.inOffset))
+    hit.clip.durationFrames = Math.min(duration, maxClipDurationFor(source, hit.clip.inOffset, hit.clip.speed))
     assignKeyframes(hit.clip, keyframesForRange(hit.clip.keyframes, 0, hit.clip.durationFrames))
     assignElementKeyframes(hit.clip, elementKeyframesForRange(hit.clip.elementKeyframes, 0, hit.clip.durationFrames))
-    if (hit.track.role === 'main') rippleMainTail(next, hit.track, hit.clip)
+    if (hit.track.role === 'main') {
+      if (patch.speed === undefined) rippleMainTail(next, hit.track, hit.clip)
+      else {
+        // Preserve the gaps around a retimed shot, including an intentional
+        // tail. Independent audio, overlays and captions keep their times.
+        const delta = hit.clip.durationFrames - originalDuration
+        for (const later of hit.track.clips.slice(hit.track.clips.indexOf(hit.clip) + 1)) later.startFrame += delta
+        fitContentDuration(next, Math.max(next.durationInFrames + delta, ...(next.scenes || []).map((s) => integer(s.endFrame, 0))))
+      }
+    }
   }
   if (patch.startFrame !== undefined) {
     const start = Math.max(0, integer(patch.startFrame, hit.clip.startFrame))
     hit.clip.startFrame = start
+  }
+  if (patch.appearance !== undefined) {
+    delete hit.clip.appearance
+    Object.assign(hit.clip, normalizeAppearance(patch.appearance))
+  }
+  if (patch.parameters !== undefined) {
+    if (patch.parameters == null) delete hit.clip.parameters
+    else hit.clip.parameters = structuredClone(patch.parameters)
   }
   if (patch.transform !== undefined) hit.clip.transform = clipTransformOf({ ...hit.clip.transform, ...patch.transform })
   if (patch.referenceSourceId !== undefined) hit.clip.referenceSourceId = String(patch.referenceSourceId || '')
@@ -1248,9 +1292,13 @@ export function replaceClipSource(timeline, clipId, shotId) {
   if (!isPlayableSource(source)) throw new Error('目标不是可上轨素材：' + shotId)
   hit.clip.shotId = shotId
   // 最短片段为 2 帧；裁入点再靠后就不够读完新素材，不能只夹到最后一帧。
-  const maxOffset = isStaticSource(source) ? 0 : Math.max(0, sourceDurationOf(source) - VIDEO_MIN_DURATION)
+  if (recipeOfSource(source) !== 'video') {
+    delete hit.clip.speed
+    hit.clip.inOffset = Math.round(hit.clip.inOffset)
+  }
+  const maxOffset = isStaticSource(source) ? 0 : Math.max(0, sourceDurationOf(source) - VIDEO_MIN_DURATION * (hit.clip.speed || 1))
   hit.clip.inOffset = isStaticSource(source) ? 0 : Math.min(Number(hit.clip.inOffset) || 0, maxOffset)
-  hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset))
+  hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset, hit.clip.speed))
   if (hit.track.role === 'overlay') placeOverlayClip(next, hit)
   return next
 }
@@ -1415,6 +1463,8 @@ export function removeSource(timeline, sourceId) {
   const next = normalizeTimeline(timeline)
   const index = next.shots.findIndex((source) => source.id === sourceId)
   if (index < 0) throw new Error('找不到剪辑素材：' + sourceId)
+  if (next.shots.some((s) => s.recipeId === 'sequence' && s.sequence.tracks.some((track) =>
+    track.clips.some((c) => c.shotId === sourceId || c.referenceSourceId === sourceId)))) throw new Error('子序列仍在使用该素材')
   const usage = sourceUsageOf(next, sourceId)
   if (usage.clips.length) {
     throw new Error('素材仍在时间轴中使用（' + usage.clips.length + ' 个片段）。先删除或替换这些片段，再删除素材。')
@@ -1599,34 +1649,37 @@ export function cueBindingsOf(bindings) {
  * 离线预览与正式渲染共用的镜头实例清单。
  * 字段必须和 buildComposition() 对齐：入口组件按同一份 plan 排版，预览才不是另一条片子。
  */
-export function workbenchPlanOf(timeline, fontFaces = [], legacyTheme) {
-  const normalized = normalizeTimeline(timeline)
-  const styles = resolveTimelineStyles(normalized, legacyTheme)
-  const sources = new Map((normalized.shots || []).map((shot) => [shot.id, shot]))
+export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorate = () => ({}) } = {}) {
+  const styles = resolveTimelineStyles(timeline, legacyTheme)
+  const sources = new Map(timeline.shots.map((shot) => [shot.id, shot]))
   const shots = []
-  for (const [layer, track] of (normalized.tracks || []).entries()) {
+  for (const [layer, track] of timeline.tracks.entries()) {
     for (const clip of track.clips) {
       const source = sources.get(clip.shotId)
-      if (!source) continue
-      const sourceDuration = sourceDurationOf(source)
-      const duration = Math.max(1, integer(clip.durationFrames, 1))
-      const inOffset = Math.max(0, integer(clip.inOffset, 0))
+      if (!source) throw new Error('片段引用了不存在的场景来源：' + clip.shotId)
+      const recipeId = recipeOfSource(source)
+      const fields = recipeId === 'sequence'
+        ? { childPlan: compileTimeline(sequenceTimeline(timeline, source), { fontFaces, legacyTheme, decorate }) }
+        : decorate(source, recipeId)
       shots.push({
-        ...source,
+        ...fields,
         id: clip.id,
         clipId: clip.id,
-        sourceId: clip.shotId,
-        sceneFile: source.file,
+        sourceId: source.id,
         file: source.file,
-        recipeId: recipeOfSource(source),
-        preview: true,
+        ...(recipeId === 'scene' ? { sceneFile: source.file } : { assetFile: source.file }),
+        recipeId,
         startFrame: clip.startFrame,
-        durationFrames: duration,
-        sourceDurationFrames: sourceDuration,
-        sceneDurationFrames: Math.max(sourceDuration, inOffset + duration),
-        inOffset,
-        opacity: track.kind === 'video' ? (clip.opacity === undefined ? 1 : clip.opacity) : 1,
+        durationFrames: clip.durationFrames,
+        sourceDurationFrames: sourceDurationOf(source),
+        // 场景自己看到的长度：右裁时保留原始收尾动画；拉长时按新长度重算。
+        sceneDurationFrames: Math.max(sourceDurationOf(source), clip.inOffset + clip.durationFrames),
+        inOffset: clip.inOffset,
+        ...(clip.speed ? { speed: clip.speed } : {}),
+        opacity: track.kind === 'video' ? clip.opacity ?? 1 : 1,
         transform: clipTransformOf(clip.transform),
+        ...(clip.appearance ? { appearance: clip.appearance } : {}),
+        ...(clip.parameters ? { parameters: clip.parameters } : {}),
         ...(Array.isArray(clip.keyframes) && clip.keyframes.length ? { keyframes: clip.keyframes } : {}),
         ...(clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
           ? { elementKeyframes: structuredClone(clip.elementKeyframes) }
@@ -1639,47 +1692,37 @@ export function workbenchPlanOf(timeline, fontFaces = [], legacyTheme) {
         trackId: track.id,
         trackRole: track.role,
         layer,
-        anchors: source.anchors || {},
         referenceIds: Array.isArray(source.referenceIds) ? source.referenceIds : [],
+        anchors: source.anchors || {},
+        ...(source.generator ? { generator: source.generator } : {}),
+        ...(source.cardId ? { cardId: source.cardId } : {}),
+        ...(source.motionCards ? { motionCards: source.motionCards } : {}),
       })
     }
   }
-  // 浏览器侧不能 import audio.js（那边用了 node:crypto）；这里按同一套默认值规范音轨，
-  // 否则 BGM 在预览里是 0dB、成片里却是默认 -10dB。
-  const audio = (normalized.audio || []).map((cue, index) => {
-    const file = typeof cue?.file === 'string' ? cue.file.replace(/\\/g, '/') : ''
-    if (!file || file.includes('..')) return null
-    const role = ['bgm', 'voice', 'sfx'].includes(cue.role) ? cue.role : 'sfx'
-    const from = Math.max(0, Math.min(integer(cue.from, 0), normalized.durationInFrames - 1))
-    const durationInFrames = Math.max(1, Math.min(integer(cue.durationInFrames ?? Math.round(Number(cue.duration) * normalized.fps), normalized.fps), normalized.durationInFrames - from))
-    return {
-      ...cue,
-      id: typeof cue.id === 'string' && cue.id ? cue.id : 'cue-' + index,
-      file,
-      role,
-      from,
-      durationInFrames,
-      gainDb: Number.isFinite(Number(cue.gainDb)) ? Number(cue.gainDb) : (role === 'bgm' ? -10 : 0),
-      fadeIn: Math.max(0, integer(cue.fadeIn, 0)),
-      fadeOut: Math.max(0, integer(cue.fadeOut, 0)),
-      trimStart: Math.max(0, Number(cue.trimStart) || 0),
-      loop: cue.loop === true || cue.loop === '1',
-      duck: role === 'bgm' ? cue.duck !== false : false,
-    }
-  }).filter(Boolean)
   return {
-    width: normalized.width,
-    height: normalized.height,
-    fps: normalized.fps,
-    durationFrames: normalized.durationInFrames,
+    version: timeline.version,
+    width: timeline.width,
+    height: timeline.height,
+    fps: timeline.fps,
     bundledFonts: false,
     fontFaces,
+    durationFrames: timeline.durationInFrames,
     shots,
-    audio,
-    subtitles: normalized.subtitles || [],
-    scenes: normalized.scenes || [],
-    transitions: transitionRowsOf(normalized).filter((row) => !row.problem),
-    narration: normalized.narration || null,
-    render: normalized.render || {},
+    tracks: timeline.tracks.map((track) => ({ id: track.id, name: track.name, kind: track.kind, role: track.role, clips: track.clips.length })),
+    audio: readTrack(timeline),
+    subtitles: timeline.subtitles || [],
+    scenes: timeline.scenes || [],
+    transitions: transitionRowsOf(timeline).filter((row) => !row.problem),
+    narration: timeline.narration || null,
+    ...(timeline.render ? { render: timeline.render } : {}),
   }
+}
+
+export function workbenchPlanOf(timeline, fontFaces = [], legacyTheme) {
+  const plan = compileTimeline(normalizeTimeline(timeline), {
+    fontFaces, legacyTheme,
+    decorate: (source) => ({ ...source, sceneFile: source.file, preview: true }),
+  })
+  return { render: {}, ...plan }
 }

@@ -1,3 +1,4 @@
+import { allPlanClips } from './motion/sequences.js'
 import { existsSync, mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +33,7 @@ export function readMotionProject(directory, input) {
 export const motionRuntimeFiles = [
   ['entry.gen.jsx', 'entry.jsx'],
   ['reference-media.gen.jsx', 'reference-media.jsx'],
-  ...['keyframes.js', 'timeline-time.js', 'transitions.js', 'motion-picture.jsx', 'structured-svg.jsx'].map((name) => [name, name]),
+  ...['keyframes.js', 'timeline-time.js', 'transitions.js', 'motion-picture.jsx', 'render-graph.js', 'media-engine.js', 'source-adapters.js', 'audio-plan.js', 'audio-engine.js', 'structured-svg.jsx'].map((name) => [name, name]),
 ].map(([generated, source]) => [generated, fileURLToPath(new URL('./motion/' + source, import.meta.url))])
 const GENERATED_HEADER = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 
@@ -54,7 +55,7 @@ export function prepareMotionProject(composition, directory, options = {}) {
   validateMotionSources(composition)
   mkdirSync(directory, { recursive: true })
   const imports = [], entries = new Map(), byFile = new Map()
-  composition.shots.forEach((shot, index) => {
+  Array.from(allPlanClips(composition)).forEach((shot, index) => {
     if (shot.recipeId !== 'scene') return
     // 场景文件由**来源**决定，不按片段序号重新生成：同一场景分割/重复后仍指向同一个
     // scene-<n>.tsx，重排也不会因为下标变化导错文件。旧调用方没给 file 时才退回旧命名。

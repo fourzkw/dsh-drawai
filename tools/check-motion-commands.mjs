@@ -62,6 +62,7 @@ function clip(timeline, id) {
 
 check('命令目录稳定且覆盖人类基础剪辑操作', () => {
   assert.deepEqual(TIMELINE_COMMANDS, [
+    'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
     'set_project_spec', 'add_placeholder', 'update_placeholder', 'delete_placeholder', 'fill_placeholder',
     'insert_clip', 'split_clip', 'trim_clip', 'move_clip', 'move_group', 'reorder_main_clip',
     'update_clip', 'replace_clip_asset', 'group_clips', 'ungroup_clips', 'delete_clip', 'delete_group',
@@ -444,7 +445,7 @@ check('未知命令、空命令、非法字段与非法操作数都会明确报�
   const source = fixture()
   assert.throws(() => applyTimelineCommands(source, []), /非空数组/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'teleport_clip' }]), /不支持 op/)
-  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_clip', clipId: 'a', patch: { speed: 2 } }]), /不支持字段/)
+  assert.throws(() => applyTimelineCommands(source, [{ op: 'update_clip', clipId: 'a', patch: { unknownField: 2 } }]), /不支持字段/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'update_clip', clipId: 'a', patch: {} }]), /不能为空/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'delete_clip', clipId: 'missing' }]), /找不到片段/)
   assert.throws(() => applyTimelineCommands(source, [{ op: 'trim_clip', clipId: 'a', edge: 'middle', frame: 10 }]), /left 或 right/)

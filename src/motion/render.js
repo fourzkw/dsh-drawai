@@ -5,12 +5,15 @@
 //   2. 永远复用 bundle：预览和全片共用 .out/bundle/.drawai-bundle-key；
 //   3. 永远先出图：预览走 renderStill，几秒钟，不跑全片。
 
+import { renderDirect, supportsDirectExport } from './ffmpeg-export.js'
 import { videoRuntimeDirectory } from './video-runtime.js'
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { allPlanClips } from './sequences.js'
+import { compileTimeline } from './timeline-ops.js'
 import { buildComposition, readTimeline } from './project.js'
 import { assetsHash } from './assets.js'
 import { normalizeMix } from './audiomix.js'
@@ -18,7 +21,7 @@ import { writeBundledFonts } from './fonts.js'
 import { syncRevision, filmHash } from './sync.js'
 import { resolveRenderSettings, timeoutFor, describeRenderSettings } from './render-settings.js'
 import { styleFontFamilies, timelineStyleFontFamilies } from './style-resolver.js'
-import { motionRuntimeFiles } from '../motion-project.js'
+import { motionRuntimeFiles, prepareMotionRuntimeSources } from '../motion-project.js'
 
 const WORKER = fileURLToPath(new URL('../motion-render-worker.js', import.meta.url))
 // entry.jsx 是打包入口：它改了（比如加了 <Audio>）也必须重建 bundle，
@@ -40,7 +43,7 @@ export function bundleKey(composition, projectDir) {
     assets: projectDir ? assetsHash(projectDir) : '',
   }))
   const sources = new Map(), instances = new Map()
-  for (const shot of composition.shots) {
+  for (const shot of allPlanClips(composition)) {
     const key = shot.sceneFile || shot.file || shot.sourceId || shot.id
     if (!sources.has(key)) sources.set(key, shot.sceneSource || '')
     else if (shot.sceneSource && sources.get(key) !== shot.sceneSource) hash.update(shot.sceneSource)
@@ -58,6 +61,9 @@ export function bundleKey(composition, projectDir) {
         if (entry.isDirectory()) walk(next)
         else if (entry.isSymbolicLink()) throw new Error('视频工程源码目录不支持符号链接：' + next)
         else if (entry.isFile() && /\.(?:[cm]?[jt]sx?|css|json|svg|wasm)$/i.test(entry.name)) {
+          // The worker tracks explicit timeline imports. It generates index.jsx
+          // from the source registrations already fingerprinted above.
+          if (next === 'timeline.json' || next === 'index.jsx') continue
           const content = readFileSync(join(projectDir, next))
           hash.update(JSON.stringify([next.replace(/\\/g, '/'), content.length])).update(content)
         }
@@ -80,19 +86,35 @@ function prepare(dir, options, timeline) {
   return { composition, outDirectory, publicDir: existsSync(publicDir) ? publicDir : undefined }
 }
 
+export function selectExportBackend(timeline, options) {
+  if (options.backend === 'ffmpeg' && options.operation === 'full' && !options.frameRange &&
+      supportsDirectExport(options.composition || compileTimeline(timeline), resolveRenderSettings(timeline, options.render))) return 'ffmpeg'
+  return 'remotion'
+}
+
 // 起一个 render worker。返回 { promise, cancel }：
 // promise 在 done/error/exit 时结算，不阻塞调用方。
 export function renderProject(dir, options = {}) {
   const timeline = options.timeline || readTimeline(dir)
-  const { composition, outDirectory, publicDir } = prepare(dir, options, timeline)
-  const syncReceipt = timeline.sync ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
   const operation = options.operation || 'still'
-  const layer = operation === 'layer'
+  const layer = operation === 'layer' || operation === 'cache'
   // 预览永远按 1× 渲：我们要看的是构图和字，不是锯齿；超采样留给成片。
   const settings = resolveRenderSettings(timeline, options.render)
   const render = operation === 'still' ? { ...settings, scale: 1, samples: 1, estimatedCost: 1 }
     : layer ? { ...settings, scale: 1 } : settings
   const output = options.output || outputPath(dir, operation === 'still' ? 'still.mp4' : 'film.mp4')
+  if (selectExportBackend(timeline, options) === 'ffmpeg') {
+    const composition = options.composition || buildComposition(dir, timeline)
+    const syncReceipt = timeline.sync ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
+    const handle = renderDirect(dir, composition, render, output, options)
+    return { ...handle, promise: handle.promise.then((result) => {
+      if (syncReceipt) writeFileSync(output + '.sync.json', JSON.stringify({ ...syncReceipt, filmHash: filmHash(output) }))
+      return { ...result, renderSummary: describeRenderSettings(render) }
+    }) }
+  }
+  prepareMotionRuntimeSources(dir)
+  const { composition, outDirectory, publicDir } = prepare(dir, options, timeline)
+  const syncReceipt = timeline.sync && options.operation === 'full' ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
   // 场景拿到的 plan.render 必须是**夹取后的**值：只透传时间轴原值的话，
   // 没写 render 的工程在场景里看到的是 {}，默认采样数就丢了。
   composition.render = render
@@ -109,6 +131,7 @@ export function renderProject(dir, options = {}) {
     keepBundle: true,
     preserveSources: true,
     operation,
+    layerAudio: layer && options.layerAudio === true,
     transparent: layer && options.transparent === true,
     assets: options.assets || {},
     render,
@@ -204,7 +227,7 @@ export function renderProject(dir, options = {}) {
     if (operation === 'full' && !options.frameRange && syncReceipt) writeFileSync(output + '.sync.json', JSON.stringify({ ...syncReceipt, filmHash: filmHash(output) }))
     return { ...result, render, renderSummary: describeRenderSettings(render) }
   })
-  return { promise: completed, cancel, output, bundleDir, render }
+  return { promise: completed, cancel, output, bundleDir, render, backend: 'remotion' }
 }
 
 export function outputInfo(file) {

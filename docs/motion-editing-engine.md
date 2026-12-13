@@ -1,0 +1,70 @@
+# DrawAI 剪辑引擎与多引擎工作流
+
+## 在工作台剪辑
+
+1. 从画布打开剪辑工作台。在素材卡上点「试播」查看图片或原始视频。「返回成片」会保留工程播放头的位置。
+2. 用「按顺序追加未上轨素材」把可播放且未被占用的素材按素材库顺序追加到主轨。一次最多 200 个。已有镜头可以继续单独插入、替换和重排。
+3. 暂停后打开「画面编辑」。可移动选中的画面、拖动角上的手柄缩放和旋转。靠近中心时自动对齐，按住 Alt 临时关闭对齐，Esc 取消本次拖动。已有关键帧的通道在当前局部帧记录变换。一次拖动只产生一条撤销记录。
+4. 视频可选 0.5、1、1.5、2、3 或 4 倍速。主轨变速会同步移动后续主轨片段，保留原有间隔。叠加轨、旁白和字幕保持工程时间，修改后请检查卡点。属性面板还可调四边裁剪、蒙版、效果和叠加轨混合模式。
+5. 多选画面片段后点「存为子序列」。素材库里会多一个可复用的子序列，原片段保留。它保存相对位置、图层、关键帧、片段原声和内部转场。独立音轨、字幕和分镜仍归外层工程管理。子序列最多嵌套 8 层，循环引用会被拒绝。
+6. 桌面布局可以拖动素材库、属性面板和时间轴的分隔条。双击恢复默认尺寸。浏览器会保存布局。可用「放大预览」临时集中查看画面。
+
+## 预览与导出
+
+| 入口 | 执行方式 | 使用范围 |
+| --- | --- | --- |
+| 兼容预览（默认） | Remotion Player | 含 TSX、嵌套、字幕、转场、效果的工程 |
+| 媒体加速 | 浏览器视频解码、WebGL 2 合成、Web Audio 混音 | 普通视频、静态位图、多轨变换、关键帧、变速和独立音轨 |
+| 缓存本段 | 预渲染播放头所在的 3 秒区间 | 重复检查复杂镜头。字幕和独立音轨仍由播放器实时处理 |
+| 标准渲染（默认） | Remotion 和 FFmpeg | 正式合成、抽帧检查、样片 |
+| 优先直剪 | FFmpeg 解码、拼接、重新编码 | 1 到 24 段连续无空隙的主轨视频，保留视频原声 |
+| 导出剪映草稿 | 保留可表达的轨道，复杂片段先渲染 | TSX 与子序列转为视频。跨轨混合会将画面合成一轨，保留独立声音和字幕 |
+
+「媒体加速」按整个工程判断能否启用。含转场、字幕、结构化 SVG、程序化场景、子序列、蒙版、滤镜、混合模式或有效缓存时，播放器自动切回 Remotion。浏览器解码失败或 WebGL 2 不可用时也会回退。下拉框旁显示实际引擎。当前浏览器负责解码，工程没有引入自建 WebCodecs 解封装器。
+
+大视频优先使用 960×540 范围内的代理，关键帧间隔上限为 15 帧。预览分辨率和缓存不改变交付规格。缓存前先保存工程。绿色区段表示缓存已启用，修改有关片段、转场或场景后会失效。工作台最多保留 64 个启用区段。「停用缓存」只取消使用，磁盘文件保留供复用。关闭工程后可在 `.out/workbench/preview-media/videos/` 识别 `range-*.mp4` 分段文件。导出始终读取工程素材和场景。
+
+「优先直剪」仅用于完整成片，要求 H.264、BT.709、YUV 4:2:0、偶数宽高、1 倍输出。支持 MP4、MOV、MKV 和 WebM 输入。叠加、变换、变速、独立音轨、字幕、转场或其他不支持的规格自动回退标准渲染。可通过 `motion_render` 的 `backend` 指定 `ffmpeg` 或 `remotion`。
+
+## 增加代码动画
+
+**帧驱动场景**沿用 `scene-*.tsx`。组件可使用 `useCurrentFrame()`，并通过 `parameters` 接收每个片段独立的 JSON 参数。可以在同一套 React 场景中使用 SVG、Canvas 或 Three.js。
+
+**离线动画**先生成 MP4，再由工作台作为视频进行剪辑。Blender、Manim、Python 是可选外部环境。只在本地对可信工程显式运行命令。打开时间轴、试播和导出不会自动运行外部脚本。
+
+在仓库根目录执行以下任一命令。`--project` 指向已有 `timeline.json` 的视频工程目录。入口与依赖文件相对该目录解析。
+
+```powershell
+npm run motion:generate -- --project D:\film --engine blender --input scenes\intro.blend --id intro
+npm run motion:generate -- --project D:\film --engine manim --input scenes\chart.py --scene Chart --id chart
+npm run motion:generate -- --project D:\film --engine python --input scenes\plot.py --dependency data.csv --id plot
+```
+
+- [Blender](https://docs.blender.org/manual/en/dev/advanced/command_line/arguments.html) 默认使用 `blender`。也可用 `--bpy --executable <Python路径>` 调用装有 bpy 的 Python。按工程帧率换算场景时间，逐帧生成 RGB 图片并编码。此入口不保留透明通道和 Blender 内部配乐。
+- [Manim Community](https://docs.manim.community/en/stable/guides/configuration.html) 使用 `--scene` 指定场景类名。可用 `--executable` 指定 `manim` 的路径。
+- 自定义 Python 脚本接收 `--width`、`--height`、`--fps` 和 `--output`，需写出可解码的 MP4。可用它包装其他本地生成工具。
+- 用重复的 `--dependency` 列出外部资源。缓存依据入口、依赖内容、引擎、场景、分辨率和帧率判断。更新工具版本或未声明的资源后可加 `--force`。固定 `--id` 可以在重生成时沿用时间线引用。不指定时，内容变化将创建新的素材 ID。工程在生成期间被编辑会触发版本冲突保护。
+
+## AI 排布命令
+
+以下数组可以传给 `motion_edit` 的 `apply` 操作，使用工程中实际存在的素材 ID 和当前版本。先按顺序追加两个镜头，再将其存成可复用的片头，最后只修改子序列中的图表参数。
+
+```json
+[
+  { "op": "arrange_sources", "shotIds": ["intro", "chartScene"], "idPrefix": "opening" },
+  { "op": "capture_sequence", "sourceId": "opening-seq", "clipIds": ["opening-0", "opening-1"], "name": "片头" },
+  { "op": "edit_sequence", "sourceId": "opening-seq", "operations": [
+    { "op": "update_clip", "clipId": "opening-1", "patch": { "parameters": { "title": "季度趋势" } } }
+  ] }
+]
+```
+
+这里的 `chartScene` 是已登记并读取 `parameters.title` 的 TSX 场景。使用 `insert_clip` 或 `replace_clip_asset` 引用 `opening-seq` 后，`edit_sequence` 的修改会出现在所有引用位置。子序列内部支持画面片段编辑、关键帧和转场。工作台目前提供捕获与复用，内部修改通过命令执行。
+
+## 实现与验证
+
+- [timeline-ops.js](../src/motion/timeline-ops.js) 的 `compileTimeline` 生成共享合成计划。[render-graph.js](../src/motion/render-graph.js) 按帧查找可见图层、转场两端、关键帧和下一段待解码视频。时间范围采用左闭右开区间，源帧由裁入点加局部帧乘倍速得到。
+- [playback.js](../src/motion/playback.js) 合并同一刷新周期的拖动请求，松手再请求最终帧。[media-engine.js](../src/motion/media-engine.js) 管理解码元素与纹理。[audio-plan.js](../src/motion/audio-plan.js) 为两种预览提供一致的增益、淡入淡出和旁白避让规则。
+- [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。
+- `npm run test:motion-engine` 覆盖命令、求值、嵌套和缓存。装有视频运行时与素材包时，用 `npm run test:motion-engine:render` 验证真实导出的帧数、像素、声音及打包复用。用 `npm run test:motion-sync -- --remotion` 检查音画同步。
+- `npm run bench:motion-preview` 生成 1080p、30 fps 测试图，在本机无头 Chrome 或 Edge 上比较两种引擎和原片、代理。每组在预热后正反向各跳转 24 次。P95 统计所有可见视频提交目标源帧 ±1 帧所需的时间，`allExact` 统计所有轨道都精确命中的次数。四路使用同一内容的不同 URL 和偏移。该指标不含 UI 与 GPU 显示延迟，不能推断真实工程连续播放帧率。原始统计保存在 `.tmp/seek-*.json`。

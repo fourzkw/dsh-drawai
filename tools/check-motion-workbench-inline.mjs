@@ -1,5 +1,6 @@
 // 画布内剪辑视图的回归：会话身份、双挂载、返回/暂停、主题同步、窄栏属性面板与快捷键边界。
 import assert from 'node:assert/strict'
+import { mediaFile } from '../src/motion/source-adapters.js'
 import { readFileSync } from 'node:fs'
 
 const client = readFileSync('src/client.js', 'utf8')
@@ -242,7 +243,10 @@ assert.match(runtime, /previewMediaBase:/, '工作台预览要显式使用代理
 assert.match(previewFrame, /latest\.current\.previewMediaBase \|\| latest\.current\.mediaBase/,
   '预览 iframe 要优先指向降载后的媒体路由')
 assert.match(host, /\/drawai\/workbench\/preview-media/, '宿主必须注册预览代理媒体路由')
-assert.match(picture, /clip\.previewVideo/, '预览视频要用代理文件')
+const asset = { recipeId: 'video', file: 'raw.mp4', previewVideo: 'proxy.mp4' }
+assert.equal(mediaFile({ ...asset, preview: true }), 'proxy.mp4')
+assert.equal(mediaFile(asset), 'raw.mp4')
+assert.match(picture, /mediaFile\(clip\)/, '预览视频和图片都通过统一的代理选择入口')
 assert.match(picture, /pauseWhenBuffering=\{clip\.preview === true \? false : undefined\}/,
   '只在工作台预览关闭缓冲暂停，正式渲染保持 Remotion 默认值')
 assert.match(runtime, /removeSourceFromProject/, '素材区要提供删除动作')
@@ -300,7 +304,7 @@ assert.match(runtime, />解组<\/button>/, '时间轴工具栏要有解组入口
 assert.match(runtime, /删除分组/, '分组片段属性要明确删除的是整组')
 assert.match(runtime, /group\.hasMain/, '主轨分组不能伪装成可自由平移的叠加分组')
 assert.match(runtime, /planState\.error \? '时间轴数据无效：'/, '无效时间轴不能把整个工作台 React 树打崩')
-assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset\)/, '属性面板要用统一时长上限')
+assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset, clip\.speed\)/, '属性面板要按源偏移和倍速使用统一时长上限')
 assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
 assert.match(runtime, /op: overwrite \? 'overwrite_clip'/, '素材卡覆盖必须走统一命令层')
 assert.match(runtime, /op: 'set_keyframes'/, '关键帧编辑必须走统一命令层')

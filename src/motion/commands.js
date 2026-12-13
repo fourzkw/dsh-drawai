@@ -50,10 +50,12 @@ import {
   updateSubtitle,
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
+import { captureSequence, sequenceTimeline } from './sequences.js'
 import { readWorkbenchSpec } from './spec.js'
 import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
+  'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
   'set_project_spec',
   'add_placeholder',
   'update_placeholder',
@@ -107,6 +109,7 @@ const ALIASES = Object.freeze({
 })
 
 const UPDATE_KEYS = new Set([
+  'speed', 'appearance', 'parameters',
   'durationFrames',
   'inOffset',
   'opacity',
@@ -197,6 +200,52 @@ function applyOne(timeline, raw, index) {
   const where = 'operations[' + index + '] ' + op
 
   switch (op) {
+    case 'capture_sequence': {
+      const sourceId = optionalIdField(raw, 'sourceId', index) || newClipId('sequence')
+      if (!Array.isArray(raw.clipIds)) throw new Error('子序列需要 clipIds')
+      return { timeline: captureSequence(timeline, { ...raw, sourceId, name: optionalIdField(raw, 'name', index) }), detail: { sourceId } }
+    }
+    case 'edit_sequence': {
+      const sourceId = stringField(raw, 'sourceId', index)
+      const source = timeline.shots.find((s) => s.id === sourceId && s.recipeId === 'sequence')
+      if (!source) throw new Error('找不到子序列 ' + sourceId)
+      const allowed = ['insert_clip', 'delete_clip', 'split_clip', 'move_clip', 'trim_clip', 'update_clip', 'set_keyframes',
+        'overwrite_clip', 'replace_clip_asset', 'move_track_layer', 'add_transition', 'delete_transition', 'update_transition']
+      if (!Array.isArray(raw.operations) || raw.operations.some((row) => !allowed.includes(row?.op)))
+        throw new Error('子序列只支持画面片段、关键帧和转场命令')
+      const local = applyTimelineCommands(sequenceTimeline(timeline, source), raw.operations).timeline
+      const updated = { ...source, sourceDurationFrames: local.durationInFrames,
+        sequence: { tracks: local.tracks, transitions: local.transitions || [] } }
+      return { timeline: { ...timeline, shots: timeline.shots.map((s) => s === source ? updated : s) }, detail: { sourceId } }
+    }
+    case 'arrange_sources': {
+      if (!Array.isArray(raw.shotIds) || !raw.shotIds.length || raw.shotIds.length > 200) throw new Error('自动排布需要 1 到 200 个素材 ID')
+      const start = frameField(raw, 'startFrame', index, true) ?? Math.max(0, ...timeline.tracks[0].clips.map(clipEnd))
+      if (start < 0) throw new Error('自动排布起点不能小于 0')
+      const length = frameField(raw, 'durationFrames', index, true)
+      if (length !== undefined && length < 2) throw new Error('单镜头时长至少两帧')
+      const prefix = optionalIdField(raw, 'idPrefix', index) || newClipId('arrange')
+      let cursor = start, result = timeline
+      const clipIds = []
+      for (const [i, shotId] of raw.shotIds.entries()) {
+        const shot = timeline.shots.find((s) => s.id === shotId)
+        if (!shot) throw new Error('找不到素材 ' + shotId)
+        const clipId = prefix + '-' + i
+        const durationFrames = Math.min(length ?? sourceDurationOf(shot), maxClipDurationFor(shot))
+        result = addClipAtPlayhead(result, { shotId, role: 'main', startFrame: cursor, durationFrames,
+          clipId, splitRightClipId: prefix + '-split-' + i, ripple: rippleField(raw, index) })
+        const added = result.tracks[0].clips.find((c) => c.id === clipId)
+        cursor = clipEnd(added)
+        clipIds.push(clipId)
+      }
+      return { timeline: result, detail: { clipIds, startFrame: start, endFrame: cursor } }
+    }
+    case 'transform_clip': {
+      const clipId = stringField(raw, 'clipId', index)
+      if (!isObject(raw.transform)) throw new Error('缺少变换参数')
+      const changed = updateClipAt(timeline, clipId, { transform: raw.transform })
+      return { timeline: raw.keyframes ? setClipKeyframesAt(changed, clipId, raw.keyframes) : changed, detail: { clipId } }
+    }
     case 'set_project_spec': {
       if (!isObject(raw.spec)) throw new Error(where + '.spec 必须是对象')
       return { timeline: updateProjectSpec(timeline, raw.spec), detail: { spec: raw.spec } }
@@ -342,12 +391,18 @@ function applyOne(timeline, raw, index) {
       const patch = {}
       if (raw.patch.durationFrames !== undefined) patch.durationFrames = requireDuration(raw.patch.durationFrames, where + '.patch.durationFrames')
       if (raw.patch.inOffset !== undefined) patch.inOffset = frameField(raw.patch, 'inOffset', index)
+      if (raw.patch.speed !== undefined) patch.speed = raw.patch.speed
       if (raw.patch.opacity !== undefined) {
         const opacity = Number(raw.patch.opacity)
         if (!Number.isFinite(opacity)) throw new Error(where + '.patch.opacity 必须是数字')
         patch.opacity = opacity
       }
       if (raw.patch.startFrame !== undefined) patch.startFrame = frameField(raw.patch, 'startFrame', index)
+      for (const key of ['appearance', 'parameters']) {
+        if (raw.patch[key] === undefined) continue
+        if (raw.patch[key] !== null && !isObject(raw.patch[key])) throw new Error('属性需为对象 ' + key)
+        patch[key] = raw.patch[key]
+      }
       if (raw.patch.transform !== undefined) {
         if (!isObject(raw.patch.transform)) throw new Error(where + '.patch.transform 必须是对象')
         patch.transform = { ...raw.patch.transform }
@@ -679,7 +734,7 @@ export function validateProjectTimeline(input) {
       if (!Number.isFinite(sourceDurationOf(source)) || sourceDurationOf(source) < 1) {
         errors.push({ code: 'invalid_source_duration', message: '素材 ' + source.id + ' 的时长无效' })
       }
-      if (recipeOfSource(source) === 'video' && clip.durationFrames > maxClipDurationFor(source, clip.inOffset)) {
+      if (recipeOfSource(source) === 'video' && clip.durationFrames > maxClipDurationFor(source, clip.inOffset, clip.speed)) {
         errors.push({ code: 'video_clip_too_long', message: '视频片段 ' + clip.id + ' 超出素材剩余时长' })
       }
     }
@@ -817,8 +872,11 @@ export function summarizeTimeline(input) {
           endFrame: clipEnd(clip),
           durationFrames: clip.durationFrames,
           inOffset: clip.inOffset,
+          ...(clip.speed ? { speed: clip.speed } : {}),
           opacity: clip.opacity,
           ...(clip.transform ? { transform: clip.transform } : {}),
+          ...(clip.appearance ? { appearance: clip.appearance } : {}),
+          ...(clip.parameters ? { parameters: clip.parameters } : {}),
           ...(Array.isArray(clip.keyframes) && clip.keyframes.length ? { keyframes: clip.keyframes } : {}),
           ...(clip.groupId ? { groupId: clip.groupId } : {}),
           ...(clip.sceneId ? { sceneId: clip.sceneId } : {}),
@@ -836,6 +894,8 @@ export function summarizeTimeline(input) {
       id: source.id,
       label: source.name || source.label || source.file || source.id,
       recipeId: recipeOfSource(source),
+      ...(source.generator ? { generator: source.generator } : {}),
+      ...(source.recipeId === 'sequence' ? { sequence: source.sequence } : {}),
       file: source.file || '',
       sourceDurationFrames: sourceDurationOf(source),
       ...(Array.isArray(source.elements) && source.elements.length

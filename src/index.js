@@ -52,7 +52,8 @@ import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.j
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, readWorkbenchSpec } from './motion/spec.js'
 import { readTimeline, buildComposition, listFiles, registerProject, registerSceneSource, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
-import { renderProject, outputInfo } from './motion/render.js'
+import { cachePreviewRange } from './motion/preview-cache.js'
+import { renderProject, outputInfo, selectExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
 import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
@@ -7392,6 +7393,13 @@ function sanitizeNewName(raw) {
     const action = typeof body.action === 'string' ? body.action : ''
     const readOnly = () => policyFor(session.sessionId)?.mode === 'read-only'
     try {
+      if (action === 'cache-preview') {
+        if (readOnly()) throw new Error('当前画布是只读的，不能预渲染')
+        if (!workbenchRuntimeState().ready) throw new Error('请先准备视频运行环境')
+        const segment = await cachePreviewRange(session.dir, body, workbenchRenderProject)
+        sendJson(res, 200, { ok: true, segment })
+        return
+      }
       if (action === 'open') { sendJson(res, 200, await workbenchOpenPayload(session, body.token, body.clientId)); return }
       if (action === 'reload') {
         const timeline = readTimeline(session.dir)
@@ -7555,8 +7563,9 @@ function sanitizeNewName(raw) {
         }
         const running = motionJobs.list(session.dir).find((job) => ['queued', 'running'].includes(job.status))
         if (running) throw new Error('这个工程已有渲染任务在跑：' + running.id)
-        await assertMotionEnvironment(undefined)
-        await ensureMotionAssets('渲染视频')
+        const backend = selectExportBackend(timeline, { operation: 'full', backend: body.backend })
+        await assertMotionEnvironment(undefined, backend === 'ffmpeg' ? { need: ['ffmpeg'] } : {})
+        if (backend !== 'ffmpeg') await ensureMotionAssets('渲染视频')
         const styleGate = assertTimelineStyleQuality(session.dir, timeline)
         const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
@@ -7564,7 +7573,7 @@ function sanitizeNewName(raw) {
         motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
         let handle
         try {
-          handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output,
+          handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output, backend,
             onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
         } catch (error) {
           motionJobs.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: messageOf(error) })
@@ -8238,7 +8247,7 @@ function sanitizeNewName(raw) {
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。set_project_spec 接受 spec:{width,height,fps,duration}。add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
+        description: 'apply：按数组顺序执行，最多 200 项。arrange_sources 按 shotIds 顺序追加主轨，可指定 startFrame、每镜 durationFrames 和 ripple。capture_sequence 用 clipIds、sourceId、name 创建可重复插入的画面子序列。edit_sequence 用 sourceId 和 operations 编辑其局部画面轨道。transform_clip 接受 clipId、transform、可选 keyframes。set_project_spec 接受 spec:{width,height,fps,duration}。add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/speed（视频 0.5、1、1.5、2、3、4 倍）/appearance（crop 上右下左百分比数组、mask、effect、blendMode）/parameters（场景自定义参数）/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
       },
       dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
       description: { type: 'string', description: 'apply：事务说明，写入持久历史，便于多轮修改追溯' },
@@ -8680,6 +8689,7 @@ function sanitizeNewName(raw) {
     parameters: {
       action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
+      backend: { type: 'string', enum: ['remotion', 'ffmpeg'], description: 'ffmpeg 优先直剪无特效的连续主轨视频，其余工程回退 Remotion' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },
@@ -8714,17 +8724,16 @@ function sanitizeNewName(raw) {
         motionJobs.cancel(args.jobId); return { summary: '已请求取消', details: JSON.stringify({ jobId: args.jobId }) }
       }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-      await assertMotionEnvironment(exec)
       const renderFrames = jsonArray(args.frames)
       const renderRange = jsonArray(args.range)
       const operation = renderFrames.length ? 'still' : 'full'
       const ranged = renderRange.length === 2
       const kind = operation === 'still' ? 'still' : ranged ? 'pilot' : 'film'
       const outputName = kind === 'still' ? 'still.mp4' : kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'
-      // 缺素材时渲染会在「字体没注册」那里炸，说不清原因；先确保素材包，报错才说得明白。
-      await ensureMotionAssets('渲染视频')
-      // 引擎保真：样片和成片都要用风格上游那一套引擎，不许「简化实现」骗过静帧。
       const timeline = readTimeline(dir)
+      const backend = selectExportBackend(timeline, { operation, backend: args.backend, frameRange: ranged ? renderRange : undefined })
+      await assertMotionEnvironment(exec, backend === 'ffmpeg' ? { need: ['ffmpeg'] } : {})
+      if (backend !== 'ffmpeg') await ensureMotionAssets('渲染视频')
       const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)
       const engineGate = styleGate?.engine
       const qualityGate = styleGate?.quality
@@ -8735,7 +8744,7 @@ function sanitizeNewName(raw) {
       motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
       let handle
       try {
-        handle = renderProject(dir, { operation, timeline, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
+        handle = renderProject(dir, { operation, timeline, backend, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
           output,
           onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
       } catch (error) {

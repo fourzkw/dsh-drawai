@@ -75,6 +75,7 @@ export function useWorkbenchPreview(inputs, options) {
         iframe.removeAttribute('aria-hidden')
         try { oldPlayer?.pause() } catch { /* The old frame is being removed. */ }
         previous?.iframe.remove()
+        latest.current.onBackend?.(slot.backend || 'Remotion')
         onFrame(frame)
         onPlaying(false)
         resolve()
@@ -97,6 +98,10 @@ export function useWorkbenchPreview(inputs, options) {
                 slot.runtime = runtime
                 const { inputs: currentInputs } = latest.current
                 if (currentInputs) runtime.render(currentInputs, frameOf(playerRef.current?.getCurrentFrame() ?? latest.current.getPlayhead?.() ?? latest.current.playhead, currentInputs.total))
+              },
+              backend: (name) => {
+                slot.backend = name
+                if (active.current === slot) latest.current.onBackend?.(name)
               },
               ready: show,
               error: fail,

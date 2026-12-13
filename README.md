@@ -101,6 +101,8 @@ dsh plugin --profile web add dsh-drawai@latest
 
 从画布顶栏进入 **剪辑工作台**。确认节奏后导出 MP4，也可以导出剪映多轨草稿。
 
+[多轨剪辑与动画引擎指南](docs/motion-editing-engine.md)介绍画面编辑、预览加速、分段缓存、子序列和 Blender、Manim、Python 素材生成。
+
 ### 用实拍素材剪一支短片
 
 在会话工作区的 `探店素材/` 放至少两段实拍视频，建议合计 15 秒以上。

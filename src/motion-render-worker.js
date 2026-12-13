@@ -10,7 +10,13 @@ import { headlessBrowserOptions } from './motion/headless-browser.js'
 let cancelled = false, running = false
 const runtimeAbort = new AbortController()
 let cancel = () => {}
-const send = (message) => { if (process.connected) process.send(message) }
+// A successful receipt also means Chromium has released this render's
+// temporary files. This matters on Windows when the next job cleans up.
+let completion
+const send = (message) => {
+  if (message.type === 'done') completion = message
+  else if (process.connected) process.send(message)
+}
 process.on('message', async (request) => {
   if (request.type === 'cancel') { cancelled = true; runtimeAbort.abort(new Error('已取消动效生成')); cancel(); return }
   if (running) return
@@ -29,7 +35,13 @@ process.on('message', async (request) => {
     cancel = cancellation.cancel
     // 同一个工程连续预览/渲染时复用上次的 bundle：预览从 30 秒降到 3 秒，
     // 改一个场景文件只会让 key 变化一次。request.bundleKey 由调用方按源码计算。
-    const reuse = bundleCacheIsReusable({ bundleDir: outDir, key: request.bundleKey, reuse: request.reuseBundle })
+    // Most scenes receive the timeline through inputProps. Only include
+    // timeline.json in the compiled cache key if webpack actually read it.
+    const timelinePath = request.projectDirectory && resolve(request.projectDirectory, 'timeline.json')
+    const timelineKey = timelinePath && request.bundleKey && existsSync(timelinePath)
+      ? request.bundleKey + ':' + createHash('sha256').update(readFileSync(timelinePath)).digest('hex') : null
+    const matches = (key) => bundleCacheIsReusable({ bundleDir: outDir, key, reuse: request.reuseBundle })
+    const reuse = matches(request.bundleKey) || !!timelineKey && matches(timelineKey)
     let serveUrl
     if (reuse) {
       serveUrl = outDir
@@ -39,11 +51,21 @@ process.on('message', async (request) => {
       // 重建前先把上一批产物清掉：分块文件名是构建期 id，旧批次留在目录里既占地方，
       // 也容易被当成这一批的一部分（issue #46 类问题的取证环境要干净）。
       if (resetBundleDirectory(outDir)) send({ type: 'progress', phase: 'bundling', progress: 0, message: '已清理上一批打包产物，正在重新打包' })
-      serveUrl = await bundle({ ...project, outDir, ignoreRegisterRootWarning: true,
+      let compiledKey = request.bundleKey
+      const webpackOverride = (config) => {
+        const base = project.webpackOverride(config)
+        if (!timelineKey) return base
+        return { ...base, plugins: [...base.plugins, { apply(compiler) {
+          compiler.hooks.done.tap('DrawAiTimelineDependency', ({ compilation }) => {
+            if ([...compilation.fileDependencies].some((file) => relative(timelinePath, file) === '')) compiledKey = timelineKey
+          })
+        } }] }
+      }
+      serveUrl = await bundle({ ...project, webpackOverride, outDir, ignoreRegisterRootWarning: true,
         publicDir: request.publicDir, onProgress: (progress) => send({ type: 'progress', phase: 'bundling', progress: progress / 100 * .1 }) })
       const index = join(outDir, 'index.html')
       writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="default-src \'self\' blob: data:; script-src \'self\' \'unsafe-inline\' \'unsafe-eval\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\'; img-src \'self\' blob: data:; media-src \'self\' blob:; frame-src \'none\'; object-src \'none\'">'))
-      if (request.bundleKey) writeFileSync(cacheFile, request.bundleKey)
+      if (compiledKey) writeFileSync(cacheFile, compiledKey)
     }
     if (cancelled) throw new Error('已取消动效生成')
     // Use a configured browser, or a local browser before downloading Chromium.
@@ -111,7 +133,8 @@ process.on('message', async (request) => {
       }
       send({type:'done',frames,browser:browserInfo});return
     }
-    const layer = request.operation === 'layer'
+    const cache = request.operation === 'cache'
+    const layer = cache || request.operation === 'layer'
     for (const shot of layer ? [] : request.composition.shots) {
       const hashes = []
       for (const fraction of (shot.motionCards?.length ? [0, .25, .5, .75, .98] : [.25, .7])) {
@@ -139,10 +162,10 @@ process.on('message', async (request) => {
     const totalFrames = request.frameRange
       ? request.frameRange[1] - request.frameRange[0] + 1
       : composition.durationInFrames
-    const encoding = layer
+    const encoding = cache ? { codec: 'h264', colorSpace: settings.colorSpace, pixelFormat: 'yuv420p', crf: 22, x264Preset: 'veryfast' } : layer
       ? request.transparent
-        ? { codec: 'prores', proResProfile: '4444', imageFormat: 'png', pixelFormat: 'yuva444p10le', muted: true }
-        : { codec: 'h264', pixelFormat: 'yuv420p', crf: 16, muted: true }
+        ? { codec: 'prores', proResProfile: '4444', imageFormat: 'png', pixelFormat: 'yuva444p10le', muted: !request.layerAudio }
+        : { codec: 'h264', pixelFormat: 'yuv420p', crf: 16, muted: !request.layerAudio }
       : { codec: settings.codec || 'h264',
           ...(settings.crf ? { crf: settings.crf } : {}),
           ...(settings.preset ? { x264Preset: settings.preset } : {}),
@@ -151,6 +174,13 @@ process.on('message', async (request) => {
           ...(settings.audioBitrate ? { audioBitrate: settings.audioBitrate } : {}) }
     await renderMedia({ serveUrl, composition, inputProps, outputLocation: rawOutput,
       ...encoding,
+      // Chromium sends full-range JPEG (BT.601). Declaring the input as BT.709
+      // without conversion darkens greens. Limit this override to that filter.
+      ...(encoding.colorSpace === 'bt709' && !encoding.imageFormat ? {
+        imageFormat: 'jpeg',
+        ffmpegOverride: ({ args }) => args.map((arg) => arg === 'zscale=matrix=709:matrixin=709:range=limited'
+          ? 'zscale=matrix=709:matrixin=470bg:rangein=full:range=limited' : arg),
+      } : {}),
       scale,
       concurrency: settings.concurrency || 2,
       ...(request.frameRange?{frameRange:request.frameRange}:{}),
@@ -200,6 +230,7 @@ process.on('message', async (request) => {
     await browser?.close({ silent: true }).catch(() => {})
     const cleanup = relative(resolve(dirname(request.output)), resolve(outDir))
     if (request.keepBundle !== true && cleanup === 'bundle' && !isAbsolute(cleanup)) rmSync(outDir, { recursive: true, force: true })
-    process.disconnect()
+    if (completion && process.connected) process.send(completion)
+    if (process.connected) process.disconnect()
   }
 })

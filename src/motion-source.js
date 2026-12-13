@@ -1,3 +1,4 @@
+import { allPlanClips } from './motion/sequences.js'
 import { parse } from '@babel/parser'
 import traverseModule from '@babel/traverse'
 const traverse = traverseModule.default || traverseModule
@@ -23,7 +24,7 @@ export function validateSceneSource(source) {
   return { source, imports: [...imports] }
 }
 export function validateMotionSources(composition) {
-  for (const shot of composition.shots) if (shot.recipeId === 'scene') {
+  for (const shot of allPlanClips(composition)) if (shot.recipeId === 'scene') {
     for (const component of shot.sceneComponents || []) {
       try { validateSceneSource(component.source) }
       catch (error) { throw new Error(sceneComponentPath(shot.id, component.id) + ': ' + error.message) }

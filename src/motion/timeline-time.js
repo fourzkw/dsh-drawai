@@ -15,8 +15,8 @@ export function clipRangeOf(clip) {
 
 /** 非静态来源在片段内实际播放的源区间；endFrame 为开区间。 */
 export function clipSourceRangeOf(clip) {
-  const startFrame = Math.max(0, integer(clip?.inOffset, 0))
-  const durationFrames = Math.max(1, integer(clip?.durationFrames, 1))
+  const startFrame = Math.max(0, Number(clip?.inOffset) || 0)
+  const durationFrames = Math.max(1, integer(clip?.durationFrames, 1)) * (clip?.speed || 1)
   return { startFrame, endFrame: startFrame + durationFrames, durationFrames }
 }
 
@@ -26,13 +26,13 @@ export function clipSourceRangeOf(clip) {
  */
 export function sourceFrameAt(clip, projectFrame, options = {}) {
   if (options.staticSource === true) return 0
-  return integer(clip?.inOffset, 0) + integer(projectFrame, 0) - integer(clip?.startFrame, 0)
+  return (Number(clip?.inOffset) || 0) + (integer(projectFrame, 0) - integer(clip?.startFrame, 0)) * (clip?.speed || 1)
 }
 
 /** 来源帧 → 工程帧；用于定位源素材上的同一时刻。 */
 export function projectFrameAt(clip, sourceFrame, options = {}) {
   if (options.staticSource === true) return Math.max(0, integer(clip?.startFrame, 0))
-  return integer(clip?.startFrame, 0) + integer(sourceFrame, 0) - integer(clip?.inOffset, 0)
+  return integer(clip?.startFrame, 0) + Math.ceil(((Number(sourceFrame) || 0) - (Number(clip?.inOffset) || 0)) / (clip?.speed || 1))
 }
 
 export function containsProjectFrame(clip, projectFrame) {

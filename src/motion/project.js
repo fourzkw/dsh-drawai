@@ -23,11 +23,10 @@ import { writeSceneKit } from './scene-kit.js'
 import { writeDelivery } from './delivery.js'
 import { writeBuiltinAssets } from './builtin-assets.js'
 import { writeBundledFonts, hasBundledFonts, availableBundledFontFaces } from './fonts.js'
-import { timelineRevision, sourceDurationOf, recipeOfSource, clipTransformOf } from './timeline.js'
+import { timelineRevision, compileTimeline, recipeOfSource } from './timeline.js'
 import { commitTimeline } from './timeline-commit.js'
 import { TIMELINE_FILE, readTimeline } from './timeline-store.js'
-import { resolveTimelineStyles, timelineStyleFontFamilies } from './style-resolver.js'
-import { transitionRowsOf } from './transitions.js'
+import { timelineStyleFontFamilies } from './style-resolver.js'
 
 export { readTimeline, writeTimeline } from './timeline-store.js'
 
@@ -432,68 +431,18 @@ export async function registerSceneSource(dir, { file, name, sourceId, durationF
 // 每个实例有自己的 id（clipId）、startFrame、durationFrames、inOffset、opacity。
 // 场景组件按 sourceId 定位，prepareMotionProject 也按场景文件去重 import —— 重排不会导错文件。
 export function buildComposition(dir, timeline = readTimeline(dir)) {
-  const styles = resolveTimelineStyles(timeline, readTheme(dir))
-  const sources = new Map(timeline.shots.map((shot) => [shot.id, shot]))
-  const shots = []
-  for (const [layer, track] of timeline.tracks.entries()) {
-    for (const clip of track.clips) {
-      const source = sources.get(clip.shotId)
-      if (!source) throw new Error('片段引用了不存在的场景来源：' + clip.shotId)
-      const recipeId = recipeOfSource(source)
-      const file = join(dir, source.file)
-      const assetFile = recipeId === 'scene' ? file : join(dir, 'assets', source.file)
-      if (!existsSync(recipeId === 'scene' ? file : assetFile))
-        throw new Error((recipeId === 'scene' ? '缺少场景文件：' : '缺少工程素材：') + source.file)
-      shots.push({
-        id: clip.id,
-        clipId: clip.id,
-        sourceId: source.id,
-        file: source.file,
-        ...(recipeId === 'scene' ? { sceneFile: source.file } : { assetFile: source.file }),
-        recipeId,
-        startFrame: clip.startFrame,
-        durationFrames: clip.durationFrames,
-        sourceDurationFrames: sourceDurationOf(source),
-        // 场景自己看到的长度：右裁时保留原始收尾动画；拉长时按新长度重算。
-        sceneDurationFrames: Math.max(sourceDurationOf(source), clip.inOffset + clip.durationFrames),
-        inOffset: clip.inOffset,
-        opacity: track.kind === 'video' ? clip.opacity ?? 1 : 1,
-        transform: clipTransformOf(clip.transform),
-        ...(Array.isArray(clip.keyframes) && clip.keyframes.length ? { keyframes: clip.keyframes } : {}),
-        ...(clip.elementKeyframes && Object.keys(clip.elementKeyframes).length
-          ? { elementKeyframes: structuredClone(clip.elementKeyframes) }
-          : {}),
-        ...(Array.isArray(source.elements) && source.elements.length ? { elements: structuredClone(source.elements) } : {}),
-        ...(clip.sceneId ? { sceneId: clip.sceneId } : {}),
-        ...styles.clip(clip),
-        ...(clip.referenceSourceId ? { referenceSourceId: clip.referenceSourceId } : {}),
-        ...(clip.reference ? { reference: clip.reference } : {}),
-        trackId: track.id,
-        trackRole: track.role,
-        layer,
-        referenceIds: Array.isArray(source.referenceIds) ? source.referenceIds : [],
-        anchors: source.anchors || {},
-        ...(recipeId === 'scene' ? { sceneSource: readFileSync(file, 'utf8') } : {}),
-        ...(source.cardId ? { cardId: source.cardId } : {}),
-        ...(source.motionCards ? { motionCards: source.motionCards } : {}),
-      })
-    }
-  }
+  const plan = compileTimeline(timeline, {
+    legacyTheme: readTheme(dir), fontFaces: availableBundledFontFaces(dir),
+    decorate(source, recipeId) {
+      const scene = recipeId === 'scene'
+      const file = scene ? join(dir, source.file) : join(dir, 'assets', source.file)
+      if (!existsSync(file)) throw new Error((scene ? '缺少场景文件：' : '缺少工程素材：') + source.file)
+      return scene ? { sceneSource: readFileSync(file, 'utf8') } : {}
+    },
+  })
   return {
-    version: timeline.version,
-    width: timeline.width,
-    height: timeline.height,
-    fps: timeline.fps,
+    ...plan,
     bundledFonts: hasBundledFonts(dir),
-    fontFaces: availableBundledFontFaces(dir),
-    durationFrames: timeline.durationInFrames,
-    shots,
-    tracks: timeline.tracks.map((track) => ({ id: track.id, name: track.name, kind: track.kind, role: track.role, clips: track.clips.length })),
-    audio: readTrack(timeline),
-    subtitles: timeline.subtitles || [],
-    scenes: timeline.scenes || [],
-    transitions: transitionRowsOf(timeline).filter((row) => !row.problem),
-    narration: timeline.narration || null,
     sync: timeline.sync,
     revision: timelineRevision(timeline),
     // 渲染规格随 composition 走：worker 拿它设编码参数，场景通过 props.render 拿采样数与快门。
