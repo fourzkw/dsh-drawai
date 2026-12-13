@@ -126,6 +126,22 @@ for (const item of [...creatorLessons, ...creatorExamples]) {
   }
 }
 
+// 三种创意简报共用交付目标。后续改稿也要适用于没有线稿、笔尖或固定动作时刻的作品。
+{
+  const [draft, revise, hold, deliver] = creatorExercise('motion').steps
+  for (const level of levels) {
+    const initial = creatorText(draft, creatorOptions({ level }))
+    for (const term of ['山野咖啡', '6 秒', '横屏', '无声', '可编辑', '预览']) assert.ok(initial.includes(term), level + ' 缺少 ' + term)
+    assert.doesNotMatch(initial, /第\s*\d+\s*(至\s*\d+\s*)?帧|镜头固定/)
+    assert.match(revise[level], /背景/)
+    assert.match(hold[level], /最后\s*[一1]\s*秒|第\s*5\s*秒/)
+    assert.match(deliver[level], /MP4/)
+    for (const step of [revise, hold, deliver]) assert.doesNotMatch(step[level], /笔尖|接笔|山坡最后一笔/)
+  }
+  assert.match(draft.prompt, /清晨|晨光/)
+  assert.match(draft.pro, /倒影|映在/)
+}
+
 // 实拍剪辑课应让 AI 根据用户素材逐步制作和修改，不能退回逐键操作说明。
 const edit = creatorExercise('edit')
 for (const step of edit.steps) {
