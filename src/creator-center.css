@@ -1,0 +1,198 @@
+/* 主面板和对话框继承 DSH 的前景与表面色。颜色固定的插画区自带不透明底色。 */
+.drawai-center {
+  --ink:var(--dsw-alias-label-primary,#242632);
+  --soft:var(--dsw-alias-label-secondary,#626778);
+  --surface:var(--dsw-alias-bg-overlay,#fff);
+  --edge:var(--dsw-alias-border-l2,#e7e8ee);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --accent:#6054d9;
+  box-sizing:border-box; container-type:inline-size; width:100%; height:100%; min-height:0; min-width:0;
+  color:var(--ink); font-family:inherit; font-size:14px; line-height:1.55;
+  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+}
+.drawai-center *, .drawai-center *::before, .drawai-center *::after { box-sizing:border-box }
+.drawai-center :is(h1,h2,p,blockquote) { margin:0 }
+.drawai-center :is(button,input) { appearance:none; background:none; color:inherit; border:0; padding:0; font:inherit; text-align:inherit }
+.drawai-center button { cursor:pointer; transition:background .18s,transform .18s,color .18s,box-shadow .18s }
+.drawai-center button:disabled { cursor:wait; opacity:.6 }
+.drawai-center button:focus-visible, .drawai-center label:focus-within { outline:3px solid #9088fd; outline-offset:3px }
+.drawai-center svg { flex-shrink:0; display:block }
+.drawai-center .dc-page {
+  width:min(1160px,100%); margin:auto; padding:var(--dsh-frame-top-clearance,48px) clamp(18px,4cqw,48px) 60px;
+}
+.drawai-center header, .drawai-center :is(.dc-logo,nav,.dc-actions,.dc-heading,.dc-hero-controls,.dc-eyebrow,.dc-row) {
+  display:flex; align-items:center; gap:12px
+}
+.drawai-center header { justify-content:space-between; margin-bottom:26px }
+.drawai-center .dc-logo { font-size:22px; font-weight:740; letter-spacing:-.9px; gap:9px }
+.drawai-center .dc-logo span { display:grid; place-items:center; border-radius:10px; background:linear-gradient(135deg,#8e7eff,#5141cb); color:white; width:33px; height:33px }
+.drawai-center header nav[aria-label] { gap:clamp(14px,3cqw,36px); align-self:stretch }
+.drawai-center nav button { position:relative; padding:8px 0; font-weight:500; color:var(--soft); white-space:nowrap }
+.drawai-center nav button:hover, .drawai-center nav button[aria-current] { color:var(--ink) }
+.drawai-center nav button[aria-current] { font-weight:650 }
+.drawai-center nav button[aria-current]::after { content:''; background:#8272ff; height:3px; border-radius:3px; position:absolute; inset:auto 20% 0 }
+.drawai-center :is(.dc-primary,.dc-border,.dc-actions button,.dc-heading button,.dc-course span,.dc-thumb small,.dc-heading label) {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px
+}
+.drawai-center :is(.dc-primary,.dc-border,.dc-actions button) { border-radius:10px; font-size:13px; font-weight:550; padding:10px 17px; line-height:18px }
+.drawai-center .dc-primary { background:var(--accent); color:#fff }
+.drawai-center .dc-primary:hover { background:#5144c9 }
+.drawai-center .dc-border { box-shadow:0 0 0 1px var(--edge) inset }
+.drawai-center .dc-border:hover, .drawai-center .dc-row:hover { background:var(--wash) }
+.drawai-center .dc-hero { position:relative; isolation:isolate; border-radius:22px; overflow:hidden;
+  background:var(--hero-bg); color:var(--hero-ink); min-height:clamp(280px,31cqw,346px); display:flex; align-items:center }
+.drawai-center .dc-hero-0 { --hero-bg:#e8ede1; --hero-ink:#1f4339 }
+.drawai-center .dc-hero-1 { --hero-bg:#f1eee4; --hero-ink:#263e37 }
+.drawai-center .dc-hero-2 { --hero-bg:#1b203e; --hero-ink:#fff3ce }
+.drawai-center .dc-hero-cover { position:absolute; z-index:-2; inset:0 0 0 auto; width:61%; height:100%; object-fit:cover; object-position:center; animation:dc-in .5s ease }
+.drawai-center .dc-hero-0 .dc-hero-cover { object-fit:contain; mask-image:linear-gradient(0deg,transparent 0%,#000 4%,#000 96%,transparent),linear-gradient(90deg,#000 95%,transparent); mask-composite:intersect }
+.drawai-center .dc-hero::before { content:''; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(90deg,var(--hero-bg) 39%,transparent 55%) }
+.drawai-center .dc-hero-text { width:46%; padding:30px 0 34px clamp(26px,4.8cqw,56px) }
+.drawai-center .dc-eyebrow { font-size:12px; letter-spacing:.05em; font-weight:550; gap:8px }
+.drawai-center .dc-eyebrow i { height:1px; width:22px; background:currentColor; opacity:.5 }
+.drawai-center h1 { font-size:clamp(30px,4.25cqw,50px); font-weight:750; line-height:1.24; letter-spacing:-.035em; margin:16px 0 10px }
+.drawai-center .dc-hero p { font-size:14px; max-width:21em; line-height:1.8; opacity:.83; text-wrap:balance }
+.drawai-center .dc-actions { margin-top:24px; gap:10px; flex-wrap:wrap }
+.drawai-center .dc-play { background:var(--hero-ink); color:var(--hero-bg) }
+.drawai-center .dc-try { box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 27%,transparent); color:inherit }
+.drawai-center .dc-actions button:hover { transform:translateY(-2px) }
+.drawai-center .dc-hero-controls { position:absolute; bottom:16px; right:18px; gap:2px; color:white;
+  background:#10151cb0; border-radius:30px; font:12px/1.2 system-ui; padding:3px; backdrop-filter:blur(14px) }
+.drawai-center .dc-hero-controls button, .drawai-center :is(.dc-favorite,.dc-close) { display:grid; place-items:center; width:30px; height:30px; border-radius:50% }
+.drawai-center .dc-hero-controls span { padding:0 3px; font-variant-numeric:tabular-nums }
+.drawai-center .dc-hero-controls button:hover { background:#fff3 }
+.drawai-center .dc-heading { justify-content:space-between; margin:32px 0 16px; flex-wrap:wrap }
+.drawai-center h2 { font-size:21px; line-height:1.45; font-weight:680; letter-spacing:-.02em }
+.drawai-center .dc-heading button { font-size:13px; color:var(--soft) }
+.drawai-center .dc-heading button:hover { color:var(--ink) }
+.drawai-center .dc-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px clamp(12px,1.7cqw,20px) }
+.drawai-center .dc-course { padding:22px 0 22px clamp(15px,2cqw,24px); border-radius:16px; position:relative; overflow:hidden;
+  display:flex; align-items:center; min-height:138px; isolation:isolate }
+.drawai-center .dc-coffee { background:#f8e6d2; color:#723d26 }
+.drawai-center .dc-motion { background:#eae5fc; color:#473784 }
+.drawai-center .dc-edit { background:#d9efe6; color:#205144 }
+.drawai-center .dc-course small { font-size:12px; font-weight:600 }
+.drawai-center .dc-course strong { display:block; margin:9px 0 7px; font-size:clamp(14px,1.6cqw,18px); letter-spacing:-.03em; white-space:nowrap }
+.drawai-center .dc-course span { font-size:12px; opacity:.82 }
+.drawai-center .dc-art { position:absolute; width:39%; max-height:94%; right:1%; z-index:-1; transition:transform .3s ease }
+.drawai-center .dc-course:hover .dc-art { transform:translateY(-3px) rotate(4deg) }
+.drawai-center .dc-course:hover { transform:translateY(-3px); box-shadow:0 7px 16px #1b163313 }
+.drawai-center .dc-sample { position:relative; min-width:0 }
+.drawai-center .dc-sample-open { display:block; width:100%; border-radius:14px }
+.drawai-center .dc-thumb { display:block; position:relative; aspect-ratio:16/9; background:#20212a; overflow:hidden; border-radius:14px }
+.drawai-center .dc-thumb :is(img,video) { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block }
+.drawai-center .dc-thumb small, .drawai-center .dc-favorite, .drawai-center .dc-close {
+  position:absolute; background:#12142099; color:white; backdrop-filter:blur(12px) }
+.drawai-center .dc-thumb small { right:10px; bottom:10px; border-radius:7px; padding:3px 8px; font-size:11px }
+.drawai-center .dc-favorite, .drawai-center .dc-close { right:10px; top:10px; z-index:1 }
+.drawai-center .dc-favorite[aria-pressed=true] { color:#ffd778 }
+.drawai-center .dc-favorite:hover, .drawai-center .dc-close:hover { background:#121420cb }
+.drawai-center .dc-caption { display:flex; justify-content:space-between; align-items:baseline; gap:4px; margin-top:10px; flex-wrap:wrap }
+.drawai-center .dc-caption strong { font-size:15px; font-weight:600 }
+.drawai-center .dc-caption span, .drawai-center .dc-row span, .drawai-center .dc-muted { color:var(--soft); font-size:12px }
+.drawai-center .dc-heading label { padding:8px 12px; border-radius:10px; background:var(--wash); color:var(--soft) }
+.drawai-center input { min-width:0; width:clamp(132px,20cqw,215px); font-size:13px; outline:none; color:var(--ink) }
+.drawai-center .dc-intro { margin:-8px 0 24px; color:var(--soft) }
+.drawai-center .dc-row { padding:18px 14px; width:100%; border-radius:12px; border-bottom:1px solid var(--edge) }
+.drawai-center .dc-row div { flex:1; min-width:0; overflow-wrap:anywhere }
+.drawai-center .dc-row span { display:block; margin-top:4px }
+.drawai-center .dc-empty, .drawai-center .dc-warning { background:var(--wash); padding:24px; border-radius:14px; color:var(--soft) }
+.drawai-center .dc-warning, .drawai-center .dc-detail [role=alert] { padding:14px; margin-bottom:14px; background:#ffad371f; color:var(--ink) }
+.drawai-center .dc-detail { border:0; padding:0; width:min(730px,92vw); max-height:88dvh; color:var(--ink); background:var(--surface);
+  border-radius:20px; box-shadow:0 18px 88px #08092438; scrollbar-width:thin; overscroll-behavior:contain; font:inherit; margin:auto }
+.drawai-center .dc-detail::backdrop { background:#0d102490; backdrop-filter:blur(6px) }
+.drawai-center .dc-detail-inner { position:relative }
+.drawai-center .dc-detail video { display:block; width:100%; max-height:46dvh; aspect-ratio:16/9; background:#111 }
+.drawai-center .dc-detail-text { padding:24px clamp(20px,3cqw,32px) 0 }
+.drawai-center .dc-detail-footer { position:sticky; bottom:0; background:var(--surface); padding:10px clamp(20px,3cqw,32px) 22px;
+  border-top:1px solid var(--edge); backdrop-filter:blur(14px) }
+.drawai-center .dc-detail h2 { margin:5px 0 8px; font-size:24px }
+.drawai-center .dc-detail p { color:var(--soft); margin:5px 0 15px; line-height:1.7 }
+.drawai-center .dc-detail ol { list-style:none; padding:0; margin:18px 0 }
+.drawai-center .dc-detail li { padding:14px 0 0; border-top:1px solid var(--edge) }
+.drawai-center .dc-detail blockquote { padding:13px 16px; margin:9px 0 14px; background:var(--wash); border-radius:10px; font-size:13px; line-height:1.75; user-select:text }
+.drawai-center .dc-detail .dc-actions { margin-top:12px }
+@keyframes dc-in { from { opacity:.4 } to { opacity:1 } }
+@container (max-width:900px) {
+  .drawai-center .dc-art { width:32%; right:0 }
+  .drawai-center .dc-course strong { font-size:14px }
+  .drawai-center .dc-course { min-height:118px; padding-left:14px }
+  .drawai-center .dc-hero-text { width:50%; padding-left:24px }
+  .drawai-center .dc-hero-cover { width:57% }
+  .drawai-center .dc-hero::before { background:linear-gradient(90deg,var(--hero-bg) 43%,transparent 60%) }
+}
+@container (max-width:760px) {
+  .drawai-center header { flex-wrap:wrap; gap:12px; margin-bottom:16px }
+  .drawai-center header nav[aria-label] { order:3; width:100%; justify-content:space-between; gap:6px }
+  .drawai-center nav button { font-size:13px }
+  .drawai-center .dc-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .drawai-center .dc-lessons { grid-template-columns:1fr; row-gap:12px }
+  .drawai-center .dc-course { min-height:104px; padding:12px 20px }
+  .drawai-center .dc-course strong { font-size:16px; margin:4px 0 }
+  .drawai-center .dc-art { width:110px; right:4% }
+  .drawai-center .dc-caption { flex-direction:column }
+  .drawai-center .dc-hero-text { width:54%; padding:24px 0 48px 20px }
+  .drawai-center .dc-hero::before { background:linear-gradient(90deg,var(--hero-bg) 43%,transparent 75%) }
+  .drawai-center .dc-hero .dc-actions { gap:6px; margin-top:16px }
+  .drawai-center .dc-hero .dc-actions button { padding:9px 12px }
+}
+@container (max-width:560px) {
+  .drawai-center .dc-page { padding:20px 14px 45px }
+  .drawai-center .dc-grid { grid-template-columns:1fr }
+  .drawai-center .dc-hero { display:block; padding-top:45cqw }
+  .drawai-center .dc-hero-cover { inset:0; width:100%; height:49cqw }
+  .drawai-center .dc-hero::before { background:linear-gradient(0deg,var(--hero-bg),transparent); height:12cqw; top:37cqw }
+  .drawai-center .dc-hero-text { width:100%; padding:12px 18px 20px }
+  .drawai-center .dc-hero-controls { bottom:auto; top:10px; right:10px }
+  .drawai-center .dc-heading { margin-top:22px }
+  .drawai-center .dc-detail-text { padding-top:16px }
+  .drawai-center .dc-caption { flex-direction:row }
+  .drawai-center .dc-new { padding-inline:10px }
+  .drawai-center .dc-logo { font-size:18px }
+  .drawai-center .dc-art { width:33%; right:2% }
+}
+@media (prefers-reduced-motion:reduce) {
+  .drawai-center * { transition:none!important; animation:none!important }
+}
+
+.drawai-lesson {
+  --lesson-edge:min(60px,max(10px,100% - 270px));
+  --lesson-ink:var(--dsw-alias-label-primary,#292c3b);
+  --lesson-accent:#6156dc;
+  position:absolute; z-index:8; right:var(--lesson-edge); bottom:44px;
+  width:min(324px,100% - var(--lesson-edge) - 10px); max-height:calc(100% - 104px);
+  box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden;
+  color:var(--lesson-ink); background:var(--dsw-alias-bg-overlay,#fff); backdrop-filter:blur(20px);
+  border:1px solid var(--dsw-alias-border-l2,#dfe1eb); border-radius:14px;
+  box-shadow:0 6px 28px #17163821; font-size:13px; line-height:1.6; overflow-wrap:anywhere;
+}
+/* 给元素条、菜单和未保存确认留出空间，切到剪辑页时才升到 iframe 上方。 */
+.drawai-workbench-inline[data-visible=true] ~ .drawai-lesson { --lesson-edge:12px; bottom:12px; z-index:1210 }
+.drawai-lesson button {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; cursor:pointer;
+  font:inherit; font-size:12px; font-weight:500; color:inherit; background:transparent;
+  border:0; border-radius:8px; min-height:30px; padding:4px 9px; user-select:none;
+}
+.drawai-lesson button:hover { background:color-mix(in srgb,currentColor 8%,transparent) }
+.drawai-lesson button:focus-visible { outline:2px solid var(--lesson-accent); outline-offset:1px }
+.drawai-lesson .lesson-top { display:flex; align-items:center; gap:2px; padding:6px 8px }
+.drawai-lesson .lesson-title { min-width:0; flex:1; padding-inline:6px; justify-content:flex-start }
+.drawai-lesson .lesson-title strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.drawai-lesson .lesson-title span { flex:none; padding-left:2px; font-variant-numeric:tabular-nums; opacity:.72 }
+.drawai-lesson .lesson-close { flex:none; width:28px; padding:0 }
+.drawai-lesson svg { flex:none }
+.drawai-lesson .lesson-track { flex:none; height:3px; background:color-mix(in srgb,var(--lesson-accent) 12%,transparent) }
+.drawai-lesson .lesson-track div { height:100%; background:var(--lesson-accent) }
+.drawai-lesson .lesson-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:12px 15px 3px; user-select:text; -webkit-user-select:text }
+.drawai-lesson .lesson-body h3 { font-size:15px; margin:0 0 4px; color:inherit }
+.drawai-lesson .lesson-body p { font-size:13px; line-height:1.65; margin:0; opacity:.86 }
+.drawai-lesson .lesson-prompt { margin-top:10px; padding:10px; font-size:12px; border-radius:9px; background:color-mix(in srgb,var(--lesson-accent) 8%,transparent) }
+.drawai-lesson .lesson-prompt button { margin-top:6px; background:color-mix(in srgb,var(--lesson-accent) 12%,transparent) }
+.drawai-lesson .lesson-prompt button:hover { background:color-mix(in srgb,var(--lesson-accent) 18%,transparent) }
+.drawai-lesson .lesson-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; padding:9px 12px 12px; gap:4px }
+.drawai-lesson .lesson-next { background:var(--lesson-accent); color:white; padding-inline:15px }
+.drawai-lesson .lesson-next:hover { background:#5146c8 }
+.drawai-lesson .lesson-open { margin-top:10px; border:1px solid var(--dsw-alias-border-l2,#dfe1eb) }
+.drawai-lesson.is-mini { width:auto; max-width:calc(100% - var(--lesson-edge) - 10px) }
+.drawai-lesson.is-mini .lesson-top { padding-block:3px }

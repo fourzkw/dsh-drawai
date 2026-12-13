@@ -8102,7 +8102,7 @@ function pathFromAddress(address) {
 }
 
 /** 宿主画布 UI 指令通道：与保存通道共用同源 + 自定义头围栏。 */
-async function postMotionUiAction(action, extra) {
+async function postCanvasAction(action, extra) {
   if (typeof fetch !== 'function') return null
   const raw = await fetch(SAVE_ENDPOINT, {
     method: 'POST',
@@ -8114,6 +8114,8 @@ async function postMotionUiAction(action, extra) {
   if (!raw.ok || !payload || payload.ok !== true) throw new Error(payload?.error || ('HTTP ' + raw.status))
   return payload
 }
+
+const postMotionUiAction = postCanvasAction
 
 /** 组件编码后的 session 级文件地址；DSH 会按当前工作区解析相对路径。 */
 function sessionFileAddress(sessionId, path) {
@@ -13321,6 +13323,10 @@ function CanvasView(props) {
     reportFocus()
   }, [active, target, pageIndex])
 
+  React.useEffect(() => {
+    if (active && status.kind === 'ready' && hasPath) creatorRemember(sessionId, target)
+  }, [active, status.kind, sessionId, target, hasPath])
+
   /**
    * 把"用户现在选中了哪几个单元"告诉宿主 —— AI 的 `diagram_read` 会把它们带回去。
    *
@@ -16017,6 +16023,10 @@ function CanvasView(props) {
     body,
     // 4) 画布内剪辑页：与画布同时挂载，只是按 visible 收起/显示。
     motionWorkbenchLayer,
+    active && props.coach && status.kind === 'ready' && React.createElement(CreatorCoach, {
+      key: props.coach.key, sessionId, path: target, coach: props.coach,
+      onClose: props.onCloseCoach, onWorkbench: motionWorkbenchVisible ? null : openMotionWorkbench,
+    }),
     // 5) 剪辑页的未保存确认：必须在 iframe 之上。
     motionDiscardLayer,
     // 6) 工作栏的下拉与「打开/新建/另存为」面板：挂在 root 上（不在画布里），
@@ -16162,7 +16172,7 @@ function CanvasTabs(props) {
   }, [tabPath])
 
   /** 打开一个路径：已经在标签里就切过去，否则新开一个。规则在 openTabIn（可自测）。 */
-  function openPath(path, page, motionCommand) {
+  function openPath(path, page, motionCommand, coach) {
     const next = openTabIn(tabs, path)
     if (next.active === null) return false
     bootstrappedRef.current = true
@@ -16172,6 +16182,7 @@ function CanvasTabs(props) {
       let updated = tab
       if (Number.isInteger(page) && page >= 0) updated = { ...updated, pageRequest: { page } }
       if (motionCommand) updated = { ...updated, motionCommand }
+      if (coach) updated = { ...updated, coach }
       return updated
     }))
     setActiveKey(next.active)
@@ -16179,6 +16190,11 @@ function CanvasTabs(props) {
   }
   const openPathRef = React.useRef(openPath)
   openPathRef.current = openPath
+  // 复用右栏的画布页。已有的其它内部标签、撤销栈和剪辑草稿保持不变。
+  React.useEffect(() => {
+    if (tabPath !== null || tabError || !props.sessionId) return undefined
+    return receiveCreatorOpen(workspace, (path, coach) => openPathRef.current(path, undefined, undefined, coach))
+  }, [workspace, tabPath, tabError, props.sessionId])
 
   function finishMotionCommand(id, ok) {
     if (!id) return
@@ -16245,7 +16261,7 @@ function CanvasTabs(props) {
 
   /** 某个标签改名了（另存为 / 切文件）——只更新它自己那条记录。 */
   function rebind(key, path) {
-    setTabs((list) => list.map((t) => (t.key === key ? Object.assign({}, t, { path: path }) : t)))
+    setTabs((list) => list.map((t) => (t.key === key ? { ...t, path, coach: null } : t)))
     setActiveKey(key)
   }
 
@@ -16332,6 +16348,8 @@ function CanvasTabs(props) {
               sessionId: props.sessionId,
               hostTabId: props.hostTabId,
               path: t.path,
+              coach: t.coach,
+              onCloseCoach: () => setTabs((list) => list.map((item) => item.key === t.key ? { ...item, coach: null } : item)),
               pageRequest: t.pageRequest,
               motionCommand: t.motionCommand,
               active: isActive,
@@ -16396,7 +16414,7 @@ function apply(ctx) {
   const styleEl = document.createElement('style')
   styleEl.setAttribute('data-plugin', 'dsh-drawai')
   styleEl.setAttribute('data-plugin-css', STYLE_ID)
-  styleEl.textContent = CSS
+  styleEl.textContent = CSS + '\n' + creatorCss
   document.head.appendChild(styleEl)
   ctx.effect(() => () => {
     if (styleEl.parentNode !== null) styleEl.parentNode.removeChild(styleEl)
@@ -16424,6 +16442,7 @@ function apply(ctx) {
 
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: ID }, CanvasBody)))
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: ID }, CanvasTitle)))
+  registerCreatorCenter(ctx)
   ctx.effect(() => ctx.interval(() => { void pollMotionUiOpen(ctx) }, 1000))
   ctx.effect(() => {
     if (!ctx.sidebarRight || typeof ctx.sidebarRight.registerCloseHandler !== 'function') return undefined
