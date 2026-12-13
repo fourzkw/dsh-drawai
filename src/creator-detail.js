@@ -44,7 +44,7 @@ function CreatorFilmViewer({ item, player }) {
       h('video', { ref: player, autoPlay: true, controls: true, playsInline: true,
         'aria-label': item.title + '样片', poster: creatorMedia(item, 'jpg'),
         'data-portrait': film.h > film.w, onError: () => setFailed(true), src }),
-    h('small', { className: 'dc-spec' }, item.style + '　·　' + item.duration + '　·　' + (film.w > film.h ? '横屏' : '竖屏')),
+    h('small', { className: 'dc-spec' }, item.style + '　·　' + item.seconds + ' 秒　·　' + film.w + '×' + film.h + '　·　' + film.fps + ' fps'),
     h('h2', null, item.title),
     h('p', { className: 'dc-description' }, creatorFilmNotes[item.id].idea))
 }
@@ -77,24 +77,11 @@ function CreatorTimeline({ item, player }) {
     error && h('p', { role: 'alert' }, error),
     notes.shots.map(([start, title, text], i) => h('button', {
       type: 'button', key: start, 'aria-pressed': current === i, onClick: () => seek(i, start) },
-      h('span', null, creatorIcon('play', 12, true), creatorShotRange(notes.shots, i, Math.floor(creatorArchive[item.id].duration * 10) / 10)),
+      h('span', null, creatorIcon('play', 12, true), creatorShotRange(notes.shots, i, item.seconds)),
       h('b', null, title), h('p', null, text))),
+    h('h3', null, '画面与构图'), h('p', null, notes.visual),
     h('h3', null, '看动作'), h('p', null, notes.motion),
-    h('h3', null, '声音设计建议'), h('p', null, notes.sound))
-}
-
-function CreatorProduction({ item }) {
-  const h = React.createElement
-  const film = creatorArchive[item.id]
-  const source = creatorSources[item.id] || {}
-  return h('div', { className: 'dc-production' },
-    h('h3', null, film.title),
-    h('p', null, '原片 ' + film.w + ' × ' + film.h + '　·　' + film.fps + ' fps　·　' + film.duration + ' 秒'),
-    source.note && h('p', null, source.note),
-    source.revision && h(React.Fragment, null, h('h3', null, '实际改稿记录'), h('p', null, source.revision)),
-    h('h3', null, source.label || '样片创作记录'),
-    h('p', { className: 'dc-archive-note' }, '以下为存档，可能包含旧版操作或原工程要求。新建练习请使用「创作提示词」。'),
-    h('div', { className: 'dc-verbatim' }, film.text))
+    h('h3', null, '声音设计'), h('p', null, notes.sound))
 }
 
 function CreatorDetail({ item, close, start, resume, record, busy, warning, sessionId }) {
@@ -106,8 +93,8 @@ function CreatorDetail({ item, close, start, resume, record, busy, warning, sess
   const lesson = course ? item : creatorFilmExercise(item)
   const [options, change] = React.useState(() => creatorOptions(record))
   const [index, setIndex] = React.useState(0)
-  const step = lesson.steps[course ? index : index === 2 ? 1 : 0]
-  const menu = ['创作提示词', '分镜拆解', '改稿练习', '制作记录']
+  const step = lesson.steps[course ? index : 0]
+  const menu = ['复刻提示词', '分镜拆解']
   React.useEffect(() => {
     const node = dialog.current
     node.showModal()
@@ -117,7 +104,6 @@ function CreatorDetail({ item, close, start, resume, record, busy, warning, sess
     setIndex(next)
     content.current.scrollTop = 0
   }
-  const showPrompt = course || index === 0 || index === 2
   return h('dialog', { ref: dialog, className: 'dc-detail' + (course ? ' dc-course-detail' : ''), 'aria-label': item.title,
     onCancel: (event) => { event.preventDefault(); close() },
     onClick: (event) => { if (event.target === dialog.current) close() } },
@@ -133,16 +119,12 @@ function CreatorDetail({ item, close, start, resume, record, busy, warning, sess
           !course && h('div', { className: 'dc-switch', role: 'group', 'aria-label': '作品学习内容' },
             menu.map((name, i) => h('button', { type: 'button', key: name, 'aria-pressed': index === i, onClick: () => select(i) }, name))),
           h('div', { className: 'dc-reading', ref: content, tabIndex: 0 },
-            showPrompt && h('div', { key: index },
+            course || index === 0 ? h('div', { key: index },
               course && h('small', null, '第 ' + (index + 1) + ' 步 / 共 ' + lesson.steps.length + ' 步'),
               h('h3', null, step.title),
               h('p', null, step.text),
-              h(CreatorPrompt, { step, options, change, allowFolder: item.id === 'edit' && index === 0 }),
-              !course && index === 0 && h('details', { className: 'dc-remix' },
-                h('summary', null, '举一反三 · 换个主题练习'),
-                h('p', { className: 'dc-verbatim' }, item.remix), h(CreatorCopy, { text: item.remix, label: '复制新主题提示词' }))),
-            !course && index === 1 && h(CreatorTimeline, { item, player }),
-            !course && index === 3 && h(CreatorProduction, { item })))),
+              h(CreatorPrompt, { step, options, change, allowFolder: item.id === 'edit' && index === 0 }))
+              : h(CreatorTimeline, { item, player })))),
 
       h('div', { className: 'dc-detail-footer' },
         h('div', { className: 'dc-note' }, warning
@@ -153,5 +135,5 @@ function CreatorDetail({ item, close, start, resume, record, busy, warning, sess
           record && h('button', { type: 'button', className: 'dc-primary', disabled: busy, onClick: () => resume(record, options) }, '继续上次练习'),
           h('button', { type: 'button', className: record ? 'dc-border' : 'dc-primary', disabled: busy,
             onClick: () => start(item, null, options) },
-            record ? '另建练习' : course ? '开始实战' : '跟着制作', creatorIcon('arrow'))))))
+            record ? '另建练习' : course ? '开始实战' : '复刻样片', creatorIcon('arrow'))))))
 }

@@ -83,11 +83,11 @@ function CreatorHero({ show, start, busy, obscured }) {
       muted: true, loop: true, playsInline: true, autoPlay: true, 'aria-hidden': true,
       src: creatorMedia(sample, 'mp4'), poster: creatorMedia(sample, 'jpg') }),
     h('div', { className: 'dc-hero-text' },
-      h('div', { className: 'dc-eyebrow' }, '精选作品', h('i'), sample.style, ' · ', sample.duration),
+      h('div', { className: 'dc-eyebrow' }, '精选作品', h('i'), sample.style, ' · ', sample.seconds + ' 秒'),
       h('h1', null, sample.title), h('p', null, sample.summary),
       h('div', { className: 'dc-actions' },
         h('button', { className: 'dc-play', onClick: () => show(sample) }, creatorIcon('play', 15, true), '观看作品'),
-        h('button', { className: 'dc-try', disabled: busy, onClick: () => start(sample) }, '跟着制作', creatorIcon('arrow')))),
+        h('button', { className: 'dc-try', disabled: busy, onClick: () => start(sample) }, '复刻样片', creatorIcon('arrow')))),
     h('div', { className: 'dc-hero-controls' },
       control(paused ? '开启轮播' : '暂停轮播', paused ? 'play' : 'pause', () => setPaused(!paused)),
       control('上一部', 'prev', () => advance(-1)),
@@ -106,7 +106,7 @@ function CreatorSample({ item, show, favorite, toggle }) {
       h('span', { className: 'dc-thumb' },
         h('img', { loading: 'lazy', src: creatorMedia(item, 'jpg'), alt: '' }),
         playing && h('video', { src: creatorMedia(item, 'mp4'), muted: true, autoPlay: true, playsInline: true, loop: true, onError: () => setPlaying(false) }),
-        h('small', null, creatorIcon('play', 11, true), item.duration)),
+        h('small', null, creatorIcon('play', 11, true), item.seconds + ' 秒')),
       h('span', { className: 'dc-caption' }, h('strong', null, item.title), h('span', null, item.style))),
     h('button', { className: 'dc-favorite', 'aria-label': (favorite ? '取消收藏' : '收藏') + item.title,
       'aria-pressed': favorite, onClick: () => toggle(item.id) }, creatorIcon('star', 17, favorite)))
@@ -193,7 +193,7 @@ function CreatorPage({ sessionId }) {
           : lesson.steps.length + ' 步')),
       h(CreatorArt, { id: lesson.id }))
   }))
-  const matches = creatorExamples.filter((item) => (item.title + item.style + item.summary).toLowerCase().includes(query.trim().toLowerCase()))
+  const matches = creatorExamples.filter((item) => (item.title + creatorArchive[item.id].title + item.style + item.summary).toLowerCase().includes(query.trim().toLowerCase()))
   const saved = creatorExamples.filter((item) => favorites.includes(item.id))
   return h('div', { className: 'drawai-center', ref: page },
     h('div', { className: 'dc-page' },

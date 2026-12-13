@@ -19,7 +19,7 @@ const loadClient = new Function('exports', 'require', 'document', 'localStorage'
   return { apply, creatorLessons, creatorExamples, creatorExercise, creatorHistory, creatorRemember,
     revealCreatorCanvas, receiveCreatorOpen, canvasSessions, CreatorCoach, creatorMedia,
     creatorArchive, creatorFilmNotes, creatorLevels, creatorOptions, creatorText, creatorDefaultFolder,
-    CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer, CreatorWelcome, useCreatorWelcome,
+    CreatorDetail, CreatorLessonCoach, CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer, CreatorWelcome, useCreatorWelcome,
     creatorAnnouncementSeen, creatorPluginVersion, getLearningEntry: () => creatorOpenLearning }
 `)
 const client = loadClient({}, () => React, document, localStorage)
@@ -109,7 +109,7 @@ function elements(node, type) {
 }
 
 // 每一步均可单独切换分级，检查可复制的文本与该级显示内容使用同一份数据。
-for (const item of [...creatorLessons, ...creatorExamples]) {
+for (const item of creatorLessons) {
   const exercise = creatorExercise(item.id)
   assert.equal(exercise.id, item.id)
   assert.ok(exercise.steps.length >= 2, item.id)
@@ -173,28 +173,49 @@ for (const level of levels) {
   assert.match(exportFilm, /检查/)
 }
 
-// 单独比对存档原文，不能用构建时的同一提取函数生成预期值。
+// 同一个样片在详情、跟做浮层及旧版进度中只对应一份可执行的复刻稿。
+const signature = {
+  '01-flat-vector': 'GROW DAY', '02-line-art': '把温柔，寄给远方', '03-isometric': 'COAST CAFÉ',
+  '05-cel-boil': '给快乐，留一点线索', '06-collage': 'WEEKEND WALK', '07-liquid': 'IDEA BLOOM',
+  '08-morph': '一个形，一整片', '09-bauhaus': 'PLAY THE DAY', '10-synthwave': 'NEON GROOVE',
+  '12-aurora-glass': 'NIGHT NOTE', '18-hanazi': '把开心收进口袋', '19-paperclip': '水，一直在旅行',
+  '20-pixel': '把光带回家', '22-hud': 'TARGET LOCKED', '23-ink-wash': '雨过荷香',
+}
 for (const { slug, title, w, h, fps, duration } of films) {
-  const archive = creatorArchive[slug]
-  const raw = readFileSync('showcase/native/prompts/' + slug + '.md', 'utf8').replace(/\r\n?/g, '\n')
-  const text = raw.split(/^##[ \t]*提示词全文[ \t]*$/m).at(-1).trim()
-  assert.deepEqual(archive, { title, w, h, fps, duration, text }, slug + ' 创作记录或成片规格与档案不一致')
-  assert.doesNotMatch(archive.text, /维护说明|仅供维护者|【历史记录|session-[\da-f]{8}-|[a-z]:[\\/]|\/(?:Users|home)\//i, slug)
-
+  assert.deepEqual(creatorArchive[slug], { title, w, h, fps }, slug + ' 只应打包原片规格')
   const item = creatorExamples.find((sample) => sample.id === slug)
-  const [draft, revision] = creatorExercise(slug).steps
-  requireText(item.remix, slug + ' 缺少换题练习')
+  const lesson = creatorExercise(slug)
+  assert.equal(lesson.steps.length, 1)
+  const [draft] = lesson.steps
   const notes = creatorFilmNotes[slug]
-  for (const field of ['idea', 'visual', 'motion', 'sound', 'revision', 'why']) requireText(notes[field], slug + ' 缺少 ' + field)
+  assert.ok(!item.remix && !draft.quick && !draft.pro)
+  // 容器可能有少量音频尾帧，片尾时间按视频轨算，不能直接四舍五入到整秒。
+  assert.ok(item.seconds <= duration && duration - item.seconds < 0.11)
+  assert.ok(Number.isInteger(item.seconds * fps))
+  for (const field of ['idea', 'visual', 'motion', 'sound', 'check']) {
+    requireText(notes[field], slug + ' 缺少 ' + field)
+    assert.ok(draft.prompt.includes(notes[field]), slug + ' 缺少 ' + field)
+  }
+  for (const part of [item.title, item.style, slug, signature[slug], w + '×' + h, fps + ' fps', item.seconds + ' 秒',
+    item.seconds * fps + ' 帧', '预览', '可编辑', 'MP4']) assert.ok(draft.prompt.includes(part), slug + ' 缺少 ' + part)
+  assert.doesNotMatch(draft.prompt, /维护说明|仅供维护者|session-[\da-f]{8}-|[a-z]:[\\/]|\/Users\/|\/home\/|回填|视频节点|新建独立画布/i)
   for (const level of levels) {
-    assert.ok(draft[level].includes(item.title), slug + ' 主练习要与样片同题')
-    assert.ok(revision[level].includes(notes.revision), slug + ' 改稿应针对当前样片')
-    for (const step of [draft, revision]) {
-      assert.ok(!step[level].includes(item.remix), slug + ' 不应把换题练习混入主练习')
-      assert.ok(!step[level].includes(archive.text), slug + ' 不应直接执行原工程存档')
+    const options = creatorOptions({ level })
+    assert.equal(creatorText(draft, options), draft.prompt)
+    const detail = client.CreatorDetail({ item, record: { level }, sessionId: 'films' })
+    const coach = client.CreatorLessonCoach({ lesson, step: 0, options })
+    const tabs = elements(detail, 'div').find((node) => node.props?.className === 'dc-switch')
+    assert.deepEqual(elements(tabs, 'button').map((button) => button.children[0]), ['复刻提示词', '分镜拆解'])
+    for (const view of [detail, coach]) {
+      const scripts = elements(view, client.CreatorPrompt)
+      assert.equal(scripts.length, 1)
+      assert.equal(elements(view, client.CreatorCopy).length, 0)
+      const prompt = client.CreatorPrompt(scripts[0].props)
+      assert.equal(elements(prompt, 'button').some((button) => 'aria-pressed' in button.props), false)
+      assert.deepEqual(elements(prompt, client.CreatorCopy).map((button) => button.props.text), [draft.prompt])
+      assert.equal(elements(prompt, 'div').find((node) => node.props?.className === 'dc-verbatim').children[0], draft.prompt)
     }
   }
-  assert.ok(draft.pro.includes(w + '×' + h) && draft.pro.includes(fps + ' fps'), slug + ' 专业版应使用成片规格')
 
   // 模拟点击真实分镜控件，核对片段和播放器的定位单位都是秒。
   const { shots } = notes
@@ -206,15 +227,28 @@ for (const { slug, title, w, h, fps, duration } of films) {
     requireText(label, slug + ' 分镜名')
     requireText(description, slug + ' 分镜描述')
     assert.ok(Number.isFinite(start) && start < duration && (!i || start > shots[i - 1][0]), slug + ' 分镜时间无效 ' + start)
-    assert.ok(draft.pro.includes(label), slug + ' 专业版缺少分镜 ' + label)
+    assert.ok(draft.prompt.includes(label) && draft.prompt.includes(description), slug + ' 复刻词缺少分镜 ' + label)
     const range = elements(buttons[i], 'span')[0].children.find((child) => typeof child === 'string')
     const [from, to] = range.match(/\d+(?:\.\d+)?/g).map(Number)
     assert.equal(from, start)
     assert.ok(to > from && to <= duration, slug + ' 显示时段超出样片 ' + range)
-    if (shots[i + 1]) assert.equal(to, shots[i + 1][0], slug + ' 相邻分镜时间应衔接')
+    assert.equal(to, shots[i + 1]?.[0] ?? item.seconds, slug + ' 相邻分镜时间应衔接至末帧')
+    assert.ok(draft.prompt.includes(range + ' · ' + label), slug + ' 复刻词和播放器时间不符')
     buttons[i].props.onClick()
     assert.equal(player.current.currentTime, start, slug + ' 分镜跳转位置错误')
   }
+}
+
+// 原来停在样片改稿的进度可回到复刻稿，旧版和新版已完成记录都不重开。
+{
+  const lessonId = creatorExamples[0].id
+  const path = '样片.drawai'
+  localStorage.setItem('drawai.center.v1.recent.migrate', JSON.stringify([
+    { path, lessonId, level: 'quick', step: 1 }, { path: '完成.drawai', lessonId, level: 'pro', step: 2 },
+  ]))
+  assert.deepEqual(creatorHistory('migrate'), [{ path, lessonId, step: 0 }, { path: '完成.drawai', lessonId, step: 1 }])
+  creatorRemember('migrate', path, lessonId, 1, creatorOptions())
+  assert.deepEqual(creatorHistory('migrate')[0], { path, lessonId, step: 1 })
 }
 
 // 先发起练习，后挂载右栏。中间挂载其他会话，不得代领或丢失原练习。
@@ -356,4 +390,4 @@ assert.equal((await request(sampleUrl, 'GET', 'bytes=7-2')).status, 416)
 for (const path of ['../index.js', '03-isometric.js', 'sub/03-isometric.mp4', '99-missing.jpg']) {
   assert.equal((await request(route.path + '/' + path, 'GET')).status, 404, path)
 }
-console.log('check-creator-center: OK (welcome notice, navigation, graded exercises, film archives, shot timing, session progress, packaged media and ranges)')
+console.log('check-creator-center: OK (welcome notice, navigation, graded exercises, film recreations, shot timing, session progress, packaged media and ranges)')

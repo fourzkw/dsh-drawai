@@ -38,7 +38,7 @@
 .drawai-center .dc-material { margin:22px 0 0; padding:14px; border:1px solid var(--edge); font-size:12px; line-height:1.7; color:var(--soft); border-radius:12px }
 .drawai-center .dc-material b { display:block; color:var(--ink); margin-bottom:4px }
 .drawai-center .dc-study { display:flex; flex-direction:column; min-height:0; min-width:0 }
-.drawai-center .dc-switch { display:grid; grid-template-columns:repeat(4,1fr); margin:0 18px; border-bottom:1px solid var(--edge) }
+.drawai-center .dc-switch { display:grid; grid-template-columns:repeat(2,1fr); margin:0 18px; border-bottom:1px solid var(--edge) }
 .drawai-center .dc-switch button { text-align:center; padding:14px 0; font-size:13px; border-bottom:2px solid transparent }
 .drawai-center .dc-switch button[aria-pressed=true] { color:var(--violet); border-color:currentColor; font-weight:630 }
 .drawai-center .dc-breakdown button { display:block; width:100%; border:1px solid var(--edge); border-radius:12px; padding:12px 16px; margin:0 0 12px }
@@ -48,8 +48,6 @@
 .drawai-center .dc-detail-footer { padding:14px 24px; border-top:1px solid var(--edge); flex-wrap:wrap }
 .drawai-center .dc-detail-footer .dc-actions { margin:0 }
 .drawai-center .dc-note { color:var(--soft); font-size:12px; flex:1 1 230px }
-.drawai-center .dc-remix { margin:18px 0 0; font-size:13px; border-top:1px solid var(--edge); padding-top:14px }
-.drawai-center .dc-archive-note { padding:10px; font-size:12px; border-radius:8px; background:var(--wash) }
 .drawai-center .dc-feedback { margin:32px 0 0; padding:22px 24px; border:1px solid var(--edge); border-radius:16px; background:var(--dsw-alias-bg-layer-1,transparent) }
 .drawai-center .dc-feedback-head, .drawai-center .dc-feedback-foot { flex-wrap:wrap }
 .drawai-center .dc-feedback h2 { font-size:18px }
