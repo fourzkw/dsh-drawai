@@ -11,6 +11,7 @@ const React = {
   Component: class {},
   createElement: (type, props, ...children) => ({ type, props, children }),
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useRef: (current) => ({ current }),
   useEffect() {},
 }
 const document = { createElement: () => ({ setAttribute() {}, parentNode: null }), head: { appendChild() {} } }
@@ -18,7 +19,8 @@ const loadClient = new Function('exports', 'require', 'document', 'localStorage'
   return { apply, creatorLessons, creatorExamples, creatorExercise, creatorHistory, creatorRemember,
     revealCreatorCanvas, receiveCreatorOpen, canvasSessions, CreatorCoach, creatorMedia,
     creatorArchive, creatorFilmNotes, creatorLevels, creatorOptions, creatorText, creatorDefaultFolder,
-    CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer }
+    CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer, CreatorWelcome, useCreatorWelcome,
+    creatorAnnouncementSeen, creatorPluginVersion, getLearningEntry: () => creatorOpenLearning }
 `)
 const client = loadClient({}, () => React, document, localStorage)
 const slots = new Map(), cleanup = [], timers = [], actions = []
@@ -68,6 +70,42 @@ function requireText(text, name) {
 function elements(node, type) {
   if (!node?.children) return []
   return [...(node.type === type ? [node] : []), ...node.children.flat().flatMap((child) => elements(child, type))]
+}
+
+// 公告从学习中心和右侧画布共用。检查实际链接与课程回调，不访问外站。
+{
+  assert.equal(client.creatorPluginVersion, JSON.parse(readFileSync('package.json', 'utf8')).version)
+  assert.equal(typeof client.getLearningEntry(), 'function')
+  let closed = 0
+  const visits = []
+  const dismiss = () => { closed++ }
+  const dialog = client.CreatorWelcome({ dismiss, onLearn: (request) => visits.push(request) })
+  assert.equal(dialog.type, 'dialog')
+  const links = elements(dialog, 'a')
+  assert.deepEqual(links.map((a) => a.props.href.split('#')[0]), [
+    'https://github.com/fourzkw/dsh-drawai', 'https://github.com/fourzkw/four-seasons-train', 'https://github.com/fourzkw/lingpet',
+  ])
+  assert.ok(links.every(({ props }) => props.target === '_blank' && props.rel === 'noopener noreferrer' && !props.onClick))
+  assert.deepEqual(elements(dialog, 'img'), [], '不得自动加载外部宣传图')
+  const buttons = elements(dialog, 'button')
+  for (const button of buttons.filter((node) => node.props.className?.includes('dw-card'))) button.props.onClick()
+  assert.deepEqual(visits.map((request) => request.lesson), creatorLessons)
+  buttons.find((b) => b.children.includes('看 ' + creatorExamples.length + ' 支样片')).props.onClick()
+  buttons.find((b) => b.children.includes('进入学习中心')).props.onClick()
+  assert.deepEqual(visits.slice(-2), [{ examples: true }, {}])
+  assert.equal(closed, 5, '跳转前须关闭欢迎公告')
+  const legacy = client.CreatorWelcome({ dismiss, canvas: true })
+  assert.equal(elements(legacy, 'button').length, 2, '无全局面板时只保留关闭和知道了')
+  assert.equal(elements(legacy, 'a').at(-1).props.href, 'https://fourzkw.github.io/dsh-drawai/styles/guide/')
+  assert.equal(client.creatorAnnouncementSeen(), false)
+  const welcome = client.useCreatorWelcome({ current: null }, true)
+  welcome.dismiss()
+  assert.equal(loadClient({}, () => React, document, localStorage).creatorAnnouncementSeen(), true, '重载后记住本条公告')
+  const denied = () => { throw new Error('storage unavailable') }
+  const offline = loadClient({}, () => React, document, { getItem: denied, setItem: denied })
+  assert.equal(offline.creatorAnnouncementSeen(), false)
+  offline.useCreatorWelcome({ current: null }, true).dismiss()
+  assert.equal(offline.creatorAnnouncementSeen(), true, '本地存储不可用时本页内也不反复弹出')
 }
 
 // 每一步均可单独切换分级，检查可复制的文本与该级显示内容使用同一份数据。
@@ -226,6 +264,7 @@ assert.deepEqual(resume('c', editRecord).options, editOptions)
 
 for (const dispose of cleanup.reverse()) dispose()
 assert.equal(slots.size, 0)
+assert.equal(client.getLearningEntry(), null, '卸载插件后不保留旧的导航回调')
 
 // 直接调用随包发布的处理器，不启动 HTTP 服务，也不要求存在活动会话。
 const routes = []
@@ -301,4 +340,4 @@ assert.equal((await request(sampleUrl, 'GET', 'bytes=7-2')).status, 416)
 for (const path of ['../index.js', '03-isometric.js', 'sub/03-isometric.mp4', '99-missing.jpg']) {
   assert.equal((await request(route.path + '/' + path, 'GET')).status, 404, path)
 }
-console.log('check-creator-center: OK (navigation, graded exercises, film archives, shot timing, session progress, packaged media and ranges)')
+console.log('check-creator-center: OK (welcome notice, navigation, graded exercises, film archives, shot timing, session progress, packaged media and ranges)')

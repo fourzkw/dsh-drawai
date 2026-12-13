@@ -15686,6 +15686,7 @@ function CanvasView(props) {
               ]
             : []),
           item('重新载入', () => setNonce((n) => n + 1), { group: 'reload', disabled: empty }),
+          item('欢迎与公告', props.onWelcome, { group: 'help' }),
         ],
       },
       {
@@ -16140,6 +16141,8 @@ function CanvasTabs(props) {
   const workspace = canvasSessions.workspace(props.sessionId)
   const [tabs, setTabsState] = React.useState(() => workspace.tabs)
   const [activeKey, setActiveKeyState] = React.useState(() => workspace.activeKey)
+  const pane = React.useRef(null)
+  const welcome = useCreatorWelcome(pane, !tabPath && tabs.length === 0 && !tabError)
   const closeGuardsRef = React.useRef(new Map())
   const motionUiClientRef = React.useRef('')
   const motionUiBusyRef = React.useRef('')
@@ -16320,6 +16323,7 @@ function CanvasTabs(props) {
             sessionId: props.sessionId,
             empty: true,
             active: true,
+            onWelcome: welcome.show,
             infoError: tabError,
             onOpenTab: openPath,
             onRebind: () => {},
@@ -16348,6 +16352,7 @@ function CanvasTabs(props) {
               sessionId: props.sessionId,
               hostTabId: props.hostTabId,
               path: t.path,
+              onWelcome: welcome.show,
               coach: t.coach,
               onCloseCoach: () => setTabs((list) => list.map((item) => item.key === t.key ? { ...item, coach: null } : item)),
               pageRequest: t.pageRequest,
@@ -16369,7 +16374,9 @@ function CanvasTabs(props) {
       )
     }
   }
-  return React.createElement('div', { className: 'drawai-tabs-wrap' }, React.createElement('div', { className: 'drawai-panes' }, children))
+  return React.createElement('div', { className: 'drawai-tabs-wrap', ref: pane },
+    React.createElement('div', { className: 'drawai-panes' }, children),
+    welcome.visible && React.createElement(CreatorWelcome, { dismiss: welcome.dismiss, onLearn: creatorOpenLearning, canvas: true }))
 }
 
 function CanvasBody(props) {

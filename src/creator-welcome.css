@@ -1,0 +1,124 @@
+.drawai-center .dc-tools, .drawai-center .dc-announcements { display:flex; align-items:center; gap:7px }
+.drawai-center .dc-announcements { padding:9px 10px; font-size:13px; color:var(--soft); border-radius:10px }
+.drawai-center .dc-announcements:hover { background:var(--wash); color:var(--ink) }
+@container (max-width:430px) {
+  .drawai-center .dc-announcements span { display:none }
+  .drawai-center .dc-tools { gap:2px }
+}
+
+/* 同一份公告也能在右栏单独打开，不依赖创作中心的页面布局。 */
+dialog.drawai-welcome {
+  --dw-ink:var(--dsw-alias-label-primary,#202034);
+  --dw-muted:var(--dsw-alias-label-secondary,#666574);
+  --dw-edge:var(--dsw-alias-border-l2,#e6e5ec);
+  --dw-wash:color-mix(in srgb,var(--dw-ink) 5%,transparent);
+  position:fixed; inset:0; margin:auto; border:0; border-radius:22px; padding:0;
+  width:min(710px,94vw); max-width:none; max-height:none; overflow:hidden;
+  font-family:inherit; font-size:14px; line-height:1.55; text-align:left; color:var(--dw-ink);
+  background:var(--dsw-alias-bg-base,var(--dsw-alias-bg-overlay,#fff)); backdrop-filter:blur(42px);
+  box-shadow:0 28px 90px #110a3845,0 0 0 1px var(--dw-edge)
+}
+.drawai-welcome::backdrop { background:#15122d80; backdrop-filter:blur(6px) }
+.drawai-welcome *, .drawai-welcome *::before { box-sizing:border-box }
+.drawai-welcome :is(h2,h3,p) { margin:0; color:inherit }
+.drawai-welcome :is(button,a) {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:0;
+  background:none; appearance:none; border:0; color:inherit; text-decoration:none;
+  cursor:pointer; text-align:left; font:inherit; transition:transform .16s,background .16s
+}
+.drawai-welcome :is(a,button):focus-visible { outline:3px solid #9d8fff; outline-offset:2px }
+.drawai-welcome svg { display:block; flex-shrink:0 }
+.drawai-welcome .dw-sheet { display:flex; flex-direction:column; max-height:min(92dvh,900px) }
+.drawai-welcome .dw-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
+.drawai-welcome .dw-hero {
+  position:relative; isolation:isolate; overflow:hidden; padding:30px 30px 26px; color:#272049;
+  background:linear-gradient(108deg,#efeaff 3%,#e3deff 48%,#f6e2ec 100%)
+}
+.drawai-welcome .dw-hero::before {
+  content:''; position:absolute; inset:0; z-index:-1;
+  background-image:radial-gradient(#6853933d .8px,transparent .9px);
+  background-size:13px 13px; mask-image:linear-gradient(90deg,transparent 28%,black 80%)
+}
+.drawai-welcome .dw-art { position:absolute; height:100%; top:0; width:43%; right:4%; z-index:-1 }
+.drawai-welcome .dw-title { display:flex; align-items:center; gap:12px }
+.drawai-welcome .dw-title h2 { font-size:27px; font-weight:740; line-height:1.35; letter-spacing:-.04em }
+.drawai-welcome .dw-title span { color:#5c5096; padding:2px 7px; border-radius:7px; background:#ffffff98; font-size:12px; font-weight:600 }
+.drawai-welcome .dw-hero p { margin:7px 0 18px; max-width:56%; color:#534a73; font-size:14px }
+.drawai-welcome .dw-star { padding:8px 13px; background:#292442; color:white; border-radius:10px; font-size:13px; font-weight:600 }
+.drawai-welcome .dw-star svg:first-child { color:#ffdc70 }
+.drawai-welcome .dw-star svg:last-child { opacity:.75 }
+.drawai-welcome .dw-star:hover { background:#41366b; transform:translateY(-1px) }
+.drawai-welcome .dw-close {
+  position:absolute; z-index:1; right:14px; top:14px; background:#ffffffc9; color:#38314e;
+  border-radius:50%; width:30px; height:30px; backdrop-filter:blur(10px); box-shadow:0 0 0 1px #4f456312
+}
+.drawai-welcome .dw-close:hover { background:white }
+.drawai-welcome .dw-body { padding:22px 30px 24px }
+.drawai-welcome .dw-body h3 { font-size:17px; font-weight:670 }
+.drawai-welcome .dw-start { display:flex; flex-wrap:wrap; gap:4px; align-items:center; justify-content:space-between }
+.drawai-welcome .dw-start button { color:color-mix(in srgb,#8174ff 68%,var(--dw-ink)); font-size:13px; font-weight:550; gap:4px }
+.drawai-welcome .dw-start button:hover { text-decoration:underline; text-underline-offset:3px }
+.drawai-welcome .dw-body p { font-size:13px; color:var(--dw-muted); line-height:1.7; margin:5px 0 13px }
+.drawai-welcome .dw-body .dw-example { padding:14px; color:inherit; background:var(--dw-wash); border-radius:12px; user-select:text }
+.drawai-welcome :is(.dw-lessons,.dw-projects) { display:grid; gap:12px; margin-top:12px }
+.drawai-welcome .dw-lessons { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:22px }
+.drawai-welcome .dw-card {
+  display:block; isolation:isolate; position:relative; overflow:hidden; padding:14px 15px;
+  border-radius:13px; --dw-dye:#fbe8d4; --dw-type:#783e23; background:var(--dw-dye); color:var(--dw-type)
+}
+.drawai-welcome .dw-motion { --dw-dye:#eae5fc; --dw-type:#473784 }
+.drawai-welcome .dw-edit { --dw-dye:#d9efe6; --dw-type:#205144 }
+.drawai-welcome .dw-card small { font-size:12px; font-weight:540 }
+.drawai-welcome .dw-card strong { display:block; margin:4px 0 19px; font-size:15px; letter-spacing:-.02em }
+.drawai-welcome .dw-card .dc-art { position:absolute; width:37%; max-height:70%; top:auto; right:1%; bottom:-8%; z-index:-1 }
+.drawai-welcome .dw-card:hover { transform:translateY(-2px) }
+.drawai-welcome .dw-card:hover .dc-art { transform:rotate(4deg) }
+.drawai-welcome .dw-projects { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.drawai-welcome .dw-projects a { padding:12px; gap:11px; border:1px solid var(--dw-edge); border-radius:13px }
+.drawai-welcome .dw-projects a:hover { background:var(--dw-wash) }
+.drawai-welcome .dw-projects a > span { flex:1 }
+.drawai-welcome .dw-projects small { display:block; color:var(--dw-muted); font-size:12px; margin-top:2px }
+.drawai-welcome .dw-projects a > svg:last-child { color:var(--dw-muted) }
+.drawai-welcome .dw-foot { padding:14px 30px; display:flex; align-items:center; gap:10px; border-top:1px solid var(--dw-edge) }
+.drawai-welcome .dw-foot small { flex:1; color:var(--dw-muted); font-size:12px }
+.drawai-welcome :is(.dw-primary,.dw-later) { padding:9px 15px; border-radius:10px; font-size:13px; font-weight:600; white-space:nowrap }
+.drawai-welcome .dw-later:hover { background:var(--dw-wash) }
+.drawai-welcome .dw-primary { background:#6054d9; color:white }
+.drawai-welcome .dw-primary:hover { background:#5144c9 }
+@media (max-width:690px) {
+  .drawai-welcome .dw-title h2 { font-size:23px }
+  .drawai-welcome .dw-title { gap:8px }
+  .drawai-welcome .dw-hero { padding:22px 18px }
+  .drawai-welcome .dw-body { padding:16px 18px }
+  .drawai-welcome .dw-hero p { max-width:61%; margin:7px 0 12px; font-size:13px }
+  .drawai-welcome .dw-art { width:40%; top:10%; right:1% }
+  .drawai-welcome .dw-foot { padding:12px 18px; flex-wrap:wrap; justify-content:flex-end; gap:6px }
+  .drawai-welcome .dw-card { padding:10px }
+  .drawai-welcome .dw-card strong { font-size:14px }
+  .drawai-welcome :is(.dw-lessons,.dw-projects) { gap:8px }
+}
+@media (max-width:545px) {
+  dialog.drawai-welcome { border-radius:18px }
+  .drawai-welcome .dw-lessons { grid-template-columns:1fr; margin-bottom:16px }
+  .drawai-welcome .dw-card { display:flex; justify-content:flex-start; padding:10px 10px 10px 13px; gap:10px }
+  .drawai-welcome .dw-card .dc-art { position:static; order:-1; width:38px; height:38px }
+  .drawai-welcome .dw-card strong { margin:0; flex:1 }
+  .drawai-welcome .dw-card small { order:1 }
+  .drawai-welcome .dw-card > svg:last-child { order:2 }
+  .drawai-welcome .dw-projects a { display:block; position:relative; padding:10px }
+  .drawai-welcome .dw-projects a > svg:first-child { width:27px; height:27px; margin-bottom:6px }
+  .drawai-welcome .dw-projects a > svg:last-child { position:absolute; top:13px; right:12px }
+  .drawai-welcome .dw-foot small { flex-basis:100% }
+}
+@media (max-width:385px) {
+  .drawai-welcome .dw-body h3 { font-size:15px }
+  .drawai-welcome .dw-start button { font-size:12px }
+  .drawai-welcome .dw-hero .dw-title span, .drawai-welcome .dw-card small { display:none }
+  .drawai-welcome .dw-art { top:1%; width:33% }
+  .drawai-welcome .dw-star { font-size:12px; padding:8px 9px; gap:4px }
+  .drawai-welcome .dw-hero p { max-width:66% }
+}
+@media (prefers-reduced-motion:reduce) {
+  .drawai-welcome :is(button,a) { transition:none }
+  .drawai-welcome :is(button,a):hover, .drawai-welcome .dw-card:hover .dc-art { transform:none }
+}

@@ -97,6 +97,12 @@ dsh plugin --profile web add github:fourzkw/dsh-drawai
 
 ## 快速开始
 
+### 欢迎与公告
+
+第一次打开左侧 **DrawAI** 或右侧空白的 **DrawAI 画布** 时，可以从欢迎窗选择练习或浏览样片。打开已有画布时不会自动弹窗。关闭后，同一条公告在当前客户端只显示一次。随时可从创作中心顶部的 **公告** 或画布的 **文件 → 欢迎与公告** 重看。
+
+如果 DrawAI 帮到了你，欢迎到 [GitHub 给项目点个 Star](https://github.com/fourzkw/dsh-drawai)。欢迎窗里也能找到作者的 [四季列车](https://github.com/fourzkw/four-seasons-train#deepseek-harness) 和 [灵伴 LingPet](https://github.com/fourzkw/lingpet)。访问外部项目、点星和安装都由你决定。
+
 ### 在 DSH 里跟做
 
 在支持全局面板的 DSH 中，点左侧栏 **DrawAI → 学习中心**，选择「山野咖啡开业海报」「让咖啡标志动起来」或「让 AI 剪探店短片」。每一步都可以切换「快速体验」「标准创作」「专业制作」，对照写法说明和检查要点看结果。点 **开始实战** 后，插件会在当前会话工作区新建独立的练习画布。将右侧提示词复制到会话，按需修改后发送。看完 AI 的结果，再点「下一步」。

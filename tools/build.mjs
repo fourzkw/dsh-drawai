@@ -131,10 +131,11 @@ function composeClientBodyRaw() {
   const source = readFileSync('src/client.js', 'utf8').replace(/\s+$/, '')
   const cut = source.indexOf(CLIENT_SOURCE_START)
   const body = cut < 0 ? source : source.slice(cut)
-  const creatorCss = ['creator-center', 'creator-learning'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
+  const creatorCss = ['creator-center', 'creator-learning', 'creator-welcome'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
   const center = 'const creatorCss = ' + JSON.stringify(normalizeNewlines(creatorCss)) + '\n' +
+    'const creatorPluginVersion = ' + JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) + '\n' +
     'const creatorArchive = ' + JSON.stringify(creatorArchive()).replaceAll(String.fromCharCode(96), '\\u0060') + '\n' +
-    ['creator-course-data', 'creator-film-data', 'creator-examples', 'creator-learning', 'creator-lessons', 'creator-bridge', 'creator-detail', 'creator-center']
+    ['creator-course-data', 'creator-film-data', 'creator-examples', 'creator-learning', 'creator-lessons', 'creator-bridge', 'creator-detail', 'creator-welcome', 'creator-center']
       .map((file) => readFileSync('src/' + file + '.js', 'utf8')).join('\n')
   const player = readFileSync('src/video-player.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const sessions = readFileSync('src/canvas-sessions.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
