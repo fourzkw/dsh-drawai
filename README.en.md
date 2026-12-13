@@ -4,7 +4,7 @@
 
 [中文](README.md) · [Try the editable poster](https://fourzkw.github.io/dsh-drawai/en/) · [Watch the 24-second tour](https://fourzkw.github.io/dsh-drawai/en/#tour) · [Browse 15 films](https://fourzkw.github.io/dsh-drawai/styles/)
 
-[![A coffee shop poster in the DrawAI canvas](showcase/home/tour.jpg)](https://fourzkw.github.io/dsh-drawai/en/#tour)
+[![A coffee shop poster in the DrawAI canvas](https://fourzkw.github.io/dsh-drawai/tour.jpg)](https://fourzkw.github.io/dsh-drawai/en/#tour)
 
 DrawAI gives you and the assistant the same editable project. Change the discount on a poster by hand, then ask AI to emphasize only the new text. In the video editor, you can move a cut, adjust a caption or change one scene and keep editing together.
 
@@ -64,7 +64,7 @@ assembling the rough cut in DrawAI. Keep the original audio.
 
 Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an MP4 or a multitrack Jianying draft. Procedural scenes and transitions are rendered to clips, so keep your DrawAI project for later revisions.
 
-[![DrawAI learning center and coffee shop exercises](showcase/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/en/#learn)
+[![DrawAI learning center and coffee shop exercises](https://fourzkw.github.io/dsh-drawai/styles/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/en/#learn)
 
 ## What to keep
 
@@ -74,8 +74,8 @@ Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an
 
 ## Resources and development
 
-[Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](AGENTS.md)
+[Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](https://github.com/fourzkw/dsh-drawai/blob/master/AGENTS.md)
 
 Branch from `develop`. Use `npm ci`, `npm run build`, `npm run check` and `npm test`. Commit source and generated library changes together. To preview the site, run `npm run showcase:dev`.
 
-MIT © 2026 fourzkw. See [LICENSE](LICENSE) and [third-party notices](showcase/THIRD_PARTY_NOTICES.md) for the terms covering fonts, media, styles and other components.
+MIT © 2026 fourzkw. See [LICENSE](LICENSE) and [third-party notices](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/THIRD_PARTY_NOTICES.md) for the terms covering fonts, media, styles and other components.

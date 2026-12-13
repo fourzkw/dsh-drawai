@@ -4,11 +4,11 @@
 
 **DeepSeek Harness 的 AI 原生视觉创作工作台**
 
-[![npm version](https://img.shields.io/npm/v/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![npm downloads](https://img.shields.io/npm/dt/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![GitHub stars](https://img.shields.io/github/stars/fourzkw/dsh-drawai)](https://github.com/fourzkw/dsh-drawai/stargazers) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![npm downloads](https://img.shields.io/npm/dt/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![GitHub stars](https://img.shields.io/github/stars/fourzkw/dsh-drawai)](https://github.com/fourzkw/dsh-drawai/stargazers) [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/fourzkw/dsh-drawai/blob/master/LICENSE)
 
-[官网试改海报](https://fourzkw.github.io/dsh-drawai/) · [快速安装](#快速安装) · [24 秒演示](https://fourzkw.github.io/dsh-drawai/#tour) · [作品展示](#作品展示) · [使用指南](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [English](README.en.md)
+[官网试改海报](https://fourzkw.github.io/dsh-drawai/) · [快速安装](#快速安装) · [24 秒演示](https://fourzkw.github.io/dsh-drawai/#tour) · [作品展示](#作品展示) · [使用指南](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [English](https://github.com/fourzkw/dsh-drawai/blob/master/README.en.md)
 
-<a href="https://fourzkw.github.io/dsh-drawai/#tour"><img src="showcase/home/cover.jpg" alt="DrawAI · AI 起稿，你接着改。观看 24 秒海报编辑演示" width="820"></a>
+<a href="https://fourzkw.github.io/dsh-drawai/#tour"><img src="https://fourzkw.github.io/dsh-drawai/cover.jpg" alt="DrawAI · AI 起稿，你接着改。观看 24 秒海报编辑演示" width="820"></a>
 
 </div>
 
@@ -39,7 +39,7 @@ dsh plugin --profile web add dsh-drawai@latest
 
 - 更新桌面版用 `dsh plugin --profile desktop update dsh-drawai@latest`，Web 版将 `desktop` 换成 `web`。
 - 找不到入口时，先确认安装的 profile。桌面版与 Web 版分开管理插件，仅刷新页面不会重新加载服务端插件。
-- 支持 DSH 0.3.x，已在 `0.3.0-rc.1` 验证。0.1 和 0.2 系列的具体范围见 [package.json](package.json) 的 `engines.dsh`。
+- 支持 DSH 0.3.x，已在 `0.3.0-rc.1` 验证。0.1 和 0.2 系列的具体范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/master/package.json) 的 `engines.dsh`。
 - 从 GitHub 安装、打开旧画布与常见问题见[完整安装指南](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-1-2)。
 
 </details>
@@ -53,18 +53,18 @@ dsh plugin --profile web add dsh-drawai@latest
 | MG 动画、产品演示 | 先看分镜和关键帧，再调整某个镜头、节奏或风格 | MP4、剪映草稿 |
 | 实拍剪辑、录屏混剪 | 在多轨时间轴上调整剪点、字幕、旁白、配乐和转场 | MP4、剪映草稿 |
 
-| [可编辑画布](showcase/guide/media/canvas.jpg) | [剪辑工作台](showcase/guide/media/workbench.jpg) |
+| [可编辑画布](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg) | [剪辑工作台](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg) |
 | :---: | :---: |
-| [![海报的文字和插画可以单独修改](showcase/guide/media/canvas.jpg)](showcase/guide/media/canvas.jpg) | [![素材、预览、属性与多轨时间轴](showcase/guide/media/workbench.jpg)](showcase/guide/media/workbench.jpg) |
+| [![海报的文字和插画可以单独修改](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg)](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg) | [![素材、预览、属性与多轨时间轴](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg)](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg) |
 
 ## 作品展示
 
 点击封面进入放映室，播放样片、查看风格参数和参考提示词。
 
-| [![海上咖啡馆](showcase/media/03-isometric.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#03-isometric) | [![猫爪下的红线](showcase/media/05-cel-boil.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#05-cel-boil) | [![屋顶追星记](showcase/media/20-pixel.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#20-pixel) |
+| [![海上咖啡馆](https://fourzkw.github.io/dsh-drawai/styles/media/03-isometric.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#03-isometric) | [![猫爪下的红线](https://fourzkw.github.io/dsh-drawai/styles/media/05-cel-boil.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#05-cel-boil) | [![屋顶追星记](https://fourzkw.github.io/dsh-drawai/styles/media/20-pixel.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#20-pixel) |
 | :---: | :---: | :---: |
 | 海上咖啡馆 · 等轴 2.5D | 猫爪下的红线 · 逐帧手绘 | 屋顶追星记 · 像素动画 |
-| [![雨过荷香](showcase/media/23-ink-wash.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#23-ink-wash) | [![周末散步提案](showcase/media/06-collage.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#06-collage) | [![TARGET ACQUIRED](showcase/media/22-hud.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#22-hud) |
+| [![雨过荷香](https://fourzkw.github.io/dsh-drawai/styles/media/23-ink-wash.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#23-ink-wash) | [![周末散步提案](https://fourzkw.github.io/dsh-drawai/styles/media/06-collage.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#06-collage) | [![TARGET ACQUIRED](https://fourzkw.github.io/dsh-drawai/styles/media/22-hud.jpg)](https://fourzkw.github.io/dsh-drawai/styles/#22-hud) |
 | 雨过荷香 · 水墨 | 周末散步提案 · 拼贴 | TARGET ACQUIRED · 赛博 HUD |
 
 [风格放映室](https://fourzkw.github.io/dsh-drawai/styles/) 收录 15 支样片。选中喜欢的风格，点 **用此风格创作**，填入自己的主题、画幅和时长。
@@ -75,7 +75,7 @@ dsh plugin --profile web add dsh-drawai@latest
 
 在左侧 **DrawAI → 学习中心** 选一门课，点 **开始实战**。插件会新建独立练习画布。每一步都有快速体验、标准创作、专业制作三版提示词，选一版发到当前会话，核对结果后再继续。
 
-[![DrawAI 创作中心，含海报、标志动画和探店剪辑课程](showcase/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/#learn)
+[![DrawAI 创作中心，含海报、标志动画和探店剪辑课程](https://fourzkw.github.io/dsh-drawai/styles/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/#learn)
 
 **作品案例** 支持离线预览 15 支样片，点分镜时间段即可回看。**我的创作** 保留本会话最近打开的 24 份画布。首次打开的欢迎窗可以从 **公告** 或 **文件 → 欢迎与公告** 重看。
 
@@ -113,26 +113,26 @@ dsh plugin --profile web add dsh-drawai@latest
 ## 常见问题
 
 - **支持文生图吗？** 目前暂停文生图。可以用 AI 绘制节点、连线与 SVG，已有文生图节点仍可查看和编辑。插件界面为简体中文。
-- **旧文件怎么办？** 首次打开 `.drawio` 时会在同目录生成 `.drawai`，保留原文件和媒体。[查看兼容性与当前限制](docs/native-canvas.md)
+- **旧文件怎么办？** 首次打开 `.drawio` 时会在同目录生成 `.drawai`，保留原文件和媒体。[查看兼容性与当前限制](https://github.com/fourzkw/dsh-drawai/blob/master/docs/native-canvas.md)
 - **剪映里还能改什么？** 视频、叠加轨、音频与字幕按时间轴位置保留。程序化场景和转场会预渲染成片段，请保留原工程。
 - **怎样排查问题？** 先看[完整 FAQ](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-6)。提交 [Issue](https://github.com/fourzkw/dsh-drawai/issues) 时请附 DSH 版本、插件版本、操作步骤及脱敏后的报错。
 
 ## 文档导航
 
-- **创作**　[图文指南](showcase/guide/content.md) · [通用提示词](showcase/native/prompt-template.md) · [动效制作流程](docs/motion-video-playbook.md)
-- **工程**　[画布](docs/native-canvas.md) · [视频](docs/motion-video.md) · [音频](docs/motion-audio.md) · [视频节点](docs/video-nodes.md)
-- **开发**　[画布工具](docs/diagram-tools.md) · [系统架构](docs/motion-architecture.md) · [体验设计](docs/design.md) · [路线图](docs/motion-workbench-roadmap.md) · [官网维护](showcase/README.md)
+- **创作**　[图文指南](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/guide/content.md) · [通用提示词](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/native/prompt-template.md) · [动效制作流程](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-video-playbook.md)
+- **工程**　[画布](https://github.com/fourzkw/dsh-drawai/blob/master/docs/native-canvas.md) · [视频](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-video.md) · [音频](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-audio.md) · [视频节点](https://github.com/fourzkw/dsh-drawai/blob/master/docs/video-nodes.md)
+- **开发**　[画布工具](https://github.com/fourzkw/dsh-drawai/blob/master/docs/diagram-tools.md) · [系统架构](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-architecture.md) · [体验设计](https://github.com/fourzkw/dsh-drawai/blob/master/docs/design.md) · [路线图](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-workbench-roadmap.md) · [官网维护](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/README.md)
 
 <details>
 <summary>历史设计与阶段验收记录</summary>
 
-[S0 基线与差距审计](docs/motion-s0-baseline-audit.md) · [S2](docs/motion-s2-acceptance.md) · [S3](docs/motion-s3-acceptance.md) · [S4](docs/motion-s4-acceptance.md) · [S5](docs/motion-s5-acceptance.md)
+[S0 基线与差距审计](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-s0-baseline-audit.md) · [S2](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-s2-acceptance.md) · [S3](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-s3-acceptance.md) · [S4](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-s4-acceptance.md) · [S5](https://github.com/fourzkw/dsh-drawai/blob/master/docs/motion-s5-acceptance.md)
 
 </details>
 
 ## 开发与贡献
 
-请先读 [AGENTS.md](AGENTS.md)。从 `develop` 切分支，每个 issue 单独开发。修改 `src/` 时需重新构建，并在同一个提交中包含 `lib/`。
+请先读 [AGENTS.md](https://github.com/fourzkw/dsh-drawai/blob/master/AGENTS.md)。从 `develop` 切分支，每个 issue 单独开发。修改 `src/` 时需重新构建，并在同一个提交中包含 `lib/`。
 
 ```powershell
 npm ci
@@ -144,8 +144,8 @@ npm run showcase:build     # 官网改动
 npm run showcase:check
 ```
 
-[提交 PR](https://github.com/fourzkw/dsh-drawai/pulls) · [构建与发布](docs/release.md)
+[提交 PR](https://github.com/fourzkw/dsh-drawai/pulls) · [构建与发布](https://github.com/fourzkw/dsh-drawai/blob/master/docs/release.md)
 
 ## 开源许可
 
-MIT © 2026 fourzkw。字体、风格素材和按需下载组件的来源与许可见 [LICENSE](LICENSE) 和 [第三方声明](showcase/THIRD_PARTY_NOTICES.md)。使用外部素材时请另行核对许可。
+MIT © 2026 fourzkw。字体、风格素材和按需下载组件的来源与许可见 [LICENSE](https://github.com/fourzkw/dsh-drawai/blob/master/LICENSE) 和 [第三方声明](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/THIRD_PARTY_NOTICES.md)。使用外部素材时请另行核对许可。
