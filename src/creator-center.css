@@ -99,20 +99,6 @@
 .drawai-center .dc-row span { display:block; margin-top:4px }
 .drawai-center .dc-empty, .drawai-center .dc-warning { background:var(--wash); padding:24px; border-radius:14px; color:var(--soft) }
 .drawai-center .dc-warning, .drawai-center .dc-detail [role=alert] { padding:14px; margin-bottom:14px; background:#ffad371f; color:var(--ink) }
-.drawai-center .dc-detail { border:0; padding:0; width:min(730px,92vw); max-height:88dvh; color:var(--ink); background:var(--surface);
-  border-radius:20px; box-shadow:0 18px 88px #08092438; scrollbar-width:thin; overscroll-behavior:contain; font:inherit; margin:auto }
-.drawai-center .dc-detail::backdrop { background:#0d102490; backdrop-filter:blur(6px) }
-.drawai-center .dc-detail-inner { position:relative }
-.drawai-center .dc-detail video { display:block; width:100%; max-height:46dvh; aspect-ratio:16/9; background:#111 }
-.drawai-center .dc-detail-text { padding:24px clamp(20px,3cqw,32px) 0 }
-.drawai-center .dc-detail-footer { position:sticky; bottom:0; background:var(--surface); padding:10px clamp(20px,3cqw,32px) 22px;
-  border-top:1px solid var(--edge); backdrop-filter:blur(14px) }
-.drawai-center .dc-detail h2 { margin:5px 0 8px; font-size:24px }
-.drawai-center .dc-detail p { color:var(--soft); margin:5px 0 15px; line-height:1.7 }
-.drawai-center .dc-detail ol { list-style:none; padding:0; margin:18px 0 }
-.drawai-center .dc-detail li { padding:14px 0 0; border-top:1px solid var(--edge) }
-.drawai-center .dc-detail blockquote { padding:13px 16px; margin:9px 0 14px; background:var(--wash); border-radius:10px; font-size:13px; line-height:1.75; user-select:text }
-.drawai-center .dc-detail .dc-actions { margin-top:12px }
 @keyframes dc-in { from { opacity:.4 } to { opacity:1 } }
 @container (max-width:900px) {
   .drawai-center .dc-art { width:32%; right:0 }
@@ -146,7 +132,6 @@
   .drawai-center .dc-hero-text { width:100%; padding:12px 18px 20px }
   .drawai-center .dc-hero-controls { bottom:auto; top:10px; right:10px }
   .drawai-center .dc-heading { margin-top:22px }
-  .drawai-center .dc-detail-text { padding-top:16px }
   .drawai-center .dc-caption { flex-direction:row }
   .drawai-center .dc-new { padding-inline:10px }
   .drawai-center .dc-logo { font-size:18px }
@@ -187,9 +172,6 @@
 .drawai-lesson .lesson-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:12px 15px 3px; user-select:text; -webkit-user-select:text }
 .drawai-lesson .lesson-body h3 { font-size:15px; margin:0 0 4px; color:inherit }
 .drawai-lesson .lesson-body p { font-size:13px; line-height:1.65; margin:0; opacity:.86 }
-.drawai-lesson .lesson-prompt { margin-top:10px; padding:10px; font-size:12px; border-radius:9px; background:color-mix(in srgb,var(--lesson-accent) 8%,transparent) }
-.drawai-lesson .lesson-prompt button { margin-top:6px; background:color-mix(in srgb,var(--lesson-accent) 12%,transparent) }
-.drawai-lesson .lesson-prompt button:hover { background:color-mix(in srgb,var(--lesson-accent) 18%,transparent) }
 .drawai-lesson .lesson-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; padding:9px 12px 12px; gap:4px }
 .drawai-lesson .lesson-next { background:var(--lesson-accent); color:white; padding-inline:15px }
 .drawai-lesson .lesson-next:hover { background:#5146c8 }

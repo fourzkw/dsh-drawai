@@ -110,43 +110,6 @@ function CreatorSample({ item, show, favorite, toggle }) {
       'aria-pressed': favorite, onClick: () => toggle(item.id) }, creatorIcon('star', 17, favorite)))
 }
 
-function CreatorDetail({ item, close, start, resume, record, busy, warning, sessionId }) {
-  const h = React.createElement
-  const ref = React.useRef(null)
-  const [copy, setCopy] = React.useState('复制提示词')
-  const [failed, setFailed] = React.useState(false)
-  React.useEffect(() => {
-    const dialog = ref.current
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  const lesson = !!item.steps
-  return h('dialog', { ref, className: 'dc-detail', 'aria-label': item.title,
-    onCancel: (event) => { event.preventDefault(); close() },
-    onClick: (event) => { if (event.target === ref.current && !busy) close() } },
-    h('div', { className: 'dc-detail-inner' },
-      h('button', { className: 'dc-close', 'aria-label': '关闭详情', onClick: close }, creatorIcon('close', 20)),
-      !lesson && !failed && h('video', { autoPlay: true, controls: true, playsInline: true, poster: creatorMedia(item, 'jpg'),
-        onError: () => setFailed(true), src: creatorMedia(item, 'mp4') }),
-      !lesson && failed && h('p', { role: 'alert' }, '暂时无法播放这支样片，仍可复制下方提示词。'),
-      h('div', { className: 'dc-detail-text' },
-        h('div', { className: 'dc-muted' }, item.category || item.style, ' · ', item.duration),
-        h('h2', null, item.title), h('p', null, item.summary),
-        lesson ? h('ol', null, item.steps.map((step, i) =>
-          h('li', { key: step.title }, h('b', null, i + 1, '　', step.title), h('p', null, step.text),
-            step.prompt && h('blockquote', null, step.prompt)))) :
-          h('div', null, h('b', null, '用这个风格做新作品'), h('blockquote', null, item.prompt))),
-      h('div', { className: 'dc-detail-footer' },
-        h('p', { className: 'dc-muted' }, sessionId ? '新练习会在当前会话工作区创建独立画布，提示词由你确认后发送。' : '在左侧工作区打开一个会话后，就可以创建练习画布。'),
-        warning && h('p', { role: 'alert' }, warning),
-        h('div', { className: 'dc-actions' },
-          record && h('button', { className: 'dc-primary', disabled: busy, onClick: () => resume(record) }, '继续上次练习'),
-          h('button', { className: record ? 'dc-border' : 'dc-primary', disabled: busy, onClick: () => start(item) },
-            record ? '另建练习' : lesson ? '开始实战' : '跟着制作', creatorIcon('arrow')),
-          !lesson && h('button', { className: 'dc-border', onClick: () => writeClipboardText(item.prompt).then(
-            () => setCopy('已复制'), () => setCopy('请选中文字复制')) }, creatorIcon('copy'), copy)))))
-}
-
 function CreatorCenter(props) {
   const sessionId = typeof props.useSessions === 'function' ? props.useSessions(creatorSession) : sidebarSessionId(client.sidebarRight)
   return React.createElement(CreatorPage, { key: sessionId || 'none', sessionId })
@@ -180,7 +143,7 @@ function CreatorPage({ sessionId }) {
     if (alive.current) { setWarning(message); setBusy(false) }
     else creatorNotice = message
   }
-  async function launch(item, record) {
+  async function launch(item, record, options) {
     if (busy) return
     if (!sessionId) {
       report('请先从左侧工作区打开一个会话，再回到 DrawAI 开始练习。')
@@ -192,19 +155,22 @@ function CreatorPage({ sessionId }) {
         const name = (item ? '练习-' + item.title : '未命名画布') + '-' + Date.now().toString(36) + '.drawai'
         const result = await postCanvasAction('create', { sessionId, name })
         record = { path: result.path, lessonId: item?.id, step: 0 }
-        creatorRemember(sessionId, record.path, record.lessonId, 0)
       } else {
         const result = await postCanvasAction('read', { sessionId, path: record.path, statOnly: true })
         if (!result.exists) { report('没有找到这份画布，它可能已改名或移走。可以从课程详情另建练习。'); return }
       }
       if (!alive.current) return
+      if (record.lessonId && options) {
+        record = { ...record, ...options }
+      }
+      creatorRemember(sessionId, record.path, record.lessonId, record.step, options)
       setRecent(creatorHistory(sessionId))
       revealCreatorCanvas(client, sessionId, record, report)
     } catch (error) {
       report((record ? '未能打开画布，请检查文件是否仍在当前工作区。' : '创建失败，请确认当前会话已关联工作区。') + ' ' + error.message)
     }
   }
-  const resume = (record) => launch(null, record)
+  const resume = (record, options) => launch(null, record, options)
   const section = (title, target) => h('div', { className: 'dc-heading' }, h('h2', null, title),
     target !== undefined && h('button', { onClick: () => navigate(target) }, '查看全部', creatorIcon('arrow')))
   const gallery = (items) => h('div', { className: 'dc-grid' }, items.map((item) =>
@@ -233,10 +199,8 @@ function CreatorPage({ sessionId }) {
         h(CreatorHero, { show, start: launch, busy, obscured: !!detail }), section('快速入门', 1), courses,
         section('灵感广场', 2), gallery(creatorExamples.slice(3, 9))),
       tab === 1 && h(React.Fragment, null,
-        section('学习中心'), h('p', { className: 'dc-intro' }, '为一家咖啡店设计开业海报、制作片头、剪辑短片。三节课都可以单独开始。'),
-        courses, section('课程大纲'),
-        creatorLessons.map((lesson) => h('button', { key: lesson.id, className: 'dc-row', onClick: () => show(lesson) },
-          h('div', null, h('strong', null, lesson.title), h('span', null, lesson.steps.map((step) => step.title).join('　/　'))), creatorIcon('next')))),
+        section('学习中心'), h('p', { className: 'dc-intro' }, '从一张海报到一支探店短片，练习给 AI 讲需求、看初稿和提修改。任选一课开始。'),
+        courses, h(CreatorFeedback), section('跟着样片学分镜', 2), gallery(creatorExamples.slice(0, 3))),
       tab === 2 && h(React.Fragment, null,
         h('div', { className: 'dc-heading' }, h('h2', null, '作品案例'),
           h('label', null, creatorIcon('search'), h('input', { type: 'search', value: query,

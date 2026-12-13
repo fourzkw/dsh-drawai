@@ -21,12 +21,16 @@ function creatorHistory(sessionId) {
     typeof entry?.path === 'string' && /\.drawai$/i.test(entry.path)) : []
 }
 
-function creatorRemember(sessionId, path, lessonId, step) {
+function creatorRemember(sessionId, path, lessonId, step, options) {
   if (!sessionId || !path || !/\.drawai$/i.test(path)) return
   const recent = creatorHistory(sessionId)
   const previous = recent.find((item) => item.path === path)
   const record = { ...previous, path }
   if (lessonId) Object.assign(record, { lessonId, step })
+  if (options) {
+    record.level = options.level
+    if (lessonId === 'edit') record.folder = options.folder
+  }
   creatorWrite('recent.' + sessionId, [record, ...recent.filter((item) => item.path !== path)].slice(0, 24))
 }
 
@@ -38,20 +42,19 @@ function creatorExercise(id) {
   const lesson = creatorLessons.find((item) => item.id === id)
   if (lesson) return lesson
   const sample = creatorExamples.find((item) => item.id === id)
-  if (sample) return { id: sample.id, title: sample.title, steps: [
-    { title: '用这种风格做一支新片', text: '复制提示词，按自己的想法改写主题，发送到当前 DSH 会话。首次制作视频需准备运行时。', prompt: sample.prompt },
-    { title: '预览并微调', text: '等 AI 做好预览后，打开剪辑工作台。播放一遍，选一个想调整的镜头，把修改意见告诉 AI。', workbench: true },
-  ] }
+  if (sample) return creatorFilmExercise(sample)
 }
 
 function CreatorCoach({ sessionId, path, coach, onClose, onWorkbench }) {
-  const [step, setStep] = React.useState(() =>
-    creatorHistory(sessionId).find((item) => item.path === path)?.step ?? coach.step)
+  const [saved] = React.useState(() => creatorHistory(sessionId).find((item) => item.path === path) || coach)
+  const [step, setStep] = React.useState(saved.step)
+  const [options, setOptions] = React.useState(() => creatorOptions(saved))
   const lesson = creatorExercise(coach.lessonId)
   if (!lesson || coach.path !== path) return null
   return React.createElement(CreatorLessonCoach, {
-    lesson, step, onClose, onWorkbench,
-    onStep: (index) => { setStep(index); creatorRemember(sessionId, path, lesson.id, index) },
+    lesson, step, onClose, onWorkbench, options,
+    change: (next) => { setOptions(next); creatorRemember(sessionId, path, lesson.id, step, next) },
+    onStep: (index) => { setStep(index); creatorRemember(sessionId, path, lesson.id, index, options) },
     onHome: () => client.get('layout')?.selectPanel(creatorPanelId),
   })
 }
