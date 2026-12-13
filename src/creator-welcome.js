@@ -119,7 +119,7 @@ function CreatorWelcome({ dismiss, onLearn, canvas }) {
               h('strong', null, item.title), creatorIcon('arrow', 17)))))
             : h(React.Fragment, null, h('h3', null, '画出你的第一张图'),
               h('p', null, '在「文件」中选择「新建画布」，然后在 DSH 会话里发送下面这句话。'),
-              h('p', { className: 'dw-example' }, '请用 DrawAI 画一张竖版咖啡店海报，用暖白底和深棕线条画出山峰、咖啡杯。店名「山野咖啡」单独保留为可编辑的文字。')),
+              h('p', { className: 'dw-example' }, creatorLessons.find((item) => item.id === 'coffee').steps[0].quick)),
           h('h3', null, '作者的其他作品'),
           h('div', { className: 'dw-projects' }, creatorRecommendations.map((item) => h('a', {
             key: item.id, ...external, href: item.href },

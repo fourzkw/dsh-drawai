@@ -8,14 +8,11 @@ export function nativePromptBody(markdown) {
   return match ? text.slice(match.index + match[0].length).trim() : text
 }
 
+// 学习中心只打包成片规格。旧版创作记录由风格放映室独立展示。
 export function creatorArchive() {
   const { films } = JSON.parse(readFileSync('showcase/media/manifest.json', 'utf8'))
-  return Object.fromEntries(films.map(({ slug, title, w, h, fps, duration }) => {
+  return Object.fromEntries(films.map(({ slug, title, w, h, fps }) => {
     if (!/^\d{2}-[a-z0-9-]+$/.test(slug)) throw new Error('无效的样片编号')
-    const text = nativePromptBody(readFileSync('showcase/native/prompts/' + slug + '.md', 'utf8'))
-    if (!text || /维护说明|仅供维护者|session-[0-9a-f]{8}-|[a-z]:[\\/]|\/Users\/|\/home\//i.test(text)) {
-      throw new Error('请核查样片创作记录及本机信息：' + slug)
-    }
-    return [slug, { title, w, h, fps, duration, text }]
+    return [slug, { title, w, h, fps }]
   }))
 }

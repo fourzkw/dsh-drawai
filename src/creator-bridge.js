@@ -20,7 +20,12 @@ function creatorWrite(key, entries) {
 
 function creatorHistory(sessionId) {
   return sessionId ? creatorRead('recent.' + sessionId, []).filter((entry) =>
-    typeof entry?.path === 'string' && /\.drawai$/i.test(entry.path)) : []
+    typeof entry?.path === 'string' && /\.drawai$/i.test(entry.path)).map((entry) => {
+    // 旧样片第 2 步是改稿。升级后回到同一工程的复刻提示词，已完成的记录仍为完成。
+    if (!entry.level || !creatorExamples.some((film) => film.id === entry.lessonId)) return entry
+    const { level, ...record } = entry
+    return { ...record, step: entry.step >= 2 ? 1 : 0 }
+  }) : []
 }
 
 function creatorRemember(sessionId, path, lessonId, step, options) {
@@ -29,7 +34,7 @@ function creatorRemember(sessionId, path, lessonId, step, options) {
   const previous = recent.find((item) => item.path === path)
   const record = { ...previous, path }
   if (lessonId) Object.assign(record, { lessonId, step })
-  if (options) {
+  if (options && creatorLessons.some((item) => item.id === lessonId)) {
     record.level = options.level
     if (lessonId === 'edit') record.folder = options.folder
   }
