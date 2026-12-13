@@ -11,7 +11,7 @@ function CreatorCourseMenu({ item, index, select }) {
         'aria-current': i === index ? 'step' : undefined, onClick: () => select(i) },
         h('span', null, String(i + 1).padStart(2, '0')), step.title, creatorIcon('next', 14)))),
     item.id === 'edit' && h('p', { className: 'dc-material' },
-      h('b', null, '课前准备'), '在当前工作区放好至少两段探店视频，建议合计 15 秒以上。可用 MP4、MOV、WebM 或 MKV。'))
+      h('b', null, '课前准备'), '准备能选出三个镜头的探店实拍，建议共 15 秒以上。将视频随提示词发到 DSH，或放在工作区的素材目录中。'))
 }
 
 function CreatorFilmViewer({ item, player }) {

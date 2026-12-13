@@ -18,7 +18,7 @@ const document = { createElement: () => ({ setAttribute() {}, parentNode: null }
 const loadClient = new Function('exports', 'require', 'document', 'localStorage', composeClientBody() + `
   return { apply, creatorLessons, creatorExamples, creatorExercise, creatorHistory, creatorRemember,
     revealCreatorCanvas, receiveCreatorOpen, canvasSessions, CreatorCoach, creatorMedia,
-    creatorArchive, creatorFilmNotes, creatorLevels, creatorOptions, creatorText, creatorDefaultFolder,
+    creatorArchive, creatorFilmNotes, creatorLevels, creatorOptions, creatorText, creatorDefaultFolder, creatorEditSource, creatorFeedback,
     CreatorDetail, CreatorLessonCoach, CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer, CreatorWelcome, useCreatorWelcome,
     creatorAnnouncementSeen, creatorPluginVersion, getLearningEntry: () => creatorOpenLearning }
 `)
@@ -121,9 +121,31 @@ for (const item of creatorLessons) {
       const options = creatorOptions({ level })
       assert.equal(creatorText(step, options), step[level], key + ' ' + level)
       const prompt = client.CreatorPrompt({ step, options })
+      assert.equal(elements(prompt, 'button').filter((button) => 'aria-pressed' in button.props).length, 3)
       assert.equal(elements(prompt, client.CreatorCopy)[0].props.text, step[level], key + ' 复制版本错误')
     }
   }
+}
+
+// 海报先让 AI 排版，再由学员改字。交接步骤不能把新优惠提前告诉 AI。
+{
+  const [draft, handoff, accent, deliver] = creatorExercise('coffee').steps
+  for (const level of levels) {
+    for (const term of ['山野咖啡', '周六开业', '第二杯半价', '3:4', '可编辑']) assert.ok(draft[level].includes(term))
+    assert.doesNotMatch(draft[level], /#[0-9A-Fa-f]{6}|竖向中轴|^.*起笔/)
+    assert.doesNotMatch(handoff[level], /全场八折/)
+    assert.match(handoff[level], /只读/)
+    assert.match(accent[level], /选中|选区/)
+    assert.match(accent[level], /全场八折/)
+    assert.match(deliver[level], /全场八折/)
+    assert.match(deliver[level], /PNG/)
+  }
+  assert.match(draft.pro, /小径/)
+  const feedback = Object.fromEntries(client.creatorFeedback.map(([id, , text]) => [id, text]))
+  assert.match(feedback.edit, /第一个剪点提前半秒/)
+  assert.doesNotMatch(feedback.edit, /第一滴咖啡/)
+  assert.doesNotMatch(feedback.motion, /山峰|咖啡杯|定格/)
+  assert.doesNotMatch(feedback.coffee, /深橘|居中对齐/)
 }
 
 // 三种创意简报共用交付目标。后续改稿也要适用于没有线稿、笔尖或固定动作时刻的作品。
@@ -156,13 +178,19 @@ for (const level of levels) {
   const options = { level, folder: '  ' + folder + '  ' }
   const prompts = edit.steps.map((step) => creatorText(step, options))
   for (const [i, text] of prompts.entries()) {
-    assert.equal(text, edit.steps[i][level].split(creatorDefaultFolder).join(folder), '目录名中的 $& 等字符必须按字面保留')
+    if (i === 0) {
+      assert.ok(first[level].includes(client.creatorEditSource))
+      assert.match(first[level], /附件/)
+      assert.ok(text.includes('本次只用当前工作区「' + folder + '」里的实拍视频。'), '应按字面保留 $& 等字符')
+      assert.ok(!text.includes(creatorDefaultFolder) && !text.includes('附件'), '已指定目录时不得混入附件或默认目录')
+    } else assert.equal(text, edit.steps[i][level], '后续步骤沿用确认的选镜单')
   }
   const box = client.CreatorPrompt({ step: first, options, allowFolder: true })
   assert.equal(elements(box, client.CreatorCopy)[0].props.text, prompts[0])
   const [select, cut, caption, revise, exportFilm] = prompts
   assert.match(select, /画面/)
   assert.match(select, /暂停/)
+  assert.match(select, /半秒|0\.5 秒/)
   assert.match(cut, /主轨/)
   assert.match(cut, /预览|样片/)
   assert.match(caption, /字幕/)

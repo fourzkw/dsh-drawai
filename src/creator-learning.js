@@ -1,6 +1,5 @@
 // 课程分三级。样片只提供一份按成片重新整理的复刻提示词，详情页与跟做面板共用。
 const creatorLevels = { quick: '快速体验', prompt: '标准创作', pro: '专业制作' }
-const creatorDefaultFolder = '探店素材/'
 
 function creatorShotRange(shots, i, end) {
   return shots[i][0] + '–' + (shots[i + 1]?.[0] ?? end) + ' 秒'
@@ -38,8 +37,8 @@ function creatorOptions(record) {
 function creatorText(step, options) {
   if (!step.quick) return step.prompt
   const text = step[options.level] || step.prompt
-  const folder = options.folder.trim() || creatorDefaultFolder
-  return text.replaceAll(creatorDefaultFolder, () => folder)
+  const folder = options.folder.trim()
+  return folder ? text.replace(creatorEditSource, () => '本次只用当前工作区「' + folder + '」里的实拍视频。') : text
 }
 
 function CreatorCopy({ text, label = '复制提示词' }) {
@@ -60,10 +59,10 @@ function CreatorPrompt({ step, options, change, compact = false, allowFolder = f
   const [open, setOpen] = React.useState(false)
   const fold = compact && text.length > 120
   return h('section', { className: 'dc-prompt' },
-    allowFolder && h('label', { className: 'dc-folder' }, '工作区内的素材位置',
+    allowFolder && h('label', { className: 'dc-folder' }, '素材目录（可选）',
       h('input', { type: 'text', value: options.folder, placeholder: creatorDefaultFolder, maxLength: 240,
         onChange: (e) => change({ ...options, folder: e.target.value }) }),
-      h('small', null, '填相对路径即可。这里仅替换提示词里的文件夹名，不会上传文件。')),
+      h('small', null, '留空时优先用本轮附件，其次用工作区的探店素材/。填写相对路径后只取该目录，不会上传文件。')),
     step.quick && h('div', { className: 'dc-levels', role: 'group', 'aria-label': '提示词版本' },
       Object.entries(creatorLevels).map(([level, name]) => h('button', { type: 'button', key: level,
         'aria-pressed': options.level === level, onClick: () => { setOpen(false); change({ ...options, level }) } }, name))),
@@ -80,11 +79,11 @@ function CreatorPrompt({ step, options, change, compact = false, allowFolder = f
 
 // 「改稿练习」中的两句话保持同一修改目标，便于比较需求范围与验收方式。
 const creatorFeedback = [
-  ['edit', '开头有点拖。', '只剪掉开头等待的部分，让第一滴咖啡落下前约 0.3 秒成为起点。把同步的原声和字幕一起前移，后面的镜头顺序不动。先给我看前 3 秒。',
-    '把「拖」换成看得见的动作。提前留一点时间，观众才看得清咖啡从哪里流下来。'],
-  ['motion', '店名看不清。', '店名在第 5 秒前完全出现，最后 1 秒定格。总长仍为 6 秒，山峰和咖啡杯的出现顺序不变。给我看片尾 2 秒。',
+  ['edit', '中间那个镜头来晚了。', '把第一个剪点提前半秒，第二个剪点和总时长都别动。第二段从原片向前多取半秒，保留音画同步。余量不够先告诉我能调多少。给我看切换前后各一秒。',
+    '只挪第一处切换，后面的动作就能留在原来的时刻。先看实际余量，避免靠变速补时间。'],
+  ['motion', '店名看不清。', '只调整片尾的「山野咖啡」，让它最晚在第 5 秒完整出现，最后 1 秒位置稳定、清晰可读。保留前 4 秒、主体动作、背景和 6 秒总长。已经清楚就保留原版，给我看片尾 2 秒。',
     '给出文字完全出现的时间和停留时长，避免 AI 只把字号放大。'],
-  ['coffee', '优惠再突出一点。', '只改选中的「全场八折」。字号放大约 20%，用深橘色粗体，仍与标题居中对齐。店名、日期和插画都不要移动。',
+  ['coffee', '优惠再突出一点。', '只强调选中的「全场八折」，保持原来的对齐方式，尝试加粗或放大约 20%。挤到其他内容就少放大。店名、日期和插画不动，选区不对先停下。',
     '指出修改对象、幅度和保留项，用户自己排过的版面就有了明确的保护范围。'],
 ]
 
