@@ -90,15 +90,17 @@ function prepare(dir, options, timeline) {
 
 export function resolveExportBackend(timeline, options = {}) {
   const { backend, operation = 'still' } = options
-  if (!['drawai', 'ffmpeg'].includes(backend)) return { backend: 'remotion' }
+  if (!['auto', 'drawai', 'ffmpeg'].includes(backend)) return { backend: 'remotion' }
   const plan = options.composition || compileTimeline(timeline)
   const settings = resolveRenderSettings(timeline, options.render)
-  if (backend === 'drawai') {
+  const direct = () => operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)
+  if (backend === 'drawai' || backend === 'auto') {
     const issue = drawaiExportIssue(plan, settings, operation)
-    if (!issue) return { backend, needsFonts: pictureNeedsFonts(plan) }
+    if (!issue) return { backend: 'drawai', needsFonts: pictureNeedsFonts(plan) }
+    if (backend === 'auto' && direct()) return { backend: 'ffmpeg' }
     return { backend: 'remotion', warning: issue + '，已切换到 Remotion' }
   }
-  if (operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)) return { backend }
+  if (direct()) return { backend }
   return { backend: 'remotion', warning: '直剪仅支持连续主轨视频，已切换到 Remotion' }
 }
 

@@ -56,6 +56,7 @@ import { cachePreviewRange } from './motion/preview-cache.js'
 import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
+import { inspectComposition, previewSamples } from './motion/review.js'
 import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
 import { assetsDirectory, captureAsset, cropAsset, fetchAsset, listAssets, colorsOf, probeAudio, MAX_VIDEO_BYTES, VIDEO_EXT } from './motion/assets.js'
 import { listMediaLibrary, importMediaLibrary } from './motion/media-catalog.js'
@@ -63,7 +64,7 @@ import { assetsSummary, ensureAssets, installStyleFramesFromFile, requireAssets,
 import { parseProjectJson } from './motion/json.js'
 import { MAX_LOTTIE_BYTES } from './motion/lottie.js'
 import { compileWebScene, MAX_HTML_BYTES } from './motion/web-scene.js'
-import { normalizeTimeline, serializeTimeline, timelineRevision, mainClipsOf, removeSource } from './motion/timeline.js'
+import { normalizeTimeline, serializeTimeline, timelineRevision, removeSource } from './motion/timeline.js'
 import { TIMELINE_COMMANDS, applyTimelineCommands, commandTimelineData, summarizeTimeline, updateProjectSpec, validateProjectTimeline } from './motion/commands.js'
 import { diffTimelines, normalizeQueryRange, queryTimeline } from './motion/operation-loop.js'
 import { appendTransaction, markTransactionUndone, transactionById, transactionHistoryView, undoRedoCandidates } from './motion/transaction-history.js'
@@ -2538,8 +2539,7 @@ DrawAI 是同一个 DSH 插件里的两个页面：**画布**负责原生绘图�
 
 执行者就是你自己。**问清目标、收集真素材、选卡和风格、预览、导出验收**这几步不能跳。
 
-**环境准备（第一次用，或换机器/升级后）**：视频运行时与 FFmpeg 是两套独立组件，首次要联网装约 260MB 运行时 + 110MB FFmpeg。
-先用 motion_setup {action:"status"} 只读检查；缺什么就 motion_setup {action:"prepare"} 装齐（返回逐步进度，可随时取消）。
+**环境准备** 先用 motion_setup {action:"status"} 只读检查。DrawAI 独立合成需要本机 Chrome 或 Edge、FFmpeg 和工程使用的字体。TSX 和兼容渲染另需视频运行时。缺少必要组件时用 motion_setup {action:"prepare"} 安装，首次完整安装约 260MB 运行时和 110MB FFmpeg。
 motion_preview / motion_render / motion_qa / motion_export 有意**不在自己的调用里静默下载**：环境没就绪时它们直接报错并指回 motion_setup，
 免得一次工具调用卡在 100MB 级下载上既看不到进度、也无法中断。装过一次之后就不再需要这一步。
 
@@ -2574,8 +2574,8 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    新写的动画逐镜保存为工程根目录的 scene-<名称>.tsx（默认导出组件），共享逻辑放 components/。用 motion_project {action:"register_scene",file:"scene-intro.tsx",name:"开场",durationFrames:120} 登记，拿返回的 sourceId 作为 motion_edit insert_clip 的 shotId 上轨。更新同一文件后重新登记，源 ID 和已有剪辑点会保留。
    真实素材待补时，用 add_placeholder 保留 startFrame 到 endFrame 的区间，记录 name、script、notes、aspectRatio、framing、annotations。标记只出现在工作台时间轴。fill_placeholder 用素材 ID（shotId）填入空档，太短的素材只覆盖可用帧，余量继续等待；用 motion_edit query placeholders 查进度。
    局部风格用 motion_edit 的 set_scene_style 或 set_clip_style。场景组件从 style prop 读取色板、字体与配方。相邻主轨片段可用 add_transition 添加叠化、遮罩、颜色插值或共享 SVG 元素转场，改完检查切点前后帧。
-7. 预览 — 工作台预览直接读时间轴和同一套 Remotion 合成。motion_preview 可选 frames 或 1:1 crop；第一次打包约 10–30 秒，之后复用缓存。预览与最终 MP4 共用素材、裁入点、片段时长、透明度和叠放顺序，不靠另做一份预览素材。
-8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），渲染时统一挂 <Audio>。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
+7. 预览 — 先用 motion_project {action:"inspect"} 读取自动模式推荐的合成引擎和候选帧。调用 motion_preview {backend:"auto"} 查看拼图，默认兼顾主轨、叠加、子序列、转场和字幕。用 frames 精确指定帧号或 crop 查看 1:1 局部。成片用相同的 backend 和工程版本。
+8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），按同一工程时钟混音。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
 9. 预览、导出与打开成片 — motion_render {action:"start"} 立刻返回 jobId，用 status 查进度；range 出样片（pilot），不传 range 出整片（film）。预览和导出使用同一时间轴与渲染器；交付前先用 motion_qa {action:"audit"} 查工程与素材引用，再在出片后用 {action:"inspect"} 查帧数、黑场、静止、空画面、闪烁、安全区、响度和像素问题；每条问题带稳定 issueId、对象和帧范围，阅读 report.md 后通过 motion_edit apply 局部修复并复检。完成后在工作台任务卡查看进度、历史成片并「打开成片」；没有 apply/回填，也不会新增节点。画布节点不因导出而增删或改写。若用户要求先把样片放回画布查看，应明确说明本期不再自动回填，可由用户主动把成片文件作为普通视频素材导入画布。
 
 需要在剪映继续分轨编辑时，用 motion_export {action:"run",format:"jianying-project"}，或工作台「导出剪映草稿」。直接读取已保存时间线，返回任务 ID 用 motion_render status 查看。交付时给出草稿目录和差异清单；在目标剪映版本打开、编辑并保存一次后，再确认兼容。
@@ -8006,9 +8006,9 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。open 读工程与文件目录。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_video 导入工作区视频。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。导入后返回可用作 shotId 的 sourceId。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_video 导入工作区视频。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。导入后返回可用作 shotId 的 sourceId。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'show', 'theme', 'import', 'register_scene', 'import_video', 'import_lottie', 'import_html'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'inspect', 'show', 'theme', 'import', 'register_scene', 'import_video', 'import_lottie', 'import_html'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
@@ -8044,6 +8044,16 @@ function sanitizeNewName(raw) {
       const readOnly = () => policyFor(scope.sessionId)?.mode === 'read-only'
       const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
       if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
+      if (args.action === 'inspect') {
+        // canvasProjectFor creates a timeline and directories. A structural
+        // inspection must leave even an uninitialized workspace untouched.
+        const dir = canvasProjectDir(workspaceRootOf(scope.sessionId), loaded.projectId)
+        const timeline = readTimeline(dir)
+        const report = inspectComposition(timeline, videoRuntimeState().ready)
+        return { summary: '自动模式 · 预览 ' + (report.preview.backend || '无画面') + ' · 成片 ' +
+          (report.film.backend || '无画面') + ' · ' + report.samples.length + ' 个候选帧',
+          details: JSON.stringify({ projectId: loaded.projectId, revision: timelineRevision(timeline), ...report }) }
+      }
       const project = await canvasProjectFor(scope.sessionId, loaded)
       const dir = project.dir
       const specArg = jsonObject(args.spec)
@@ -8580,7 +8590,8 @@ function sanitizeNewName(raw) {
   // 而下载发生在一次工具调用的 await 里：没有进度、宿主不能中止、慢网络下能卡几十分钟。
   // 现在安装归 motion_setup 显式执行，其它工具在环境没就绪时立刻给出可操作提示。
   async function prepareExportBackend(timeline, options, exec) {
-    const decision = resolveExportBackend(timeline, options)
+    const choice = !options.backend && !videoRuntimeState().ready ? { ...options, backend: 'auto' } : options
+    const decision = resolveExportBackend(timeline, choice)
     const compatibility = decision.backend === 'remotion'
     await assertMotionEnvironment(exec, compatibility ? {} : { need: ['ffmpeg'] })
     if (compatibility || decision.needsFonts) await ensureMotionAssets(options.operation === 'still' ? '预览视频' : '渲染视频')
@@ -8683,12 +8694,13 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_preview',
-    description: '预览当前 .drawai 画布唯一对应的剪辑工程。按文档持久 ID 定位，翻页、改名或移动画布后仍是同一个工程，不需要视频节点。渲染指定帧并直接返回拼图；省略 frames 时取主轨前 6 个片段的中点。第一次调用要打包，之后复用缓存；视频环境未安装时先运行 motion_setup。要看锯齿、色带或字重时传 crop 输出 1:1 局部。',
+    description: '预览当前 .drawai 画布唯一对应的剪辑工程。按文档持久 ID 定位，翻页、改名或移动画布后仍是同一个工程，不需要视频节点。渲染指定帧并直接返回拼图；省略 frames 时自动挑选最多 9 帧。兼容渲染首次需打包，之后复用缓存。要看锯齿、色带或字重时传 crop 输出 1:1 局部。',
     parameters: {
       path: { type: 'string' }, page: { type: 'number' },
-      backend: { type: 'string', enum: ['remotion', 'drawai'], description: 'drawai 用独立混合合成器截帧，不支持的片段自动切换到 Remotion' },
-      frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧；省略 = 每段中点' },
-      cols: { type: 'number', description: '拼图列数，默认 3' },
+      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai'], description: 'auto 优先 DrawAI 独立合成，遇到不支持的片段切换到 Remotion。省略时沿用已安装的标准渲染，未安装时使用 auto' },
+      sampling: { type: 'string', enum: ['auto', 'main', 'timeline'], description: 'auto 兼顾多轨、子序列、字幕和转场，简单工程沿用主轨规则。main 仅看主轨前 6 段，timeline 按全片分布选帧。传 frames 时忽略' },
+      frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧，优先于 sampling' },
+      cols: { type: 'number', description: '拼图列数 1 至 4，省略时按选帧数量排版' },
       crop: {
         type: 'object',
         additionalProperties: false,
@@ -8713,13 +8725,11 @@ function sanitizeNewName(raw) {
       const { backend, warning } = await prepareExportBackend(timeline, { operation: 'still', backend: args.backend }, exec)
       const requestedFrames = jsonArray(args.frames)
       const requested = requestedFrames.length ? requestedFrames.map(Number).filter((n) => Number.isFinite(n)).slice(0, 9) : []
-      const frames = requested.length ? requested : (() => {
-        const clips = mainClipsOf(timeline).slice(0, 6)
-        return clips.length ? clips.map((clip) => clip.startFrame + Math.floor(clip.durationFrames * 0.6)) : [0]
-      })()
+      const samples = requested.length ? undefined : previewSamples(timeline, args.sampling)
+      const frames = requested.length ? requested : samples.map((sample) => sample.frame)
       const preview = await previewProject(dir, { timeline, backend, frames, cols: args.cols, crop: jsonValue(args.crop), attachments: ctx.get?.('attachments'), signal: exec.signal })
       const payload = { summary: '已渲染 ' + frames.length + ' 帧并拼图' + (preview.crop ? '（1:1 局部 ' + preview.crop.w + '×' + preview.crop.h + '）' : '') +
-        ' · ' + backend + (warning ? ' · ' + warning : ''), details: JSON.stringify({ backend, warning, frames: preview.frames, sheet: preview.sheet, crop: preview.crop }) }
+        ' · ' + backend + (warning ? ' · ' + warning : ''), details: JSON.stringify({ backend, warning, samples, frames: preview.frames, sheet: preview.sheet, crop: preview.crop }) }
       const ref = preview.attachment
       if (ref && typeof ref.attachmentId === 'string') {
         const image = { attachmentId: String(ref.attachmentId) }
@@ -8736,11 +8746,11 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_render',
-    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。默认标准渲染，可选 DrawAI 独立合成或 FFmpeg 直剪。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
+    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。安装了标准运行时就沿用标准渲染，否则自动选择。可显式指定引擎。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
     parameters: {
       action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
-      backend: { type: 'string', enum: ['remotion', 'drawai', 'ffmpeg'], description: 'drawai 逐帧合成多轨媒体、字幕与效果，ffmpeg 优先直剪连续主轨视频。不支持的工程回退 Remotion 并说明原因' },
+      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai', 'ffmpeg'], description: 'auto 依次判断 DrawAI 独立合成、FFmpeg 整片直剪、Remotion 兼容渲染。drawai 和 ffmpeg 仅在不支持时回退 Remotion 并说明原因' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },

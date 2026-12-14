@@ -4,8 +4,8 @@
 // 于是要花一整轮工具调用来"取图"，34 次就是 34 个回合。现在预览工具
 // 直接返回 {type:'image', attachment}，同一轮就能判断画面对不对。
 
-import { existsSync, mkdirSync, readdirSync, copyFileSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -26,9 +26,14 @@ export async function contactSheet(images, options = {}) {
   // 否则工具层收不到取消，DSH 只能一直等这次 await 结算（issue #57）。
   const signal = options.signal
   signal?.throwIfAborted()
-  const cols = Math.max(1, Math.min(4, Math.round(Number(options.cols) || 3)))
+  // Avoid padding a single preview or an eight-frame review with what
+  // looks like a black frame. Keep explicit layouts for existing callers.
+  const count = images.length
+  const preferred = count <= 3 ? count : count === 4 || count === 8 ? 2 : 3
+  const cols = Math.max(1, Math.min(4, Math.round(Number(options.cols) || preferred)))
   const rows = Math.ceil(images.length / cols)
-  const work = dirnameOf(images[0]) + '\\.sheet-' + createHash('sha1').update(images.join('|')).digest('hex').slice(0, 10)
+  const key = createHash('sha1').update(JSON.stringify([images, cols, options.width])).digest('hex').slice(0, 10)
+  const work = join(dirname(images[0]), '.sheet-' + key)
   mkdirSync(work, { recursive: true })
   try {
     const binary = await ensureFfmpeg({ signal })
@@ -55,11 +60,6 @@ export async function contactSheet(images, options = {}) {
   } finally {
     for (const file of readdirSync(work)) if (file !== 'sheet.png') rmSync(join(work, file), { force: true })
   }
-}
-
-function dirnameOf(file) {
-  const index = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'))
-  return index > 0 ? file.slice(0, index) : '.'
 }
 
 async function cropFile(file, crop, options = {}) {

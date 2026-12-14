@@ -127,9 +127,10 @@ try {
     checkFrame(frame, image.data, 4, 0)
   }
   console.log('PASS original 48 fps frames, reverse seeks, CSS mask, effect, keyframes, transition and highlighted Chinese text')
-  const preview = await previewProject(dir, { backend: 'drawai', frames: [0, 1], cols: 2, crop: { x: 8, y: 8, w: 64, h: 64 } })
+  const preview = await previewProject(dir, { backend: 'auto', frames: [0, 1], crop: { x: 8, y: 8, w: 64, h: 64 } })
   assert.equal(preview.backend, 'drawai')
   const sheet = decodePng(readFileSync(preview.sheet))
+  assert.deepEqual([sheet.width, sheet.height], [152, 80])
   color(sheet.data, (16 * sheet.width + 16) * 4, [255, 0, 0], '拼图首帧')
   color(sheet.data, (16 * sheet.width + 88) * 4, [255, 255, 0], '拼图次帧')
   console.log('PASS AI preview with two different 1:1 crops')

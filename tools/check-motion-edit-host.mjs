@@ -120,6 +120,11 @@ async function call(route, { body, headers = {} } = {}) {
 }
 
 try {
+  const inspect = () => projectTool.execute({ action: 'inspect', path: 'edit.drawai' }, exec)
+  readOnly = true
+  await assert.rejects(inspect(), /motion_project create/)
+  assert.equal(existsSync(canvasProjectDir(root, projectId)), false)
+  readOnly = false
   const opened = await projectTool.execute({ action: 'open', path: 'edit.drawai' }, exec)
   assert.match(opened.summary, /剪辑工程/)
   const dir = canvasProjectDir(root, projectId)
@@ -421,6 +426,13 @@ try {
   await assert.rejects(importHtml('badge.json'), /HTML 文件/)
   readOnly = true
   await assert.rejects(importHtml('card.html'), /只读/)
+  const review = detailsOf(await inspect())
+  assert.equal(review.projectId, projectId)
+  assert.equal(review.revision, timelineRevision(published))
+  assert.ok(review.engines.includes('lottie'))
+  assert.ok(review.samples.length >= 1 && review.samples.length <= 9)
+  assert.ok(!JSON.stringify(review).includes('"layers"'))
+  console.log('PASS read-only review of visible sources, version, sample frames and no implicit project creation')
   readOnly = false
   assert.ok(readFileSync(timelineFile).equals(beforeHtml))
   const card = detailsOf(await importHtml('card.html', timelineRevision(published)))

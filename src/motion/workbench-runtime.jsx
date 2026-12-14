@@ -1867,6 +1867,7 @@ function App() {
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
           title="DrawAI 逐帧合成多轨媒体、字幕与效果。程序化场景等暂用 Remotion，连续主轨视频可选直剪">
           <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
+          <option value="auto">自动（优先 DrawAI）</option>
           <option value="drawai">DrawAI 合成</option><option value="ffmpeg">优先直剪</option>
         </select>
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
