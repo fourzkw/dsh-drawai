@@ -9,7 +9,7 @@ import { createDrawAiHost, SAVE_PATH } from '../drawai-host.js'
 import { checkedPath, inside } from '../project-transfer.js'
 
 export function createLocalEditor({ workspace, projectLibrary, readOnly = false, sessionId = randomUUID(),
-  workbench, logger, native = false } = {}) {
+  workbench, logger, native = false, agentAccess } = {}) {
   const cwd = resolve(workspace || join(dataHome(), 'workspace'))
   if (!isAbsolute(cwd) || cwd === dirname(cwd)) throw new Error('请使用专门的工作目录')
   if (!readOnly) mkdirSync(cwd, { recursive: true, mode: 0o700 })
@@ -105,7 +105,7 @@ export function createLocalEditor({ workspace, projectLibrary, readOnly = false,
         if (key === 'drawai.motion-workbench') return native
           ? { ...workbench, videoRuntimeState: () => ({ ready: false }) } : workbench
       },
-    }, { projectLibrary })
+    }, { projectLibrary }, { agentAccess })
   } catch (error) { close(); throw error }
 
   const routeFor = (path) => routes.get(path) || [...routes.values()].find((r) =>

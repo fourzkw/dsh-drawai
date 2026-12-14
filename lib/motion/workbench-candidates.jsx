@@ -1,0 +1,233 @@
+import React from 'react'
+import { workbenchPlanOf } from './timeline-ops.js'
+import { useWorkbenchPreview } from './workbench-preview-frame.js'
+
+const css = `
+.wb-candidates{background:var(--wb-bg-panel);color:var(--wb-text);width:min(1120px,calc(100vw - 28px));max-height:calc(100vh - 26px);border:1px solid var(--wb-border);border-radius:15px;padding:0;overflow:hidden;box-shadow:0 24px 80px #0004}
+.wb-candidates::backdrop{background:#090d18a0;backdrop-filter:blur(3px)}
+.wb-candidates>div{display:flex;flex-direction:column;max-height:calc(100vh - 30px)}
+.wb-candidates header,.wb-candidates footer,.wb-compare-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wb-candidates header,.wb-candidates footer{padding:12px 17px}
+.wb-candidates header{border-bottom:1px solid var(--wb-border)}
+.wb-candidates footer{border-top:1px solid var(--wb-border);justify-content:flex-end}
+.wb-candidates footer small{margin-right:auto;max-width:68ch}
+.wb-candidates h2,.wb-candidates h3,.wb-candidates p,.wb-candidates figure{margin:0}
+.wb-candidates h2{font-size:16px}
+.wb-candidates h3{font-size:14px;overflow-wrap:anywhere;line-height:1.55}
+.wb-candidates small,.wb-candidates summary,.wb-candidates time{color:var(--wb-muted);font-size:12px;line-height:1.6}
+.wb-candidates main{min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);overflow:auto;overscroll-behavior:contain}
+.wb-candidates nav{display:flex;flex-direction:column;gap:7px;overflow:auto;border-right:1px solid var(--wb-border);background:var(--wb-bg);padding:12px;max-height:65vh}
+.wb-candidates nav button{display:grid;text-align:left;gap:4px;overflow-wrap:anywhere;white-space:normal;height:auto;line-height:1.45;padding:10px;border-radius:9px}
+.wb-candidates nav button[aria-pressed=true]{border-color:var(--wb-accent);background:color-mix(in srgb,var(--wb-accent) 10%,var(--wb-bg-panel))}
+.wb-candidates nav b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wb-candidates article{min-width:0;overflow:auto;display:grid;align-content:start;gap:10px;padding:16px}
+.wb-candidates section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wb-candidates figcaption{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;margin-bottom:7px;color:var(--wb-muted)}
+.wb-candidates figcaption b{color:var(--wb-text)}
+.wb-candidates .wb-stage{min-height:0;max-height:43vh}
+.wb-candidates [role=alert]{color:var(--wb-danger);line-height:1.6;overflow-wrap:anywhere}
+.wb-candidates summary{cursor:pointer}
+.wb-candidates pre{background:var(--wb-bg);white-space:pre-wrap;word-break:break-word;padding:9px 12px;font-size:12px;line-height:1.55}
+.wb-compare-controls{font-size:12px;font-variant-numeric:tabular-nums}
+.wb-compare-controls input{min-width:80px;width:auto;flex:1;accent-color:var(--wb-accent)}
+@media(max-width:830px){
+.wb-candidates main{display:block}
+.wb-candidates nav{flex-direction:row;border-right:0;max-height:none;border-bottom:1px solid var(--wb-border);padding:8px}
+.wb-candidates nav button{min-width:154px}
+.wb-candidates article{padding:10px}
+.wb-candidates footer small{width:100%}
+.wb-candidates .wb-compare-controls input{order:4;flex-basis:100%}
+}
+@media(max-width:520px){.wb-candidates section{grid-template-columns:minmax(0,1fr)}.wb-candidates .wb-stage{max-height:24vh}}
+`
+
+const actionNames = { shift_keyframes: '调整关键帧时间', apply_animation_preset: '调整动作', set_keyframes: '调整关键帧',
+  transform_clip: '调整构图', update_clip: '修改片段参数', set_element_keyframes: '调整元素动画' }
+const label = (v) => v.description || v.actions?.map((key) => actionNames[key] || key).join('、') || v.clipId
+const pending = (v) => v.status === 'pending' || v.status === 'applying'
+const asTime = (n) => new Date(n).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const noop = () => {}
+
+function CompareStage({ preview, plan, frame, name, onReady, onFailure }) {
+  const [engine, setEngine] = React.useState('')
+  const inputs = React.useMemo(() => ({
+    backend: preview.backend, proxyMode: preview.proxyMode, resourceProfile: preview.resourceProfile,
+    inputProps: { plan }, total: plan.durationInFrames, width: plan.width, height: plan.height, fps: plan.fps, loop: false,
+  }), [plan, preview.backend, preview.proxyMode, preview.resourceProfile])
+  const { stageRef, playerRef, loadPreview } = useWorkbenchPreview(inputs, {
+    playhead: frame, mediaBase: String(preview.mediaBase || '').replace(/\/$/, ''),
+    previewMediaBase: String(preview.previewMediaBase || '').replace(/\/$/, ''),
+    onFrame: noop, onPlaying: noop, onBackend: setEngine, onError: onFailure,
+  })
+  React.useEffect(() => {
+    let live = true
+    if (preview.url) loadPreview(preview.url).then(() => {
+      if (live) onReady()
+    }).catch((error) => { if (live) onFailure(error) })
+    return () => { live = false }
+  }, [preview.url, loadPreview])
+  React.useLayoutEffect(() => { playerRef.current?.seekTo(frame) }, [frame])
+  return <figure>
+    <figcaption><b>{name}</b><span>{engine || '加载中…'}</span></figcaption>
+    <div className="wb-stage" style={{ aspectRatio: plan.width + ' / ' + plan.height }}>
+      <div className="wb-stage-frames" ref={stageRef} />
+    </div>
+  </figure>
+}
+
+function comparePlans(review, preview) {
+  try {
+    return [review.current, review.timeline].map((t) => ({
+      ...workbenchPlanOf(t, preview.fontFaces, preview.theme), durationInFrames: t.durationInFrames,
+    }))
+  } catch (err) { return { error: err.message } }
+}
+
+function CompareMotion({ review, preview, setReady }) {
+  const { startFrame: start, endFrame } = review.candidate.range
+  const end = endFrame - 1
+  const fps = review.timeline.fps
+  const [frame, seek] = React.useState(() => Math.round((start + end) / 2))
+  const [playing, play] = React.useState(false)
+  const [readyCount, ready] = React.useState(0)
+  const [error, fail] = React.useState('')
+  const plans = React.useMemo(() => comparePlans(review, preview), [review, preview.fontFaces, preview.theme])
+  const problem = error || plans.error || (review.bundleStale && '场景代码已变化，请返回工作台更新预览并重新比较')
+  const loaded = !problem && !!preview.url && readyCount === 2
+  React.useEffect(() => { setReady(loaded); return () => setReady(false) }, [loaded])
+  // One clock seeks both paused previews. Audio is intentionally silent, so
+  // the two copies cannot drift or play a voiceover twice.
+  React.useEffect(() => {
+    if (!playing || !loaded) return
+    let handle
+    const origin = performance.now()
+    const initial = frame - start
+    const tick = (now) => {
+      seek(start + (initial + Math.floor(Math.max(0, now - origin) * fps / 1000)) % (endFrame - start))
+      handle = requestAnimationFrame(tick)
+    }
+    handle = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(handle)
+  }, [playing, loaded, start, endFrame, fps])
+  const step = (n) => { play(false); seek(n) }
+  if (problem) return <p role="alert">{problem}</p>
+  if (!preview.url) return <p role="status">等待工作台预览就绪…</p>
+  return <>
+    <section>
+      {plans.map((plan, i) => <CompareStage key={i} preview={preview} plan={plan} name={i ? '候选画面' : '当前保存版本'}
+        frame={frame} onReady={() => ready((n) => n + 1)} onFailure={(e) => fail('预览失败 · ' + (e.message || String(e)))} />)}
+    </section>
+    <div className="wb-compare-controls">
+      <button className="wb-btn" disabled={!loaded} onClick={() => play(!playing)}>{playing ? '暂停对比' : '循环对比'}</button>
+      <button className="wb-btn" aria-label="对比上一帧" onClick={() => step(frame - 1)} disabled={frame <= start}>−1</button>
+      <button className="wb-btn" aria-label="对比下一帧" onClick={() => step(frame + 1)} disabled={frame >= end}>+1</button>
+      <input type="range" aria-label="对比播放头" min={start} max={end} step={1} value={frame} onChange={(e) => step(Number(e.target.value))} />
+      <span>第 {frame} 帧</span><small>{fps} fps · 静音</small>
+    </div>
+    <details><summary>查看 {review.operations.length} 项编辑指令</summary>
+      <pre>{JSON.stringify(review.operations, null, 2).slice(0, 16000)}</pre>
+    </details>
+  </>
+}
+
+export function CandidateDialog({ request, preview, revision, dirty, readOnly, onDecide, onClose, onCount }) {
+  const dialog = React.useRef(null)
+  const [data, setData] = React.useState(null)
+  const [selected, select] = React.useState('')
+  const [review, setReview] = React.useState(null)
+  const [ready, setReady] = React.useState(false)
+  const [error, setError] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [refresh, reload] = React.useReducer((v) => v + 1, 0)
+  const [confirmReject, setReject] = React.useState(false)
+  const queue = data?.filter(pending) || []
+  const row = queue.find((v) => v.id === selected) || queue[0]
+  const id = row?.id
+  React.useEffect(() => {
+    const el = dialog.current
+    el.showModal()
+    return () => el.close()
+  }, [])
+  React.useEffect(() => {
+    let active = true
+    setData(null); setError('')
+    request('candidates').then((r) => {
+      if (!active) return
+      setData(r.candidates)
+      onCount(r.candidates.filter(pending).length)
+    }).catch((e) => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [refresh])
+  React.useEffect(() => {
+    setReview(null); setReady(false); setReject(false)
+    if (!id) return
+    let active = true
+    setError('')
+    request('review-candidate', { id }).then((result) => {
+      if (active) setReview(result)
+    }).catch((e) => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [id, refresh])
+  const stale = review && review.revision !== revision
+  const decide = async (decision) => {
+    if (busy || readOnly || !row) return
+    if (decision === 'reject' && !confirmReject) { setReject(true); return }
+    setBusy(true); setError('')
+    try {
+      await onDecide(decision, id, review)
+      if (decision === 'reject') reload()
+      else onClose()
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false); setReject(false) }
+  }
+  return <dialog ref={dialog} className="wb-candidates" aria-label="镜头候选"
+    onCancel={(e) => { e.preventDefault(); if (!busy) onClose() }}>
+    <style>{css}</style>
+    <div>
+      <header><h2>镜头候选</h2><small>{queue.length} 份待审</small><div className="wb-spacer" />
+        <button className="wb-btn" disabled={busy} onClick={reload}>重新比较</button>
+        <button className="wb-btn" disabled={busy} onClick={onClose}>关闭</button>
+      </header>
+      <main>
+        <nav aria-label="待审方案">
+          {queue.map((item) => <button key={item.id} className="wb-btn" aria-pressed={id === item.id}
+            disabled={busy} onClick={() => select(item.id)}>
+            <small>{item.author}</small>
+            <b>{label(item)}</b>
+            <time>{asTime(item.createdAt)}</time>
+          </button>)}
+          {!queue.length && <small>暂无待审候选</small>}
+        </nav>
+        <article>
+          {row && <>
+            <h3>{label(row)}</h3>
+            <small>{row.clipId} · 第 {row.range.startFrame}–{row.range.endFrame - 1} 帧 · {row.author}
+              {review?.rebased ? ' · 其他位置已有新修改，已按最新版本比较' : ''}</small>
+          </>}
+          {review && review.candidate.id === id && <CompareMotion key={review.reviewKey + preview.url}
+            review={review} preview={preview} setReady={setReady} />}
+          {!error && (!data || (row && !review)) && <small>读取方案中…</small>}
+          {!row && data && <>
+            <h3>当前没有待审方案</h3>
+            <small>在工程中心为 Agent 选择「只提交候选」，或让 DSH 使用 motion_edit 的 propose 提交镜头调整。原工程会保持不变。</small>
+            {data.length > 0 && <b>最近处理</b>}
+            {data.slice(0, 8).map((entry) => <small key={entry.id}>
+              {entry.status === 'accepted' ? '已采用' : '已拒绝'} · {entry.author} · {label(entry)} · {asTime(entry.decidedAt)}
+            </small>)}
+          </>}
+          {error && <p role="alert">{error}</p>}
+        </article>
+      </main>
+      {row && <footer>
+        <small role="status">{readOnly ? '当前为只读' : confirmReject ? '确认归档这份候选？不会改变时间线。' :
+          dirty ? '正在比较磁盘版本。请先保存或处理本地草稿再采用。' :
+            stale ? '工程已变化，请重新比较。' : '采用会保存到同一工程，可在时间轴撤销。'}</small>
+        {confirmReject && <button className="wb-btn" disabled={busy} onClick={() => setReject(false)}>取消</button>}
+        <button className="wb-btn" disabled={busy || readOnly}
+          onClick={() => decide('reject')}>{confirmReject ? '确认拒绝' : '拒绝'}</button>
+        <button className="wb-btn primary" disabled={busy || readOnly || dirty || stale || !ready || !review ||
+          review.candidate.id !== id || !!error || confirmReject} onClick={() => decide('accept')}>采用候选</button>
+      </footer>}
+    </div>
+  </dialog>
+}

@@ -18,6 +18,7 @@ import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } f
 import { animationElements } from './graphics.js'
 import { KeyframeRuler } from './workbench-keyframes.jsx'
 import { TimelineReview } from './workbench-review.jsx'
+import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { creativeModes } from './creative-policy.js'
 import { keyframeProperties, putKeyframe, THREE_KEYS } from './keyframes.js'
@@ -456,6 +457,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-btn{appearance:none;border:1px solid var(--wb-border-strong);background:var(--wb-bg-control);color:var(--wb-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .wb-btn:hover{border-color:color-mix(in srgb,var(--wb-border-strong) 72%,var(--wb-text));background:var(--wb-bg-control-hover)}
 .wb-btn:disabled{opacity:.42;cursor:default}
+.wb-compare-tag{background:var(--wb-accent-bg);color:#fff;border-radius:9px;padding:1px 6px;margin-left:5px}
 .wb-btn.primary{background:var(--wb-accent-bg);border-color:var(--wb-accent);color:#fff}
 .wb-btn.primary:hover{background:color-mix(in srgb,var(--wb-accent-bg) 82%,#fff)}
 .wb-btn.danger{color:var(--wb-danger);border-color:var(--wb-danger-border)}
@@ -817,6 +819,17 @@ function App() {
   const [conflict, setConflict] = React.useState(() => RESTORED_UI && RESTORED_UI.revision !== BOOT.revision
     ? { revision: BOOT.revision, error: '已恢复未保存草稿，原工程已有新版本，请比较后保存' } : null)
   const [creativeOpen, setCreativeOpen] = React.useState(false)
+  const [candidatesOpen, showCandidates] = React.useState(false)
+  const [candidateCount, setCandidateCount] = React.useState(0)
+  const [candidateStamp, setCandidateStamp] = React.useState(BOOT.candidateRevision || '')
+  React.useEffect(() => {
+    if (!candidateStamp) { setCandidateCount(0); return }
+    let active = true
+    request('candidates').then(({ candidates }) => {
+      if (active) setCandidateCount(candidates.filter((row) => ['pending', 'applying'].includes(row.status)).length)
+    }).catch(() => { /* Opening the dialog reports read errors. */ })
+    return () => { active = false }
+  }, [candidateStamp])
   const [review, setReview] = React.useState(null)
   const writePending = React.useRef(false)
   const [saving, setSaving] = React.useState(false)
@@ -1348,6 +1361,44 @@ function App() {
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly])
 
+  const decideCandidate = React.useCallback(async (decision, id, review) => {
+    if (readOnly || writePending.current) throw new Error('工程只读或正在保存')
+    const taking = decision === 'accept'
+    if (taking && (dirtyRef.current || conflictRef.current || !review || review.revision !== revisionRef.current)) {
+      throw new Error('请先保存草稿或重新比较最新版本')
+    }
+    const submitted = timelineRef.current
+    writePending.current = true
+    setSaving(true)
+    try {
+      const result = await request('decide-candidate', { id, decision, baseRevision: review?.revision, reviewKey: review?.reviewKey })
+      if (result.conflict) throw new Error(result.error || '候选已变化，请重新比较')
+      setCandidateCount((v) => Math.max(0, v - 1))
+      if (!taking) return
+      if (timelineRef.current !== submitted || dirtyRef.current || revisionRef.current !== review.revision) {
+        setConflict({ revision: result.revision, error: '候选已保存，期间又有编辑，请比较本地草稿' })
+        return
+      }
+      snapshot()
+      const saved = result.timeline
+      timelineRef.current = saved
+      LIVE_TIMELINE = saved
+      baseTimelineRef.current = clone(saved)
+      revisionRef.current = result.revision
+      setTimeline(saved)
+      setRevision(result.revision)
+      setBindings(result.bindings || {})
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = false
+      const { startFrame, endFrame } = result.candidate.range
+      setSelected({ kind: 'clip', id: result.candidate.clipId })
+      setSelectedClipIds([result.candidate.clipId])
+      seek(Math.floor((startFrame + endFrame - 1) / 2))
+      setMessage(result.warnings?.find((w) => ['candidate_pending', 'history_write_failed'].includes(w.code))?.message ||
+        '已采用 ' + result.candidate.author + ' 的候选 · 可撤销')
+    } finally { writePending.current = false; setSaving(false) }
+  }, [readOnly, seek, snapshot])
+
   const showReview = React.useCallback(async () => {
     if (writePending.current) return
     playerRef.current?.pause()
@@ -1473,6 +1524,7 @@ function App() {
     try {
       const result = await request('preview-status')
       setProjectTheme((current) => JSON.stringify(result.projectTheme) === JSON.stringify(current) ? current : result.projectTheme)
+      if (typeof result.candidateRevision === 'string') setCandidateStamp(result.candidateRevision)
       if (result.jobsRevision && result.jobsRevision !== jobsRevisionRef.current) {
         jobsRevisionRef.current = result.jobsRevision
         void remoteSyncRef.current.jobs?.({ silent: true })
@@ -1916,7 +1968,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review, .wb-candidates')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1947,7 +1999,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review,.wb-candidates')) return
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -2060,6 +2112,10 @@ function App() {
           title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
           创作 · {creativeModes[timeline.creative?.mode] || '自动选择'}
         </button>
+        <button type="button" className="wb-btn wb-candidate-toggle" title="比较 Agent 提交的镜头候选" aria-label="镜头候选"
+          disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
+          候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
+        </button>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
           title="展开或收起剪辑素材" onClick={() => {
@@ -2087,6 +2143,10 @@ function App() {
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>
 
+      {candidatesOpen && <CandidateDialog request={request} revision={revision} dirty={dirty || !!conflict} readOnly={readOnly}
+        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
+          mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
+        onCount={setCandidateCount} onDecide={decideCandidate} onClose={() => showCandidates(false)} />}
       {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}
         readOnly={readOnly} revision={revision} request={request} onSave={saveCreative} onClose={() => setCreativeOpen(false)} />}
       {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}

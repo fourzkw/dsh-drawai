@@ -41,14 +41,14 @@ export function listConnections(projectId) {
   return result.sort((a, b) => b.created - a.created)
 }
 
-export function createConnection({ projectId, clipId = '', edit = false, allowExport = false, hours = 8, label = '' }) {
+export function createConnection({ projectId, clipId = '', edit = false, propose = false, allowExport = false, hours = 8, label = '' }) {
   if (typeof projectId !== 'string' || !projectId || typeof clipId !== 'string' || typeof edit !== 'boolean' ||
-    typeof allowExport !== 'boolean' || (clipId && allowExport)) throw new Error('请检查工程、片段和导出授权')
+    typeof propose !== 'boolean' || typeof allowExport !== 'boolean' || (clipId && allowExport)) throw new Error('请检查工程、片段和导出授权')
   if (![1, 8, 24, 168, 720].includes(hours)) throw new Error('无效的授权有效期')
   const library = inspectLibraries()
   if (!library.id || !library.pinned || library.reason) throw expired()
   const created = Date.now()
-  const grant = { version: 1, id: randomUUID(), libraryId: library.id, projectId, clipId, edit, allowExport,
+  const grant = { version: 1, id: randomUUID(), libraryId: library.id, projectId, clipId, edit, propose, allowExport,
     label: String(label || 'Agent').trim().slice(0, 40), created, expires: created + hours * 3600000 }
   mkdirSync(root(), { recursive: true, mode: 0o700 })
   writeFileSync(file(grant.id), JSON.stringify(grant), { flag: 'wx', mode: 0o600, flush: true })
@@ -61,6 +61,7 @@ export function codexConfig(grant) {
   const section = 'mcp_servers.drawai_' + grant.id.slice(0, 8)
   return ['[' + section + ']', 'command = ' + quote(process.execPath), 'args = ' + quote(args),
     'startup_timeout_sec = 30', 'tool_timeout_sec = 600', '', '[' + section + '.env]',
+    ...(process.versions.electron ? ['ELECTRON_RUN_AS_NODE = "1"'] : []),
     ...(process.versions.electron ? ['ELECTRON_RUN_AS_NODE = "1"'] : []),
     'DRAWAI_HOME = ' + quote(dataHome())].join('\n')
 }

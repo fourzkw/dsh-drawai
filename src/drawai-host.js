@@ -34,7 +34,8 @@ import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from 
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
 import { assistTimeline } from './motion/creative-assist.js'
-import { assertCreativeDelivery, creativeOverview, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
+import { candidateRevision, decideCandidate, listCandidates, proposeCandidate, reviewCandidate } from './motion/candidates.js'
+import { assertCreativeDelivery, creativeOverview, decisionHash, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
 import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
@@ -3094,7 +3095,7 @@ async function listCanvases(root, cwd, dir) {
 }
 
 
-export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) => definition, sourceKind = 'drawai' } = {}) {
+export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) => definition, sourceKind = 'drawai', agentAccess } = {}) {
   const library = createProjectLibrary({
     sessionOf, policyFor, directory: config?.projectLibrary, userData: config?.dataDirectory,
     remoteOf: (session) => ctx.get?.('workingDirectory')?.host?.(session),
@@ -5607,7 +5608,7 @@ function sanitizeNewName(raw) {
         let created
         if (body.verb === 'create') {
           if (body.clipId && !clips.some((v) => v.id === body.clipId)) throw new Error('授权片段已变化，请重新选择')
-          const grant = createConnection({ projectId: project.id, clipId: body.clipId, edit: body.edit,
+          const grant = createConnection({ projectId: project.id, clipId: body.clipId, edit: body.edit, propose: body.propose,
             hours: body.hours, allowExport: body.allowExport, label: body.label })
           created = grant.id
         } else if (body.verb === 'revoke') revokeConnection(body.connection, project.id)
@@ -7463,6 +7464,7 @@ function sanitizeNewName(raw) {
       fontFaces: bundleUrl && (!nativeOnly || timeline.subtitles?.length) ? builtinMotionFontFaces() : availableBundledFontFaces(dir),
       ...(nativeOnly ? { graphicFonts: builtinMotionFontFaces().filter((face) => face.family === 'Noto Sans SC') } : {}),
       projectTheme: readTheme(dir), jobs,
+      candidateRevision: candidateRevision(dir),
       jobsRevision: workbenchJobsRevision(dir),
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
     }
@@ -7593,7 +7595,7 @@ function sanitizeNewName(raw) {
         // 仅当需要新包时确认运行时可用；正常播放不重复遍历视频依赖包。
         const bundleStale = status.bundleStale && workbenchRuntimeState().ready
         sendJson(res, 200, { ok: true, ...status, bundleStale,
-          jobsRevision: workbenchJobsRevision(session.dir) })
+          candidateRevision: candidateRevision(session.dir), jobsRevision: workbenchJobsRevision(session.dir) })
         return
       }
       if (action === 'remove-source') {
@@ -7627,6 +7629,35 @@ function sanitizeNewName(raw) {
           sources: workbenchSourcesView(editable, mediaBase),
           bundleStale: workbenchPreviewStale(session, saved, body.bundleKey),
         })
+        return
+      }
+      if (action === 'candidates') {
+        sendJson(res, 200, { ok: true, candidates: listCandidates(session.dir), candidateRevision: candidateRevision(session.dir) })
+        return
+      }
+      if (action === 'review-candidate' || action === 'decide-candidate') {
+        const options = { id: body.id, lockKey: session.lockKey || session.dir }
+        if (action === 'review-candidate') {
+          // A read-only session may compare an atomic snapshot, without
+          // acquiring a writable capability or creating a lease on disk.
+          if (readOnly()) options.lockKey = options.lockKey.key || session.dir
+          const result = await reviewCandidate(session.dir, options)
+          workbenchSession(body.token)
+          sendJson(res, 200, { ok: true, ...result, current: workbenchTimelineView(session.dir, result.current),
+            timeline: workbenchTimelineView(session.dir, result.timeline),
+            bundleStale: workbenchPreviewStale(session, result.current, body.bundleKey) })
+          return
+        }
+        const verify = () => {
+          workbenchSession(body.token)
+          if (readOnly()) throw new Error('只读会话不能处理候选')
+        }
+        verify()
+        const result = await decideCandidate(session.dir, { ...options, verify,
+          decision: body.decision, baseRevision: body.baseRevision, reviewKey: body.reviewKey })
+        const saved = result.timeline
+        sendJson(res, 200, { ok: true, ...result, ...(saved && {
+          timeline: workbenchTimelineView(session.dir, saved), bindings: workbenchBindingsOf(saved) }) })
         return
       }
       if (action === 'creative') {
@@ -8498,14 +8529,15 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取、查询和编辑当前画布对应剪辑工程。assist 提供可选的自动断行、画幅适配和音轨对齐命令。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、shift_keyframes、apply_animation_preset。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画接受已登记的 SVG 元素、HTML 的 data-layer 或 data-editable、GLB 模型的 node-序号节点。GLB 位移沿节点局部轴，旋转绕局部 Z 轴。用 query 的 elements 查看元素 ID。keyframes 使用片段局部帧，支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation。三维片段另支持 camera.zoom、camera.centerX、camera.centerY、model.tilt，GLB 还可用 model.yaw、model.roll（角度 ±1440，与 turns 叠加）。缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
+    description: '读取、查询和编辑当前画布对应剪辑工程。propose 用 baseRevision、operations、description 和唯一 requestId 暂存单片段候选，用户可在工作台对比和采用。proposals 查看状态。assist 提供可选的自动断行、画幅适配和音轨对齐命令。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、shift_keyframes、apply_animation_preset。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画接受已登记的 SVG 元素、HTML 的 data-layer 或 data-editable、GLB 模型的 node-序号节点。GLB 位移沿节点局部轴，旋转绕局部 Z 轴。用 query 的 elements 查看元素 ID。keyframes 使用片段局部帧，支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation。三维片段另支持 camera.zoom、camera.centerX、camera.centerY、model.tilt，GLB 还可用 model.yaw、model.roll（角度 ±1440，与 turns 叠加）。缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
     parameters: {
-      action: { type: 'string', enum: ['get', 'query', 'assist', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
+      action: { type: 'string', enum: ['get', 'query', 'assist', 'propose', 'proposals', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       assist: { type: 'object', additionalProperties: true,
         description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {sections:[...]}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
-      baseRevision: { type: 'string', description: 'apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
+      requestId: { type: 'string', description: 'propose 重试复用同一个 ID。最多 96 个字母、数字、短横线或下划线' },
+      baseRevision: { type: 'string', description: 'propose/apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       query: {
         type: 'object',
         additionalProperties: true,
@@ -8543,6 +8575,24 @@ function sanitizeNewName(raw) {
       const action = String(args.action || '')
       const timeline = readTimeline(dir)
       const revision = timelineRevision(timeline)
+      if (action === 'proposals') {
+        const candidates = listCandidates(dir)
+        return { summary: '候选记录 ' + candidates.length + ' 份', details: JSON.stringify({ revision, projectId, candidates }) }
+      }
+      if (action === 'propose') {
+        const verify = () => {
+          if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读，不能提交候选')
+          agentAccess?.verify()
+          exec.signal?.throwIfAborted?.()
+        }
+        verify()
+        if (typeof args.requestId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(args.requestId)) throw Error('提交候选需要唯一 requestId')
+        const author = agentAccess?.author || 'DSH'
+        const result = await proposeCandidate(dir, { lockKey: project.lockKey, baseRevision: args.baseRevision,
+          author, verify, requestKey: decisionHash([agentAccess?.principal || scope.sessionId, args.requestId]),
+          operations: jsonArray(args.operations), description: args.description })
+        return { summary: '候选已记录 · ' + result.candidate.clipId + ' · 原片保持不变', details: JSON.stringify({ projectId, revision, ...result }) }
+      }
       if (action === 'assist') {
         const result = assistTimeline(dir, timeline, jsonValue(args.assist))
         return { summary: '辅助编排 ' + result.ranges.length + ' 段 · 尚未写入',
@@ -8682,7 +8732,7 @@ function sanitizeNewName(raw) {
           details: JSON.stringify(outcome),
         }
       }
-      if (action !== 'apply') throw new Error('motion_edit.action 只能是 get / query / apply / validate / history / undo / redo')
+      if (action !== 'apply') throw new Error('motion_edit.action 只能是 get / query / assist / propose / proposals / apply / validate / history / undo / redo')
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读，不能修改时间线')
       const operations = jsonArray(args.operations)
       if (!operations.length) throw new Error('apply 需要非空 operations')
@@ -8697,6 +8747,10 @@ function sanitizeNewName(raw) {
         baseRevision: args.baseRevision,
         operations,
         dryRun: args.dryRun === true,
+        beforeWrite() {
+          agentAccess?.verify()
+          exec.signal?.throwIfAborted?.()
+        },
         afterCommit(saved, context) {
           if (context.revision === context.previousRevision) return
           affected = diffTimelines(context.current, saved)
