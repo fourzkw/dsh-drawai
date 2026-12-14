@@ -12,6 +12,7 @@ import { openMotionPreview, capturePreview } from './motion-preview-test.mjs'
 
 const continuous = process.argv.includes('--continuous')
 const short = continuous && process.argv.includes('--smoke')
+const mixed = continuous && process.argv.includes('--audio')
 const width = continuous ? 1920 : 320, height = continuous ? 1080 : 180, fps = 24
 const count = short ? 6 : 100, seconds = short ? 4 : 18
 const span = seconds * fps, durationInFrames = count * span
@@ -36,6 +37,15 @@ async function fixture() {
     '-vf', boxes.join(','), '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', continuous ? '30' : '23', '-g', String(fps),
     '-sc_threshold', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-f', 'segment', '-segment_time', String(seconds),
     '-reset_timestamps', '1', 'assets/source-%03d.mp4'], { cwd: dir })
+  const audio = [], subtitles = []
+  if (mixed) {
+    await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=800:duration=0.024:sample_rate=48000', 'assets/pulse.wav'], { cwd: dir })
+    for (let i = 0; i < count * seconds; i++) {
+      const startFrame = i * fps
+      audio.push({ id: 'tick-' + i, file: 'pulse.wav', role: 'sfx', from: startFrame + fps / 2, durationInFrames: i % 2 ? 3 : 1, gainDb: -2 })
+      subtitles.push({ id: 'line-' + i, text: 'Source ' + (1 + Math.floor(i / seconds)) + ' · ' + i, startFrame, endFrame: startFrame + fps })
+    }
+  }
   const shots = [], main = [], overlays = []
   const models = ['rings', 'crystal', 'cube', 'knot']
   for (let i = 0; i < count; i++) {
@@ -50,7 +60,7 @@ async function fixture() {
       overlays.push({ id: 'overlay-' + i, shotId: name, startFrame, durationFrames: span, transform: { scale: .68 } })
     }
   }
-  return normalizeTimeline({ version: 2, width, height, fps, durationInFrames, shots, tracks: [
+  return normalizeTimeline({ version: 2, width, height, fps, durationInFrames, shots, audio, subtitles, tracks: [
     { id: 'main', role: 'main', clips: main }, { id: 'overlay', role: 'overlay', clips: overlays },
   ] })
 }
@@ -179,7 +189,7 @@ try {
   const { page } = preview
   if (continuous) {
     const { runSourcePlayback } = await import('./motion-sources-playback.mjs')
-    await runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly })
+    await runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed })
   } else await checkSeeks(page)
 } finally {
   await preview?.close()
