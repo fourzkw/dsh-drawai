@@ -8,6 +8,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { buildImportedModel } from './glb-model.js'
+import { clipKeyframeValue } from '../keyframes.js'
 
 const tau = Math.PI * 2
 let device, idle, clients = 0
@@ -136,7 +137,15 @@ export function createPlayer(canvas) {
       scene.environment = environment
       camera.aspect = w / h
       camera.position.z = 5.95 / Math.min(camera.aspect, 1)
-      camera.updateProjectionMatrix()
+      const at = (property, fallback) => clipKeyframeValue(clip, property, localFrame, fallback)
+      const zoom = at('camera.zoom', graphic.zoom ?? 1)
+      const cx = at('camera.centerX', graphic.centerX ?? 0) / 100
+      const cy = at('camera.centerY', graphic.centerY ?? 0) / 100
+      const margin = (1 - 1 / zoom) / 2
+      // Off-axis projection keeps the vanishing point and fills only the
+      // output surface. Even at 8x, this allocates no enlarged frame.
+      camera.setViewOffset(w, h, w * (cx + margin), h * (cy + margin), w / zoom, h / zoom)
+      const tilt = at('model.tilt', graphic.tilt) * Math.PI / 180
       const phase = frame / Math.max(1, clip.sourceDurationFrames) * tau * graphic.turns
       if (model !== graphic.model || payload !== graphic.glb?.data) {
         release()
@@ -162,9 +171,10 @@ export function createPlayer(canvas) {
       trim.color.set(graphic.color)
       cage.color.set(graphic.color)
       if (imported) {
-        object.rotation.set(graphic.tilt * Math.PI / 180, phase + graphic.yaw * Math.PI / 180, graphic.roll * Math.PI / 180)
+        object.rotation.set(tilt, phase + at('model.yaw', graphic.yaw) * Math.PI / 180,
+          at('model.roll', graphic.roll) * Math.PI / 180)
         imported.animate(clip, localFrame, 2 * camera.position.z * Math.tan(camera.fov * Math.PI / 360) / height)
-      } else object.rotation.set(graphic.tilt * Math.PI / 180 + Math.sin(phase) * .11, phase + .42, -.16)
+      } else object.rotation.set(tilt + Math.sin(phase) * .11, phase + .42, -.16)
       if (model === 'rings') for (let i = 1; i <= 4; i++) {
         object.children[i].rotation.set(.29 * i + phase * (i % 2 ? 1 : -1), .53 * i, .23 * i)
       }

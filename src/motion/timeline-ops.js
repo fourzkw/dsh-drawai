@@ -21,7 +21,7 @@ import { readTrack } from './audio-plan.js'
 // 新叠加片段优先放进第一条不重叠的叠加轨，放不下时自动新建一条，避免落点互相覆盖。
 
 import { projectFrameAt, sourceFrameAt } from './timeline-time.js'
-import { keyframesForRange, normalizeKeyframes } from './keyframes.js'
+import { keyframeProperties, keyframesForRange, normalizeKeyframes } from './keyframes.js'
 import { normalizeNativeProduction } from './native-production.js'
 import { resolveTimelineStyles } from './style-resolver.js'
 import { moveOutgoingTransitions, normalizeTransitions, transitionRowsOf } from './transitions.js'
@@ -125,7 +125,8 @@ function normalizeClip(raw, track, timeline, index) {
   // 时长可以超过场景的原始长度：Remotion 场景是帧的纯函数，旁白重排/拉长时按新时长重算
   // （原管线就是这个语义）。sourceDurationFrames 只用来保留右裁后的收尾动画时间。
   const opacity = track.kind === 'video' ? Math.min(1, Math.max(0, Number(raw.opacity ?? 1))) : 1
-  const keyframes = normalizeKeyframes(raw.keyframes).filter((item) => item.frame <= durationFrames)
+  const properties = keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null)
+  const keyframes = normalizeKeyframes(raw.keyframes, properties).filter((item) => item.frame <= durationFrames)
   if (source.recipeId === 'graphic' && raw.parameters != null) graphicOptions(source.graphic, raw.parameters)
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newClipId('clip'),
@@ -1120,7 +1121,8 @@ export function setClipKeyframesAt(timeline, clipId, keyframes) {
   const hit = clipById(next, clipId)
   if (!hit) throw new Error('找不到片段：' + clipId)
   assertTrackUnlocked(hit.track, '修改关键帧')
-  const rows = normalizeKeyframes(keyframes)
+  const source = sourceOf(next, hit.clip.shotId)
+  const rows = normalizeKeyframes(keyframes, keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null))
   const outside = rows.find((item) => item.frame > hit.clip.durationFrames)
   if (outside) {
     throw new Error('关键帧 ' + outside.property + '@' + outside.frame + ' 超出片段长度 ' + hit.clip.durationFrames)
@@ -1303,6 +1305,8 @@ export function replaceClipSource(timeline, clipId, shotId) {
   if (hit.clip.shotId !== shotId && (source.recipeId === 'graphic' || sourceOf(next, hit.clip.shotId).recipeId === 'graphic')) {
     delete hit.clip.parameters
     delete hit.clip.elementKeyframes
+    const supported = keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null)
+    assignKeyframes(hit.clip, hit.clip.keyframes?.filter((row) => supported.includes(row.property)))
   }
   hit.clip.shotId = shotId
   // 最短片段为 2 帧；裁入点再靠后就不够读完新素材，不能只夹到最后一帧。

@@ -1,4 +1,5 @@
 import { validateLottie } from './lottie.js'
+import { CAMERA_FIELDS } from './keyframes.js'
 import { glbSummary, glbElements } from './glb.js'
 import { validateWebScene, webSceneContents } from './web-scene.js'
 
@@ -33,7 +34,10 @@ export function graphicOptions(input, overrides) {
   const preset = graphicPresets[input.preset]
   const defaults = { ...base, values: [...base.values], title: preset.title, subtitle: preset.subtitle }
   if (input.preset === 'particles') defaults.form = 'cycle'
-  if (input.preset === 'three') Object.assign(defaults, { model: 'knot', surface: 'satin', turns: 1, tilt: 22 })
+  if (input.preset === 'three') {
+    Object.assign(defaults, { model: 'knot', surface: 'satin', turns: 1, tilt: 22 })
+    for (const [field, spec] of Object.entries(CAMERA_FIELDS)) defaults[field] = spec.initial
+  }
   const glb = input.preset === 'three' && input.model === 'glb'
   if (glb) {
     glbSummary(input.glb)
@@ -83,6 +87,11 @@ export function graphicOptions(input, overrides) {
           if (!bounded(value) || value < .1 || value > 8) throw new Error('动画倍速应在 0.1 到 8 之间')
           continue
         }
+      }
+      if (input.preset === 'three' && Object.hasOwn(CAMERA_FIELDS, key)) {
+        const spec = CAMERA_FIELDS[key]
+        if (!bounded(value) || value < spec.min || value > spec.max) throw new Error(spec.label + '应在 ' + spec.min + ' 到 ' + spec.max + ' 之间')
+        continue
       }
       if (input.preset === 'three' && threeFields.has(key)) {
         if (key === 'model' && !['cube', 'rings', 'knot', 'crystal'].includes(value)) throw new Error('三维模型类型无效')

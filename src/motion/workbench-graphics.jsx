@@ -1,5 +1,6 @@
 import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
+import { CAMERA_FIELDS } from './keyframes.js'
 import { importGlb, glbSummary, MAX_GLB_BYTES } from './glb.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
@@ -198,7 +199,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         </select>
       </label>
       <label className="wb-field">旋转 {graphic.turns} 圈
-        <input type="range" aria-label="旋转圈数" min="-8" max="8" step=".25" value={graphic.turns} disabled={disabled}
+        <input type="range" aria-label="旋转圈数" min="-8" max="8" step=".01" value={graphic.turns} disabled={disabled}
           onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('turns', Number(event.target.value))} />
       </label>
       <label className="wb-field">俯仰角 {graphic.tilt}°
@@ -210,6 +211,16 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
           <input type="range" aria-label={label} min="-180" max="180" value={graphic[field]} disabled={disabled}
             onPointerDown={begin} onKeyDown={begin} onChange={(event) => change(field, Number(event.target.value))} />
         </label>)}
+      <details className="wb-field">
+        <summary>三维取景 · {graphic.zoom}×</summary>
+        {Object.entries(CAMERA_FIELDS).map(([field, spec]) =>
+          <label key={field} className="wb-field">{spec.label} {graphic[field]}{spec.unit}
+            <input type="range" aria-label={spec.label} min={spec.min} max={spec.max} step={spec.step}
+              value={graphic[field]} disabled={disabled} onPointerDown={begin} onKeyDown={begin}
+              onChange={(event) => change(field, Number(event.target.value))} />
+          </label>)}
+        <div className="wb-mini">取景中心相对原画面中心偏移，向右和向下为正。可在整个片段的关键帧里记录推拉、摇移和角度。</div>
+      </details>
     </> : <>
       {text('title', '标题')}
       {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}

@@ -15,6 +15,7 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
+import { keyframeProperties, THREE_KEYS } from './keyframes.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -2323,10 +2324,12 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   const transform = OPS.clipTransformOf(clip.transform)
   const [replaceId, setReplaceId] = React.useState('')
-  const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
+  const [selectedProperty, setKeyframeProperty] = React.useState('opacity')
   const [target, setTarget] = React.useState('')
   const targets = source?.recipeId === 'graphic' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
   const elementId = targets.some((item) => item.id === target) ? target : ''
+  const properties = keyframeProperties(!elementId && source?.recipeId === 'graphic' ? source.graphic : null)
+  const keyframeProperty = properties.includes(selectedProperty) ? selectedProperty : 'opacity'
   const rows = elementId ? Object.hasOwn(clip.elementKeyframes || {}, elementId) && clip.elementKeyframes[elementId] : clip.keyframes
   const keyframes = Array.isArray(rows) ? rows : []
   const elementAnimations = Object.entries(clip.elementKeyframes || {}).map(([elementId, rows]) => ({
@@ -2366,6 +2369,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const keyframeLabels = {
     opacity: '透明度', 'transform.x': '位置 X', 'transform.y': '位置 Y',
     'transform.scale': '缩放', 'transform.rotation': '旋转',
+    ...Object.fromEntries(Object.entries(THREE_KEYS).map(([id, spec]) => [id, spec.label])),
   }
   const keyframeFallback = (property) => {
     if (elementId) return property === 'opacity' || property === 'transform.scale' ? 1 : 0
@@ -2373,6 +2377,10 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     if (property === 'transform.x') return transform.x
     if (property === 'transform.y') return transform.y
     if (property === 'transform.scale') return transform.scale
+    if (THREE_KEYS[property]) {
+      const field = property.split('.')[1]
+      return clip.parameters?.[field] ?? source.graphic[field] ?? THREE_KEYS[property].initial
+    }
     return transform.rotation
   }
   const setKeyframes = (rows) => edit(elementId
@@ -2400,6 +2408,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     if (!Number.isFinite(number)) return
     const value = row.property === 'opacity' ? clamp(number, 0, 1)
       : row.property === 'transform.scale' ? Math.max(0.01, number)
+        : THREE_KEYS[row.property] ? clamp(number, THREE_KEYS[row.property].min, THREE_KEYS[row.property].max)
         : number
     setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
   }
@@ -2538,7 +2547,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         </select>}
         <div className="row">
           <select aria-label="关键帧属性" value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked || readOnly}>
-            {OPS.KEYFRAME_PROPERTIES.map((property) => (
+            {properties.map((property) => (
               <option key={property} value={property}>{keyframeLabels[property] || property}</option>
             ))}
           </select>
@@ -2550,8 +2559,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
             {keyframes.map((row) => (
               <div className="wb-keyframe-row" key={row.property + '@' + row.frame}>
                 <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
-                <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : undefined}
-                  max={row.property === 'opacity' ? 1 : undefined} step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : 1}
+                <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.min}
+                  max={row.property === 'opacity' ? 1 : THREE_KEYS[row.property]?.max}
+                  step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.step ?? 1}
                   value={row.value} disabled={locked || readOnly} onFocus={begin}
                   onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
                 <select value={row.easing || 'linear'} disabled={locked || readOnly} onFocus={begin}

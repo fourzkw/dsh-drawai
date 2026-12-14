@@ -11,7 +11,28 @@ export const KEYFRAME_PROPERTIES = Object.freeze([
 
 export const KEYFRAME_EASINGS = Object.freeze(['linear', 'step', 'easeIn', 'easeOut', 'easeInOut'])
 
-const PROPERTY_SET = new Set(KEYFRAME_PROPERTIES)
+// Camera center offsets are percentages of the original viewport. Zoom is
+// applied during projection, before the frame is rasterized or composited.
+export const CAMERA_FIELDS = Object.freeze({
+  zoom: { label: '镜头倍率', min: .25, max: 8, step: .01, initial: 1, unit: '×' },
+  centerX: { label: '取景中心 X', min: -50, max: 50, step: .1, initial: 0, unit: '%' },
+  centerY: { label: '取景中心 Y', min: -50, max: 50, step: .1, initial: 0, unit: '%' },
+})
+
+export const THREE_KEYS = Object.freeze({
+  ...Object.fromEntries(Object.entries(CAMERA_FIELDS).map(([field, spec]) => ['camera.' + field, spec])),
+  'model.tilt': { label: '模型俯仰', min: -90, max: 90, step: .1, initial: 0 },
+  'model.yaw': { label: '模型朝向', min: -1440, max: 1440, step: .1, initial: 0 },
+  'model.roll': { label: '模型翻滚', min: -1440, max: 1440, step: .1, initial: 0 },
+})
+const GLB_PROPERTIES = Object.freeze([...KEYFRAME_PROPERTIES, ...Object.keys(THREE_KEYS)])
+const THREE_PROPERTIES = Object.freeze(GLB_PROPERTIES.filter((key) => key !== 'model.yaw' && key !== 'model.roll'))
+export function keyframeProperties(graphic) {
+  if (graphic?.preset !== 'three') return KEYFRAME_PROPERTIES
+  return graphic.model === 'glb' ? GLB_PROPERTIES : THREE_PROPERTIES
+}
+
+const PROPERTY_SET = new Set(GLB_PROPERTIES)
 const EASING_SET = new Set(KEYFRAME_EASINGS)
 
 const integer = (value, fallback = 0) => {
@@ -34,19 +55,22 @@ function normalizeOne(raw, propertyFallback = '') {
   const value = Number(raw.value)
   if (!Number.isFinite(value)) throw new Error('关键帧 ' + property + '@' + frame + ' 的 value 必须是数字')
   if (property === 'transform.scale' && value <= 0) throw new Error('关键帧 transform.scale 必须大于 0')
+  const spec = THREE_KEYS[property]
+  if (spec && (value < spec.min || value > spec.max)) throw new Error(spec.label + '应在 ' + spec.min + ' 到 ' + spec.max + ' 之间')
   const easing = raw.easing === undefined ? 'linear' : String(raw.easing).trim()
   if (!EASING_SET.has(easing)) throw new Error('关键帧 ' + property + '@' + frame + ' 的 easing 不支持：' + easing)
   return { frame, property, value, easing }
 }
 
 /** 只做语法与重复项校验；调用方按片段时长决定是否再裁掉区间外的帧。 */
-export function normalizeKeyframes(raw) {
+export function normalizeKeyframes(raw, allowed) {
   if (raw === undefined || raw === null) return []
   if (!Array.isArray(raw)) throw new Error('keyframes 必须是数组')
   if (raw.length > 200) throw new Error('单个片段最多 200 个关键帧')
   const seen = new Set()
   const rows = raw.map((item) => normalizeOne(item))
   for (const row of rows) {
+    if (allowed && !allowed.includes(row.property)) throw new Error('此目标不支持关键帧属性：' + row.property)
     const key = row.property + '\n' + row.frame
     if (seen.has(key)) throw new Error('关键帧重复：' + row.property + '@' + row.frame)
     seen.add(key)

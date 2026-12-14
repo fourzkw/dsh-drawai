@@ -29,6 +29,9 @@ assert.throws(() => importGlb(glbFixture().subarray(0, 48)), /glTF/)
 assert.throws(() => graphicOptions(glb, { glb: glb.glb }))
 assert.throws(() => graphicOptions(glb, { model: 'cube' }))
 assert.throws(() => graphicOptions(glb, { yaw: 181 }))
+assert.throws(() => graphicOptions(glb, { zoom: 8.1 }))
+assert.throws(() => graphicOptions(glb, { centerY: 52 }))
+assert.throws(() => graphicOptions({ preset: 'title', zoom: 1 }))
 assert.throws(() => graphicOptions({ preset: 'three', model: 'glb' }))
 const changed = structuredClone(glb.glb)
 glbSummary(changed)
@@ -53,7 +56,7 @@ for (const change of [
   (_, bytes) => bytes.writeFloatLE(NaN),
 ]) assert.throws(() => importGlb(glbFixture(change)), /GLB/)
 console.log('PASS GLB chunks, interleaved attributes, transforms, PBR materials, validation and shared instances')
-const width = 640, height = 360, fps = 24, durationInFrames = 200
+const width = 640, height = 360, fps = 24, durationInFrames = 224
 const base = normalizeTimeline({
   version: 2, width, height, fps, durationInFrames,
   shots: [{ id: 'paper', file: 'paper.png', recipeId: 'image', sourceDurationFrames: durationInFrames }],
@@ -81,7 +84,26 @@ operations.push(
     keyframes: [0, -70, 0].map((value, frame) => ({ frame, value, property: 'transform.x' })) },
   { op: 'set_element_keyframes', clipId: 'other', elementId: 'node-0',
     keyframes: [{ frame: 11, property: 'opacity', value: 1 }, { frame: 15, property: 'opacity', value: 0 }] })
-const timeline = applyTimelineCommands(base, operations).timeline
+const cameraKeys = [
+  { property: 'camera.zoom', frame: 0, value: 1 }, { property: 'camera.zoom', frame: 8, value: 4 },
+  { property: 'camera.centerX', frame: 0, value: 0 }, { property: 'camera.centerX', frame: 8, value: 10 },
+  { property: 'camera.centerX', frame: 16, value: -10 },
+  { property: 'model.yaw', frame: 16, value: 0 }, { property: 'model.yaw', frame: 20, value: 90 },
+  { property: 'opacity', frame: 0, value: 1 },
+]
+const timeline = applyTimelineCommands(base, [...operations,
+  { op: 'insert_clip', clipId: 'close', role: 'overlay', shotId: 'import', startFrame: 200, durationFrames: 22, inOffset: 9 },
+  { op: 'update_clip', clipId: 'close', patch: { parameters: { turns: 0, centerY: -5 } } },
+  { op: 'set_keyframes', clipId: 'close', keyframes: cameraKeys },
+]).timeline
+for (const item of [
+  { op: 'set_keyframes', clipId: 'bed', keyframes: cameraKeys },
+  { op: 'set_keyframes', clipId: 'model-0', keyframes: cameraKeys },
+  { op: 'set_keyframes', clipId: 'close', keyframes: [{ property: 'camera.zoom', value: 0, frame: 0 }] },
+  { op: 'set_element_keyframes', clipId: 'model', elementId: 'node-1', keyframes: cameraKeys },
+]) assert.throws(() => applyTimelineCommands(timeline, [item]), /此目标不支持|镜头倍率/)
+const swap = applyTimelineCommands(timeline, [{ op: 'replace_clip_asset', clipId: 'close', shotId: 'paper' }]).timeline
+assert.deepEqual(swap.tracks.flatMap((t) => t.clips).find((c) => c.id === 'close').keyframes.map((k) => k.property), ['opacity'])
 const targets = queryTimeline(timeline, { select: 'elements', ids: ['import'] }).items
 assert.deepEqual(targets.map((e) => e.id), ['node-0', 'node-1', 'node-2', 'node-3'])
 assert.equal(targets[1].animations[0].clipId, 'model')
@@ -105,7 +127,7 @@ const { openMotionPreview, capturePreview } = await import('./motion-preview-tes
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-three-'))
-const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198]
+const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198, 200, 208, 216, 220, 223]
 function diff(a, b, left = 0, right = width) {
   let d = 0
   for (let y = 0; y < height; y++) for (let x = left; x < right; x++) {
@@ -135,7 +157,7 @@ try {
   const native = await stills('drawai')
   assert.ok(!existsSync(join(dir, 'entry.gen.jsx')))
   assert.ok(diff(native.get(0), native.get(127)) < .01)
-  for (const frame of frames.slice(1, -1).filter((f) => f !== 127 && f !== 183)) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
+  for (const frame of frames.slice(1, -1).filter((f) => ![127, 183, 198, 220].includes(f))) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
   assert.ok(diff(native.get(6), native.get(17)) > 6)
   assert.ok(diff(native.get(31), native.get(49)) > 6)
   for (const x of [0, width / 2]) assert.ok(diff(native.get(0), native.get(106), x, x + width / 2) > 4)
@@ -149,6 +171,18 @@ try {
   assert.ok(diff(native.get(179), native.get(181)) > 1)
   assert.ok(diff(native.get(183), native.get(0)) < .01)
   console.log('PASS per-node matrix translation, opacity, parent visibility and isolated clip animation')
+  assert.ok(diff(native.get(0), native.get(208)) > diff(native.get(0), native.get(200)) * 2)
+  assert.ok(rgb(320, 180, 208)[1] - rgb(320, 180, 208)[0] > 60)
+  assert.ok(rgb(320, 180, 216)[0] - rgb(320, 180, 216)[1] > 60)
+  // The third node is 0.1 units closer, so the two large panels sit
+  // behind the rotation center. At 90 degrees they still project a
+  // narrow red/green strip through the off-axis perspective camera.
+  assert.ok(diff(native.get(0), native.get(220), 0, 530) < .01)
+  assert.ok(diff(native.get(0), native.get(220), 560) < .01)
+  assert.ok(diff(native.get(0), native.get(220), 530, 560) > 25)
+  assert.ok(rgb(544, 180, 220)[0] > rgb(544, 180, 220)[1])
+  assert.ok(rgb(551, 180, 220)[1] > rgb(551, 180, 220)[0])
+  console.log('PASS off-axis camera, local zoom, independent heading and color targets')
   assert.ok(diff(native.get(132), native.get(146)) > 1)
   assert.ok(diff(native.get(146), native.get(179)) > 1)
   assert.ok(diff(native.get(198), native.get(0)) < .01)
