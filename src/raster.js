@@ -285,17 +285,9 @@ export function looksLikeRaster(bytes) {
   return false
 }
 
-/**
- * sharp 可能装在哪：包名 + DSH profile 里那份（本机是这么装的）。
- *
- * 为什么本机路径写死：sharp 是可选依赖，没装它的部署不该因为我们 import 不到就崩；
- * 而宿主进程的 cwd 是**用户的工作区**、不在插件的 node_modules 链上，所以裸包名
- * 在这种部署里注定解析不到（package.json 里 sharp 也不是依赖）。
- */
-const SHARP_CANDIDATES = [
-  'sharp',
-  'C:/Users/86476/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/sharp',
-]
+// Optional decoder. Resolve the installation's own copy or an explicit
+// machine-local path. Never depend on another application's installation.
+const SHARP_CANDIDATES = ['sharp', process.env.DRAWAI_SHARP_PATH].filter(Boolean)
 
 /**
  * 把候选解成**可 import 的入口文件 URL**。

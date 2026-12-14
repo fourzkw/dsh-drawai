@@ -156,7 +156,7 @@ try {
 
   const client = readFileSync('src/client.js', 'utf8')
   const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
-  const host = readFileSync('src/index.js', 'utf8')
+  const host = readFileSync('src/drawai-host.js', 'utf8')
   assert.match(
     client,
     /sidebar\.openResource\(sessionFileAddress\(sessionId, command\.path\), \{ kind: KIND, revealIfOpened: true \}\)/,

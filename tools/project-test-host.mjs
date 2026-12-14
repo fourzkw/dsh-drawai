@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { apply } from '../lib/index.js'
 import { inside } from '../lib/project-transfer.js'
 
-export function projectHost(base, { legacy = false, hooks = {} } = {}) {
+export function projectHost(base, { legacy = false, hooks = {}, entry = apply } = {}) {
   const library = join(base, 'library')
   const sessions = new Map()
   const tools = new Map(), routes = new Map(), disposers = []
@@ -13,7 +13,7 @@ export function projectHost(base, { legacy = false, hooks = {} } = {}) {
     sessions.set(id, { id, header: { cwd }, mode, roots: new Set(), requestHeader: () => ({ config: {} }) })
     return sessions.get(id)
   }
-  apply({
+  entry({
     sessions: { get(id) { return sessions.get(id) } },
     sandboxPolicy: {
       resolve({ session } = {}) {

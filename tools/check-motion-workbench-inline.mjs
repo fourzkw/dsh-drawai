@@ -8,7 +8,7 @@ const panel = readFileSync('src/motion-panel.js', 'utf8')
 const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
 const previewFrame = readFileSync('src/motion/workbench-preview-frame.js', 'utf8')
 const picture = readFileSync('src/motion/motion-picture.jsx', 'utf8')
-const host = readFileSync('src/index.js', 'utf8')
+const host = readFileSync('src/drawai-host.js', 'utf8')
 
 function functionSource(source, name) {
   const start = source.indexOf('function ' + name + '(')
@@ -250,13 +250,16 @@ assert.match(picture, /mediaFile\(clip\)/, '预览视频和图片都通过统一
 assert.match(picture, /pauseWhenBuffering=\{clip\.preview === true \? false : undefined\}/,
   '只在工作台预览关闭缓冲暂停，正式渲染保持 Remotion 默认值')
 assert.match(runtime, /removeSourceFromProject/, '素材区要提供删除动作')
-assert.match(runtime, /request\('remove-source'/, '删除素材要走工程 API，而不是只改界面')
+assert.match(runtime, /changeProject\('remove-source',[\s\S]{0,140}baseRevision: revisionRef\.current/, '删除素材应当带当前版本')
+assert.match(runtime, /const changeProject =[\s\S]{0,600}await request\(action, args\)[\s\S]{0,150}args\.baseRevision !== revisionRef\.current/,
+  '共用写入入口必须调用工程 API 并识别迟到的结果')
 assert.match(runtime, /删除素材/, '素材卡要显示删除入口')
 assert.match(runtime, /OPS\.removeSourceLinks\(mergeProjectSources\(item, next\), source\.id\)/,
   '删除素材后要同步清掉撤销/重做快照里的断引用')
 assert.match(runtime, /journal\.push\(prepared\)/, '工作台只能在命令成功后写入待保存变更集')
-assert.match(runtime, /const useOperations = !force && !fullSaveRequiredRef\.current && operations\.length > 0 && operations\.length <= 200/,
+assert.match(runtime, /const useOperations = !fullSaveRequiredRef\.current && operations\.length > 0 && operations\.length <= 200/,
   '普通片段编辑保存要优先提交变更集，并保留整份保存回退条件')
+assert.doesNotMatch(runtime, /save\(true\)|request\('save',[\s\S]{0,110}force/, '不得强制绕过版本检查')
 assert.match(runtime, /request\('save', useOperations[\s\S]{0,100}operations, baseRevision/,
   '工作台保存要把命令与 baseRevision 一起提交给宿主')
 assert.doesNotMatch(runtime, /timelineRef\.current\?\.audio[\s\S]{0,160}fullSaveRequiredRef\.current = true/,

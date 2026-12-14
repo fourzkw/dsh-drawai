@@ -82,7 +82,7 @@ try {
     return readFileSync('src/creator-previews/' + name).equals(readFileSync('lib/creator-previews/' + name))
       && readFileSync('showcase/media/' + poster).equals(readFileSync('lib/creator-previews/' + poster))
   }))
-  for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches', 'project-library', 'project-transfer']) {
+  for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches', 'drawai-host', 'project-library', 'project-transfer', 'project-versions']) {
     const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
     const built = readFileSync(new URL('../lib/' + name + '.js', import.meta.url), 'utf8')
     check('lib/' + name + '.js 与宿主源码一致', built.includes(source))
@@ -374,7 +374,7 @@ console.log('\n[7] json 参数兼容（宿主可能把 json 参数按字符串�
 {
   // json 参数编译成 JSON Schema `{}`（没有类型），有的模型/宿主会送 "[0, 120]" 这样的字符串。
   // 不做还原的话 Array.isArray(字符串) 恒假，参数会被静默忽略、退回默认值。
-  const host = readFileSync('lib/index.js', 'utf8')
+  const host = readFileSync('lib/drawai-host.js', 'utf8')
   check('有统一的还原函数', /function jsonValue\(value\)/.test(host) && /function jsonObject\(value\)/.test(host) && /function jsonArray\(value\)/.test(host))
   check('预览的 frames 走 jsonArray', /jsonArray\(args\.frames\)/.test(host))
   check('预览的 crop 走 jsonValue', /jsonValue\(args\.crop\)/.test(host))
@@ -464,11 +464,11 @@ console.log('\n[12] 整片风格参考帧走单独的小素材包（约 40MB）'
   check('asset-pack 暴露参考帧素材包的按需下载', /export async function ensureStyleFrames/.test(pack)
     && /export function styleFramesSummary/.test(pack) && /export function styleFramesDir/.test(pack))
   check('安装目标是集合子目录（装到父目录会删掉用户自己的集合）', /join\(styleFramesParent\(\), STYLE_FRAMES_COLLECTION\)/.test(pack))
-  check('mg_style 暴露 install 动作', /enum: \['list', 'search', 'read', 'source', 'frames', 'install'\]/.test(readFileSync('lib/index.js', 'utf8')))
+  check('mg_style 暴露 install 动作', /enum: \['list', 'search', 'read', 'source', 'frames', 'install'\]/.test(readFileSync('lib/drawai-host.js', 'utf8')))
   // 离线 / 内网安装：install 可以吃本地 .tar.gz 或已解压目录，校验与下载路径同一套。
   check('asset-pack 支持从本地文件安装参考帧', /export async function installStyleFramesFromFile/.test(pack)
     && /origin: 'file'/.test(pack))
-  const toolIndex = readFileSync('lib/index.js', 'utf8')
+  const toolIndex = readFileSync('lib/drawai-host.js', 'utf8')
   check('mg_style install 接受 file 参数并走本地安装', /installStyleFramesFromFile\(args\.file\)/.test(toolIndex) && /file: \{ type: 'string'/.test(toolIndex))
 }
 
