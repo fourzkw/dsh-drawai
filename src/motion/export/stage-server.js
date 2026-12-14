@@ -9,7 +9,7 @@ import { allPlanClips, pictureNeedsFonts } from '../sequences.js'
 // by the current render. Neither filesystem paths nor user scripts are routes.
 const modules = [
   'export/browser-stage.js', 'core/transport-clock.js', 'core/engine-registry.js', 'adapters/browser-media.js',
-  'render-graph.js', 'timeline-time.js', 'keyframes.js', 'source-adapters.js', 'compositor/captions.js',
+  'render-graph.js', 'core/interval-index.js', 'timeline-time.js', 'keyframes.js', 'source-adapters.js', 'compositor/captions.js',
   'compositor/composition-planner.js', 'compositor/hybrid-compositor.js', 'compositor/gpu-compositor.js',
   'compositor/layer-style.js', 'adapters/sequence.js', 'adapters/graphic.js', 'adapters/particles.js',
   'adapters/structured-svg.js', 'compositor/svg-model.js', 'transitions.js',

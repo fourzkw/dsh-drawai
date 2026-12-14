@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { buildRenderGraph } from '../src/motion/render-graph.js'
 import { createEngineRegistry, createFrameSources } from '../src/motion/core/engine-registry.js'
-import { activeCaptions, pictureFrame, frameRequests, groupSurfaces } from '../src/motion/compositor/composition-planner.js'
+import { indexCaptions, pictureFrame, frameRequests, groupSurfaces } from '../src/motion/compositor/composition-planner.js'
 import { layerStyles } from '../src/motion/compositor/layer-style.js'
 import { supportsMediaPlan } from '../src/motion/media-engine.js'
 
@@ -20,9 +20,10 @@ const surfaces = (rows) => rows.filter((r) => r.prewarmFrame == null)
   .map((row) => ({ row, output: row.engine === 'remotion' ? 'dom' : 'media' }))
 const groups = (rows, cap = 4) => groupSurfaces(surfaces(rows), cap).map((g) => [g.kind, g.layers.map((s) => s.row.id)])
 assert.equal(supportsMediaPlan(plan), true)
-assert.deepEqual(activeCaptions(subtitles, 17), [])
-assert.equal(activeCaptions(subtitles, 40)[0].local, 22)
-assert.deepEqual(activeCaptions(subtitles, 41), [])
+const captionsAt = indexCaptions(subtitles)
+assert.deepEqual(captionsAt(17), [])
+assert.equal(captionsAt(40)[0].local, 22)
+assert.deepEqual(captionsAt(41), [])
 assert.equal(requests(8).length, 1)
 assert.equal(requests(8)[0].resource, 'cached.mp4')
 assert.equal(requests(15)[0].state.sourceFrame, 7)

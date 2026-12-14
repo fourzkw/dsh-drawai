@@ -1,8 +1,8 @@
 import React from 'react'
 import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
 import { MotionPicture } from './motion-picture.jsx'
-import { cueGain, duckWindows } from './audio-plan.js'
-import { activeCaptions } from './compositor/composition-planner.js'
+import { createGainEvaluator } from './audio-plan.js'
+import { indexCaptions } from './compositor/composition-planner.js'
 import { captionView } from './compositor/captions.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
 
@@ -20,7 +20,8 @@ export function SubtitleText({ row, frame }) {
 
 function SubtitleTrack({ subtitles }) {
   const frame = useCurrentFrame()
-  return activeCaptions(subtitles, frame).map(({ row, local }) =>
+  const captionsAt = React.useMemo(() => indexCaptions(subtitles), [subtitles])
+  return captionsAt(frame).map(({ row, local }) =>
     <SubtitleText key={row.id || row.startFrame + ':' + row.text} row={row} frame={local} />)
 }
 
@@ -40,7 +41,7 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
   }, [fontWait])
   const fps = plan.fps || 30
   const audio = Array.isArray(plan.audio) ? plan.audio : []
-  const voices = duckWindows(audio)
+  const gainAt = React.useMemo(() => createGainEvaluator(audio), [audio])
   return (
     <AbsoluteFill>
       {plan.bundledFonts && <style>{(plan.fontFaces || []).map(face => `@font-face{font-family:${JSON.stringify(face.family)};src:url(${JSON.stringify(staticFile('fonts/' + face.file))}) format("truetype");font-weight:${face.weight};font-style:${face.style};font-display:block}`).join('\n')}</style>}
@@ -53,7 +54,7 @@ export function MotionMovie({ plan, assets = {}, scenes }) {
               src={staticFile(cue.file)}
               startFrom={Math.max(0, Math.round((Number(cue.trimStart) || 0) * fps))}
               loop={cue.loop === true}
-              volume={(frame) => cueGain(cue, frame, voices)}
+              volume={(frame) => gainAt(cue, frame)}
             />
           </Sequence>
         )

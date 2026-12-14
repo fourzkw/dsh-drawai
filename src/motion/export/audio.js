@@ -1,6 +1,6 @@
 import { open, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cueGain, duckWindows } from '../audio-plan.js'
+import { createGainEvaluator } from '../audio-plan.js'
 import { sourceFrameAt } from '../timeline-time.js'
 import { runFfmpeg } from '../ffmpeg.js'
 
@@ -12,7 +12,7 @@ const chunk = 32768
 // boundaries. Rounding each clip's duration separately accumulates drift.
 export function audioSpans(plan, [first, last], rate) {
   const sample = (frame) => Math.round(frame * rate / plan.fps)
-  const voices = duckWindows(plan.audio || [])
+  const gainAt = createGainEvaluator(plan.audio || [])
   const spans = []
   function add(item, from, duration, original, left = first, right = last + 1) {
     const start = Math.max(left, from)
@@ -24,7 +24,7 @@ export function audioSpans(plan, [first, last], rate) {
       file: item.file, original, speed, trim: trim / plan.fps, loop: !original && item.loop,
       skip: !original && item.loop ? sample(start) - sample(from) : 0,
       offset: sample(start) - sample(first), count: sample(end) - sample(start),
-      local: start - from, gain: original ? null : (local) => cueGain(item, local, voices),
+      local: start - from, gain: original ? null : (local) => gainAt(item, local),
     })
   }
   // Map source-local starts to the root once. A parent trim constrains both

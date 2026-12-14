@@ -1,3 +1,5 @@
+import { indexIntervals } from './core/interval-index.js'
+
 export const AUDIO_ROLES = ['bgm', 'voice', 'sfx']
 export const DUCK_DB = -12
 export const DUCK_RAMP_FRAMES = 6
@@ -67,4 +69,16 @@ export function duckWindows(audio) {
 
 export function cueGain(cue, local, windows) {
   return gainOf(cue, local) * (cue.duck ? duckFactor(local + cue.from, windows, DUCK_DB, DUCK_RAMP_FRAMES) : 1)
+}
+
+export function indexCues(cues) {
+  return indexIntervals(cues, (cue) => cue.from, (cue, start) => start + cue.durationInFrames)
+}
+
+// Include both shoulders of a ducking window, even when the voice itself
+// is outside a preview range. At the right endpoint the factor is unity.
+export function createGainEvaluator(cues) {
+  const voicesAt = indexIntervals(duckWindows(cues),
+    (row) => row.from - DUCK_RAMP_FRAMES, (row) => row.to + DUCK_RAMP_FRAMES)
+  return (cue, local) => cueGain(cue, local, cue.duck ? voicesAt(local + cue.from) : null)
 }

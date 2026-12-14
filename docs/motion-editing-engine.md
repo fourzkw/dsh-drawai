@@ -152,6 +152,10 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 
 ## 实现与验证
 
+时间轴在装入或替换合成计划时建立区间索引。跳到任意帧时，只处理当前生效的片段、缓存、字幕和独立音轨。旁白避让查找包含两端的音量渐变。重叠字幕保持原有层序，重叠的缓存沿用原来先匹配的条目。导出时忽略预览缓存。
+
+用 `npm run bench:motion-timeline` 对照顺序扫描和索引查询。用例模拟 30 fps、2 小时的时间轴，包含 7,201 个画面片段、10,800 条字幕和 9,001 个音频片段。为检查重叠优先级，测试直接传入 2,400 个缓存区间，超过工作台实际启用的 64 段上限。时间统计分开列出建立索引、4,096 次随机查询的耗时。查询仅统计字幕、音轨、避让和缓存定位，不含已经有索引的画面查找、媒体解码、绘制或界面更新。
+
 - [timeline-ops.js](../src/motion/timeline-ops.js) 的 `compileTimeline` 生成共享合成计划。[render-graph.js](../src/motion/render-graph.js) 按帧查找可见图层、转场两端、关键帧和下一段待解码视频。时间范围采用左闭右开区间，源帧由裁入点加局部帧乘倍速得到。
 - [playback.js](../src/motion/playback.js) 合并同一刷新周期的拖动请求，松手再请求最终帧。[transport-clock.js](../src/motion/core/transport-clock.js) 维护工程位置和循环。[engine-registry.js](../src/motion/core/engine-registry.js) 按片段实例管理资源。[composition-planner.js](../src/motion/compositor/composition-planner.js) 选择可见画面与合成组。[audio-plan.js](../src/motion/audio-plan.js) 为两种预览提供一致的增益、淡入淡出和旁白避让规则。
 - `npm run test:motion-hybrid` 使用本机 Chrome 或 Edge，检查多轨前后遮挡、TSX 局部帧、逐字字幕、叠化、效果切换、GPU 中断、引擎切换和释放。它还会抽取五个正式渲染帧，用相同的颜色断言核对预览。需要视频运行时、FFmpeg 和素材包。
