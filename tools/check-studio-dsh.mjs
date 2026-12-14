@@ -1,6 +1,7 @@
 // Actual installed DSH desktop host under an ephemeral web profile.
-// This uses DSH's local bundle patch channel and a packed plugin. Do not
-// contact a model, use a real workspace, import a login, or change a profile.
+// Exercise the installed plugin manager with an empty offline pnpm store,
+// or the explicit patch channel for the smaller development package.
+// Do not contact a model or use any real workspace or DSH profile.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -18,13 +19,14 @@ import { isolatedEnv, runIsolated, temporaryWindows, windowsKit } from './check-
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  cli: string, plugin: string, desktop: string, codex: string, render: flag, capture: flag, 'desktop-first': flag, offline: flag,
+  cli: string, plugin: string, desktop: string, codex: string, manager: flag, render: flag, capture: flag, 'desktop-first': flag, offline: flag,
 } })
 assert.ok(values.cli && values.plugin, '请提供 --cli <dsh.cmd> 和 --plugin <dsh-drawai.tgz>')
 const app = resolve(dirname(values.cli), '../../../..')
 const bin = join(app, 'DeepSeek Harness.exe')
 const entry = join(app, 'resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js')
 assert.ok(fs.existsSync(bin))
+if (values.manager && !values.offline) throw Error('使用 DSH 插件管理器测试需要 --offline 离线包')
 const home = temporaryWindows()
 const clean = isolatedEnv(home)
 // Keep the synthetic Windows profile on one drive. Splitting USERPROFILE
@@ -50,18 +52,36 @@ const env = {
 }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 const mask = (text) => String(text).replace(/token=[^\s"'&]*/ig, 'token=…')
+async function pluginManager(action) {
+  const pkg = action === 'add' ? resolve(values.plugin) : 'dsh-drawai'
+  const dir = join(home, 'pnpm-cache')
+  await mkdir(env.LOCALAPPDATA, { recursive: true })
+  await mkdir(env.APPDATA, { recursive: true })
+  const flags = action === 'add' ? ['--offline', '--ignore-scripts', '--config.auto-install-peers=false'] : []
+  await runIsolated(bin, ['--expose-internals', entry, 'plugin', '--profile', 'web', action, ...flags, pkg], {
+    ...env, NPM_CONFIG_USERCONFIG: join(home, '.npmrc'), NPM_CONFIG_CACHE: dir,
+    NPM_CONFIG_OFFLINE: 'true', NPM_CONFIG_REGISTRY: 'http://127.0.0.1:1/',
+  }, { cwd: home, timeout: 180000 })
+  const data = JSON.parse(fs.readFileSync(join(profile, 'package.json')))
+  assert.equal(data.dsh.profile.bundles.includes('dsh-drawai'), action === 'add')
+  assert.equal(!!data.dependencies?.['dsh-drawai'], action === 'add')
+  console.log('PASS dsh plugin --profile web', action, '插件管理器自动更新 bundle 列表')
+}
 async function stagePlugin() {
-  await mkdir(profile, { recursive: true })
+  if (!values.manager) await mkdir(profile, { recursive: true })
   await mkdir(join(workspaceUser, 'Documents', 'deepseek-harness', 'default-workspace'), { recursive: true })
-  // Run npm from the harness only for fixture setup. No checkout or
-  // desktop dependency path is inherited by the host process.
-  const pkg = join(profile, 'package.json')
-  if (!fs.existsSync(pkg)) fs.writeFileSync(pkg, JSON.stringify({ name: 'dsh-profile-web', private: true,
-    dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } }))
-  await runIsolated(process.execPath, [resolve('node_modules/npm/bin/npm-cli.js'), 'install', '--ignore-scripts',
-    '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-save', '--package-lock=false',
-    ...(values.offline ? ['--offline', '--cache', join(home, 'empty-cache')] : ['--prefer-offline']),
-    resolve(values.plugin)], { ...clean, PATH: process.env.PATH }, { cwd: profile, timeout: 180000 })
+  if (values.manager) await pluginManager('add')
+  else {
+    // Run npm from the harness only for fixture setup. No checkout or
+    // desktop dependency path is inherited by the host process.
+    const pkg = join(profile, 'package.json')
+    if (!fs.existsSync(pkg)) fs.writeFileSync(pkg, JSON.stringify({ name: 'dsh-profile-web', private: true,
+      dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } }))
+    await runIsolated(process.execPath, [resolve('node_modules/npm/bin/npm-cli.js'), 'install', '--ignore-scripts',
+      '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-save', '--package-lock=false',
+      ...(values.offline ? ['--offline', '--cache', join(home, 'empty-cache')] : ['--prefer-offline']),
+      resolve(values.plugin)], { ...clean, PATH: process.env.PATH }, { cwd: profile, timeout: 180000 })
+  }
   assert.ok(fs.existsSync(join(plugin, 'cordis.patch.yml')))
   assert.ok(!fs.existsSync(join(plugin, 'src')))
   assert.equal(fs.existsSync(join(plugin, 'lib', 'motion', 'fonts')), !!values.offline)
@@ -78,7 +98,8 @@ async function session(label, { radio = false, study = false, render = false, re
   const cwd = join(workspaceUser, label)
   for (const path of [env.LOCALAPPDATA, env.APPDATA]) await mkdir(path, { recursive: true })
   await mkdir(cwd, { recursive: true })
-  const child = spawn(bin, ['--expose-internals', entry, 'web', '--patch', join(plugin, 'cordis.patch.yml'),
+  const child = spawn(bin, ['--expose-internals', entry, 'web',
+    ...(values.manager ? [] : ['--patch', join(plugin, 'cordis.patch.yml')]),
     '--no-open', '--host', '127.0.0.1', '--port', '0'], { env, cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const done = once(child, 'exit')
   let tail = '', browser, page
@@ -233,7 +254,8 @@ try {
     const revision = await desktop.edit()
     await stagePlugin()
     await session('plugin-with-studio', { radio: true })
-    await rm(modules, { recursive: true, force: true, maxRetries: 5 })
+    if (values.manager) await pluginManager('remove')
+    else await rm(modules, { recursive: true, force: true, maxRetries: 5 })
     assert.ok(!fs.existsSync(plugin))
     const current = await desktop.cli('inspect', '--project', radioId)
     assert.equal(current.revision, revision)
