@@ -35,13 +35,13 @@ function begin({ count, span, fps }) {
   // Frame zero was submitted by the initial capture. Observe the first
   // subsequent submission in each clip, plus one sample in each half.
   const thresholds = [0, Math.round(span / 4), Math.round(span * .75)]
-  let row, last = 0, lastAt = started, observed = 1, maxGapMs = 0
+  let row, last = 0, lastAt = started, observed = 1, maxGapMs = 0, maxGapFrame = 0
   function inspect() {
     const frame = Number(stage.dataset.drawaiFrame)
     if (frame === last) return
     if (!Number.isInteger(frame) || frame < last || frame >= total) throw Error('invalid frame ' + frame + ' after ' + last)
     const now = performance.now(), gap = round(now - lastAt)
-    maxGapMs = Math.max(maxGapMs, gap)
+    if (gap > maxGapMs) { maxGapMs = gap; maxGapFrame = frame }
     last = frame
     lastAt = now
     observed++
@@ -67,7 +67,7 @@ function begin({ count, span, fps }) {
       observer.disconnect()
       result.rows.push(row)
       result.summary = { observed, total, skipped: total - observed, elapsedSeconds: round((now - started) / 1000),
-        maxGapMs, backends: [...new Set(window.test.backends)] }
+        maxGapMs, maxGapFrame, backends: [...new Set(window.test.backends)] }
       result.done = true
     } else requestAnimationFrame(tick)
   }

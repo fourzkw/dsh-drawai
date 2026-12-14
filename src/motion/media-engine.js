@@ -20,7 +20,11 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
   let mixer = createAudioMixer(urlOf, fail, { buffers: resources.audio })
   const clock = createTransportClock({ audioTime: () => mixer.audioTime() })
   const scheduler = createPlaybackScheduler(tick)
-  let proxyMode
+  let proxyMode, playback
+  function releasePlayback() {
+    playback?.abort()
+    playback = null
+  }
   const sources = createFrameSources(registry, { fail })
   const compositor = createHybridCompositor({
     root, captions, onBackend: host.backend, background: '#000',
@@ -34,6 +38,7 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
     if (!disposed) fallback(error)
   }
   function stopSources() {
+    releasePlayback()
     holding = false
     mixer.pause()
     sources.pause()
@@ -92,9 +97,11 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
       if (playing || reset) mixer.sync(frame, reset, position, playing)
       if (frame !== last) {
         const exact = last === -1 && waiting === null
-        const picture = pictureFrame(graph, frame, true)
+        if (playing && resources.profile !== 'compact') playback ??= new AbortController()
+        const picture = pictureFrame(graph, frame, true, !!playback)
         const surfaces = sources.prepare(frameRequests(picture), {
           frame, fraction: position - frame, playing, exact, plan, assets, fps: plan.fps, preview: true,
+          playbackSignal: playback?.signal,
           proxyMode, proxyPool: playing ? null : resources.proxy,
         })
         if (!surfaces) {
@@ -116,6 +123,7 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
       if (disposed) return
       plan = inputs.inputProps.plan
       if (resourceProfile(inputs.resourceProfile) !== resources.profile) {
+        releasePlayback()
         mixer.dispose()
         resources.dispose()
         resources = createPreviewResources(inputs.resourceProfile)
@@ -138,7 +146,7 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
     proxyStats: () => resources.proxy?.stats() ?? null,
     resourceStats: () => ({ ...resources.stats(), gpu: compositor.stats(),
       transport: { clock: clock.snapshot().source, holding, audioHolds } }),
-    clearIdleCache() { compositor.clearIdle(); return resources.clearIdle() },
+    clearIdleCache() { releasePlayback(); compositor.clearIdle(); return resources.clearIdle() },
     alignFrame(at) { if (at !== clock.snapshot().frame) seekTo(at) },
     play() {
       if (clock.snapshot().playing || disposed) return

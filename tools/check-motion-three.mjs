@@ -194,6 +194,24 @@ try {
     const loads = () => page.evaluate(() => performance.getEntriesByType('resource').map((v) => v.name)
       .filter((v) => v.endsWith('/three-player.js')).length)
     if (nativeOnly) assert.equal(await loads(), 0, '空镜头不应加载三维运行时')
+    // Move away while the following GLB is being initialized. Unmount
+    // must remain safe while the GPU links the speculative materials.
+    await capturePreview(page, 124)
+    await page.evaluate(async () => {
+      const { runtime } = window.test
+      for (let i = 0; i < 4; i++) {
+        runtime.seekTo(124)
+        runtime.play()
+        for (let n = 0; n < 5 + i; n++) await new Promise(requestAnimationFrame)
+        runtime.pause()
+        runtime.seekTo(0)
+        await new Promise(requestAnimationFrame)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 750))
+    })
+    assert.ok(diff(native.get(0), decodePng(await capturePreview(page, 0))) < 2.5)
+    if (nativeOnly) assert.equal(await loads(), 1, '播放进入预热窗口应提前装载三维模块')
+    console.log('PASS cancelled 3D lookahead stays invisible and disposes cleanly')
     const delta = []
     for (const frame of [...frames].reverse().concat([106, 6])) {
       const png = await capturePreview(page, frame)
