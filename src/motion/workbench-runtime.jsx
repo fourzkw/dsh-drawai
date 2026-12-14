@@ -529,7 +529,9 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 @media(max-width:980px){.wb-resize:not(.tracks){display:none}}
 .wb-root[data-expanded=true] .wb-preview-col{position:fixed;inset:0;z-index:80;background:var(--wb-bg)}
 .wb-stage-frames,.wb-stage-frame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
-.wb-stage-frame{opacity:0}
+/* Match the preview document's default scheme so Chromium leaves the
+   letterbox transparent and the workbench theme owns the stage color. */
+.wb-stage-frame{opacity:0;color-scheme:normal;background:var(--wb-bg-stage)}
 .wb-stage-frame.active{opacity:1;z-index:1}
 .wb-preview-status{position:absolute;z-index:2;top:8px;left:8px;right:8px;width:fit-content;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:var(--wb-bg-panel);color:var(--wb-muted);font-size:11px;pointer-events:none}
 .wb-preview-status.error{color:var(--wb-danger)}

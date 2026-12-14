@@ -5,6 +5,7 @@ import { applyTimelineCommands } from '../src/motion/commands.js'
 import { normalizeTimeline, timelineRevision } from '../src/motion/timeline.js'
 import { writeTimeline, readTimeline } from '../src/motion/project.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
+import { decodePng } from '../src/raster.js'
 import { openMotionPreview } from './motion-preview-test.mjs'
 
 const tmp = resolve('.tmp')
@@ -162,6 +163,25 @@ try {
   assert.equal(graphicClip.parameters.title, '运动中的图形')
   console.log('PASS add, undo and customize a graphic in the editor, then reload the project from disk')
   await snapshot('graphic')
+  // An iframe with a different color scheme can paint a white canvas even
+  // when getComputedStyle reports a transparent body. Check actual pixels.
+  await page.setViewport({ width: 1920, height: 870, deviceScaleFactor: 1 })
+  for (const theme of ['dark', 'light']) {
+    const sample = await page.evaluate(async (theme) => {
+      document.documentElement.dataset.drawaiTheme = theme
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+      const frame = document.querySelector('.wb-stage iframe.active')
+      const { left, top, width, height } = frame.getBoundingClientRect()
+      if ((width - height * 16 / 9) / 2 < 20) throw Error('预览区未产生横向留白 ' + width + '×' + height)
+      const color = getComputedStyle(frame.closest('.wb-stage')).backgroundColor
+      return { x: Math.round(left + 12), y: Math.round(top + height / 2), color: color.match(/\d+/g).slice(0, 3).map(Number) }
+    }, theme)
+    const capture = await page._client().send('Page.captureScreenshot', { format: 'png' })
+    const image = decodePng(Buffer.from(capture.value.data, 'base64'))
+    const offset = (sample.y * image.width + sample.x) * 4
+    assert.deepEqual([...image.data.slice(offset, offset + 3)], sample.color, theme + ' 预览留白颜色')
+  }
+  console.log('PASS wide preview margins match the dark and light workbench themes')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')
