@@ -44,7 +44,7 @@ function previewServer(files, onRequest) {
   })
 }
 
-export async function openMotionPreview(dir, timeline, { editor, fontFaces = [], nativeOnly = editor?.boot?.nativeOnly } = {}) {
+export async function openMotionPreview(dir, timeline, { editor, fontFaces = [], nativeOnly = editor?.boot?.nativeOnly, beforeLoad } = {}) {
   const assets = join(dir, 'assets')
   const plan = workbenchPlanOf(timeline, fontFaces)
   const { width, height, fps } = plan
@@ -103,6 +103,7 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [],
     await page.setViewport({ width: editor ? 1360 : width, height: editor ? 846 : height, deviceScaleFactor: 1 })
     await page.goto({ url: 'http://127.0.0.1:' + server.address().port + '/', timeout: 15000 })
     if (editor) return { page, close }
+    if (beforeLoad) await page.evaluate(beforeLoad)
     await page.evaluate(({ plan, width, height, fps }) => {
       const state = window.test = { errors: [], backends: [], frame: 0, ready: false }
       window.addEventListener('error', (e) => state.errors.push(e.message))

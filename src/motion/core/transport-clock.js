@@ -5,6 +5,15 @@ export function boundedFrame(value, length) {
   return Math.min(Math.max(0, length - 1), Math.max(0, frame))
 }
 
+// A decoder may start before the audio device advances its first quantum.
+// Ease real-time media back into step without repeatedly seeking a playing
+// element. Large jumps, exact seeks and freeze frames bypass this control.
+export function synchronizedRate(speed, difference) {
+  const drift = difference / speed
+  const correction = Math.abs(drift) > .035 ? .04 : Math.abs(drift) > .012 ? .02 : 0
+  return speed * (1 + Math.sign(drift) * correction)
+}
+
 export function createTransportClock({
   now = () => performance.now() / 1000,
   audioTime = () => null,
@@ -77,6 +86,9 @@ export function createTransportClock({
       if (playing) { generation++; playing = false }
       return snapshot()
     },
+    // Fractional frames let audio schedule against the exact same clock
+    // sample that selected the discrete picture.
+    position: () => playing ? start + (lastTime - origin) * fps : frame,
     seek, sample, snapshot,
   }
 }

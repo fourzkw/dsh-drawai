@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { createPlaybackScheduler } from '../src/motion/core/playback-scheduler.js'
-import { createTransportClock, outputFrame, outputRange } from '../src/motion/core/transport-clock.js'
+import { createTransportClock, outputFrame, outputRange, synchronizedRate } from '../src/motion/core/transport-clock.js'
 
 let wall = 120, audio = null
+assert.equal(synchronizedRate(1, .01), 1)
+assert.equal(synchronizedRate(2, -.04), 1.96)
+assert.equal(synchronizedRate(.5, .04), .52)
+assert.equal(synchronizedRate(1, -.04), .96)
 const clock = createTransportClock({ now: () => wall, audioTime: () => audio })
 const plan = { fps: 30, durationFrames: 300 }
 assert.throws(() => clock.configure({ fps: 0, durationFrames: 1 }))
@@ -18,6 +22,7 @@ assert.equal(clock.snapshot().source, 'audio')
 wall += 1
 audio += 0.25
 assert.equal(clock.sample().frame, 40, '音频运行时按音频时间推进')
+assert.ok(Math.abs(clock.position() - 40.5) < 1e-8)
 audio = null
 wall += 1 / 60
 assert.equal(clock.sample().frame, 41, '音频暂停后接续原来的半帧')
@@ -37,6 +42,7 @@ wall += 20.15
 const wrapped = clock.sample()
 assert.ok(wrapped.playing && wrapped.generation > generation)
 assert.equal(wrapped.frame, 0)
+assert.ok(Math.abs(clock.position() - .5) < 1e-8)
 wall += 1 / 60
 assert.equal(clock.sample().frame, 1, '循环时保留不足一帧的时间')
 clock.seek(99)
