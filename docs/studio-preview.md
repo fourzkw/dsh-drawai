@@ -1,0 +1,104 @@
+# DrawAI Studio 与 DSH 双入口预览
+
+2026 年 12 月 15 日 · Windows x64 本机验证 · 尚未合入 `develop` 或发布
+
+同一位用户可以在 DSH 新建一份工程，在独立工作台剪辑，给 Codex 其中一个镜头的提案权限，再从 DSH 导出。任一入口都可以单独使用。程序文件各自安装，工程库和用户数据共用。
+
+## 先试《拾音》
+
+| 已有环境 | 选择 | 第一次打开 |
+| --- | --- | --- |
+| 只想手动编辑，或配合 Codex | 安装包 EXE 或便携 ZIP，二选一 | 开始菜单打开 DrawAI Studio，或完整解压后双击 DrawAI.exe。工程库点“添加并打开《拾音》” |
+| 已使用 DSH | 本轮构建的 Windows 离线插件 TGZ | 打开本机会话，在 DrawAI → 我的创作选择“示例工程 · 拾音”。右侧画布仍可新建和打开工程 |
+| 两边都用 | 上述各一份 | 先从任一端添加示例，另一端直接搜索“拾音”。两个入口都使用同一 ID，重新打开不会复原示例 |
+
+这是未签名的本地预览。优先使用默认用户程序目录和已安装的 Chrome。本机将程序放在 C 盘的隔离用户目录时通过验证，从 D 盘构建目录直接运行随包 Node 时，Chrome 在握手前退出，返回 2147483651。改 TEMP 未解决。从系统 Node 打开同一个 D 盘工程可取帧。这个现象尚未定位，不能据此判断其他机器上的盘符兼容性。
+
+选中“剪辑工作台”，在第 3 至 6 秒选中三维收音机。展开“灯光与表面”调整光照，或在关键帧目标中选“调频旋钮”。要重现本次测试，把第二镜旋钮的局部旋转关键帧从 57 拖到 69，晚 12 帧即半秒结束。在整片第 131 帧检查效果。保存后选择 DrawAI 合成，导出 12 秒的 MP4。
+
+### DSH 离线插件
+
+先启动过一次相应版本的 DSH，完全退出要变更的宿主。将 TGZ 放到打算长期保留的目录，以下命令在该目录里运行。每个命令只作用于指定配置。下列示例要求目录里只有一份本次离线包。
+
+~~~powershell
+$packages = @(Get-ChildItem -File -Filter 'dsh-drawai-*-local.win*.tgz')
+if ($packages.Count -ne 1) { throw '请选择仅有一个 DrawAI 本地预览包的目录' }
+$plugin = $packages[0].FullName
+dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-peers=false $plugin
+~~~
+
+上面的命令在本机真实 DSH 的隔离 Web 配置和空缓存中验证。桌面版对应的配置名是 `desktop`。如果只在桌面使用，应将上面命令中的 `web` 换成 `desktop`。没有在真实用户的桌面配置中安装或卸载。已有稳定版时，建议先用单独的测试配置，插件管理器会改动所选配置的依赖。
+
+完全重启相应宿主。移除测试插件可运行 `dsh plugin --profile web remove dsh-drawai`，桌面配置同样按需改名。卸载独立版使用 Windows 已安装应用或该版本目录中的 Uninstall.exe。便携版没有写入卸载项。关闭窗口前保存草稿，等待导出完成，避免中断当前任务。
+
+### 本机检查与目录
+
+- 独立版自带可执行启动器、Node、FFmpeg、字体、媒体和原生合成代码。离线插件使用 DSH 自己的宿主运行时。离线包各自保留完整运行文件以支持互相卸载。标准 npm 轻量包的媒体和编码器准备流程不同。
+- “本机设置”会实际启动合成浏览器并比较两张 PNG。在程序目录也可以运行 `.\drawai.cmd doctor`。Chrome 通过本机实测，Edge 在本机提前退出。可用 `DRAWAI_CHROME_PATH` 指定本机可执行文件。只读模式跳过主动探测。React / TSX 自定义场景仍可能需要联网准备兼容环境。
+- 一个多页画布对应一个工程。工作区用于会话、导入权限和交付位置。更换工作区无需关联或制作副本。第一次遇到多个未选定的旧库会列出来源、路径和数量。选择只记录主目录，其他库留在原处。目录损坏、切盘和显式路径不一致时先核对配置。详见[工程库和恢复](global-projects.md)。
+- Windows 新用户默认在 `%LOCALAPPDATA%\DrawAI` 保存用户数据，工程库位置记录在 `library.json`。覆盖用户目录的 `DRAWAI_HOME` 与覆盖工程库的 `DRAWAI_PROJECT_LIBRARY` 含义不同。两个入口应使用一致的显式配置。常规卸载保留工程、历史、缓存与连接授权。不要把工程库放在程序安装目录内。
+- 工作台在回环地址启动，每次打开使用单独会话。临时启动地址与连接配置都只应留在本机。窗口关闭后当前实例的服务退出。需要长期保存的修改请明确保存到工程。
+
+## 让其他 Agent 接手一个镜头
+
+1. 打开工程。Studio 顶部点击“连接 Agent”，DSH 在当前工程的“文件 → 打开…”里进入“连接 Agent”。
+2. 选择片段和时限。第一次试用建议选《拾音》的 `radio-1`、1 小时、“只提交候选”。局部连接可查看该片段相关数据和对应时段的合成帧，合成帧可能包含同时出现的其他图层。整片导出需单独授权。
+3. 点击“生成连接配置”。按 [Codex 的 MCP 配置说明](https://developers.openai.com/codex/mcp/) 将生成的条目加入自己的 `config.toml` 并重新加载。其他支持 [MCP 标准输入输出传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 的客户端可复用命令、参数与环境。复制时请保留路径和转义，勿公开连接 ID。卸载签发入口或改变程序目录后，从保留的入口重新取配置。
+4. 可以让 Agent 执行下列任务。先读取当前版本和旋钮元素 ID。仅把第二镜中调频旋钮第 57 帧的旋转点延后 12 帧。提交候选，比较第 131 帧的两份画面。不要直接改动原稿。
+5. 工作台点“候选”，逐帧或循环比较，再选择采用或拒绝。采用前重新核对原工程。可保留不相干的片尾编辑，同一区间或依赖变动会要求重新检查。采用可以撤销。连接列表可随时撤回授权。
+
+本机测试通过真正的 [Codex app-server](https://developers.openai.com/codex/app-server/) 调用 MCP，使用独立的临时客户端配置，没有发送付费模型请求。MCP 的授权限制针对 DrawAI 工具，不会收回宿主或操作系统另行授予的文件访问权限。
+
+### 创作和交付
+
+“创作设置”可以按整片和镜头指定。自动选择参考调用方提供的看图、代码、工具能力及试制反馈，不根据模型名称评级。自由创作支持自定构图、材料、节奏和局部程序化场景。组件辅助提供可编辑图形、文字、运镜和三维参数。稳定制作可按时间点试排素材与标题。新工程默认将风格作为参考，缺少新设置的旧工程保留原有风格检查。
+
+| 目的 | 操作与边界 |
+| --- | --- |
+| 检查 | `drawai_inspect` 读取版本与授权镜头，`drawai_frame` 使用从 0 开始的整片绝对帧号 |
+| 稳定试排 | 整片连接可用 `drawai_materials`、`drawai_assist` 读取可用素材与声音时间点、生成可编辑草稿。草稿不会自动写回 |
+| 自由试制 | 整片编辑授权可用 `drawai_preview` 核对真实合成帧后再提交。支持 `create_web_scene` 的可转换 HTML、CSS 和 GSAP 声明，不运行任意网页脚本 |
+| 比较 | `drawai_propose` 每次提交一个片段，`drawai_proposals` 查看候选，带 `candidateId` 取候选帧。只提案的连接没有直接编辑工具 |
+| 保存与导出 | 修改使用最新 `baseRevision` 和唯一 `requestId`。重复同一请求复用结果。整片导出在持续的 MCP 连接下可用 `wait: false` 取得任务，再以相同连接和请求 ID 查询或取消。断开会停止任务，单次 CLI 请等待导出完成 |
+
+手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
+
+## 从源码复核
+
+本地开发使用 Node 22.19.0 和已安装的 Chrome。在仓库根目录完成开发依赖安装后运行下列命令。
+
+~~~powershell
+node tools/build.mjs
+node tools/check-package.mjs
+npm.cmd run test:motion-sync
+npm.cmd test
+npm.cmd run test:projects:choice
+npm.cmd run test:studio
+npm.cmd run test:agent:codex
+npm.cmd run test:agent:scenes
+npm.cmd run test:motion-candidates:ui
+npm.cmd run test:motion-hybrid
+npm.cmd run bench:motion-uhd
+~~~
+
+独立版源码入口为 `node lib/studio/launch.js --native`。不打开窗口时加 `--no-open`，命令行入口为 `node lib/studio/cli.js help`。浏览器、兼容渲染和打包测试有各自的环境依赖。未打包的检出目录默认不含示例，`node tools/demo-motion-radio.mjs --studio` 可以先生成。
+
+在 Windows x64 准备对应版本的 Node 许可文件、FFmpeg 及相邻发行说明、.NET Framework 的 C# 编译器、tar 和 NSIS 编译器。以下两个变量对应本机工具路径，打包会读取当前提交 ID。先确认构建文件已提交。
+
+~~~powershell
+node tools/pack-studio-windows.mjs --node-license $nodeLicense --nsis $makensis --dsh-offline
+~~~
+
+按命令输出的 `dest` 设置 `$kit`。验收工具使用临时目录。推荐顺序执行，避免多个大包同时展开耗尽系统临时空间。
+
+~~~powershell
+$release = Get-Content -LiteralPath (Join-Path $kit 'result.json') -Raw | ConvertFrom-Json
+node tools/check-studio-windows.mjs $kit --render
+node tools/check-studio-windows.mjs $kit --zip --render
+$dsh = (Get-Command dsh.cmd).Source
+$codex = (Get-Command codex.exe).Source
+node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --codex $codex --render
+node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --desktop-first --render
+~~~
+
+安装包自动化测试使用隔离的便携安装参数，覆盖程序文件校验、重装、保留非程序文件、预览和导出。开始菜单、真实用户注册表、重启后行为和全新系统仍需复核。正式分发前还需核验第三方再分发许可、签名、升级与回退。结果与剩余项见[本轮验收记录](studio-validation.md)。

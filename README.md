@@ -2,7 +2,7 @@
 
 # DrawAI
 
-**DeepSeek Harness 的 AI 原生视觉创作工作台**
+**可独立使用或内嵌 DeepSeek Harness 的 AI 视觉创作工作台**
 
 [![npm version](https://img.shields.io/npm/v/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![npm downloads](https://img.shields.io/npm/dt/dsh-drawai)](https://www.npmjs.com/package/dsh-drawai) [![GitHub stars](https://img.shields.io/github/stars/fourzkw/dsh-drawai)](https://github.com/fourzkw/dsh-drawai/stargazers) [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/fourzkw/dsh-drawai/blob/master/LICENSE)
 
@@ -13,6 +13,8 @@
 </div>
 
 用对话画流程图、做动画、剪视频，再亲手调整细节。你和 AI 编辑同一份 `.drawai` 工程。比如你把海报上的「第二杯半价」改成「全场八折」，再让 AI 只放大这一行，店名、日期和插画都留在原位。
+
+> **Windows 本地预览**　独立工作台、全局工程库、离线 DSH 插件与 Codex 接入请看[双入口指南](docs/studio-preview.md)和[实测记录](docs/studio-validation.md)。本分支的预览功能尚未发布。下方 npm 安装命令用于已发布的 DSH 插件。
 
 <a id="安装"></a>
 
