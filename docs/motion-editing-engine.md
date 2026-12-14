@@ -242,6 +242,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-standalone` 将视频运行时指向空目录，检查预编译工作台、独立预览、缓存复用和成片。浏览器测试驱动使用仓库的开发依赖。
 - `npm run test:motion-playback` 以四条不同颜色与裁入点的代理视频、逐秒字幕和 24 毫秒提示音检查实际播放。测试通过 Web Audio 分析器观察混音信号，再检查播放中跳转、暂停和恢复。加 `-- --bundle` 可测装有视频运行时的混合播放器。
 - `npm run bench:motion-sources` 用 100 个不同的 320×180 H.264 文件、20 个 Three.js 场景组成 30 分钟工程。逐个跳到片段的不同时间，读回截图中的媒体编号与时间标记，检查切点预加载、快速改目标及关闭后的资源释放。加 `-- --bundle` 可验证包含兼容运行时的混合播放器。`captureP95Ms` 含等待浏览器提交画面、额外一帧与截图的时间。该测试不连续播放整片。
+- `npm run bench:motion-endurance` 使用连续时间戳的四个 960×540 文件，默认实播 1 小时。素材图案每 10 秒重复，工程时间不回绕，播放器不中途重启。每秒一个 24 毫秒测试音，AudioWorklet 在混音输出的并行支路记录实际采样位置。`pulseDrift` 以第一个测试音为基准检查相邻秒点的累积偏差，`onset` 对照工程时钟。报告按分钟增量写入 `.tmp/endurance-*.json`。`-- --seconds=64 --bundle` 可短测带兼容运行时的混合播放器。分位数使用百分之一帧直方图，达到 12 帧的尾部合并，最大值单独记录。
 - `npm run bench:motion-playback` 默认测 12 秒连续播放，可加 `-- --seconds=60` 或 `-- --project=工程目录`。后者指向受信任的测试工程，目录内需包含 `timeline.json` 与本地素材，运行时会在其中准备工作台缓存。`observed` 统计动画回调观察到的不同合成帧，`mediaTimeErrorFrames` 统计视频元素时间相对当前整数工程帧的绝对偏差，`callbackErrorFrames` 统计视频帧回调时的偏差，均扣除裁入点。音效通过分析器检测，未测量显示器和声卡的物理延迟。报告写入 `.tmp/playback-*.json`。
 - `npm run test:motion-graphics` 为六类 Canvas 2D 图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
 - `npm run test:motion-three` 验证三维模型的独立播放、倒序跳帧、同源实例和按需加载，比较九个位置的实际导出像素。

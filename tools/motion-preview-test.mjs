@@ -1,7 +1,7 @@
 // Serve a disposable test fixture to the actual bundled workbench player.
 // The caller owns the fixture and should close the helper in a finally block.
 import { createServer } from 'node:http'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
 import { videoRuntimeRequire } from '../src/motion/video-runtime.js'
@@ -34,12 +34,20 @@ function previewServer(files, onRequest) {
     if (path === '/favicon.ico') { res.writeHead(204); res.end(); return }
     const item = files.get(path)
     if (!item) { res.writeHead(404); res.end(); return }
-    const { data, type } = item
+    const { data, type, file } = item
+    const size = file ? statSync(file).size : data.length
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '')
-    const start = range ? +range[1] : 0, end = range?.[2] ? Math.min(+range[2], data.length - 1) : data.length - 1
+    const start = range ? +range[1] : 0, end = range?.[2] ? Math.min(+range[2], size - 1) : size - 1
     if (start > end) { res.writeHead(416); res.end(); return }
     res.writeHead(range ? 206 : 200, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
-      ...(range ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length } : {}) })
+      ...(range ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size } : {}) })
+    if (file) {
+      const stream = createReadStream(file, { start, end })
+      res.on('close', () => stream.destroy())
+      stream.on('error', () => res.destroy())
+      stream.pipe(res)
+      return
+    }
     res.end(data.subarray(start, end + 1))
   })
 }
@@ -77,8 +85,11 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [],
     }
     if (existsSync(previewVideoDirectory(dir))) {
       for (const name of readdirSync(previewVideoDirectory(dir)).filter((file) => file.endsWith('.mp4'))) {
-        files.set('/media/__preview/videos/' + encodeURIComponent(name),
-          { data: readFileSync(join(previewVideoDirectory(dir), name)), type: 'video/mp4' })
+        const file = join(previewVideoDirectory(dir), name)
+        // Large fixtures should exercise range requests without retaining
+        // an hour of media in the Node test process.
+        const content = statSync(file).size > 16 * 1024 * 1024 ? { file } : { data: readFileSync(file) }
+        files.set('/media/__preview/videos/' + encodeURIComponent(name), { ...content, type: 'video/mp4' })
       }
     }
     if (editor) {

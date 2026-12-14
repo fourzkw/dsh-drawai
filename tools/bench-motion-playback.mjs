@@ -9,16 +9,21 @@ import { readTimeline } from '../src/motion/project.js'
 import { availableBundledFontFaces } from '../src/motion/fonts.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { openMotionPreview, capturePreview } from './motion-preview-test.mjs'
+import { runEndurance } from './motion-playback-endurance.mjs'
 
 const options = process.argv.slice(2)
 const value = (name) => options.find((opt) => opt.startsWith('--' + name + '='))?.split('=').slice(1).join('=')
-const seconds = Number(value('seconds') || 12)
-if (!Number.isInteger(seconds) || seconds < 4 || seconds > 180) throw new Error('时长为 4 至 180 秒的整数')
+const endurance = options.includes('--endurance')
+const seconds = Number(value('seconds') || (endurance ? 3600 : 12))
+const maximum = endurance ? 7200 : 180
+if (!Number.isInteger(seconds) || seconds < 4 || seconds > maximum) throw new Error('时长为 4 至 ' + maximum + ' 秒的整数')
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const study = value('project')
+if (study && endurance) throw new Error('长时间同步基准使用内置四路素材，请去掉 --project')
 const nativeOnly = !options.includes('--bundle')
 const check = options.includes('--check')
+if (endurance && check) throw new Error('长时间同步基准已包含声音校验，请去掉 --check')
 const dir = study ? resolve(study) : mkdtempSync(join(tmp, 'playback-'))
 if (nativeOnly) process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(tmp, 'absent-runtime')
 const run = (args) => runFfmpeg(args, { cwd: dir })
@@ -35,9 +40,15 @@ async function fixture() {
   const shots = []
   for (const i of offsets.keys()) {
     const file = 'v-layer' + i + '-709-g15.mp4'
-    await run(['-f', 'lavfi', '-i', 'testsrc2=s=960x540:r=30:d=' + (seconds + 1),
+    // The endurance run uses a compact moving test pattern remuxed onto
+    // one continuous long time axis. No player loop or timeline restart.
+    const short = 'interval-' + i + '.mp4'
+    const pattern = endurance ? 'testsrc=s=960x540:r=30:d=10' : 'testsrc2=s=960x540:r=30:d=' + (seconds + 1)
+    await run(['-f', 'lavfi', '-i', pattern,
       '-vf', 'hue=h=' + i * 80, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '21',
-      '-preset', 'veryfast', '-g', '15', '-bf', '0', '-colorspace', 'bt709', join(folder, file)])
+      '-preset', 'veryfast', '-g', '15', '-bf', '0', '-colorspace', 'bt709', endurance ? short : join(folder, file)])
+    if (endurance) await run(['-stream_loop', '-1', '-i', short, '-t', String(seconds + 1),
+      '-c:v', 'copy', '-movflags', '+faststart', join(folder, file)])
     shots.push({ id: 'media-' + i, file, recipeId: 'video', sourceDurationFrames: durationFrames + 30,
       previewVideo: '__preview/videos/' + file })
   }
@@ -84,6 +95,7 @@ function instrument() {
       meter.fftSize = 4096
       probe.meter = meter
       probe.data = new Float32Array(meter.fftSize)
+      probe.onContext?.(this)
     }
     createGain() {
       const result = super.createGain()
@@ -159,6 +171,15 @@ try {
   const fontFaces = availableBundledFontFaces(dir).filter((face) => face.family === 'Noto Sans SC')
   preview = await openMotionPreview(dir, timeline, { nativeOnly, fontFaces, beforeLoad: instrument })
   await capturePreview(preview.page, 0)
+  if (endurance) await runEndurance(preview.page, { seconds, fps, offsets, tmp, nativeOnly })
+  else await runShort(fps, frames)
+} finally {
+  await preview?.close()
+  if (!study && !process.env.DRAWAI_KEEP_TEST_OUTPUT) rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
+  else if (!study) console.log('Fixture', dir)
+}
+
+async function runShort(fps, frames) {
   const result = await preview.page.evaluate(measure, { offsets, synthetic: !study, limit: frames / fps, fps })
   assert.deepEqual(result.errors, [])
   assert.equal(result.events.at(-1).frame, frames - 1)
@@ -220,8 +241,4 @@ try {
     assert.deepEqual(replay, { afterSeek: false, afterPause: false, resumed: true, errors: [] })
     console.log('PASS actual pulse timing, cancellation on seek and pause, replay and four live decoders')
   }
-} finally {
-  await preview?.close()
-  if (!study && !process.env.DRAWAI_KEEP_TEST_OUTPUT) rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
-  else if (!study) console.log('Fixture', dir)
 }
