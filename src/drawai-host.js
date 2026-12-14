@@ -5441,7 +5441,10 @@ function sanitizeNewName(raw) {
   }
 
   function workbenchJobView(job, token) {
-    if (!job || !['film', 'pilot'].includes(job.kind) || job.outputOwned !== true || !job.output) return job
+    if (job && ['queued', 'running'].includes(job.status)) {
+      return { ...job, cancelHere: !!motionJobs.get(job.id) }
+    }
+    if (!job || job.status !== 'done' || !['film', 'pilot'].includes(job.kind) || job.outputOwned !== true || !job.output) return job
     return { ...job, outputUrl: WORKBENCH_OUTPUT + '/' + token + '/' + encodeURIComponent(job.id) }
   }
 
@@ -7790,12 +7793,12 @@ function sanitizeNewName(raw) {
         const render = exportScale(body.scale)
         const { backend, warning } = await prepareExportBackend(timeline, { operation: 'full', backend: body.backend, render })
         const styleGate = assertTimelineStyleQuality(session.dir, timeline)
-        const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
+        const job = await motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
-        mkdirSync(dirnamePath(output), { recursive: true })
-        motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
         let handle
         try {
+          mkdirSync(dirnamePath(output), { recursive: true })
+          motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
           handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output, backend, render,
             onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
         } catch (error) {
@@ -7820,7 +7823,7 @@ function sanitizeNewName(raw) {
         if (readOnly()) throw new Error('当前画布是只读的，不能取消渲染')
         const job = motionJobs.get(body.jobId)
         if (!job || job.dir !== session.dir) throw new Error('找不到渲染任务：' + body.jobId)
-        motionJobs.cancel(body.jobId)
+        if (!motionJobs.cancel(body.jobId)) throw new Error('任务已经结束')
         sendJson(res, 200, { ok: true, job: { ...job, _cancel: undefined } }); return
       }
       throw new Error('未知工作台操作：' + action)
@@ -7914,7 +7917,7 @@ function sanitizeNewName(raw) {
     try {
       const session = workbenchSession(token)
       const job = motionJobs.list(session.dir).find((item) => item.id === jobId)
-      if (!job || job.outputOwned !== true || !job.output || !['film', 'pilot'].includes(job.kind)) throw new Error('成片不存在')
+      if (!job || job.status !== 'done' || job.outputOwned !== true || !job.output || !['film', 'pilot'].includes(job.kind)) throw new Error('成片不存在')
       const expected = jobOutputPath(session.dir, job.id, basenamePath(job.output))
       if (resolvePath(job.output) !== resolvePath(expected) || !existsSync(expected)) throw new Error('成片路径无效')
       return serveWorkbenchFile(req, res, dirnamePath(expected), basenamePath(expected), undefined, 'private, max-age=31536000, immutable')
@@ -8924,7 +8927,7 @@ function sanitizeNewName(raw) {
     }
     const running = motionJobs.list(dir).find((job) => ['queued', 'running'].includes(job.status))
     if (running) throw new Error('这个工程已有导出任务在跑：' + running.id)
-    const job = motionJobs.create({ kind: 'jianying', dir, nodeId: projectId })
+    const job = await motionJobs.create({ kind: 'jianying', dir, nodeId: projectId })
     try {
       const handle = startJianyingExport(dir, { timeline, name: options.name, render: options.render,
         onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
@@ -9063,8 +9066,8 @@ function sanitizeNewName(raw) {
         return { summary: '最近渲染任务', details: JSON.stringify(motionJobs.list(dir).slice(0, 10)) }
       }
       if (action === 'status') {
-        const job = motionJobs.get(args.jobId)
-        if (!job || job.dir !== dir) throw new Error('找不到当前工程的任务 ' + args.jobId)
+        const job = motionJobs.list(dir).find((item) => item.id === args.jobId)
+        if (!job) throw new Error('找不到当前工程的任务 ' + args.jobId)
         const mix = job.mix ? describeMix(job.mix) : (job.mixError ? '响度归一失败：' + job.mixError : '')
         const next = job.kind === 'jianying' && job.status === 'done'
           ? '剪映草稿已生成。按导出目录中的 README 安装到剪映设置里的草稿位置。轨道与导出提示见 drawai-export.json。'
@@ -9079,7 +9082,8 @@ function sanitizeNewName(raw) {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         const job = motionJobs.get(args.jobId)
         if (!job || job.dir !== dir) throw new Error('找不到当前工程的任务 ' + args.jobId)
-        motionJobs.cancel(args.jobId); return { summary: '已请求取消', details: JSON.stringify({ jobId: args.jobId }) }
+        if (!motionJobs.cancel(args.jobId)) throw new Error('任务已经结束')
+        return { summary: '已请求取消', details: JSON.stringify({ jobId: args.jobId }) }
       }
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       const renderFrames = jsonArray(args.frames)
@@ -9096,12 +9100,12 @@ function sanitizeNewName(raw) {
       const engineGate = styleGate?.engine
       const qualityGate = styleGate?.quality
       const gateWarnings = [...(warning ? [warning] : []), ...(styleGate?.warnings || [])]
-      const job = motionJobs.create({ kind, dir, nodeId: projectId })
+      const job = await motionJobs.create({ kind, dir, nodeId: projectId })
       const output = jobOutputPath(dir, job.id, outputName)
-      mkdirSync(dirnamePath(output), { recursive: true })
-      motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
       let handle
       try {
+        mkdirSync(dirnamePath(output), { recursive: true })
+        motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
         handle = renderProject(dir, { operation, timeline, backend, render, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
           output,
           onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })

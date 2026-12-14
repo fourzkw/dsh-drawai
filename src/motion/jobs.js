@@ -3,11 +3,11 @@
 // 之前 58 分钟里有 24.8 分钟是一次次 `Start-Sleep 100` 睡出来的。
 // 规矩很简单：任何超过 5 秒的动作都返回 jobId，绝不 await 到结束。
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { withFileLease } from './file-lease.js'
 import { join } from 'node:path'
 import { parseProjectJson } from './json.js'
-
-let sequence = 0
 
 const JOB_OUTPUT_NAMES = new Set(['film.mp4', 'pilot.mp4', 'still.mp4'])
 
@@ -21,6 +21,31 @@ export function jobFilmPath(dir, jobId) {
   return jobOutputPath(dir, jobId, 'film.mp4')
 }
 
+const active = (job) => ['queued', 'running'].includes(job?.status)
+const ownedId = /^job-[a-z0-9]+-[0-9a-f]{16}$/
+const marker = (dir, id) => join(dir, '.out', id + '.active')
+function abandon(dir, job) {
+  if (!active(job)) return job
+  // Older builds did not record the process. Do not steal an export which
+  // may still be running in an older client. It can be reviewed separately.
+  if (!Number.isSafeInteger(job.ownerPid) || job.ownerPid <= 0 || !ownedId.test(job.id)) return job
+  let alive = existsSync(marker(dir, job.id))
+  if (alive) {
+    try { process.kill(job.ownerPid, 0) }
+    catch (error) { if (error.code === 'ESRCH') alive = false }
+  }
+  if (alive) return job
+  return {
+    ...job, status: 'interrupted', phase: 'interrupted', output: null, outputOwned: false,
+    message: '', error: '上次导出进程已退出。请核对已保存的版本，再重新导出。之前完成的成片仍保留。',
+  }
+}
+
+function retire(job) {
+  if (!ownedId.test(job.id)) return
+  try { unlinkSync(marker(job.dir, job.id)) } catch { /* a terminal status takes precedence */ }
+}
+
 export class RenderJobs {
   constructor() {
     this.jobs = new Map()
@@ -30,76 +55,118 @@ export class RenderJobs {
     return join(dir, '.out', 'jobs.json')
   }
 
-  load(dir) {
+  load(dir, { strict = false } = {}) {
     try {
       if (!existsSync(this.file(dir))) return []
       const raw = parseProjectJson(readFileSync(this.file(dir), 'utf8'))
-      return Array.isArray(raw) ? raw : []
-    } catch { return [] }
+      if (!Array.isArray(raw) || raw.some((job) => typeof job?.id !== 'string')) throw new Error('导出记录格式无效')
+      return raw.map((job) => abandon(dir, job))
+    } catch (error) {
+      if (strict) throw error
+      return []
+    }
   }
 
   save(job) {
-    const dir = job.dir
-    if (!dir) return
-    mkdirSync(join(dir, '.out'), { recursive: true })
-    const list = this.load(dir).filter((item) => item.id !== job.id)
-    list.push(job)
-    writeFileSync(this.file(dir), JSON.stringify(list.slice(-40), null, 2) + '\n', 'utf8')
+    const { dir } = job
+    const list = this.load(dir, { strict: true }).filter((item) => item.id !== job.id)
+    const file = this.file(dir)
+    const tmp = file + '.' + randomUUID() + '.tmp'
+    list.push({ ...job, _cancel: undefined })
+    try {
+      writeFileSync(tmp, JSON.stringify(list.slice(-40), null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
+      renameSync(tmp, file)
+    } finally {
+      try { unlinkSync(tmp) } catch { /* already published */ }
+    }
   }
 
-  create(init) {
-    sequence += 1
-    const job = {
-      id: 'job-' + Date.now().toString(36) + '-' + sequence,
-      kind: init.kind || 'render',
-      dir: init.dir,
-      nodeId: init.nodeId,
-      status: 'queued',
-      phase: 'queued',
-      progress: 0,
-      createdAt: new Date().toISOString(),
-      endedAt: null,
-      output: null,
-      error: null,
-    }
-    this.jobs.set(job.id, job)
-    this.save(job)
-    return job
+  // Only reservation is serialized. The lease is released before rendering,
+  // so ongoing editors and read-only progress queries never wait for a film.
+  async create(init) {
+    const dir = init.dir
+    const out = join(dir, '.out')
+    mkdirSync(out, { recursive: true })
+    if (lstatSync(out).isSymbolicLink()) throw Error('导出目录不能是链接')
+    return withFileLease(out, () => {
+      const file = this.file(dir)
+      if (existsSync(file) && lstatSync(file).isSymbolicLink()) throw Error('任务记录不能是链接')
+      let records, preserved
+      try { records = this.load(dir, { strict: true }) }
+      catch (error) {
+        if (error.code) throw error
+        preserved = 'jobs.invalid-' + randomUUID() + '.json'
+        renameSync(file, join(out, preserved))
+        records = []
+      }
+      const running = records.find(active)
+      if (running) throw Object.assign(Error('这个工程已有渲染任务在跑：' + running.id), { code: 'render_busy' })
+      const job = {
+        id: 'job-' + Date.now().toString(36) + '-' + randomUUID().replaceAll('-', '').slice(0, 16),
+        kind: init.kind || 'render', dir, nodeId: init.nodeId, ownerPid: process.pid,
+        status: 'queued', phase: 'queued', progress: 0, createdAt: new Date().toISOString(),
+        endedAt: null, output: null, error: null,
+        ...(preserved && { historyWarning: '旧任务记录损坏，原文件已保留为 ' + preserved }),
+      }
+      writeFileSync(marker(dir, job.id), '', { flag: 'wx', mode: 0o600 })
+      try { this.save(job) } catch (error) { retire(job); throw error }
+      for (const previous of records) {
+        if (previous.status === 'interrupted') retire({ ...previous, dir })
+      }
+      this.jobs.set(job.id, job)
+      return job
+    })
   }
 
   update(job, patch) {
+    if (!active(job)) return job
     Object.assign(job, patch)
-    this.save(job)
+    try { this.save(job) }
+    catch (error) {
+      if (active(job)) throw error
+      // A full volume cannot leave a permanent busy flag. The prior JSON
+      // remains intact. A different host sees the missing marker on re-open.
+      job.historyWarning = '本次导出记录写入失败，请检查剩余空间。' + error.message
+    } finally {
+      if (!active(job)) {
+        retire(job)
+        delete job._cancel
+      }
+    }
     return job
   }
 
-  // 进度只在内存里刷：每 1% 写一次盘既慢又没意义。
   progress(job, phase, value, message) {
+    if (!active(job)) return job
     const changed = phase && phase !== job.phase
     if (phase) job.phase = phase
     if (message) job.message = message
     else if (changed) job.message = ''
     if (Number.isFinite(value)) job.progress = value
-    if (changed) this.save(job)
+    if (changed) {
+      try { this.save(job) } catch { /* retry on next phase, retain last complete record */ }
+    }
     return job
   }
 
-  // 把一次 renderProject 的句柄挂到 job 上，状态变化全部写回表。
   attach(job, handle) {
     job._cancel = handle.cancel
-    this.update(job, { status: 'running', phase: handle.backend === 'drawai' ? 'browser' : 'bundling', ...(handle.backend ? { backend: handle.backend } : {}) })
+    const finish = (patch) => {
+      if (active(job)) this.update(job, { ...patch, endedAt: new Date().toISOString() })
+    }
     handle.promise.then(
-      (result) => {
-        if (job.status === 'canceled') return
-        this.update(job, { status: 'done', phase: 'done', progress: 1, endedAt: new Date().toISOString(), output: handle.output, frames: result.frames || null,
-          mix: result.mix || null, mixError: result.mixError || null, browser: result.browser || null,
-          ...(result.export ? { export: result.export } : {}) })
-      },
-      (error) => {
-        if (job.status === 'canceled') return
-        this.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: error.message || String(error) })
-      },
+      (result) => finish({ status: 'done', phase: 'done', progress: 1, output: handle.output, frames: result.frames || null,
+        mix: result.mix || null, mixError: result.mixError || null, browser: result.browser || null,
+        ...(result.export ? { export: result.export } : {}) }),
+      (error) => finish({ status: 'failed', phase: 'failed', error: error?.message || String(error) }),
     )
+    try {
+      this.update(job, { status: 'running', phase: handle.backend === 'drawai' ? 'browser' : 'bundling',
+        ...(handle.backend && { backend: handle.backend }) })
+    } catch (error) {
+      this.cancel(job.id)
+      throw error
+    }
     return job
   }
 
@@ -108,15 +175,14 @@ export class RenderJobs {
   }
 
   list(dir) {
-    const fromDisk = this.load(dir)
-    const height = new Map(fromDisk.map((item) => [item.id, item]))
-    for (const job of this.jobs.values()) if (job.dir === dir) height.set(job.id, { ...job, _cancel: undefined })
-    return [...height.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    const rows = new Map(this.load(dir).map((item) => [item.id, item]))
+    for (const job of this.jobs.values()) if (job.dir === dir) rows.set(job.id, { ...job, _cancel: undefined })
+    return [...rows.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
   }
 
   cancel(id) {
     const job = this.jobs.get(id)
-    if (!job) return false
+    if (!active(job)) return false
     job._cancel?.()
     this.update(job, { status: 'canceled', phase: 'canceled', endedAt: new Date().toISOString() })
     return true

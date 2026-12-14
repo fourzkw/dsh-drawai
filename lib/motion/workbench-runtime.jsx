@@ -2334,9 +2334,11 @@ function App() {
               <h3 style={{ margin: 0 }}>导出任务</h3>
               <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新导出任务">刷新</button>
             </div>
-            {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender} active /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
+            {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender}
+              retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
             {jobs.filter((job) => job.id !== renderJob?.id).slice(0, 6).map((job) => (
-              <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty} />
+              <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty}
+                retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} />
             ))}
           </div>
         </aside>
@@ -3006,7 +3008,7 @@ function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRe
   )
 }
 
-function JobCard({ job, currentRevision, dirty, onCancel, active }) {
+function JobCard({ job, currentRevision, dirty, onCancel, retry }) {
   const terminal = ['done', 'failed', 'error', 'canceled', 'cancelled', 'interrupted'].includes(job.status)
   const done = job.status === 'done'
   const percent = Math.round((Number(job.progress) || 0) * 100)
@@ -3014,13 +3016,17 @@ function JobCard({ job, currentRevision, dirty, onCancel, active }) {
   const jianying = job.kind === 'jianying'
   return (
     <div className="wb-job">
-      <div><strong>{jianying ? '剪映草稿' : job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status}{job.phase ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
+      <div><strong>{jianying ? '剪映草稿' : job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status === 'interrupted' ? '已中断' : job.status}{job.phase && job.phase !== job.status ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
       {!terminal ? <div className="wb-progress"><div style={{ width: percent + '%' }} /></div> : null}
       {job.message ? <div>{job.message}</div> : null}
       {job.timelineRevision ? <div className={stale ? 'stale' : ''}>{stale ? '结果对应旧版本 ' : '版本 '}{job.timelineRevision}{stale ? '（已保存版本 ' + currentRevision + '）' : ''}</div> : null}
       {dirty && job.timelineRevision && job.timelineRevision === currentRevision ? <div className="stale">当前草稿在提交后又改过；这个结果对应上次保存的版本。</div> : null}
       {job.error ? <div className="wb-error">{job.error}</div> : null}
-      {!terminal && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
+      {job.historyWarning && <div className="wb-error">{job.historyWarning}</div>}
+      {!terminal && job.cancelHere === false ? <div className="wb-mini">在其他窗口导出中，取消请回到发起窗口。</div> : null}
+      {job.status === 'interrupted' && job.kind === 'film' && retry && !dirty && !stale && job.timelineRevision === currentRevision
+        ? <button className="wb-btn" onClick={() => retry()}>按当前设置重新导出</button> : null}
+      {!terminal && job.cancelHere !== false && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
       {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
       {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? '草稿目录：' : '成片文件：'}{job.output}</div> : null}
       {done && jianying ? <div className="wb-mini">按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。</div> : null}
