@@ -1,7 +1,7 @@
 // 宿主侧剪辑工作台回归：一文档一工程、画布素材导入、多轨保存、特殊素材、
 // 独立成片与只读边界。这里不启动真实浏览器渲染；真实 Remotion 由 E2E 脚本验证。
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
@@ -108,6 +108,7 @@ const routes = []
 const tools = []
 const session = { header: { cwd: root }, requestHeader: () => ({ config: {} }) }
 const workbenchHooks = {}
+let policyMode = 'workspace-write'
 apply({
   tools: { register(tool) { tools.push(tool); return () => {} } },
   webServer: { register(route) { routes.push(route); return () => {} } },
@@ -120,7 +121,7 @@ apply({
     writeText: async (target, text) => writeFileSync(target.path, text),
   },
   sessions: { get: (id) => id === 's' ? session : undefined },
-  sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) },
+  sandboxPolicy: { resolve: () => ({ mode: policyMode, workspaceRoot: root }) },
   effect(fn) { const cleanup = fn(); return cleanup },
   get(name) { return name === 'drawai.motion-workbench' ? workbenchHooks : undefined },
 })
@@ -295,6 +296,36 @@ try {
   assert.equal(secondOpened.project.page, 2, '工作台保存当前画布页')
   assert.equal(secondOpened.previewMediaBase,
     '/drawai/workbench/preview-media/' + secondPage.token + '/', '预览 iframe 要拿到代理资源根路径')
+
+  // Disk management operates on exact reviewed cache files in this project.
+  const cacheDir = join(firstInfo.dir, '.out', 'workbench', 'preview-media', 'videos')
+  mkdirSync(cacheDir, { recursive: true })
+  const rangeFiles = ['a', 'b'].map((id) => 'range-' + id.repeat(64) + '.mp4')
+  for (const name of rangeFiles) {
+    const file = join(cacheDir, name)
+    writeFileSync(file, 'preview')
+    const date = new Date(Date.now() - 2 * 86400000)
+    utimesSync(file, date, date)
+  }
+  const cacheRequest = (approval) => call(api, { body: {
+    action: approval ? 'clean-preview-storage' : 'preview-storage', targetMiB: 0, approval, token: firstInfo.token,
+  } })
+  const two = (await cacheRequest()).payload.storage
+  assert.equal(two.selectedCount, 2)
+  const protectedRange = await call(previewMedia, { method: 'GET',
+    url: previewMedia.path + '/' + secondPage.token + '/__preview/videos/' + rangeFiles[0] })
+  assert.equal(protectedRange.status, 200)
+  assert.match((await cacheRequest(two.approval)).payload.error, /清单/)
+  policyMode = 'read-only'
+  const one = (await cacheRequest()).payload.storage
+  assert.equal(one.selectedCount, 1, '第二个窗口中使用的分段仍受保护')
+  assert.match((await cacheRequest(one.approval)).payload.error, /只读/)
+  policyMode = 'workspace-write'
+  assert.deepEqual((await cacheRequest(one.approval)).payload.removed, { bytes: 7, count: 1, skipped: 0 })
+  assert.ok(existsSync(join(cacheDir, rangeFiles[0])) && !existsSync(join(cacheDir, rangeFiles[1])))
+  assert.equal((await cacheRequest()).payload.storage.selectedCount, 0)
+  assert.equal((await sourcesOf(firstInfo.token)).revision, firstOpened.revision)
+  console.log('PASS workbench storage read-only mode, cross-window protection and reviewed cleanup without an edit')
 
   const otherInfo = await sessionFor('other.drawai', 0)
   const otherOpened = await openSession(otherInfo)

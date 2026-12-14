@@ -79,6 +79,7 @@ import {
   previewImageVariant,
   previewVideoDirectory,
 } from './motion/preview-media.js'
+import { cleanPreviewStorage, inspectPreviewStorage } from './motion/preview-storage.js'
 import { commitTimeline } from './motion/timeline-commit.js'
 import { analyzeBeats, snapFrame } from './motion/beats.js'
 import { resolveSync, verifySync, assetPath, filmHash } from './motion/sync.js'
@@ -5309,6 +5310,17 @@ function sanitizeNewName(raw) {
     clients.set(client, { versions: used, at: now })
   }
 
+  function protectedPreviewMedia(dir) {
+    const names = new Set()
+    const now = Date.now()
+    for (const session of workbenchSessions.values()) {
+      if (session.dir !== dir || now - session.at > WORKBENCH_SESSION_TTL) continue
+      for (const file of session.previewFiles || []) names.add(file)
+      for (const proxy of session.previewMedia?.videos || []) names.add(proxy.previewVideo)
+    }
+    return names
+  }
+
   function collectWorkbenchPreviews(dir) {
     const live = new Set()
     const now = Date.now()
@@ -7404,6 +7416,20 @@ function sanitizeNewName(raw) {
     const action = typeof body.action === 'string' ? body.action : ''
     const readOnly = () => policyFor(session.sessionId)?.mode === 'read-only'
     try {
+      if (action === 'preview-storage' || action === 'clean-preview-storage') {
+        const cleaning = action === 'clean-preview-storage'
+        if (cleaning && readOnly()) throw new Error('当前画布是只读的，不能清理预览缓存')
+        const timeline = readTimeline(session.dir)
+        const options = { targetMiB: body.targetMiB, live: protectedPreviewMedia(session.dir), approval: body.approval }
+        if (cleaning) {
+          const removed = cleanPreviewStorage(session.dir, timeline, options)
+          sendJson(res, 200, { ok: true, removed })
+        } else {
+          const storage = inspectPreviewStorage(session.dir, timeline, options)
+          sendJson(res, 200, { ok: true, storage })
+        }
+        return
+      }
       if (action === 'cache-preview') {
         if (readOnly()) throw new Error('当前画布是只读的，不能预渲染')
         const nativeOnly = !!session.nativePreviewKey && session.nativePreviewKey === body.bundleKey
@@ -7411,6 +7437,8 @@ function sanitizeNewName(raw) {
         else if (!workbenchRuntimeState().ready) throw new Error('请先准备视频运行环境')
         const segment = await cachePreviewRange(session.dir, { ...body, nativeOnly }, workbenchRenderProject,
           () => ensureMotionAssets('预渲染动态图形'))
+        const files = session.previewFiles ??= new Set()
+        files.add(segment.file)
         sendJson(res, 200, { ok: true, segment })
         return
       }
@@ -7671,6 +7699,10 @@ function sanitizeNewName(raw) {
       if (relative.startsWith(PREVIEW_VIDEO_PREFIX)) {
         const name = relative.slice(PREVIEW_VIDEO_PREFIX.length)
         if (!name || name.includes('/') || name.includes('\\') || name !== basenamePath(name)) throw new Error('视频预览路径无效')
+        if (/^(?:range-|v-).{1,100}\.mp4$/.test(name) && existsSync(joinPath(previewVideoDirectory(session.dir), name))) {
+          const files = session.previewFiles ??= new Set()
+          files.add(name)
+        }
         return serveWorkbenchFile(req, res, previewVideoDirectory(session.dir), name, undefined, cacheControl)
       }
       const font = relative.startsWith('fonts/') ? relative.slice('fonts/'.length) : ''
@@ -7678,7 +7710,11 @@ function sanitizeNewName(raw) {
       if (fontDirectory && !existsSync(joinPath(session.dir, 'assets', 'fonts', font)))
         return serveWorkbenchFile(req, res, fontDirectory, font, undefined, cacheControl)
       const image = previewImageVariant(session.dir, relative)
-      if (image) return serveWorkbenchFile(req, res, dirnamePath(image), basenamePath(image), undefined, cacheControl)
+      if (image) {
+        const files = session.previewFiles ??= new Set()
+        files.add(basenamePath(image))
+        return serveWorkbenchFile(req, res, dirnamePath(image), basenamePath(image), undefined, cacheControl)
+      }
       return serveWorkbenchFile(req, res, joinPath(session.dir, 'assets'), relative, undefined, cacheControl)
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })

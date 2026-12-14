@@ -188,7 +188,7 @@ async function ensureImagePreview(projectDir, file) {
   })
 }
 
-function imageCandidates(projectDir) {
+function imageCandidates(projectDir, limit = MAX_PREVIEW_IMAGES) {
   const root = assetsDirectory(projectDir)
   if (!existsSync(root)) return []
   const rows = []
@@ -205,11 +205,27 @@ function imageCandidates(projectDir) {
         !IMAGE_EXT.has(extname(entry.name).toLowerCase())) continue
       const info = statSync(file)
       if (info.size < PREVIEW_IMAGE_BYTES) continue
-      rows.push({ file: relative(root, file).replaceAll('\\', '/'), size: info.size })
+      rows.push({ file: relative(root, file).replaceAll('\\', '/'), size: info.size, mtimeMs: info.mtimeMs })
     }
   }
   walk(root)
-  return rows.sort((a, b) => b.size - a.size).slice(0, MAX_PREVIEW_IMAGES)
+  return limit === Infinity ? rows : rows.sort((a, b) => b.size - a.size).slice(0, limit)
+}
+
+// Include unplaced shots and images used only by scene source files. The
+// background preparation batch limit does not apply to cache protection.
+export function currentPreviewNames(projectDir, timeline) {
+  const names = new Set()
+  for (const source of timeline?.shots || []) {
+    if (!source.file) continue
+    const found = sourceFileFor(projectDir, source.file)
+    if (!found) continue
+    if (videoNeedsPreview(source)) names.add(videoPreviewName(source, found.info))
+    const image = imageVariantPath(projectDir, source.file, found.info)
+    if (image) names.add(basename(image))
+  }
+  for (const row of imageCandidates(projectDir, Infinity)) names.add(basename(imageVariantPath(projectDir, row.file, row)))
+  return names
 }
 
 async function mapLimit(rows, limit, worker) {

@@ -576,6 +576,8 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-res-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;background:var(--wb-bg);color:var(--wb-muted);font-size:10.5px;padding:12px 8px;border-radius:9px;text-align:center}
 .wb-res-figures b{display:block;color:var(--wb-text-strong);font-size:16px;margin-bottom:3px}
 .wb-res-actions{margin-top:5px;color:var(--wb-muted);font-size:11px}
+.wb-disk .wb-res-figures{display:grid;text-align:center}
+.wb-disk .wb-res-figures b{font-size:12px}
 .wb-transport{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wb-muted);flex-wrap:wrap}
 .wb-transport .tc{font-variant-numeric:tabular-nums;color:var(--wb-text-strong);letter-spacing:.2px}
 .wb-inspector{width:292px;flex-shrink:0;overflow:auto;padding:14px;background:var(--wb-bg-panel);border-left:1px solid var(--wb-border)}
@@ -1944,7 +1946,7 @@ function App() {
                 <option value="video">跳帧 · 不缓存</option>
               </select>}
             <ResourceMonitor label={backendLabel} playerRef={playerRef} profile={resourceProfile}
-              choose={chooseBudget} playing={playing} />
+              choose={chooseBudget} playing={playing} request={request} readOnly={readOnly} />
             <button className="wb-btn" onClick={cacheHere}
               disabled={readOnly || dirty || caching || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor}
               title={dirty ? '保存时间线后可缓存' : '后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效'}>

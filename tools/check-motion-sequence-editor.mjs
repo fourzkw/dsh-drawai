@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands } from '../src/motion/commands.js'
 import { normalizeTimeline, timelineRevision } from '../src/motion/timeline.js'
@@ -7,6 +7,8 @@ import { writeTimeline, readTimeline } from '../src/motion/project.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { decodePng } from '../src/raster.js'
 import { openMotionPreview } from './motion-preview-test.mjs'
+import { inspectPreviewStorage, cleanPreviewStorage } from '../src/motion/preview-storage.js'
+import { previewVideoDirectory } from '../src/motion/preview-media.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
 import { movingScene } from './motion-html-fixture.mjs'
 
@@ -32,7 +34,10 @@ const timeline = normalizeTimeline({
 assert.deepEqual(normalizeTimeline(timeline).tracks, timeline.tracks, '默认空叠加轨重复规范化应一致')
 let current = timeline
 const saves = []
+const oldRange = join(previewVideoDirectory(dir), 'range-' + 'a'.repeat(64) + '.mp4')
 async function request(body) {
+  if (body.action === 'preview-storage') return { ok: true, storage: inspectPreviewStorage(dir, current, body) }
+  if (body.action === 'clean-preview-storage') return { ok: true, removed: cleanPreviewStorage(dir, current, body) }
   if (body.action === 'save') {
     assert.equal(body.baseRevision, timelineRevision(current))
     saves.push(body)
@@ -54,6 +59,10 @@ try {
   writeTimeline(dir, timeline)
   preview = await openMotionPreview(dir, timeline, { editor: { boot: { revision: timelineRevision(timeline), nativeOnly }, request } })
   const { page } = preview
+  mkdirSync(previewVideoDirectory(dir), { recursive: true })
+  writeFileSync(oldRange, 'range')
+  const oldTime = new Date(Date.now() - 172800000)
+  utimesSync(oldRange, oldTime, oldTime)
   const first = await page.evaluate(async () => {
     const wait = window.wait = async (predicate, message) => {
       const start = performance.now()
@@ -99,6 +108,21 @@ try {
     await wait(() => budget() === 24, '再次读取预览资源')
     btn('均衡', resource).click()
     await wait(() => budget() === 48 && shown(1, '.wb-preview-col'), '重置资源预算')
+    btn('检查用量', resource).click()
+    await wait(() => select('#wb-disk-goal'), '检查磁盘缓存')
+    if (btn('清理旧缓存', resource)) throw Error('默认目标未超限')
+    select('#wb-disk-goal').value = '0'
+    select('#wb-disk-goal').dispatchEvent(new Event('change', { bubbles: true }))
+    await wait(() => btn('清理旧缓存', resource), '选择旧缓存')
+    btn('清理旧缓存', resource).click()
+    await wait(() => btn('取消', resource), '确认清理')
+    btn('取消', resource).click()
+    await wait(() => btn('清理旧缓存', resource), '先取消清理')
+    btn('清理旧缓存', resource).click()
+    await wait(() => btn('确认清理', resource), '再次确认')
+    btn('确认清理', resource).click()
+    await wait(() => select('.wb-disk')?.innerText.includes('已清理 1 份') &&
+      btn('刷新用量', resource) && !btn('清理旧缓存', resource) && shown(1, '.wb-preview-col'), '仅清理旧分段')
     btn('关闭', resource).click()
     const card = [...document.querySelectorAll('.wb-source')].find((el) => el.textContent.includes('产品展示'))
     const edit = [...card.querySelectorAll('button')].find((b) => b.textContent === '编辑')
@@ -119,6 +143,8 @@ try {
     return { path: select('.wb-seq-path').innerText, export: !!select('option[value="drawai"]'), errors: window.errors }
   })
   assert.deepEqual(first.errors, [])
+  assert.equal(existsSync(oldRange), false)
+  console.log('PASS preview budget, rapid reopen, idle release, disk review, cancellation and cleanup retain the playhead')
   assert.ok(first.export)
   assert.match(first.path, /产品特写/)
   assert.equal(saves.length, 1)

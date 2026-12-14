@@ -6,6 +6,7 @@ const choices = [['compact', '节省'], ['balanced', '均衡'], ['extended', '�
 const display = (bytes) => {
   if (!bytes) return '0 MiB'
   if (bytes < 1048576) return Math.ceil(bytes / 1024) + ' KiB'
+  if (bytes >= 1073741824) return Number((bytes / 1073741824).toFixed(2)) + ' GiB'
   return Number((bytes / 1048576).toFixed(1)) + ' MiB'
 }
 
@@ -76,6 +77,72 @@ function LiveResources({ playerRef, profile, choose, playing }) {
   </>
 }
 
+function DiskStorage({ request, readOnly }) {
+  const [storage, setStorage] = React.useState(null)
+  const [target, setTarget] = React.useState(1024)
+  const [busy, setBusy] = React.useState(false)
+  const [message, announce] = React.useState('')
+  const [confirming, confirm] = React.useState(false)
+  const inspect = async (next, approval) => {
+    if (busy) return
+    setTarget(next)
+    setBusy(true)
+    confirm(false)
+    announce('')
+    setStorage(null)
+    let result = ''
+    try {
+      if (approval && !readOnly) {
+        const { removed } = await request('clean-preview-storage', { targetMiB: next, approval })
+        result = '已清理 ' + removed.count + ' 份，释放 ' + display(removed.bytes)
+        if (removed.skipped) result += '，跳过 ' + removed.skipped + ' 份'
+        announce(result)
+      }
+      const { storage: current } = await request('preview-storage', { targetMiB: next })
+      if (!current) throw Error('请更新工作台后重试')
+      setStorage(current)
+    } catch (error) { announce([result, error.message].filter(Boolean).join('。')) }
+    finally { setBusy(false) }
+  }
+  return <section className="wb-res-usage wb-disk">
+    <div><strong>工程磁盘缓存</strong>
+      <button type="button" className="wb-btn" disabled={busy} onClick={() => inspect(target)}>
+        {busy ? '处理中…' : storage ? '刷新用量' : '检查用量'}
+      </button>
+    </div>
+    {storage && <>
+      <div className="wb-res-figures">
+        {[[storage.bytes, '合计'], [storage.videos, '视频代理'], [storage.images, '预览图'], [storage.ranges, '分段']].map(([bytes, label]) =>
+          <div key={label}><b>{display(bytes)}</b>{label}</div>)}
+      </div>
+      {!readOnly && <div>
+        <label htmlFor="wb-disk-goal">清理目标</label>
+        <select id="wb-disk-goal" className="wb-btn" value={target} onChange={(e) => inspect(Number(e.target.value))}>
+          <option value="4096">降至 4 GiB</option>
+          <option value="1024">降至 1 GiB</option>
+          <option value="256">降至 256 MiB</option>
+          <option value="0">全部可清理项</option>
+        </select>
+      </div>}
+      <div><span>受保护 {display(storage.protectedBytes)}</span>
+        {!readOnly && <span>预计清理 {storage.selectedCount} 份 · {display(storage.selectedBytes)}</span>}
+      </div>
+    </>}
+    <p>仅处理本工程中生成超过 24 小时、未受保护的预览文件，先清理较早的文件。保留原始素材、成片、当前代理和活跃窗口用过的预览。{readOnly ? '当前画布为只读。' : '受保护文件可能使占用超过目标。'}</p>
+    {message && <p role="status">{message}</p>}
+    {!readOnly && storage?.selectedCount > 0 && <div className="wb-res-actions">
+      {confirming ? <>
+        <span>确定删除这 {storage.selectedCount} 份预览缓存？</span>
+        <button type="button" className="wb-btn" onClick={() => confirm(false)}>取消</button>
+        <button type="button" className="wb-btn" onClick={() => inspect(target, storage.approval)}>确认清理</button>
+      </> : <>
+        <span>清理后预计剩余 {display(storage.bytes - storage.selectedBytes)}</span>
+        <button type="button" className="wb-btn" onClick={() => confirm(true)}>清理旧缓存</button>
+      </>}
+    </div>}
+  </section>
+}
+
 export function ResourceMonitor({ label, ...props }) {
   const dialog = React.useRef(null)
   const [open, setOpen] = React.useState(false)
@@ -103,6 +170,7 @@ export function ResourceMonitor({ label, ...props }) {
         <header><div><strong>预览资源</strong><p>{label}</p></div>
           <button type="button" className="wb-btn" onClick={() => dialog.current.close()}>关闭</button></header>
         <LiveResources {...props} />
+        <DiskStorage request={props.request} readOnly={props.readOnly} />
       </div>}
     </dialog>
   </>
