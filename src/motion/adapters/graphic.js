@@ -189,9 +189,9 @@ export function mountGraphic(element, engine) {
   return {
     ready,
     present() { player?.present?.() },
-    paint(clip, frame, plan) {
+    paint(clip, frame, plan, localFrame = frame) {
       if (!player || closed) return null
-      player.paint(clip, frame, plan)
+      player.paint(clip, frame, plan, localFrame)
       return element
     },
     dispose() {
@@ -213,7 +213,7 @@ export function registerGraphicSource(registry) {
       return {
         present: output === 'dom' ? instance.present : undefined,
         renderFrame({ clip, state }, { plan }) {
-          return instance.paint(clip, state.sourceFrame, plan)
+          return instance.paint(clip, state.sourceFrame, plan, state.frame)
         },
         dispose() {
           instance.dispose()

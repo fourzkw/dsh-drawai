@@ -13,6 +13,7 @@ import {
 import { resolveTimelineStyles } from './style-resolver.js'
 import { transitionRowsOf } from './transitions.js'
 import { placeholderRowsOf } from './placeholders.js'
+import { animationElements } from './web-scene.js'
 
 const SELECTS = new Set([
   'project',
@@ -313,26 +314,26 @@ export function queryTimeline(input, query = {}, legacyTheme) {
   const elementClips = new Map()
   for (const { track, clip } of allClipRows(timeline)) {
     for (const elementId of Object.keys(clip.elementKeyframes || {})) {
-      const rows = elementClips.get(elementId) || []
+      if (!elementClips.has(clip.shotId)) elementClips.set(clip.shotId, new Map())
+      const assetClips = elementClips.get(clip.shotId)
+      const rows = assetClips.get(elementId) || []
       rows.push({
         clipId: clip.id,
         trackId: track.id,
         sceneId: clip.sceneId || '',
         keyframeCount: clip.elementKeyframes[elementId].length,
       })
-      elementClips.set(elementId, rows)
+      assetClips.set(elementId, rows)
     }
   }
   const elements = timeline.shots.flatMap((asset) => {
-    const listed = Array.isArray(asset.elements) && asset.elements.length
-      ? asset.elements
-      : Object.keys(elementClips)
-        .filter((id) => allClipRows(timeline).some(({ clip }) => clip.shotId === asset.id && clip.elementKeyframes?.[id]))
-        .map((id) => ({ id }))
+    const assetClips = elementClips.get(asset.id) || new Map()
+    const registered = animationElements(asset)
+    const listed = registered.length ? registered : [...assetClips.keys()].map((id) => ({ id }))
     return listed.map((element) => ({
       assetId: asset.id,
       ...structuredClone(element),
-      ...(elementClips.has(element.id) ? { animations: elementClips.get(element.id) } : {}),
+      ...(assetClips.has(element.id) ? { animations: assetClips.get(element.id) } : {}),
     }))
   })
     .filter((element) => idMatches(element.id) || idMatches(element.assetId))

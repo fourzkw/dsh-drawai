@@ -63,7 +63,7 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 
 - 用单个容器声明 `data-width`、`data-height` 和 `data-duration`，时长以秒计。画面等比居中，默认透明，文字颜色为 `var(--ink)`，强调色为 `var(--accent)`。
 - 用 `<style>` 内的 `@keyframes` 定义运动。子元素可声明相对父元素的 `data-start` 和 `data-duration`。CSS 延迟从该元素的起点计算，播放头控制动画时间。默认到末尾停在最后一帧，`loop` 可改成循环。
-- 给纯文字元素加 `data-editable="title"` 或 `data-editable="subtitle"`，属性区会显示对应输入框。一个字段对应一段文字。选择「恢复素材默认值」可以撤销此引用的参数覆盖。
+- 给纯文字元素设置 `data-editable`。标题和副标题沿用 `title`、`subtitle`，其余名称由模板指定，如 `price` 或 `城市`。同名字段一起更新，每个字段最多 200 字符。可用「恢复素材默认值」撤销当前片段的参数覆盖。编辑框只接受文本。
 - AI 通过 `motion_project` 的 `import_html` 登记工作区文件，然后用返回的 `sourceId` 插入片段。`update_clip` 的 `patch.parameters` 可以调整上述参数。
 
 ```json
@@ -71,6 +71,35 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 ```
 
 单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。只支持文字、布局标签及本地样式，导入和播放时都检查场景树。脚本、事件处理器、外部资源、网页嵌入、网址和额外时间轴不受支持。需要 GSAP 或脚本的可信工程可以先用下文的 HyperFrames 命令离线生成透明视频。
+
+### 给场景内的元素加关键帧
+
+主时间轴和子序列都可以选中 HTML 或结构化 SVG 片段，在右侧「关键帧目标」选择整个片段或其中一个元素。移动播放头，选位置、缩放、旋转或透明度后点「记录」，可逐条调整数值和缓动。也可以选淡入、浮现、滑入、弹出、脉冲或强调。预设从播放头开始，会替换所选元素的原有关键帧。时间轴上的菱形标记合并相同帧号。
+
+HTML 用 `data-layer` 标记可移动的元素或容器，用 `data-label` 提供显示名称。未指定图层名时，文字字段也可直接作为动画目标。同名元素共用一份关键帧。图层和字段名称以字母、汉字或下划线开头，可包含数字、句点和短横线，长度上限为 64 个字符，合计最多 128 个不同名称。
+
+```html
+<div data-width="960" data-height="540" data-duration="3">
+  <div data-layer="offer" data-label="报价卡" style="padding:100px;font-size:72px">
+    ¥ <span data-editable="price" data-label="价格">129</span>
+  </div>
+</div>
+```
+
+AI 用 `motion_edit` 查询 `select: "elements"` 获取目标，再用以下操作更新。传入 `parameters` 会替换该片段的整组参数，保留其他覆盖项时请一并传入。子序列使用 `edit_sequence` 包裹操作。
+
+```json
+[
+  {"op":"update_clip","clipId":"card","patch":{"parameters":{"texts":{"price":"88"}}}},
+  {"op":"apply_animation_preset","clipId":"card","elementId":"offer","preset":"rise_in","durationFrames":12},
+  {"op":"set_element_keyframes","clipId":"card","elementId":"price","keyframes":[
+    {"frame":8,"property":"transform.x","value":24,"easing":"easeOut"},
+    {"frame":17,"property":"transform.x","value":0}
+  ]}
+]
+```
+
+元素关键帧用片段局部帧号、素材像素和角度。分割后右半段的关键帧从 0 重新计时，CSS 动画继续使用素材时间。HTML 元素的位移、旋转和缩放使用 CSS 独立变换属性，可与模板的 `transform` 叠加。被关键帧接管的属性优先于模板里的同名样式，清除后恢复。替换为其他动态图形素材时清除原有字段和元素动画。
 
 ## 预览与导出
 

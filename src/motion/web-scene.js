@@ -4,9 +4,40 @@
 export const MAX_HTML_BYTES = 192 * 1024
 const tags = new Set('div span p b i em strong small h1 h2 h3 h4 h5 h6 header footer main section article aside figure figcaption ol ul li br hr code pre sub sup mark'.split(' '))
 const attributes = new Set(['id', 'class', 'style', 'dir', 'lang', 'data-composition-id', 'data-track-index',
-  'data-start', 'data-duration', 'data-width', 'data-height', 'data-editable'])
+  'data-start', 'data-duration', 'data-width', 'data-height', 'data-editable', 'data-layer', 'data-label'])
 const fail = (reason) => { throw new Error('HTML 动画' + reason) }
 const bounded = (n, max) => Number.isFinite(n) && n > 0 && n <= max
+const validName = (value) => /^[\p{L}_][\p{L}\p{N}_.-]{0,63}$/u.test(value) &&
+  !['__proto__', 'prototype', 'constructor'].includes(value)
+
+// One name can intentionally link several text nodes or visual elements.
+// Keep the original tree portable. Element metadata is derived on demand.
+export function webSceneContents(scene) {
+  const layers = new Map(), texts = new Map(), fields = {}
+  function visit(node) {
+    if (typeof node === 'string') return
+    const field = node.attrs['data-editable']
+    const id = node.attrs['data-layer'] || field
+    if (field) {
+      const value = node.children.join('').trim()
+      if (field === 'title' || field === 'subtitle') fields[field] = value
+      else texts.set(field, value)
+    }
+    if (id && !layers.has(id)) layers.set(id, {
+      id, tag: node.tag, label: node.attrs['data-label'] || field || id, ...(field && { field }),
+    })
+    for (const child of node.children) visit(child)
+  }
+  visit(scene.root)
+  if (texts.size) fields.texts = Object.fromEntries(texts)
+  return { fields, elements: [...layers.values()] }
+}
+
+export function animationElements(source) {
+  if (source?.recipeId === 'graphic' && source.graphic?.preset === 'html')
+    return webSceneContents(source.graphic.scene).elements
+  return Array.isArray(source?.elements) ? source.elements : []
+}
 
 function checkCss(text) {
   if (typeof text !== 'string') fail('样式需要字符串')
@@ -27,6 +58,7 @@ export function validateWebScene(scene) {
     !Number.isInteger(scene.height) || !bounded(scene.height, 8192) || !bounded(scene.duration, 600))
     fail('需要有效的 data-width、data-height 和 data-duration（秒）')
   checkCss(scene.css)
+  const bindings = new Set()
   let count = 0
   function visit(node, depth) {
     if (++count > 700 || depth > 24) fail('元素数量或嵌套深度超限')
@@ -38,8 +70,13 @@ export function validateWebScene(scene) {
       if (key === 'style') checkCss(value)
       if (key === 'data-start' && (!Number.isFinite(+value) || +value < 0 || +value > 600)) fail('起始时间无效')
       if (key === 'data-duration' && !bounded(+value, 600)) fail('持续时间无效')
-      if (key === 'data-editable' && (!['title', 'subtitle'].includes(value) || node.children.some((part) => typeof part !== 'string')))
-        fail('可编辑字段只支持纯文字 title 和 subtitle')
+      if (key === 'data-label' && value.length > 80) fail('图层名称最长 80 个字符')
+      if (key === 'data-layer' || key === 'data-editable') {
+        if (!validName(value)) fail('图层与字段需要 1 到 64 个字符的有效名称 ' + value.slice(0, 64))
+        if (bindings.add(value).size > 128) fail('图层与字段名称合计不能超过 128 个')
+      }
+      if (key === 'data-editable' && (node.children.some((part) => typeof part !== 'string') || node.children.join('').trim().length > 200))
+        fail('可编辑字段只支持不超过 200 个字符的纯文字')
     }
     for (const child of node.children) visit(child, depth + 1)
   }
@@ -52,7 +89,7 @@ export function validateWebScene(scene) {
 // Accept a parse5 fragment from the host or inert template content from
 // the editor. Both produce the same serialized representation.
 export function compileWebScene(fragment) {
-  const sheets = [], fields = {}
+  const sheets = []
   function parse(node, depth) {
     if (depth > 24) fail('元素嵌套过深')
     if (node.nodeName === '#comment') return null
@@ -66,8 +103,6 @@ export function compileWebScene(fragment) {
     if (!tags.has(tag)) fail('不支持 <' + tag + '>，脚本场景可先用 HyperFrames 渲染')
     const attrs = Object.fromEntries([...(node.attrs || node.attributes)].map((field) => [field.name, field.value]))
     const children = [...node.childNodes].map((child) => parse(child, depth + 1)).filter((child) => child !== null)
-    const field = attrs['data-editable']
-    if (field === 'title' || field === 'subtitle') fields[field] = children.join('').trim()
     return { tag, attrs, children }
   }
   const roots = [...fragment.childNodes].map((node) => parse(node, 0))
@@ -78,7 +113,7 @@ export function compileWebScene(fragment) {
     width: Number(root.attrs['data-width']), height: Number(root.attrs['data-height']),
     duration: Number(root.attrs['data-duration']), css: sheets.join('\n'), root,
   })
-  return { preset: 'html', scene, ...fields }
+  return { preset: 'html', scene, ...webSceneContents(scene).fields }
 }
 
 export function webSceneTime(graphic, frame, fps) {

@@ -13,7 +13,8 @@ import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { SequenceEditor } from './workbench-sequence.jsx'
 import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
-import { GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
+import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
+import { animationElements } from './web-scene.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -164,8 +165,8 @@ function compactCommandJournal(operations) {
       compacted[compacted.length - 1] = { ...previous, patch: { ...previous.patch, ...operation.patch } }
       continue
     }
-    if (previous?.op === 'set_keyframes' && operation.op === 'set_keyframes'
-      && previous.clipId === operation.clipId) {
+    if (['set_keyframes', 'set_element_keyframes'].includes(operation.op) && previous?.op === operation.op
+      && previous.clipId === operation.clipId && previous.elementId === operation.elementId) {
       compacted[compacted.length - 1] = operation
       continue
     }
@@ -2323,7 +2324,11 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const transform = OPS.clipTransformOf(clip.transform)
   const [replaceId, setReplaceId] = React.useState('')
   const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
-  const keyframes = Array.isArray(clip.keyframes) ? clip.keyframes : []
+  const [target, setTarget] = React.useState('')
+  const targets = source?.graphic?.preset === 'html' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
+  const elementId = targets.some((item) => item.id === target) ? target : ''
+  const rows = elementId ? Object.hasOwn(clip.elementKeyframes || {}, elementId) && clip.elementKeyframes[elementId] : clip.keyframes
+  const keyframes = Array.isArray(rows) ? rows : []
   const elementAnimations = Object.entries(clip.elementKeyframes || {}).map(([elementId, rows]) => ({
     elementId, count: Array.isArray(rows) ? rows.length : 0,
   }))
@@ -2363,20 +2368,29 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     'transform.scale': '缩放', 'transform.rotation': '旋转',
   }
   const keyframeFallback = (property) => {
+    if (elementId) return property === 'opacity' || property === 'transform.scale' ? 1 : 0
     if (property === 'opacity') return clip.opacity ?? 1
     if (property === 'transform.x') return transform.x
     if (property === 'transform.y') return transform.y
     if (property === 'transform.scale') return transform.scale
     return transform.rotation
   }
-  const setKeyframes = (rows) => edit({ op: 'set_keyframes', clipId: clip.id, keyframes: rows })
+  const setKeyframes = (rows) => edit(elementId
+    ? { op: 'set_element_keyframes', clipId: clip.id, elementId, keyframes: rows }
+    : { op: 'set_keyframes', clipId: clip.id, keyframes: rows })
+  const applyElementPreset = (preset) => {
+    if (!elementId || !preset || locked || readOnly || localFrame < 0 || clip.durationFrames - localFrame < 3) return
+    begin()
+    edit({ op: 'apply_animation_preset', clipId: clip.id, elementId, preset, delayFrames: localFrame,
+      durationFrames: Math.min(Math.max(2, Math.round(timeline.fps * .65)), clip.durationFrames - localFrame) })
+  }
   const recordKeyframe = () => {
     if (localFrame < 0 || localFrame > clip.durationFrames) {
       onMessage('播放头不在这个片段内，不能记录关键帧')
       return
     }
     begin()
-    const value = OPS.clipKeyframeValue(clip, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
+    const value = OPS.clipKeyframeValue({ keyframes }, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
     const rows = keyframes.filter((item) => !(item.property === keyframeProperty && item.frame === localFrame))
     rows.push({ frame: localFrame, property: keyframeProperty, value, easing: 'linear' })
     setKeyframes(rows)
@@ -2508,13 +2522,27 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       </details>
       <div className="wb-field wb-keyframe-editor">
         <label>关键帧 · 片段内第 {localFrame} 帧</label>
+        {targets.length > 0 && <select aria-label="关键帧目标" value={elementId} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">整个片段{clip.keyframes?.length ? ' · ◆' + clip.keyframes.length : ''}</option>
+          {targets.map((element) => <option key={element.id} value={element.id}>
+            {(element.label && element.label !== element.id ? element.label + ' · ' : '') + element.id}
+            {clip.elementKeyframes?.[element.id]?.length ? ' · ◆' + clip.elementKeyframes[element.id].length : ''}
+          </option>)}
+        </select>}
+        {elementId && <select aria-label="元素动画预设" value="" disabled={locked || readOnly || localFrame < 0 || clip.durationFrames - localFrame < 3}
+          onChange={(e) => applyElementPreset(e.target.value)}>
+          <option value="">{keyframes.length ? '用预设替换此元素动画…' : '从当前帧添加元素动画…'}</option>
+          <option value="fade_in">淡入</option><option value="rise_in">向上浮现</option>
+          <option value="slide_in_left">从左滑入</option><option value="slide_in_right">从右滑入</option>
+          <option value="pop_in">弹出</option><option value="pulse">脉冲</option><option value="highlight">强调</option>
+        </select>}
         <div className="row">
-          <select value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked}>
+          <select aria-label="关键帧属性" value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked || readOnly}>
             {OPS.KEYFRAME_PROPERTIES.map((property) => (
               <option key={property} value={property}>{keyframeLabels[property] || property}</option>
             ))}
           </select>
-          <button type="button" className="wb-btn" disabled={locked || localFrame < 0 || localFrame > clip.durationFrames}
+          <button type="button" className="wb-btn" disabled={locked || readOnly || localFrame < 0 || localFrame > clip.durationFrames}
             onClick={recordKeyframe}>记录</button>
         </div>
         {keyframes.length ? (
@@ -2524,9 +2552,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
                 <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
                 <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : undefined}
                   max={row.property === 'opacity' ? 1 : undefined} step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : 1}
-                  value={row.value} disabled={locked} onFocus={begin}
+                  value={row.value} disabled={locked || readOnly} onFocus={begin}
                   onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
-                <select value={row.easing || 'linear'} disabled={locked} onFocus={begin}
+                <select value={row.easing || 'linear'} disabled={locked || readOnly} onFocus={begin}
                   onChange={(event) => changeKeyframeEasing(row, event.target.value)} aria-label="关键帧缓动">
                   <option value="linear">线性</option>
                   <option value="step">阶梯</option>
@@ -2534,14 +2562,16 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
                   <option value="easeOut">缓出</option>
                   <option value="easeInOut">缓入缓出</option>
                 </select>
-                <button type="button" className="wb-btn danger" disabled={locked}
+                <button type="button" className="wb-btn danger" disabled={locked || readOnly}
                   onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
               </div>
             ))}
-            <button type="button" className="wb-btn" disabled={locked} onClick={clearKeyframes}>清除全部关键帧</button>
+            <button type="button" className="wb-btn" disabled={locked || readOnly} onClick={clearKeyframes}>
+              {elementId ? '清除此元素的关键帧' : '清除全部关键帧'}</button>
           </div>
         ) : <div className="wb-mini">还没有关键帧。移动播放头到片段内，选择属性后点“记录”。</div>}
-        <div className="wb-mini">有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。</div>
+        <div className="wb-mini">{elementId ? '只修改本片段内的选中元素。位置单位为素材像素。' :
+          '有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。'}</div>
       </div>
       <div className="wb-field">
         <label>换成本素材的新版本</label>
@@ -3143,7 +3173,7 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
   const [trimEdge, setTrimEdge] = React.useState('')
   const playheadStore = usePlayheadStore()
   const locked = track.locked === true
-  const keyframeFrames = [...new Set((clip.keyframes || []).map((item) => Number(item.frame)).filter(Number.isFinite))]
+  const keyframeFrames = clipMarkerFrames(clip)
   const offset = drag && drag.clipId === clip.id ? drag.delta : 0
   const start = clip.startFrame + (track.role === 'main' ? offset : 0)
   const onBodyDown = (event) => {

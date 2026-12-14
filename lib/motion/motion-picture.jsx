@@ -7,7 +7,7 @@ import { layerStyles, mixedPalette } from './compositor/layer-style.js'
 import { pictureFrame } from './compositor/composition-planner.js'
 import { AnimatedElementImage, SharedElementPicture } from './structured-svg.jsx'
 
-function GraphicPicture({ clip, frame, previewQuality }) {
+function GraphicPicture({ clip, frame, localFrame, previewQuality }) {
   const canvas = React.useRef(null)
   const player = React.useRef(null)
   const engine = graphicEngine(clip.graphic)
@@ -25,7 +25,7 @@ function GraphicPicture({ clip, frame, previewQuality }) {
     const release = () => { if (handle != null) continueRender(handle) }
     instance.ready.then(() => {
       if (!active) return
-      instance.paint(clip, frame, { width, height, fps, previewQuality })
+      instance.paint(clip, frame, { width, height, fps, previewQuality }, localFrame)
       instance.present()
       active = false
       release()
@@ -38,7 +38,7 @@ function GraphicPicture({ clip, frame, previewQuality }) {
       if (active) release()
       active = false
     }
-  }, [width, height, fps, frame, clip, previewQuality, isRendering])
+  }, [width, height, fps, frame, localFrame, clip, previewQuality, isRendering])
   return <Surface ref={canvas} style={{ display: 'block', position: 'relative', width: '100%', height: '100%' }} />
 }
 
@@ -95,7 +95,7 @@ function ClipPicture({ clip, state, frame, assets, scenes, render, effect, palet
               </Sequence> : scene
                 ? <Component parameters={clip.parameters || {}} shot={shot} anchors={shot.anchors} assets={allowed} render={render} style={style} />
                 : clip.recipeId === 'graphic'
-                ? <GraphicPicture clip={clip} frame={state.sourceFrame} previewQuality={render.preview?.quality} />
+                ? <GraphicPicture clip={clip} frame={state.sourceFrame} localFrame={state.frame} previewQuality={render.preview?.quality} />
                 : <MediaClip clip={clip} localFrame={state.frame} fit={transform.fit} held={held} prewarm={prewarm} hiddenElements={hiddenElements} />}
               </AbsoluteFill>
             </AbsoluteFill>

@@ -3,7 +3,7 @@ import { graphicOptions, graphicPresets } from './graphics.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
 import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
-import { compileWebScene, MAX_HTML_BYTES } from './web-scene.js'
+import { compileWebScene, MAX_HTML_BYTES, webSceneContents } from './web-scene.js'
 
 export function GraphicThumbnail({ source, fps }) {
   const canvas = React.useRef(null)
@@ -103,12 +103,14 @@ function GraphicValues({ values, onCommit, disabled }) {
   </label>
 }
 
-function hasField(node, field) {
-  return typeof node !== 'string' && (node.attrs['data-editable'] === field || node.children.some((child) => hasField(child, field)))
+export function clipMarkerFrames(clip) {
+  const rows = [...(clip.keyframes || []), ...Object.values(clip.elementKeyframes || {}).flat()]
+  return [...new Set(rows.map((item) => Number(item.frame)).filter(Number.isFinite))]
 }
 
 export function GraphicInspector({ source, clip, disabled, begin, update }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
+  const content = graphic.scene && webSceneContents(graphic.scene)
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
     <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}
@@ -144,8 +146,13 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
           ? <>{graphic.scene.width} × {graphic.scene.height} · {graphic.scene.duration} 秒</>
           : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
-      {graphic.scene && hasField(graphic.scene.root, 'title') && text('title', '标题')}
-      {graphic.scene && hasField(graphic.scene.root, 'subtitle') && text('subtitle', '副标题')}
+      {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
+      {content && Object.hasOwn(content.fields, 'subtitle') && text('subtitle', '副标题')}
+      {Object.entries(graphic.texts || {}).map(([field, value]) =>
+        <label key={field} className="wb-field">{content.elements.find((row) => row.field === field)?.label || field}
+          <input type="text" aria-label={'HTML 文字 ' + field} maxLength={200} value={value} disabled={disabled}
+            onFocus={begin} onChange={(event) => change('texts', { ...clip.parameters?.texts, [field]: event.target.value })} />
+        </label>)}
       <label className="wb-field">动画速度 {graphic.rate}×
         <input type="range" aria-label={kind + ' 倍速'} min="0.1" max="8" step="0.1" value={graphic.rate} disabled={disabled}
           onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('rate', Number(event.target.value))} />

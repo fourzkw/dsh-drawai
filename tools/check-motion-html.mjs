@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseFragment } from 'parse5'
+import { queryTimeline } from '../src/motion/operation-loop.js'
 import { movingScene } from './motion-html-fixture.mjs'
 import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
 import { graphicOptions } from '../src/motion/graphics.js'
@@ -21,6 +22,8 @@ for (const markup of [
   '<style>.p{background:IMAGE-SET("test.png" 1x)}</style>', '<style>.p{background:u\\72l(test)}</style>',
   '<style>:host{display:none}</style>', '<i style="background:url(data:image)"></i>', '<audio></audio>',
   '<div data-start="-1"></div>', '<p data-editable="title"><b>word</b></p>', '<span data-duration="9999"></span>',
+  '<p data-layer="a b"></p>', '<span data-layer="__proto__"></span>', '<p data-editable="constructor">x</p>',
+  '<p data-editable="note">' + 'a'.repeat(201) + '</p>',
   '<p>'.repeat(701), 'x'.repeat(192 * 1024),
 ]) assert.throws(() => compile(movingScene.replace('</section>', markup + '</section>')), /HTML 动画/)
 assert.throws(() => validateWebScene({ ...input.scene, css: 'a{background:url(file.png)}' }))
@@ -34,6 +37,12 @@ assert.equal(example.scene.duration, 3)
 assert.throws(() => graphicOptions(graphic, { scene: input.scene }))
 assert.throws(() => graphicOptions(graphic, { tint: true }))
 assert.equal(graphic.title, '第一章')
+assert.deepEqual(graphic.texts, { price: '200', 城市: '杭州' })
+assert.deepEqual(graphicOptions(graphic, { texts: { price: '<script>' } }).texts, { price: '<script>', 城市: '杭州' })
+assert.throws(() => graphicOptions(graphic, { texts: { foo: 'unregistered' } }), /未登记/)
+assert.throws(() => graphicOptions(graphic, { texts: { price: 25 } }), /文字字段/)
+assert.throws(() => graphicOptions(graphic, { texts: { title: 'wrong' } }), /未登记/)
+assert.throws(() => graphicOptions({ preset: 'title', texts: {} }))
 assert.equal(webSceneTime(graphic, 12, 24), .5)
 assert.equal(webSceneTime(graphic, 52, 24), 47 / 24)
 assert.equal(webSceneTime({ ...graphic, loop: true }, 60, 24), .5)
@@ -48,12 +57,44 @@ const timeline = applyTimelineCommands(base, [
   { op: 'insert_clip', clipId: 'one', role: 'main', shotId: 'card', startFrame: 0, durationFrames: 48 },
   { op: 'capture_sequence', sourceId: 'nested', clipIds: ['one'] },
   { op: 'insert_clip', clipId: 'two', role: 'main', shotId: 'nested', startFrame: 48, durationFrames: 48 },
-  { op: 'update_clip', clipId: 'one', patch: { parameters: { title: '第二章' } } },
+  { op: 'update_clip', clipId: 'one', patch: { parameters: { title: '第二章', texts: { price: '96' } } } },
+  { op: 'set_element_keyframes', clipId: 'one', elementId: 'product', keyframes: [
+    { frame: 0, property: 'transform.y', value: 0 }, { frame: 47, property: 'transform.y', value: 47 },
+  ] },
+  { op: 'edit_sequence', sourceId: 'nested', operations: [
+    { op: 'set_element_keyframes', clipId: 'one', elementId: 'product', keyframes: [
+      { frame: 0, property: 'transform.y', value: -30 }, { frame: 47, property: 'transform.y', value: 17 },
+    ] },
+    { op: 'apply_animation_preset', clipId: 'one', elementId: 'price', preset: 'pop_in', durationFrames: 18 },
+  ] },
 ]).timeline
 assert.equal(timeline.shots[0].sourceDurationFrames, 48)
 const summary = summarizeTimeline(timeline).sources[0].graphic
 assert.equal(summary.scene, undefined)
 assert.equal(summary.duration, 2)
+assert.deepEqual(summarizeTimeline(timeline).sources[0].elementIds, ['title', 'product', 'price', '城市'])
+const product = queryTimeline(timeline, { select: 'elements', ids: ['product'] }).items[0]
+assert.equal(product.label, '产品')
+assert.equal(product.animations[0].clipId, 'one')
+const duplicate = applyTimelineCommands(timeline, [{ op: 'create_graphic', sourceId: 'second', graphic }]).timeline
+const sameNames = queryTimeline(duplicate, { select: 'elements', ids: ['product'] }).items
+assert.equal(sameNames.length, 2)
+assert.equal(sameNames.find((item) => item.assetId === 'second').animations, undefined, '不同来源的同名元素必须独立')
+const preset = { op: 'apply_animation_preset', clipId: 'one', elementId: 'product', preset: 'fade_in' }
+assert.throws(() => applyTimelineCommands(timeline, [{ ...preset, elementId: 'missing' }]), /没有元素/)
+const locked = structuredClone(timeline)
+locked.tracks.find((track) => track.role === 'main').locked = true
+assert.throws(() => applyTimelineCommands(locked, [preset]), /锁定/)
+const divided = applyTimelineCommands(timeline, [{ op: 'split_clip', frame: 18, clipId: 'one', rightClipId: 'cut' }]).timeline
+const right = divided.tracks.flatMap((t) => t.clips).find((c) => c.id === 'cut')
+assert.equal(right.elementKeyframes.product[0].value, 18)
+assert.equal(right.elementKeyframes.product[0].frame, 0)
+assert.equal(right.inOffset, 18)
+const replaced = applyTimelineCommands(timeline, [{ op: 'replace_clip_asset', clipId: 'one', shotId: 'nested' }]).timeline
+const retargeted = replaced.tracks.flatMap((t) => t.clips).find((c) => c.id === 'one')
+assert.equal(retargeted.parameters, undefined)
+assert.equal(retargeted.elementKeyframes, undefined)
+assert.equal(timeline.shots.find((s) => s.id === 'nested').sequence.tracks.flatMap((t) => t.clips)[0].elementKeyframes.price.length, 5)
 assert.deepEqual(resolveExportBackend(timeline, { backend: 'drawai' }), { backend: 'drawai', needsFonts: true })
 console.log('PASS HTML import, script, resource and attribute guards, local timing, trim and source summary')
 if (process.argv.includes('--unit')) process.exit(0)
@@ -72,9 +113,11 @@ function check(image, frame) {
   const pixel = (x, y) => [...image.data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)]
   const dark = [18, 32, 53]
   const cx = 40 + local * 8
+  const cy = (frame < 48 ? 120 : 90) + local
   assert.deepEqual(pixel(0, 0), dark)
-  assert.deepEqual(pixel(cx, 120), [37, 212, 189], '主图形位置 ' + frame)
-  assert.deepEqual(pixel(cx + 21, 120), dark, '主图形边界 ' + frame)
+  assert.deepEqual(pixel(cx, cy), [37, 212, 189], '主图形位置 ' + frame)
+  assert.deepEqual(pixel(cx + 21, cy), dark, '主图形边界 ' + frame)
+  assert.deepEqual(pixel(cx, cy + 21), dark, '局部元素位移与模板 CSS 独立叠加 ' + frame)
   const orange = local >= 12 && local < 24
   const x = orange ? 32 + (local - 12) * 8 : 32
   assert.deepEqual(pixel(x, 212), orange ? [242, 105, 50] : dark, '子元素相对时间 ' + frame)
@@ -93,12 +136,15 @@ async function stills(backend) {
 let preview
 try {
   mkdirSync(join(dir, 'assets'))
-  writeTimeline(dir, timeline)
+  // The right clip starts with a source trim of 18. Animation keys there
+  // must use local frame zero while CSS continues at source frame 18.
+  writeTimeline(dir, divided)
   const saved = readTimeline(dir)
   const native = await stills('drawai')
   for (const [frame, image] of native) check(image, frame)
-  assert.ok(diff(native.get(0), native.get(48)) > .1, '文案应能按实例编辑')
-  console.log('PASS CSS keyframes, timed child, per-instance text, first frame of nested composition')
+  const titleRegion = (image) => ({ data: image.data.slice(0, 60 * width * 4) })
+  assert.notDeepEqual(titleRegion(native.get(0)), titleRegion(native.get(48)), '文案应能按实例编辑')
+  console.log('PASS CSS transform with independent element channels, text overrides, timed child and nested animation')
   const fontFaces = availableBundledFontFaces(dir).filter((face) => face.family === 'Noto Sans SC')
   for (const nativeOnly of [true, false]) {
     preview = await openMotionPreview(dir, saved, { nativeOnly, fontFaces })

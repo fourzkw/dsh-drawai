@@ -5,6 +5,7 @@
 
 import { keyframeValueAt, normalizeKeyframes, KEYFRAME_EASINGS } from './keyframes.js'
 import { styleSelectionPatch } from './style-resolver.js'
+import { animationElements } from './web-scene.js'
 
 export const SUBTITLE_DEFAULTS = Object.freeze({
   fontSize: 42,
@@ -414,7 +415,7 @@ export function deleteScene(timeline, sceneId) {
 }
 
 function sourceElementIds(source) {
-  return new Set((Array.isArray(source?.elements) ? source.elements : []).map((element) => text(element?.id, 160)).filter(Boolean))
+  return new Set(animationElements(source).map((element) => text(element?.id, 160)).filter(Boolean))
 }
 
 export function setElementKeyframes(timeline, clipId, elementId, keyframes) {
@@ -422,10 +423,12 @@ export function setElementKeyframes(timeline, clipId, elementId, keyframes) {
   const clip = findClip(next, text(clipId, 160))
   if (!clip) throw new Error('找不到片段：' + clipId)
   const source = next.shots.find((item) => item.id === clip.shotId)
-  if (!source || !/\.svg$/i.test(text(source.file, 500))) throw new Error('元素级动画只支持 SVG 图片素材：' + clip.shotId)
+  if (next.tracks.some((track) => track.locked && track.clips.includes(clip))) throw new Error('轨道已锁定，不能修改元素动画')
+  if (!source || (!/\.svg$/i.test(text(source.file, 500)) && !(source.recipeId === 'graphic' && source.graphic?.preset === 'html')))
+    throw new Error('元素级动画只支持 SVG 图片素材和 HTML 动画：' + clip.shotId)
   const element = text(elementId, 160)
   const ids = sourceElementIds(source)
-  if (!ids.size) throw new Error('素材没有登记结构化元素 ID，请重新从画布导入：' + source.id)
+  if (!ids.size) throw new Error('素材没有登记结构化元素 ID，请导入含元素的 SVG 或声明 data-layer 的 HTML：' + source.id)
   if (!ids.has(element)) throw new Error('素材 ' + source.id + ' 没有元素：' + element)
   const rows = normalizeKeyframes(keyframes).filter((row) => row.frame <= clip.durationFrames)
   clip.elementKeyframes = clip.elementKeyframes || {}

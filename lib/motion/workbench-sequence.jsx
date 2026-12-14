@@ -3,6 +3,7 @@ import * as OPS from './timeline-ops.js'
 import { sequenceTimeline } from './sequences.js'
 import { StageOverlay } from './workbench-stage.jsx'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
+import { clipMarkerFrames } from './workbench-graphics.jsx'
 
 const label = (source) => source?.name || source?.label || source?.id || '未命名素材'
 const cutPoints = { cuts: new Set() }
@@ -213,7 +214,10 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
                   title={label(item) + ' · ' + clip.startFrame + '–' + (clip.startFrame + clip.durationFrames - 1) + ' 帧'}
                   onClick={(event) => { event.stopPropagation(); chooseClip(clip) }}
                   onDoubleClick={() => { if (item.recipeId === 'sequence') open(item) }}>
-                  {label(item)} · {clip.durationFrames} 帧</button>
+                  {label(item)} · {clip.durationFrames} 帧
+                  {clipMarkerFrames(clip).map((at) => <span key={at} className="wb-keyframe-marker"
+                    style={{ left: 100 * at / clip.durationFrames + '%' }} />)}
+                </button>
               })}
               <i className="wb-seq-head" style={{ left: 100 * frame / total + '%' }} />
             </div>

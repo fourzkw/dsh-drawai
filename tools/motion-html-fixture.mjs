@@ -7,6 +7,8 @@ export const movingScene = `
   </style>
   <section data-composition-id="card" data-width="480" data-height="270" data-duration="2">
     <h1 data-editable="title">第一章</h1>
-    <div class="box"></div>
+    <div class="box" data-layer="product" data-label="产品"></div>
+    <div style="position:absolute;top:8px;right:8px" data-editable="price" data-label="价格">200</div>
+    <div style="position:absolute;top:32px;right:8px" data-editable="城市">杭州</div>
     <div data-start=".25"><div class="pip" data-start=".25" data-duration=".5"></div></div>
   </section>`

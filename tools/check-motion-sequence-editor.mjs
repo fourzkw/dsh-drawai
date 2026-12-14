@@ -296,6 +296,21 @@ try {
     sel(title).focus()
     rangeInput(title, '动画标题')
     await wait(() => sel(title).value === '动画标题', 'HTML 标题')
+    const price = 'input[aria-label="HTML 文字 price"]'
+    if (sel(price)?.value !== '200') throw Error('未发现自定义 HTML 字段')
+    sel(price).focus()
+    rangeInput(price, '129')
+    await wait(() => sel(price).value === '129', '自定义 HTML 字段')
+    const choose = window.chooseKey = (root, name, value) => {
+      const field = sel(root + 'select[aria-label="' + name + '"]')
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    choose('', '关键帧目标', 'product')
+    await wait(() => sel('select[aria-label="元素动画预设"]'), '产品动画目标')
+    choose('', '元素动画预设', 'rise_in')
+    await wait(() => document.querySelectorAll('.wb-keyframe-row').length === 4 &&
+      document.querySelectorAll('.wb-clip.selected .wb-keyframe-marker').length === 2, '图层动画与标记')
     rangeInput(rate, 1.2)
     await wait(() => sel(rate).value === '1.2', 'HTML 倍速')
     sel('input[aria-label="HTML 循环播放"]').click()
@@ -311,7 +326,11 @@ try {
   assert.equal(card.sourceDurationFrames, 48)
   assert.equal(card.graphic.title, '第一章')
   assert.deepEqual(html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id).parameters,
-    { title: '动画标题', rate: 1.2, loop: true })
+    { title: '动画标题', texts: { price: '129' }, rate: 1.2, loop: true })
+  assert.equal(card.graphic.texts.price, '200')
+  const mainProduct = html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id)
+  assert.equal(mainProduct.elementKeyframes.product.length, 4)
+  assert.equal(mainProduct.keyframes, undefined)
   console.log('PASS local HTML selection, editable field discovery, title, rate, loop and save')
   const grading = await page.evaluate(async () => {
     const { sel, wait, rangeInput, btn } = window
@@ -334,6 +353,49 @@ try {
   assert.deepEqual(graded.appearance, { grade: { hue: -35 } })
   assert.equal(graded.parameters.title, '动画标题')
   console.log('PASS color controls, reset, saving the grade independently of HTML parameters')
+  const nestedErrors = await page.evaluate(async () => {
+    const { sel, wait, btn, rangeInput, chooseKey, shown } = window
+    btn('存为子序列', '.wb-tl-toolbar').click()
+    const asset = () => [...document.querySelectorAll('.wb-source')].find((el) => el.textContent.includes('子序列 3'))
+    await wait(() => asset(), '另存为独立子序列')
+    const edit = [...asset().querySelectorAll('button')].find((el) => el.textContent === '编辑')
+    edit.click()
+    const root = '.wb-seq-right '
+    const price = root + 'input[aria-label="HTML 文字 price"]'
+    await wait(() => shown(0) && sel(price)?.value === '129', '子场景保留主片段设置')
+    sel(price).focus()
+    rangeInput(price, '88')
+    await wait(() => sel(price).value === '88', '子场景独立文案')
+    rangeInput('.wb-seq-controls input', 17)
+    await wait(() => shown(17) && sel(root + '.wb-keyframe-editor').textContent.includes('第 17 帧'), '子场景局部帧')
+    chooseKey(root, '关键帧目标', 'price')
+    await wait(() => sel(root + 'select[aria-label="元素动画预设"]'), '价格图层')
+    chooseKey(root, '关键帧属性', 'transform.x')
+    await wait(() => sel(root + 'select[aria-label="关键帧属性"]').value === 'transform.x', '内部元素横向移动')
+    btn('记录').click()
+    const key = root + 'input[aria-label="关键帧值"]'
+    await wait(() => sel(key) && sel(root + '.wb-keyframe-row').innerText.includes('17'), '价格关键帧')
+    sel(key).focus()
+    rangeInput(key, -28)
+    await wait(() => sel(key).value === '-28', '子场景价格移动 28 像素')
+    btn('撤销').click()
+    await wait(() => sel(key)?.value === '0', '撤销元素位置')
+    btn('重做').click()
+    await wait(() => sel(key)?.value === '-28' && sel(price).value === '88', '恢复元素位置')
+    sel(key).scrollIntoView({ block: 'center' })
+    btn('保存工程').click()
+    await wait(() => sel('.wb-seq')?.textContent.includes('已保存整个工程'), '保存内部元素动画')
+    return window.errors
+  })
+  assert.deepEqual(nestedErrors, [])
+  const nestedSave = readTimeline(dir)
+  const child = nestedSave.shots.find((s) => s.name === '子序列 3').sequence.tracks.flatMap((t) => t.clips)[0]
+  assert.equal(child.parameters.texts.price, '88')
+  assert.deepEqual(child.elementKeyframes.product, mainProduct.elementKeyframes.product)
+  assert.deepEqual(child.elementKeyframes.price, [{ property: 'transform.x', frame: 17, value: -28, easing: 'linear' }])
+  assert.deepEqual(nestedSave.tracks.flatMap((t) => t.clips).find((c) => c.id === graded.id), graded)
+  console.log('PASS scoped HTML fields, element animation, clip markers, undo, redo and nested-only save')
+  await snapshot('nested-elements')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

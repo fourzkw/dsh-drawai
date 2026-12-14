@@ -1,4 +1,31 @@
 import { validateWebScene, webSceneTime } from '../web-scene.js'
+import { elementTransform } from '../keyframes.js'
+
+// Use individual CSS transforms to keep the template's transform animation
+// running. Only take ownership of properties with a clip-local channel.
+function paintLayer({ el, id, saved }, clip, localFrame) {
+  const rows = Object.hasOwn(clip.elementKeyframes || {}, id) ? clip.elementKeyframes[id] : null
+  if (!rows && !saved.size) return
+  const pose = elementTransform(clip, id, localFrame)
+  const styles = el.style
+  const apply = (name, value, active) => {
+    if (active) {
+      if (!saved.has(name)) saved.set(name, [styles.getPropertyValue(name), styles.getPropertyPriority(name)])
+      styles.setProperty(name, value, 'important')
+    } else if (saved.has(name)) {
+      const [old, priority] = saved.get(name)
+      if (old) styles.setProperty(name, old, priority)
+      else styles.removeProperty(name)
+      saved.delete(name)
+    }
+  }
+  const has = (key) => rows?.some((row) => row.property === key)
+  el.toggleAttribute('data-drawai-motion', !!rows?.some((row) => row.property.startsWith('transform.')))
+  apply('translate', pose.x + 'px ' + pose.y + 'px', has('transform.x') || has('transform.y'))
+  apply('rotate', pose.rotation + 'deg', has('transform.rotation'))
+  apply('scale', String(pose.scale), has('transform.scale'))
+  apply('opacity', String(pose.opacity), has('opacity'))
+}
 
 // CSS animations need layout to exist. Set their local times in the same
 // synchronous presentation step that attached the ordered compositor layers.
@@ -7,7 +34,7 @@ export function createWebPlayer(element) {
   host.style.cssText = 'all:initial;display:block;position:absolute;overflow:hidden;contain:strict;isolation:isolate;transform-origin:0 0;pointer-events:none;font-family:"Noto Sans SC",sans-serif'
   const shadow = host.attachShadow({ mode: 'closed' })
   element.appendChild(host)
-  let scene, width, height, time = 0, timed, origins, editable, root, animations, disposed = false
+  let scene, width, height, time = 0, timed, origins, editable, layers, root, animations, disposed = false
   function layout() {
     if (!scene || disposed) return
     const w = element.clientWidth || width, h = element.clientHeight || height
@@ -24,6 +51,7 @@ export function createWebPlayer(element) {
     animations = []
     timed = []
     editable = []
+    layers = []
     origins = new WeakMap()
     function build(row, origin) {
       if (typeof row === 'string') return document.createTextNode(row)
@@ -34,19 +62,22 @@ export function createWebPlayer(element) {
       origins.set(el, start)
       if (start || duration) timed.push({ el, start, end: duration ? start + duration : Infinity })
       const field = row.attrs['data-editable']
+      const id = row.attrs['data-layer'] || field
+      if (id) layers.push({ id, el, saved: new Map() })
       if (field) editable.push({ el, field })
       else for (const child of row.children) el.appendChild(build(child, start))
       return el
     }
     const styles = document.createElement('style')
     styles.textContent = '*{box-sizing:border-box} :host > :last-child{position:relative;width:100%;height:100%}\n' +
+      ':where(:is(span,b,i,em,strong,small,code,sub,sup,mark)[data-drawai-motion]){display:inline-block}\n' +
       scene.css + '\n* , *::before, *::after{animation-play-state:paused!important;transition:none!important}' +
       '[data-drawai-off],[data-drawai-off] *{visibility:hidden!important}'
     root = build(scene.root, 0)
     shadow.replaceChildren(styles, root)
   }
   return {
-    paint(clip, frame, plan) {
+    paint(clip, frame, plan, localFrame = frame) {
       const graphic = clip.graphic
       if (scene !== graphic.scene) mount(graphic.scene)
       width = plan.width
@@ -55,7 +86,11 @@ export function createWebPlayer(element) {
       host.style.background = graphic.background
       host.style.setProperty('--accent', graphic.accent)
       host.style.setProperty('--ink', graphic.color)
-      for (const { el, field } of editable) if (el.textContent !== graphic[field]) el.textContent = graphic[field]
+      for (const { el, field } of editable) {
+        const value = field === 'title' || field === 'subtitle' ? graphic[field] : graphic.texts?.[field]
+        if (el.textContent !== value) el.textContent = value ?? ''
+      }
+      for (const layer of layers) paintLayer(layer, clip, localFrame)
       time = webSceneTime(graphic, frame, plan.fps)
       for (const { el, start, end } of timed) el.toggleAttribute('data-drawai-off', time < start || time >= end)
     },
