@@ -282,6 +282,10 @@ export async function buildAll() {
   cpSync('src/routing', 'lib/routing', { recursive: true })
   mkdirSync('lib/motion', { recursive: true })
   cpSync('src/motion', 'lib/motion', { recursive: true })
+  const { studioAssets } = await import('./build-studio.mjs')
+  const studio = await studioAssets()
+  mkdirSync('lib/studio', { recursive: true })
+  for (const [file, source] of Object.entries(studio)) writeFileSync(file, source, 'utf8')
   const { workbenchAssets } = await import('./build-workbench.mjs')
   const workbench = await workbenchAssets()
   mkdirSync('lib/workbench', { recursive: true })
@@ -351,6 +355,7 @@ export async function buildAll() {
     ...HOST_ONLY_MODULES.map((source) => source.replace(/^src\//, 'lib/')),
     ...motionOutputs(),
     ...Object.keys(workbench),
+    ...Object.keys(studio).filter((file) => file.endsWith('.js')),
   ])
 
   console.log('构建完成  host ' + digest(host + readFileSync('src/drawai-host.js', 'utf8')) + '  client-body ' + digest(body) + '  kernel ' + digest(kernelBody()))

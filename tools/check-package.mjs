@@ -103,6 +103,10 @@ try {
     return !existsSync(built) || !source.equals(readFileSync(built))
   })
   check('lib/motion 的 ' + motionFiles.length + ' 个文件都同步自 src/motion', staleMotion.length === 0, staleMotion.slice(0, 5).join('、') || 'ok')
+  const { studioAssets } = await import('./build-studio.mjs')
+  const studio = await studioAssets()
+  check('独立入口与源码同步', Object.entries(studio).every(([file, source]) =>
+    existsSync(file) && readFileSync(file, 'utf8') === source))
   const { workbenchAssets } = await import('./build-workbench.mjs')
   const workbench = await workbenchAssets()
   check('工作台编辑器和独立播放器与源码同步', Object.entries(workbench).every(([file, source]) =>

@@ -13,6 +13,8 @@
   "main": "lib/index.js",
   "scripts": {
     "build": "node tools/build.mjs",
+    "studio": "node lib/studio/launch.js",
+    "test:studio": "node tools/check-local-studio.mjs --render",
     "motion:generate": "node lib/motion/generate-source.mjs",
     "test:style-reference": "node tools/check-style-reference-store.mjs && node tools/check-style-reference-media.mjs && node tools/check-style-reference-host.mjs",
     "test:style-frames": "node tools/check-style-frames-pack.mjs",

@@ -36,7 +36,7 @@ function projectTitle(value) {
   return title
 }
 
-export function createProjectLibrary({ sessionOf, policyFor, directory, userData, grantRoot, remoteOf, now = Date.now }) {
+export function createProjectLibrary({ sessionOf, policyFor, directory, userData, grantRoot, grantRead, remoteOf, now = Date.now }) {
   const configured = directory || process.env.DRAWAI_PROJECT_LIBRARY
   const binding = libraryLocation({ directory: configured, userData })
   const library = binding.directory
@@ -244,7 +244,8 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     if (existing && (existing.session !== scope.session || existing.write === scope.readOnly ||
         existing.expires <= now() || existing.manifest.createdAt !== project.manifest.createdAt)) close(existing)
     if (!grants.has(key)) {
-      const release = !scope.readOnly && registration ? grantRoot(scope.session, project.root) : null
+      const grant = scope.readOnly ? grantRead : grantRoot
+      const release = grant?.(scope.session, project.root)
       grants.set(key, { ...project, key, sessionId, session: scope.session, write: !scope.readOnly, dispose: release, expires: now() + ttl })
     }
     validate(grants.get(key), false, id)

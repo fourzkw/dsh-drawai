@@ -16265,7 +16265,7 @@ function CanvasTabs(props) {
   const [tabs, setTabsState] = React.useState(() => workspace.tabs)
   const [activeKey, setActiveKeyState] = React.useState(() => workspace.activeKey)
   const pane = React.useRef(null)
-  const welcome = useCreatorWelcome(pane, !tabPath && tabs.length === 0 && !tabError)
+  const welcome = useCreatorWelcome(pane, !client?.studio && !tabPath && tabs.length === 0 && !tabError)
   const closeGuardsRef = React.useRef(new Map())
   const motionUiClientRef = React.useRef('')
   const motionUiBusyRef = React.useRef('')
@@ -16317,6 +16317,15 @@ function CanvasTabs(props) {
   }
   const openPathRef = React.useRef(openPath)
   openPathRef.current = openPath
+  React.useEffect(() => {
+    if (!client?.studio) return
+    return client.studio.connect((project) => openPathRef.current(project.path, undefined, undefined, undefined, project.id ? project : undefined))
+  }, [props.sessionId])
+  React.useEffect(() => {
+    if (!client?.studio) return
+    const active = tabs.find((item) => item.key === activeKey)
+    client.studio.active(active ? { ...active.project, path: active.path } : null)
+  }, [tabs, activeKey])
   // 复用右栏的画布页。已有的其它内部标签、撤销栈和剪辑草稿保持不变。
   React.useEffect(() => {
     if (tabPath !== null || tabError || !props.sessionId) return undefined
@@ -16548,7 +16557,7 @@ function CanvasTitle(props) {
 
 const STYLE_ID = 'dsh-drawai/client.css'
 
-function apply(ctx) {
+function createCanvasEditor(ctx) {
   client = ctx
   ctx.effect(() => () => canvasSessions.dispose())
 
@@ -16561,6 +16570,11 @@ function apply(ctx) {
     if (styleEl.parentNode !== null) styleEl.parentNode.removeChild(styleEl)
   })
 
+  return { CanvasBody, projectRequest }
+}
+
+function apply(ctx) {
+  createCanvasEditor(ctx)
   ctx.effect(() =>
     ctx.sidebarRightTabs.register({
       id: ID,
@@ -16599,6 +16613,7 @@ function apply(ctx) {
 exports.name = 'drawai'
 exports.inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'timer', 'remote', 'remote.workspaceFiles']
 exports.apply = apply
+exports.createCanvasEditor = createCanvasEditor
 
 /**
  * 路由内核的只读出口，仅供 tools/check-route-preview.mjs 做无浏览器自测。
