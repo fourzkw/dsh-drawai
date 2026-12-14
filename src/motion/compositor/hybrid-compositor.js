@@ -1,4 +1,4 @@
-import { groupSurfaces } from './composition-planner.js'
+import { budgetSurfaces, groupSurfaces } from './composition-planner.js'
 import { createCompositor } from './gpu-compositor.js'
 import { layerStyles } from './layer-style.js'
 
@@ -83,6 +83,7 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
   const text = box(stage)
   const slots = [], dom = new Map()
   let plan, disabled = '', lastLabel, disposed = false
+  let limits, bytes = 0, limited = 0, activeGroups = 0
   let pending = []
 
   // A newly painted nested stage can still be detached. Its parent calls
@@ -108,8 +109,8 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
   const observer = new ResizeObserver(resize)
   observer.observe(viewport)
 
-  function releaseGpu() {
-    for (const { canvas, gpu, lost } of slots.splice(0)) {
+  function releaseGpu(from = 0) {
+    for (const { canvas, gpu, lost } of slots.splice(from)) {
       canvas.removeEventListener('webglcontextlost', lost)
       gpu.dispose()
       canvas.remove()
@@ -140,7 +141,11 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
   }
 
   function paint(surfaces, subtitles, frame) {
-    const groups = groupSurfaces(surfaces, disabled ? 0 : maxGpuGroups)
+    const planned = groupSurfaces(surfaces, disabled ? 0 : maxGpuGroups)
+    const admission = limits ? budgetSurfaces(planned, plan, limits) : null
+    const groups = admission?.groups || planned
+    bytes = admission?.bytes || 0
+    limited = admission?.limited || 0
     const live = new Set()
     const ordered = { main: [], overlay: [] }
     let count = 0
@@ -168,7 +173,12 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       }
     }
     for (const key of dom.keys()) if (!live.has(key)) dom.delete(key)
-    for (let i = count; i < slots.length; i++) slots[i].gpu.idle()
+    activeGroups = count
+    for (let i = count; i < slots.length; i++) {
+      const { canvas, gpu } = slots[i]
+      gpu.idle()
+      if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1
+    }
     reorder(main, ordered.main)
     reorder(overlays, ordered.overlay)
     pending = surfaces.filter((surface) => surface.present).map((surface) => surface.present)
@@ -185,13 +195,20 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       surface.decoder === name || surface.element.dataset?.drawaiChildBackend?.includes(name)))
     const engines = [['three', 'Three.js'], ['lottie', 'Lottie'], ['html', 'HTML']].filter(([id, display]) =>
       surfaces.some(({ row, element }) => row.engine === id || element.dataset?.drawaiChildBackend?.includes(display)))
-    const label = [base, ...engines.map(([, display]) => display), decoder,
+    const label = [base, ...engines.map(([, display]) => display), decoder, limited ? '纹理预算' : '',
       unavailable ? '需视频运行时' : embedded ? 'Remotion' : ''].filter(Boolean).join(' · ')
     if (lastLabel !== label) { lastLabel = label; onBackend?.(label) }
   }
 
   return {
-    configure(next) { plan = next; resize() },
+    configure(next, budget) {
+      plan = next
+      limits = budget
+      if (limits && slots.length > limits.groups) releaseGpu(limits.groups)
+      resize()
+    },
+    stats: () => ({ bytes, limit: limits?.gpuBytes, groups: activeGroups, contexts: slots.length, limited }),
+    clearIdle() { releaseGpu(activeGroups) },
     present,
     paint,
     dispose() {
@@ -200,6 +217,7 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       observer.disconnect()
       captions.dispose()
       releaseGpu()
+      bytes = limited = activeGroups = 0
       dom.clear()
       viewport.remove()
     },

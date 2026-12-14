@@ -157,6 +157,12 @@ try {
     for (let i = 0; i < 4; i++) for (const n of [69, 19, 78, 35, 24]) autoHot.push(await jump(n))
     const cached = runtime.proxyStats()
     if (cached.captured !== captured || cached.hits < 80) throw Error('自动缓存未复用 ' + JSON.stringify(cached))
+    const memory = runtime.resourceStats().memory
+    if (memory.bytes !== cached.bytes || !memory.protectedBytes || memory.bytes <= memory.protectedBytes)
+      throw Error('缓存占用不一致 ' + JSON.stringify(memory))
+    const freed = runtime.clearIdleCache()
+    if (freed !== memory.bytes - memory.protectedBytes || runtime.proxyStats().frames !== 4)
+      throw Error('清理缓存应保留四个在用画面')
     runtime.render(window.test.inputs, 0)
     await jump(97)
     const p95 = (list) => Number(list.sort((a, b) => a - b)[Math.ceil(.95 * list.length) - 1].toFixed(2))

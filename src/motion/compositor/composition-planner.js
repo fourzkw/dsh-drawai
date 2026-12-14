@@ -111,3 +111,32 @@ export function groupSurfaces(surfaces, maxGpuGroups) {
   }
   return groups
 }
+
+// Count RGBA source textures and the target surface once per WebGL
+// context. This is an admission estimate, not a driver VRAM measurement.
+// A dissolve is moved as a group so its two inputs always blend together.
+export function budgetSurfaces(groups, plan, limits = {}) {
+  let bytes = 0, count = 0, limited = 0
+  const output = []
+  const scale = plan.previewQuality === 'low' ? .5 : 1
+  const width = Math.max(1, Math.round(plan.width * scale))
+  const height = Math.max(1, Math.round(plan.height * scale))
+  for (const group of groups) {
+    if (group.kind !== 'gpu') { output.push(group); continue }
+    let size = width * height * 4
+    const unique = new Set(group.layers.map((layer) => layer.element))
+    for (const el of unique) {
+      const w = el.videoWidth || el.naturalWidth || el.width || 0
+      const h = el.videoHeight || el.naturalHeight || el.height || 0
+      size += w * h * 4
+    }
+    if (count >= limits.groups || bytes + size > limits.gpuBytes) {
+      limited++
+      for (const layer of group.layers) output.push({ kind: 'dom', role: group.role, layers: [layer] })
+    } else {
+      bytes += size
+      output.push({ ...group, slot: count++ })
+    }
+  }
+  return { groups: output, bytes, count, limited }
+}
