@@ -1,3 +1,5 @@
+import { structuredDrawing } from './source-adapters.js'
+
 // A sequence is a reusable picture source. Its tracks address the same asset
 // pool, with their own local frame coordinates and clip IDs.
 export function sequenceTimeline(parent, source) {
@@ -70,7 +72,7 @@ export function validateSequences(timeline, normalizeTrack, normalizeTransitions
 
 export function pictureNeedsFonts(plan) {
   if (plan.subtitles?.length) return true
-  for (const clip of allPlanClips(plan)) if (clip.recipeId === 'graphic') return true
+  for (const clip of allPlanClips(plan)) if (clip.recipeId === 'graphic' || structuredDrawing(clip)) return true
   return false
 }
 

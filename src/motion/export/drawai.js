@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { outputFrame, outputRange } from '../core/transport-clock.js'
 import { timeoutFor } from '../render-settings.js'
 import { normalizeMix } from '../audiomix.js'
+import { structuredDrawing } from '../source-adapters.js'
 import { runFfmpeg } from '../ffmpeg.js'
 import { exportAssets, serveStage } from './stage-server.js'
 import { openStage } from './chromium.js'
@@ -18,6 +19,7 @@ export function drawaiExportIssue(plan, render, operation) {
       plan.width % 2 || plan.height % 2)) return '成片规格超出单采样 H.264 / BT.709 的支持范围'
   for (const clip of plan.shots) {
     if (clip.recipeId === 'graphic' && clip.graphic) continue
+    if (structuredDrawing(clip)) continue
     if (clip.recipeId === 'sequence' && clip.childPlan) {
       const issue = drawaiExportIssue(clip.childPlan, render, operation)
       if (issue) return '子序列 ' + clip.sourceId + ' 中的' + issue
@@ -28,7 +30,7 @@ export function drawaiExportIssue(plan, render, operation) {
       : clip.recipeId === 'image' && /\.(png|jpe?g)$/i.test(clip.file)
     if (!supported) return '片段需要兼容渲染 ' + clip.id + '（' + clip.recipeId + '）'
   }
-  const transition = plan.transitions?.find((item) => !['crossfade', 'wipe'].includes(item.type))
+  const transition = plan.transitions?.find((item) => !['crossfade', 'wipe', 'shared_element'].includes(item.type))
   return transition ? '转场需要兼容渲染 ' + transition.type : null
 }
 

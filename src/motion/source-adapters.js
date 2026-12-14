@@ -13,6 +13,10 @@ export function sourceAdapter(clip) {
   return adapters[clip.recipeId]
 }
 
+export function structuredDrawing(clip) {
+  return clip.recipeId === 'image' && /\.svg$/i.test(clip.file) && Array.isArray(clip.elements) && clip.elements.length > 0
+}
+
 export function mediaFile(clip) {
   const adapter = sourceAdapter(clip)
   return (clip.preview === true && adapter.preview?.(clip)) || clip.file

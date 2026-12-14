@@ -19,7 +19,7 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
   const scheduler = createPlaybackScheduler(tick)
   const sources = createFrameSources(registry, { fail })
   const compositor = createHybridCompositor({
-    root, captions, onBackend: host.backend,
+    root, captions, onBackend: host.backend, background: '#000',
     invalidate() { last = -1; scheduler.schedule() },
   })
   let last = -1, generation = -1, disposed = false

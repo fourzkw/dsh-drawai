@@ -8,6 +8,7 @@ import { drawaiExportIssue } from './export/drawai.js'
 import { RENDER_DEFAULTS } from './render-settings.js'
 import { prepareMotionRuntimeSources } from '../motion-project.js'
 import { writeBundledFonts } from './fonts.js'
+import { pictureNeedsFonts } from './sequences.js'
 import { timelineStyleFontFamilies } from './style-resolver.js'
 import { assetsHash } from './assets.js'
 import { previewVideoDirectory, PREVIEW_VIDEO_PREFIX } from './preview-media.js'
@@ -15,7 +16,7 @@ import { cacheWindow, cacheSignature } from './cache-window.js'
 
 const running = new Set()
 
-export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, nativeOnly = false }, render) {
+export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, nativeOnly = false }, render, ensureFonts) {
   if (running.has(dir)) throw new Error('该工程正在预渲染')
   const timeline = readTimeline(dir)
   const keyOf = (value) => nativeOnly ? nativePreviewKey() : workbenchBundleKey(dir, value)
@@ -31,6 +32,12 @@ export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, n
   if (nativeOnly) {
     const issue = drawaiExportIssue(plan, renderSettings, 'cache')
     if (issue) throw new Error('独立预渲染不可用，' + issue)
+    // The cache excludes captions. Install drawing fonts before fingerprinting
+    // so a first render cannot invalidate its own asset stamp.
+    if (pictureNeedsFonts({ shots: plan.shots })) {
+      await ensureFonts?.()
+      writeBundledFonts(dir)
+    }
   }
   const range = cacheWindow(plan, frame)
   const folder = previewVideoDirectory(dir)

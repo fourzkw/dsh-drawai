@@ -32,9 +32,13 @@ function domLayer(element, engine) {
   const picture = element.tagName === 'VIDEO' ? document.createElement('canvas') : element
   const ctx = picture !== element ? picture.getContext('2d') : null
   if (picture !== element && !ctx) throw new Error('无法创建视频图层画布')
-  outer.dataset.drawaiSurface = ['sequence', 'remotion'].includes(engine) ? engine : 'dom'
+  outer.dataset.drawaiSurface = ['sequence', 'remotion', 'svg', 'shared-svg'].includes(engine) ? engine : 'dom'
   crop.appendChild(picture)
   return { outer, element, update({ clip, state, effect }) {
+    if (engine === 'shared-svg') {
+      Object.assign(picture.style, fill)
+      return
+    }
     if (engine === 'remotion') {
       // The embedded composition owns its transforms. Blending needs the
       // surrounding siblings, so it belongs on the host surface.
@@ -69,9 +73,9 @@ function reorder(parent, ordered) {
   }
 }
 
-export function createHybridCompositor({ root, captions, invalidate, onBackend, maxGpuGroups = 4 }) {
+export function createHybridCompositor({ root, captions, invalidate, onBackend, maxGpuGroups = 4, background = 'transparent' }) {
   const viewport = box(root, { ...fill, overflow: 'hidden' })
-  const stage = box(viewport, { position: 'absolute', transformOrigin: '0 0', overflow: 'hidden', isolation: 'isolate' })
+  const stage = box(viewport, { position: 'absolute', transformOrigin: '0 0', overflow: 'hidden', isolation: 'isolate', background })
   const main = box(stage, { ...fill, isolation: 'isolate' })
   const overlays = box(stage)
   const text = box(stage)

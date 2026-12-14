@@ -64,6 +64,7 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] 
       files.set('/' + file, { data: readFileSync(join(bundle.dir, file)), type: 'text/javascript' })
     }
     const types = { '.webm': 'video/webm', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg' }
+    types['.svg'] = 'image/svg+xml'
     for (const file of readdirSync(assets)) {
       const type = types[extname(file)]
       if (type) files.set('/media/' + encodeURIComponent(file), { data: readFileSync(join(assets, file)), type })

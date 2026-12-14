@@ -1,5 +1,5 @@
 import { evaluateFrame, pictureAt } from '../render-graph.js'
-import { mediaFile } from '../source-adapters.js'
+import { mediaFile, structuredDrawing } from '../source-adapters.js'
 
 // Both the Remotion component and the hybrid compositor use this slice.
 // A cached segment contains the picture and clip sound, not independent
@@ -35,7 +35,8 @@ function isStructured(row) {
 // in the same composition. Isolate those two layers, leave overlays alone.
 export function frameRequests(picture) {
   const { layers, transition, blending, from, to } = picture
-  const pair = blending && ['shared_element', 'color_morph'].includes(transition.type)
+  const drawing = blending && transition.type === 'shared_element' && structuredDrawing(from) && structuredDrawing(to)
+  const pair = blending && !drawing && ['shared_element', 'color_morph'].includes(transition.type)
   const requests = []
   let paired = false
   for (const row of layers) {
@@ -51,13 +52,25 @@ export function frameRequests(picture) {
     }
     const id = 'clip:' + clip.id
     const role = clip.trackRole === 'overlay' ? 'overlay' : 'main'
-    if (clip.recipeId === 'sequence' || clip.recipeId === 'graphic') {
+    if (structuredDrawing(clip)) {
+      requests.push({ ...row, id, role, engine: 'svg', resource: clip.file })
+    } else if (clip.recipeId === 'sequence' || clip.recipeId === 'graphic') {
       requests.push({ ...row, id, role, engine: clip.recipeId, resource: clip.sourceId || clip.id })
     } else if (isStructured(row)) {
       requests.push({ ...row, id, role, engine: 'remotion', resource: clip.sourceId || clip.file, clips: [clip] })
     } else {
       requests.push({ ...row, id, role, engine: clip.recipeId, resource: mediaFile(clip) })
     }
+  }
+  if (drawing) {
+    // The two original layers hide the paired groups. Their shared box
+    // travels above both backgrounds and below every overlay track.
+    const overlay = requests.findIndex((row) => row.role === 'overlay')
+    requests.splice(overlay < 0 ? requests.length : overlay, 0, {
+      id: 'transition:' + transition.id, engine: 'shared-svg', role: 'main',
+      resource: JSON.stringify([from.file, to.file]), clips: [from, to],
+      transition, progress: picture.progress, clip: from,
+    })
   }
   return requests
 }

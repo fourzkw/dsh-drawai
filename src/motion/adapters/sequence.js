@@ -25,7 +25,7 @@ export function registerSequenceSource(registry) {
           if (current !== clip.childPlan || render !== time.plan.render) {
             current = clip.childPlan
             render = time.plan.render
-            plan = { ...current, render }
+            plan = { ...current, render, previewQuality: time.plan.previewQuality }
             graph = buildRenderGraph(plan, time.preview === true)
             compositor.configure(plan)
           }

@@ -7,6 +7,7 @@ import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
 import { registerSequenceSource } from './adapters/sequence.js'
 import { registerGraphicSource } from './adapters/graphic.js'
+import { registerDrawingSources } from './adapters/structured-svg.js'
 import { registerRemotionSurface } from './adapters/remotion.jsx'
 import { createCaptionSurface } from './compositor/captions.js'
 import { Player } from '@remotion/player'
@@ -28,6 +29,7 @@ export function registerWorkbenchPreview(scenes) {
   registerBrowserMedia(registry, staticFile)
   registerSequenceSource(registry)
   registerGraphicSource(registry)
+  registerDrawingSources(registry, staticFile)
   registerRemotionSurface(registry, scenes)
   let player = null
   let frameRendered = false
@@ -88,7 +90,7 @@ export function registerWorkbenchPreview(scenes) {
             clickToPlay={false}
             numberOfSharedAudioTags={32}
             acknowledgeRemotionLicense
-            style={{ width: '100%', height: '100%' }}
+            style={{ width: '100%', height: '100%', backgroundColor: '#000' }}
             errorFallback={({ error }) => { queueMicrotask(() => host.error(error)); return null }}
           />
         </PreviewBoundary>,
