@@ -11,6 +11,7 @@ import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { SequenceEditor } from './workbench-sequence.jsx'
+import { gradeControls } from './source-adapters.js'
 import { GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
@@ -2461,6 +2462,22 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
             <option value="normal">正常</option><option value="multiply">正片叠底</option><option value="screen">滤色</option>
             <option value="overlay">叠加</option><option value="lighten">变亮</option><option value="darken">变暗</option><option value="difference">差值</option>
           </select></>}
+      </details>
+      <details className="wb-field" aria-label="调色">
+        <summary>调色{appearance.grade ? ' · 已调整' : ''}</summary>
+        {Object.entries(gradeControls).map(([key, { name, min, max, neutral, unit }]) => {
+          const value = appearance.grade?.[key] ?? neutral
+          return <label key={key} style={{ display: 'block', marginBlock: 8 }}>
+            <span style={{ display: 'flex', justifyContent: 'space-between' }}>
+              {name}<output style={{ fontVariantNumeric: 'tabular-nums' }}>{value}{unit}</output>
+            </span>
+            <input type="range" aria-label={'调色' + name} min={min} max={max} step={1} disabled={locked}
+              value={value} onPointerDown={begin} onKeyDown={begin}
+              onChange={(event) => adjust({ grade: { ...appearance.grade, [key]: Number(event.target.value) } })} />
+          </label>
+        })}
+        <button className="wb-btn" type="button" disabled={locked || !appearance.grade}
+          onClick={() => { begin(); adjust({ grade: {} }) }}>重置调色</button>
       </details>
       <div className="wb-field wb-keyframe-editor">
         <label>关键帧 · 片段内第 {localFrame} 帧</label>

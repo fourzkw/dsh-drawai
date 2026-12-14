@@ -75,7 +75,8 @@ export function frameRequests(picture) {
 
 function textureCompatible({ row, output }) {
   const { clip } = row
-  return output !== 'dom' && !clip.appearance &&
+  const { effect, blendMode } = clip.appearance || {}
+  return output !== 'dom' && effect !== 'blur' && (!blendMode || blendMode === 'normal') &&
     !['scene', 'clip'].includes(clip.styleScope) && !/\.(gif|svg|avif|webp)$/i.test(row.resource)
 }
 
@@ -90,7 +91,7 @@ export function groupSurfaces(surfaces, maxGpuGroups) {
   for (const surface of surfaces) {
     const { role } = surface.row
     const last = groups.at(-1)
-    if (textureCompatible(surface) && (!surface.row.effect || (canDissolve && dissolve.includes(surface)))) {
+    if (textureCompatible(surface) && (!surface.row.effect || surface.row.wipe || (canDissolve && dissolve.includes(surface)))) {
       if (last?.kind === 'gpu' && last.role === role) {
         last.layers.push(surface)
         continue

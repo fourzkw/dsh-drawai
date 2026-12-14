@@ -270,6 +270,27 @@ try {
   assert.deepEqual(html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id).parameters,
     { title: '动画标题', rate: 1.2, loop: true })
   console.log('PASS local HTML selection, editable field discovery, title, rate, loop and save')
+  const grading = await page.evaluate(async () => {
+    const { sel, wait, rangeInput, btn } = window
+    const panel = 'details[aria-label="调色"]'
+    sel(panel + ' summary').click()
+    const brightness = 'input[aria-label="调色亮度"]'
+    const hue = 'input[aria-label="调色色相"]'
+    rangeInput(brightness, 80)
+    await wait(() => sel(brightness).value === '80' && !btn('重置调色', panel).disabled, '亮度')
+    btn('重置调色', panel).click()
+    await wait(() => sel(brightness).value === '100' && btn('重置调色', panel).disabled, '重置调色')
+    rangeInput(hue, -35)
+    await wait(() => sel(hue).value === '-35', '色相')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存调色')
+    return window.errors
+  })
+  assert.deepEqual(grading, [])
+  const graded = readTimeline(dir).tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id)
+  assert.deepEqual(graded.appearance, { grade: { hue: -35 } })
+  assert.equal(graded.parameters.title, '动画标题')
+  console.log('PASS color controls, reset, saving the grade independently of HTML parameters')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

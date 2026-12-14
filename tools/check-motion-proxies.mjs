@@ -119,7 +119,8 @@ try {
   assert.match(initial.backend, /WebCodecs/, JSON.stringify(initial))
   assert.equal(initial.stats.readers, 4)
   assert.equal(initial.stats.fallbacks, 0)
-  assert.match(initial.backend, /DOM/)
+  assert.match(initial.backend, /^WebGL 2/)
+  assert.doesNotMatch(initial.backend, /DOM/, '圆角蒙版不应拆散代理视频的 GPU 组')
   const result = await page.evaluate(async () => {
     const { runtime } = window.test
     const stage = document.querySelector('[data-drawai-frame]')

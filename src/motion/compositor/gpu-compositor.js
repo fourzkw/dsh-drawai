@@ -19,32 +19,109 @@ export function createCompositor(canvas) {
     uniform float zoom;
     uniform float angle;
     out vec2 uv;
+    out vec2 box;
+    out vec2 stage;
     void main() {
       vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) - 0.5;
       float s = sin(angle), c = cos(angle);
       vec2 p = mat2(c,s,-s,c) * (corner * size * zoom) + offset;
       gl_Position = vec4(p / size * vec2(2.,-2.), 0., 1.);
       uv = corner * fit + 0.5;
+      box = corner + 0.5;
+      stage = p / size + 0.5;
     }`)
   attach(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float;
     uniform sampler2D image;
     uniform float opacity;
+    uniform vec2 size;
+    uniform vec4 cropBox;
+    uniform vec4 wipeBox;
+    uniform int maskKind;
+    uniform int colorMode;
+    uniform vec3 grade;
+    uniform vec2 hue;
     in vec2 uv;
+    in vec2 box;
+    in vec2 stage;
     out vec4 color;
+
+    bool outside(vec2 p, vec4 bounds) {
+      return any(lessThan(p, bounds.xy)) || any(greaterThanEqual(p, bounds.zw));
+    }
+
+    // Mask geometry is in the layer's own box, independent of source
+    // aspect ratio, crop, project rotation or the preview quality scale.
+    float coverage() {
+      if (maskKind == 0) return 1.;
+      vec2 p = abs(box - .5);
+      if (maskKind == 1) p *= size / min(size.x, size.y);
+      if (maskKind == 3) p = max(p - .42, 0.) / .16;
+      float d = length(p) - .5;
+      return clamp(.5 - d / max(fwidth(d), .00001), 0., 1.);
+    }
+
+    vec3 saturateColor(vec3 rgb, float amount) {
+      float y = dot(rgb, vec3(.213, .715, .072));
+      return clamp(mix(vec3(y), rgb, amount), 0., 1.);
+    }
+
+    vec3 adjust(vec3 rgb) {
+      if (colorMode == 1) rgb = vec3(dot(rgb, vec3(.2126,.7152,.0722)));
+      if (colorMode == 2) rgb = clamp(vec3(
+        dot(rgb, vec3(.393,.769,.189)), dot(rgb, vec3(.349,.686,.168)),
+        dot(rgb, vec3(.272,.534,.131))), 0., 1.);
+      if (colorMode == 3) rgb = clamp((rgb - .5) * 1.3 + .5, 0., 1.);
+      if (colorMode == 4) rgb = saturateColor(rgb, 1.6);
+      // CSS filter order is significant. Keep the exact same order used
+      // for isolated DOM layers and the compatibility renderer.
+      if (grade.x != 1.) rgb = clamp(rgb * grade.x, 0., 1.);
+      if (grade.y != 1.) rgb = clamp((rgb - .5) * grade.y + .5, 0., 1.);
+      if (grade.z != 1.) rgb = saturateColor(rgb, grade.z);
+      if (hue.x != 1.) {
+        float y = dot(rgb, vec3(.213,.715,.072));
+        vec3 crossTerm = vec3(rgb.b - y, dot(rgb, vec3(.143,.140,-.283)), y - rgb.r);
+        rgb = clamp(mix(vec3(y), rgb, hue.x) + hue.y * crossTerm, 0., 1.);
+      }
+      return rgb;
+    }
+
     void main() {
-      if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) discard;
-      color = texture(image, uv) * opacity;
+      float alpha = coverage() * opacity;
+      if (outside(uv, vec4(0.,0.,1.,1.)) || outside(box, cropBox) || outside(stage, wipeBox) || alpha <= 0.) discard;
+      vec4 texel = texture(image, uv);
+      if (texel.a > 0. && (colorMode != 0 || any(notEqual(grade, vec3(1.))) || hue.x != 1.))
+        texel.rgb = adjust(texel.rgb / texel.a) * texel.a;
+      color = texel * alpha;
     }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program))
   gl.useProgram(program)
-  const uniform = Object.fromEntries(['size', 'offset', 'fit', 'zoom', 'angle', 'opacity']
+  const uniform = Object.fromEntries(['size', 'offset', 'fit', 'zoom', 'angle', 'opacity',
+    'cropBox', 'wipeBox', 'maskKind', 'colorMode', 'grade', 'hue']
     .map((key) => [key, gl.getUniformLocation(program, key)]))
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   const textures = new Map()
+  const masks = { circle: 1, ellipse: 2, rounded: 3 }
+  const effects = { grayscale: 1, sepia: 2, contrast: 3, saturate: 4 }
+  function setBounds(target, insets, factor) {
+    if (!insets) { gl.uniform4f(target, 0, 0, 1, 1); return }
+    const [top, right, bottom, left] = insets
+    gl.uniform4f(target, left * factor, top * factor, 1 - right * factor, 1 - bottom * factor)
+  }
+  function setAppearance(appearance, wipe) {
+    setBounds(uniform.cropBox, appearance?.crop, .01)
+    // Wipes are in project space and may cross transformed layers.
+    setBounds(uniform.wipeBox, wipe, 1)
+    gl.uniform1i(uniform.maskKind, masks[appearance?.mask] || 0)
+    gl.uniform1i(uniform.colorMode, effects[appearance?.effect] || 0)
+    const { brightness = 100, contrast = 100, saturation = 100, hue = 0 } = appearance?.grade || {}
+    gl.uniform3f(uniform.grade, brightness / 100, contrast / 100, saturation / 100)
+    const radians = hue * Math.PI / 180
+    gl.uniform2f(uniform.hue, Math.cos(radians), Math.sin(radians))
+  }
   function upload(element) {
     const existing = textures.get(element)
     const texture = existing || gl.createTexture()
@@ -74,7 +151,7 @@ export function createCompositor(canvas) {
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.uniform2f(uniform.size, width, height)
-      for (const { element: media, row: { state, effect } } of layers) {
+      for (const { element: media, row: { state, effect, clip, wipe } } of layers) {
         const { x, y, scale, rotation, fit } = state.transform
         const sx = width / (media.videoWidth || media.naturalWidth || media.width)
         const sy = height / (media.videoHeight || media.naturalHeight || media.height)
@@ -87,6 +164,7 @@ export function createCompositor(canvas) {
         // would attenuate the outgoing frame a second time.
         gl.blendFunc(gl.ONE, effect?.mixBlendMode === 'plus-lighter' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA)
         gl.uniform1f(uniform.opacity, state.opacity * (effect?.opacity ?? 1))
+        setAppearance(clip.appearance, wipe)
         upload(media)
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       }

@@ -138,8 +138,8 @@ try {
       errors: s.errors, filters: [...document.querySelectorAll('[style]')].map((el) => el.style.filter).filter(Boolean) }
   })
   assert.deepEqual(edit.errors, [])
-  assert.deepEqual(edit.surfaces, ['webgl2', 'remotion', 'dom'])
-  assert.ok(edit.filters.includes('grayscale(1)'))
+  assert.deepEqual(edit.surfaces, ['webgl2', 'remotion', 'webgl2'])
+  assert.ok(!edit.filters.includes('grayscale(1)'), '蒙版、裁剪与灰度应留在纹理组')
   const masked = decodePng(Buffer.from((await page._client().send('Page.captureScreenshot', { format: 'png' })).value.data, 'base64'))
   const center = (50 * width + 120) * 4, corner = (35 * width + 84) * 4
   assert.ok(masked.data.subarray(center, center + 3).every((v) => Math.abs(v - 182) < 10))
