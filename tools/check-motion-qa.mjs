@@ -138,4 +138,23 @@ check('报告写明量纲与统计帧数', () => {
   }
 })
 
+// 10. Uniform dark margins are not four clipped edges. An actual
+// high-contrast mark has to be reported in either colour scheme.
+for (const [tone, paper, ink] of [['暗底', '0x08111f', 'white'], ['亮底', '0xf8f8f8', 'black']]) {
+  const area = await make('margin-' + paper, async (dir) => {
+    const text = "drawbox=x=4:y=120:w=6:h=44:c=" + ink + ":t=fill:enable='between(n,15,35)',"
+      + "drawbox=x=4:y=120:w=36:h=6:c=" + ink + ":t=fill:enable='between(n,15,35)'"
+    await ff(dir, ['-f', 'lavfi', '-i', 'color=c=' + paper + ':s=640x360:r=30:d=2',
+      '-vf', text, ...h264, 'film.mp4'])
+  })
+  const report = await run(area, whole(60))
+  check(tone + '安全区只报告压边笔画所在的方向和时间', () => {
+    const hits = report.checks.filter((row) => row.id.startsWith('margin-'))
+    assert.deepEqual(hits.map((hit) => hit.id), ['margin-left'])
+    const [span] = hits[0].detail
+    assert.equal(hits[0].detail.length, 1)
+    assert.ok(Math.abs(span.from - .5) <= .04 && Math.abs(span.to - 35 / 30) <= .04)
+  })
+}
+
 console.log('\n' + passed + ' checks passed')
