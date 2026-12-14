@@ -8,7 +8,7 @@ import { movingScene, notationScene } from './motion-html-fixture.mjs'
 import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
 import { graphicOptions } from '../src/motion/graphics.js'
 import { compileWebScene, webSceneTime, validateWebScene } from '../src/motion/web-scene.js'
-import { normalizeTimeline } from '../src/motion/timeline-ops.js'
+import { normalizeTimeline, compileTimeline } from '../src/motion/timeline-ops.js'
 import { readTimeline, writeTimeline } from '../src/motion/project.js'
 import { renderProject, resolveExportBackend } from '../src/motion/render.js'
 import { availableBundledFontFaces } from '../src/motion/fonts.js'
@@ -53,6 +53,21 @@ for (const [before, after] of [
   assert.throws(() => compile(unsafe), /HTML 动画/, after)
 }
 console.log('PASS static timeline conversion, named targets, chaining, repeat and yoyo, rejects executable logic')
+const tweens = { 1: { to: { x: 160 }, duration: .875, ease: 'power2.out' } }
+const customized = graphicOptions(converted, { tweens })
+assert.equal(converted.scene.motion[1].to.x, 192)
+assert.equal(customized.scene.motion[1].to.x, 160)
+assert.equal(customized.scene.motion[1].ease, 'power2.out')
+assert.equal(customized.scene.motion[2], converted.scene.motion[2])
+assert.equal(webTweenPose(customized.scene.motion, .4375).x, 140)
+assert.equal(webTweenPose(customized.scene.motion, .99).x, 160)
+assert.equal(webTweenPose(customized.scene.motion, 1).x, 192)
+for (const invalid of [
+  { 1: { layer: 'other' } }, { 1: { duration: 1.6 } }, { 1: { from: { y: .1 } } },
+  { 1: { to: { x: 1e7 } } }, { 1: { ease: 'fn' } }, { 0: { duration: .7 } }, { unknown: {} },
+]) assert.throws(() => graphicOptions(converted, { tweens: invalid }), /时间线/)
+assert.throws(() => graphicOptions(compile(movingScene), { tweens }))
+assert.throws(() => graphicOptions({ ...converted, tweens }))
 const input = process.argv.includes('--timeline') ? converted : compile(movingScene)
 for (const markup of [
   '<script>alert(1)</script>', '<iframe></iframe>', '<p onclick="alert(1)"></p>', '<img src="test.png">',
@@ -100,7 +115,8 @@ const timeline = applyTimelineCommands(base, [
   { op: 'insert_clip', clipId: 'one', role: 'main', shotId: 'card', startFrame: 0, durationFrames: 48 },
   { op: 'capture_sequence', sourceId: 'nested', clipIds: ['one'] },
   { op: 'insert_clip', clipId: 'two', role: 'main', shotId: 'nested', startFrame: 48, durationFrames: 48 },
-  { op: 'update_clip', clipId: 'one', patch: { parameters: { title: '第二章', texts: { price: '96' } } } },
+  { op: 'update_clip', clipId: 'one', patch: { parameters: { title: '第二章', texts: { price: '96' },
+    ...(input === converted && { tweens: { 1: { to: { x: 168 } } } }) } } },
   { op: 'set_element_keyframes', clipId: 'one', elementId: 'product', keyframes: [
     { frame: 0, property: 'transform.y', value: 0 }, { frame: 47, property: 'transform.y', value: 47 },
   ] },
@@ -118,6 +134,13 @@ assert.equal(summary.duration, 2)
 assert.deepEqual(summarizeTimeline(timeline).sources[0].elementIds, ['title', 'product', 'price', '城市'])
 const product = queryTimeline(timeline, { select: 'elements', ids: ['product'] }).items[0]
 assert.equal(product.label, '产品')
+if (input === converted) {
+  assert.deepEqual(product.tweens.map((row) => row.index), [1, 2])
+  const updated = applyTimelineCommands(timeline, [{ op: 'update_clip', clipId: 'one', patch: { parameters: { tweens } } }])
+  const shots = compileTimeline(updated.timeline).shots
+  assert.equal(shots.find((s) => s.id === 'one').graphic.scene.motion[1].to.x, 160)
+  assert.equal(shots.find((s) => s.id === 'two').childPlan.shots[0].graphic.scene.motion[1].to.x, 192)
+}
 assert.equal(product.animations[0].clipId, 'one')
 const duplicate = applyTimelineCommands(timeline, [{ op: 'create_graphic', sourceId: 'second', graphic }]).timeline
 const sameNames = queryTimeline(duplicate, { select: 'elements', ids: ['product'] }).items
@@ -155,7 +178,9 @@ function check(image, frame) {
   const local = frame % 48
   const pixel = (x, y) => [...image.data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)]
   const dark = [18, 32, 53]
-  const cx = 40 + local * 8
+  // The first occurrence is edited, split and saved. Its nested sibling
+  // must keep the original speed across all four rendering paths.
+  const cx = 40 + local * (input === converted && frame < 24 ? 7 : 8)
   const cy = (frame < 48 ? 120 : 90) + local
   assert.deepEqual(pixel(0, 0), dark)
   assert.deepEqual(pixel(cx, cy), [37, 212, 189], '主图形位置 ' + frame)

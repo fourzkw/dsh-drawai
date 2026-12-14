@@ -6,6 +6,7 @@ import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
 import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
 import { compileWebScene, MAX_HTML_BYTES, webSceneContents } from './web-scene.js'
+import { TweenInspector } from './workbench-tweens.jsx'
 
 export function GraphicThumbnail({ source, fps }) {
   const canvas = React.useRef(null)
@@ -166,6 +167,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
           : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
+      {graphic.scene?.motion && <TweenInspector source={source} clip={clip} graphic={graphic} elements={content.elements}
+        begin={begin} update={update} disabled={disabled} />}
       {content && Object.hasOwn(content.fields, 'subtitle') && text('subtitle', '副标题')}
       {Object.entries(graphic.texts || {}).map(([field, value]) =>
         <label key={field} className="wb-field">{content.elements.find((row) => row.field === field)?.label || field}

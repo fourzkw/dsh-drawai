@@ -94,6 +94,14 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 
 将 [On air 片头](../examples/motion/on-air.html) 作为 HTML 动画导入。工作台将静态声明转成 6 段数值动画。可修改标题、调速、反播、剪切，也可选「关键帧目标」为表盘等元素叠加位移或旋转。预览和两种导出都按同一源帧求值。原始脚本和库引用不会写入工程。
 
+在「编辑动画段」中选中目标与时段，调整开始、时长、缓动、重复和往返，或直接修改起点和终点。点「应用此段」确认，一次撤销还原整次调整。「恢复此段」只移除所选段的修改。时间从源素材开头算，修改后不会自动移动相邻段，也不会改变其他片段或原素材。
+
+通过 `motion_edit` 查询 `elements`，从返回的 `tweens` 中取得源动画 `index`，每一段都有独立的起止数值。下面的例子将 On air 片头第一段表针旋转的终点改为 95 度。实际操作时使用查询得到的片段 ID 和索引，合并已有 `parameters` 再回写。预设 `set` 只用于指定初值，未列入可编辑动画段。
+
+```json
+{"op":"update_clip","clipId":"card","patch":{"parameters":{"tweens":{"0":{"ease":"power2.inOut","to":{"rotation":95}}}}}}
+```
+
 ```html
 <section data-width="960" data-height="540" data-duration="3">
   <h1 data-editable="title">On air.</h1>

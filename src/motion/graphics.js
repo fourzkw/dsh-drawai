@@ -2,6 +2,7 @@ import { validateLottie } from './lottie.js'
 import { CAMERA_FIELDS } from './keyframes.js'
 import { glbSummary, glbElements } from './glb.js'
 import { validateWebScene, webSceneContents } from './web-scene.js'
+import { applyTweenEdits } from './web-tweens.js'
 
 // Built-in graphics are time-based assets stored as data in timeline.json.
 // A source supplies defaults. A clip carries only its local overrides.
@@ -68,6 +69,7 @@ export function graphicOptions(input, overrides) {
           continue
         }
       }
+      if (input.preset === 'html' && config === overrides && key === 'tweens') continue
       if (input.preset === 'html' && key === 'texts') {
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('HTML 文字字段必须是对象')
         for (const [field, text] of Object.entries(value)) {
@@ -116,7 +118,13 @@ export function graphicOptions(input, overrides) {
       }
     }
   }
-  return { ...defaults, ...input, ...overrides, ...(defaults.texts && { texts: defaults.texts }) }
+  const result = { ...defaults, ...input, ...overrides, ...(defaults.texts && { texts: defaults.texts }) }
+  if (Object.hasOwn(result, 'tweens')) {
+    const motion = applyTweenEdits(input.scene.motion, result.tweens)
+    result.scene = validateWebScene({ ...input.scene, motion })
+    delete result.tweens
+  }
+  return result
 }
 
 export function createGraphic(timeline, { sourceId, name, durationFrames, graphic }) {

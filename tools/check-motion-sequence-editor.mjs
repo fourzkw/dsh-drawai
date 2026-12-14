@@ -314,6 +314,22 @@ try {
       field.value = value
       field.dispatchEvent(new Event('change', { bubbles: true }))
     }
+    sel('details[aria-label="编辑动画段"]').open = true
+    const field = (name) => 'input[aria-label="动画段' + name + '"]'
+    const applySegment = () => window.btn('应用此段', '.wb-tween').click()
+    rangeInput(field('时长（秒）'), 1.3)
+    applySegment()
+    await wait(() => sel('.wb-tween [role="alert"]')?.textContent.includes('重叠'), '拒绝同属性时间重叠')
+    rangeInput(field('时长（秒）'), .875)
+    rangeInput(field('水平位移终点'), 170)
+    choose('', '动画段缓动', 'power2.out')
+    applySegment()
+    const changed = () => !window.btn('恢复此段', '.wb-tween').disabled
+    await wait(changed, '单独修改动画段')
+    window.btn('恢复此段', '.wb-tween').click()
+    await wait(() => !changed() && sel(field('水平位移终点')).value === '192', '还原动画段')
+    window.btn('撤销', '.wb-tl-toolbar').click()
+    await wait(() => changed() && sel(field('水平位移终点')).value === '170', '一步还原数值和缓动')
     choose('', '关键帧目标', 'product')
     await wait(() => sel('select[aria-label="元素动画预设"]'), '产品动画目标')
     choose('', '元素动画预设', 'rise_in')
@@ -336,7 +352,9 @@ try {
   assert.equal(card.sourceDurationFrames, 48)
   assert.equal(card.graphic.title, '第一章')
   assert.deepEqual(html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id).parameters,
-    { title: '动画标题', texts: { price: '129' }, rate: 1.2, loop: true })
+    { title: '动画标题', texts: { price: '129' }, rate: 1.2, loop: true,
+      tweens: { 1: { duration: .875, ease: 'power2.out', to: { x: 170 } } } })
+  assert.equal(card.graphic.scene.motion[1].to.x, 192)
   assert.equal(card.graphic.texts.price, '200')
   const mainProduct = html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id)
   assert.equal(mainProduct.elementKeyframes.product.length, 4)
