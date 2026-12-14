@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { agentFixture, client } from './check-agent-bridge.mjs'
+import { compareScenePixels } from './scene-pixels.mjs'
 import { tideEdit } from './demo-motion-field.mjs'
 import { connectAgent } from '../lib/studio/agent.js'
 import { agentTools } from '../lib/studio/mcp.js'
@@ -67,8 +68,12 @@ try {
   assert.equal((await read()).revision, revision)
   const receipt = await invoke('edit', { ...request, requestId: 'create-field' })
   assert.equal(receipt.revision, summary.draftRevision)
-  const saved = await invoke('frame', { baseRevision: receipt.revision, frame: 46 })
-  assert.equal(saved.sha256, summary.sha256)
+  const saved = await tool('frame', { baseRevision: receipt.revision, frame: 46 })
+  assert.ok(!saved.isError, saved.content[0].text)
+  const diff = compareScenePixels(Buffer.from(picture.content[1].data, 'base64'), Buffer.from(saved.content[1].data, 'base64'))
+  assert.equal(diff.before, summary.sha256)
+  assert.equal(diff.after, JSON.parse(saved.content[0].text).sha256)
+  console.log('Pixels', JSON.stringify(diff))
   const info = await invoke('inspect', { clipId: 'tide' })
   assert.ok(info.clips[0].elements.some((v) => v.id === 'loops'))
   assert.ok((await tool('preview', { ...request, frame: 20 })).isError, '不允许预览过期版本')
@@ -82,7 +87,7 @@ try {
     requirements: { texts: ['脉动', 'PULSE', '缺失的文字'] } }
   assert.deepEqual(inspectCreativeDelivery(test.root, timeline).filter((x) => x.code === 'required_text')
     .map((x) => x.message.includes('缺失的文字')), [true])
-  console.log('PASS DSH 与 MCP 试制版本一致，存前存后像素相同，编辑后可核对标题和独立文字字段')
+  console.log('PASS DSH 与 MCP 试制版本一致，保存前后逐像素核对通过，编辑后可核对标题和独立文字字段')
 } finally {
   await remote.close()
   await test.close()

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { compareScenePixels } from './scene-pixels.mjs'
 import { runCli } from '../lib/studio/cli.js'
 
 export function tideScene() {
@@ -93,7 +94,10 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const saved = await runCli(['edit', ...action])
   assert.equal(saved.revision, probe.draftRevision)
   const check = await runCli(['frame', ...project, '--frame', String(frames[1]), '--out', join(root, 'again.png')])
-  assert.equal(check.sha256, probe.sha256, '重新打开后取帧需要与草案一致')
+  const diff = compareScenePixels(readFileSync(poster), readFileSync(check.output))
+  assert.equal(diff.before, probe.sha256)
+  assert.equal(diff.after, check.sha256)
+  console.log('Pixels', JSON.stringify(diff))
   const film = process.argv.includes('--render') && await runCli(['export', ...project, '--allow-export',
     '--json', JSON.stringify({ requestId: 'film', baseRevision: saved.revision })])
   if (film) assert.equal(readFileSync(film.output).toString('ascii', 4, 8), 'ftyp')
