@@ -77,7 +77,13 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [],
     Object.assign(types, { '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif' })
     for (const file of readdirSync(assets)) {
       const type = types[extname(file)]
-      if (type) files.set('/media/' + encodeURIComponent(file), { data: readFileSync(join(assets, file)), type })
+      if (type) {
+        const path = join(assets, file)
+        // Open only the ranges requested during playback. The long
+        // source-switch test spans 100 independent videos.
+        const body = type.startsWith('video/') ? { file: path } : { data: readFileSync(path) }
+        files.set('/media/' + encodeURIComponent(file), { ...body, type })
+      }
     }
     for (const face of fontFaces) {
       const entry = { data: readFileSync(join(assets, 'fonts', face.file)), type: 'font/ttf' }
