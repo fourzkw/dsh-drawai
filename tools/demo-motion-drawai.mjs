@@ -84,11 +84,11 @@ for (const [i, data] of chapters.entries()) {
 drawing('meter', '标志与时间刻度', furniture(), duration)
 if (!useHyperframes) drawing('dial', '轨道刻度', svg(group('orbit', dialMarks())))
 const captions = chapters.slice(0, 3).map((_, i) => clip('lines-' + i, 'type-' + i, i * beat, beat, {
-  keyframes: [...fade([[0, 0], [5, 1], [60, 1], [71, 0]]), ...x([[0, -11], [21, 0], [60, 0], [71, 26]])],
+  keyframes: [...fade([[0, i ? .75 : .18], [5, 1], [65, 1], [71, 0]]), ...x([[0, -11], [18, 0], [63, 0], [71, 20]])],
   elementKeyframes: {
     index: [...x([[0, -40], [13, 0]], 'easeOut'), ...fade([[0, 0], [10, 1]])],
-    headline: [...y([[2, 56], [19, 0]], 'easeOut'), ...fade([[2, 0], [13, 1]])],
-    latin: [...x([[7, -35], [24, 0]], 'easeOut'), ...fade([[7, 0], [17, 1]])],
+    headline: [...y([[0, i ? 25 : 48], [15, 0]], 'easeOut'), ...fade([[0, i ? .32 : .05], [9, 1]])],
+    latin: [...x([[4, -26], [20, 0]], 'easeOut'), ...fade([[4, 0], [14, 1]])],
     caption: [...y([[14, 22], [30, 0]], 'easeOut'), ...fade([[13, 0], [24, 1]])],
   },
 }))
@@ -137,13 +137,14 @@ const fields = chapters.map((data, i) => {
   const final = i === 3
   return clip('field-' + i, 'cloud', start, span, {
     inOffset: start, transform: { x: 247, y: -6 },
+    ...(!final && { appearance: { grade: { brightness: 119, saturation: 115 } } }),
     parameters: { accent: data[3], color: data[4] },
     keyframes: final ? [
-      ...fade([[0, 0], [13, .47], [31, .27], [68, .24], [79, 0]]),
-      ...x([[0, 247], [16, 247], [38, 0]]), ...zoom([[0, .89], [16, .89], [42, 1.48], [79, 1.66]]),
+      ...fade([[0, 0], [11, .62], [30, .34], [65, .29], [79, 0]]),
+      ...x([[0, 247], [8, 247], [31, 0]]), ...zoom([[0, .89], [12, .89], [41, 1.04], [79, 1.15]]),
     ] : [
       ...fade([[0, i ? 0 : .45], [i ? 16 : 12, 1], [span - 17, 1], [span - 1, 0]]),
-      ...zoom([[0, i ? .89 : .78], [16, .89], [40, .93], [span - 17, .89], [span - 1, .89]]),
+      ...zoom([[0, i ? .89 : .62], [16, .89], [40, .93], [span - 17, .89], [span - 1, .89]]),
     ],
   })
 })
@@ -153,11 +154,11 @@ const dials = [0, 1, 2].map((i) => clip('dial-' + i, 'dial', i * beat, beat, {
   keyframes: fade(i === 0 ? [[0, 0], [21, .86]] : i === 1 ? [[0, .86]] : [[0, .86], [57, .86], [71, 0]]),
   ...(!useHyperframes && { elementKeyframes: { orbit: key('transform.rotation', [[0, 0], [72, 360]], 'linear') } }),
 }))
-const finalTitle = clip('drawai', 'logo', beat * 3, beat, { keyframes: [
-  ...zoom([[0, .97], [52, 1.25], [71, 1.28]]), ...fade([[0, 0], [15, 1], [61, 1], [71, 0]]),
+const finalTitle = clip('drawai', 'logo', beat * 3, beat, { inOffset: 3, keyframes: [
+  ...zoom([[0, .97], [52, 1.25], [71, 1.28]]), ...fade([[0, .32], [8, 1], [62, 1], [71, 0]]),
 ] })
 const meter = clip('meter-top', 'meter', 0, duration, { keyframes: fade([[0, 0], [9, 1], [261, 1], [286, 0]]),
-  elementKeyframes: { cursor: x([[0, 0], [287, 1120]], 'linear'), masthead: fade([[0, 1], [206, 1], [224, 0]]) } })
+  elementKeyframes: { cursor: x([[0, 0], [287, 1120]], 'linear'), masthead: fade([[0, 1], [214, 1], [229, 0]]) } })
 const picture = normalizeTimeline({ ...saved, tracks: [
   saved.tracks[0], layer('particles-a', [fields[0], fields[2]]), layer('particles-b', [fields[1], fields[3]]),
   layer('rings', dials), layer('words', [...captions, finalTitle]), layer('layout', [meter]),
