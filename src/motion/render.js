@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join } from 'node:path'
 import { allPlanClips } from './sequences.js'
 import { compileTimeline } from './timeline-ops.js'
+import { outputFrame, outputRange } from './core/transport-clock.js'
 import { buildComposition, readTimeline } from './project.js'
 import { assetsHash } from './assets.js'
 import { normalizeMix } from './audiomix.js'
@@ -135,14 +136,13 @@ export function renderProject(dir, options = {}) {
     transparent: layer && options.transparent === true,
     assets: options.assets || {},
     render,
-    frames: operation === 'still' ? (options.frames || []).map((frame) => Math.round(Number(frame))) : undefined,
-    frameRange: options.frameRange,
+    frames: operation === 'still' ? (options.frames || []).map((frame) =>
+      outputFrame(Math.round(Number(frame)), composition.durationFrames)) : undefined,
+    frameRange: outputRange(options.frameRange, composition.durationFrames),
     qaDirectory: join(outDirectory, 'qa'),
     poster: join(outDirectory, 'poster.png'),
   }
   if (operation === 'still' && !request.frames.length) throw new Error('预览需要至少一帧，例如 frames:[0,60,120]')
-  if (operation === 'still' && request.frames.some((frame) => !Number.isInteger(frame) || frame < 0 || frame >= composition.durationFrames))
-    throw new Error('预览帧超出 0–' + (composition.durationFrames - 1))
 
   // 临时目录放进工程里，别用系统的 %TEMP%（issue #26）。
   //

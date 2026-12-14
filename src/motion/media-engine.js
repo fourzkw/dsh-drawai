@@ -1,6 +1,8 @@
 import { mediaFile, sourceAdapter } from './source-adapters.js'
 import { createAudioMixer } from './audio-engine.js'
 import { buildRenderGraph, evaluateFrame } from './render-graph.js'
+import { createTransportClock } from './core/transport-clock.js'
+import { createPlaybackScheduler } from './core/playback-scheduler.js'
 
 // Only use the independent player when every active feature is supported.
 // The default preview remains the same composition used by the renderer.
@@ -90,15 +92,14 @@ export function createMediaPlayer({ canvas, host, urlOf, fallback }) {
   const compositor = createCompositor(canvas)
   const pool = new Map()
   const mixer = createAudioMixer(urlOf, fail)
-  let playing = false, frame = 0, origin = 0, requested = null, last = -1, disposed = false
-  let plan, graph, loop, ready = false, waiting = 0
+  const clock = createTransportClock({ audioTime: mixer.audioTime })
+  const scheduler = createPlaybackScheduler(tick)
+  let last = -1, generation = -1, disposed = false
+  let plan, graph, ready = false, waiting = 0
   const lost = (event) => { event.preventDefault(); fail(new Error('GPU 连接中断')) }
   canvas.addEventListener('webglcontextlost', lost)
   function fail(error) {
     if (!disposed) fallback(error)
-  }
-  function schedule() {
-    if (requested === null && !disposed) requested = requestAnimationFrame(tick)
   }
   function release(item) {
     item.el.onerror = null
@@ -119,37 +120,39 @@ export function createMediaPlayer({ canvas, host, urlOf, fallback }) {
     pool.set(clip.id, resource)
     return resource
   }
-  function pause() {
-    if (playing) host.playing(false)
-    playing = false
+  function stopSources() {
     mixer.pause()
     for (const { video, el } of pool.values()) if (video) el.pause()
   }
+  function pause() {
+    if (!clock.snapshot().playing) return
+    clock.pause()
+    stopSources()
+    host.playing(false)
+    scheduler.schedule()
+  }
   function seekTo(position) {
-    frame = Math.min(plan.durationFrames - 1, Math.max(0, Math.round(position)))
-    last = -1
-    waiting = 0
-    origin = performance.now() - frame * 1000 / plan.fps
+    const { frame, playing } = clock.seek(position)
     host.frame(frame)
     // Scrubbing is already coalesced by the workbench. Issue the actual
     // video seeks now instead of waiting for another animation frame.
-    if (playing) schedule()
-    else {
-      if (requested !== null) cancelAnimationFrame(requested)
-      tick(performance.now())
-    }
+    if (playing) scheduler.schedule()
+    else scheduler.flush()
   }
   function tick(now) {
-    requested = null
     if (disposed) return
     try {
-      if (playing) {
-        let at = Math.max(0, Math.floor((now - origin) * plan.fps / 1000))
-        if (at >= plan.durationFrames) {
-          if (loop) { at %= plan.durationFrames; origin = now - at * 1000 / plan.fps; last = -1 }
-          else { pause(); at = plan.durationFrames - 1; last = -1 }
-        }
-        if (at !== frame) { frame = at; host.frame(frame) }
+      const before = clock.snapshot()
+      const { frame, playing, generation: stamp } = clock.sample()
+      if (before.playing && !playing) {
+        stopSources()
+        host.playing(false)
+      }
+      if (frame !== before.frame) host.frame(frame)
+      if (stamp !== generation) {
+        generation = stamp
+        last = -1
+        waiting = 0
       }
       if (frame !== last) {
         if (playing) mixer.sync(frame, last === -1 && !waiting)
@@ -170,7 +173,7 @@ export function createMediaPlayer({ canvas, host, urlOf, fallback }) {
             const threshold = live && (last >= 0 || waiting) ? 0.09 : 0.45 / plan.fps
             if (Math.abs(time - el.currentTime) > threshold && (!live || !el.seeking)) el.currentTime = time
             if (live && el.paused && !el.seeking) el.play().catch((error) => {
-              if (error.name !== 'AbortError' && playing) fail(error)
+              if (error.name !== 'AbortError' && clock.snapshot().playing) fail(error)
             })
           }
           if (prewarmFrame !== null) continue
@@ -180,7 +183,7 @@ export function createMediaPlayer({ canvas, host, urlOf, fallback }) {
         if (missing) {
           if (!waiting) waiting = now
           if (now - waiting > 5000) throw new Error('等待解码超时')
-          schedule()
+          scheduler.schedule()
         } else {
           waiting = 0
           compositor.paint(plan, draw)
@@ -188,40 +191,37 @@ export function createMediaPlayer({ canvas, host, urlOf, fallback }) {
           if (!ready) { ready = true; host.ready() }
         }
       }
-      if (playing) schedule()
+      if (playing) scheduler.schedule()
     } catch (error) { fail(error) }
   }
   return {
     render(inputs, initial) {
       plan = inputs.inputProps.plan
       mixer.update(plan)
-      if (playing) mixer.start()
+      const current = clock.snapshot()
+      if (current.playing) mixer.start()
       graph = buildRenderGraph(plan, true)
-      loop = inputs.loop
+      clock.configure(plan, inputs.loop, ready ? current.frame : initial)
       const factor = plan.previewQuality === 'low' ? 0.5 : 1
       const w = Math.round(plan.width * factor), h = Math.round(plan.height * factor)
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
-      if (!ready) frame = initial
-      last = -1
-      schedule()
+      scheduler.schedule()
     },
-    isPlaying: () => playing, getCurrentFrame: () => frame, seekTo,
-    alignFrame(at) { if (at !== frame) seekTo(at) },
+    isPlaying: () => clock.snapshot().playing, getCurrentFrame: () => clock.snapshot().frame, seekTo,
+    alignFrame(at) { if (at !== clock.snapshot().frame) seekTo(at) },
     play() {
-      if (playing) return
-      if (frame >= plan.durationFrames - 1) seekTo(0)
+      if (clock.snapshot().playing || disposed) return
       mixer.start()
-      playing = true
-      last = -1
-      origin = performance.now() - frame * 1000 / plan.fps
+      const { frame } = clock.play()
+      host.frame(frame)
       host.playing(true)
-      schedule()
+      scheduler.schedule()
     },
     pause,
     dispose() {
       disposed = true
       pause()
-      cancelAnimationFrame(requested)
+      scheduler.dispose()
       for (const item of pool.values()) release(item)
       canvas.removeEventListener('webglcontextlost', lost)
       mixer.dispose()
