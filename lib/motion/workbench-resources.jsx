@@ -61,6 +61,13 @@ function LiveResources({ playerRef, profile, choose, playing }) {
         transport.clock === 'wall' ? '系统时钟' : '播放头已暂停'}
       {transport.audioHolds > 0 && ' · 本次预览等待音频 ' + transport.audioHolds + ' 次'}
     </p>}
+    {transport?.timing?.worst && <details className="wb-res-timing">
+      <summary>本次播放 · 最长画面间隔 {transport.timing.worst.gapMs} ms · 跳过 {transport.timing.skips} 帧</summary>
+      <p>最长间隔在第 {transport.timing.worst.frame} 帧。浏览器回调最长相隔 {transport.timing.worst.callbackMs} ms，
+        准备图层最长 {transport.timing.worst.prepareMs} ms，提交合成 {transport.timing.worst.paintMs} ms。</p>
+      <p>该段等素材 {transport.timing.worst.retries} 次，耗时 {transport.timing.worst.waitMs} ms。
+        {transport.timing.worst.held ? '音频设备曾暂停。' : ''}各项时间可能重叠。手动跳转和暂停不计入。</p>
+    </details>}
     <Usage label="共享内存缓存" bytes={memory.bytes} limit={memory.limit}>
       <span>代理帧 {display(proxy?.bytes)}</span>
       <span>音频 {display(audio.bytes)}</span>

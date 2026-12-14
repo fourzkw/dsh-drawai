@@ -69,11 +69,25 @@ async function fixture() {
 // counts against the budget. Weak collections avoid retaining old contexts.
 function instrument() {
   const probe = window.resources = { videos: 0, peakVideos: 0, created: 0, gl: 0, peakGl: 0 }
+  // Store a small rolling window only. Source IDs are fixture ordinals, never
+  // file paths. Long tasks can arrive after the paint mutation they explain.
+  const events = window.mediaEvents = []
+  const remember = (row) => { events.push(row); if (events.length > 160) events.shift() }
+  const now = () => Math.round(performance.now() * 10) / 10
+  if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+    new PerformanceObserver((list) => {
+      for (const task of list.getEntries()) remember({ kind: 'task', at: task.startTime, ms: task.duration })
+    }).observe({ type: 'longtask' })
+  }
   const create = document.createElement.bind(document)
   document.createElement = (tag, ...args) => {
     const element = create(tag, ...args)
     if (tag === 'video') {
-      probe.created++
+      const id = ++probe.created - 1
+      for (const kind of ['loadstart', 'loadeddata', 'waiting', 'stalled', 'playing', 'seeking', 'seeked', 'ended', 'error']) {
+        element.addEventListener(kind, () => remember({ kind, at: now(), id, ready: element.readyState,
+          time: Math.round(element.currentTime * 1000) / 1000, seeking: element.seeking }))
+      }
       probe.peakVideos = Math.max(probe.peakVideos, ++probe.videos)
       const load = element.load.bind(element)
       let released = false

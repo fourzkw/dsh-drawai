@@ -103,7 +103,10 @@ function begin({ count, span, fps, mixed }) {
     const now = performance.now(), gap = round(now - lastAt)
     gaps.push(gap)
     if (last && (longest.length < 12 || gap > longest.at(-1).gapMs)) {
+      const timing = runtime.resourceStats?.()?.transport?.timing?.last
+      const eventLog = window.mediaEvents || []
       longest.push({ gapMs: gap, frame, previous: last, clip: Math.floor(frame / span),
+        timing, recentEvents: eventLog.filter((v) => v.at + (v.ms || 0) > lastAt - 200).slice(-16),
         time: round((now - started) / 1000), holds: runtime.resourceStats?.()?.transport?.audioHolds })
       longest.sort((a, b) => b.gapMs - a.gapMs)
       longest.length = Math.min(12, longest.length)
@@ -116,6 +119,7 @@ function begin({ count, span, fps, mixed }) {
     if (row?.id !== id) {
       if (row) result.rows.push(row)
       row = { id, arrival: frame % span, gapMs: gap, observed: 0, samples: [], ...window.resources,
+        timing: runtime.resourceStats?.()?.transport?.timing?.last,
         ...(mixed && { pulsesAtCut: window.audioProbe.times.length, holds: runtime.resourceStats?.()?.transport?.audioHolds }) }
     }
     row.observed++
@@ -146,6 +150,7 @@ function begin({ count, span, fps, mixed }) {
         firstFrameMs: gaps[0], gapMs: quantiles(gaps.slice(1)), longest,
         cutGapMs: quantiles(result.rows.slice(1).map((item) => item.gapMs)),
         holds: runtime.resourceStats?.()?.transport?.audioHolds,
+        timing: runtime.resourceStats?.()?.transport?.timing,
         ...(mixed && { pulses: probe.times.length, expected: total / fps, audioOffsetFrames: quantiles(audioOffsets),
           pulseErrorFrames: quantiles(probe.times.map((at, i) => Math.abs(at - clockStart - i - .5) * fps)),
           pulseSpacingFrames: quantiles(probe.times.map((at, i) => Math.abs(at - probe.times[0] - i) * fps)) }) }
@@ -206,6 +211,8 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
       assert.equal(sample.colored > 32, id % 5 === 0, 'missing or stale mesh at ' + JSON.stringify(sample))
     }
   }
+  assert.ok(summary.timing?.intervals > 0 && summary.timing.worst?.gapMs > 0, 'missing player timing')
+  assert.ok(rows.slice(1).every((row) => row.timing?.frame === row.id * span + row.arrival), 'missing cut timing')
   if (mixed) {
     assert.equal(summary.pulses, summary.expected, 'PCM output must include every scheduled pulse exactly once')
     assert.ok(summary.pulseErrorFrames?.max <= 2, 'pulse timing exceeds two frames')
