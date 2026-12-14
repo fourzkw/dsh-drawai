@@ -16573,7 +16573,7 @@ function createCanvasEditor(ctx, bridge = null) {
     if (styleEl.parentNode !== null) styleEl.parentNode.removeChild(styleEl)
   })
 
-  return { CanvasBody, projectRequest, AgentConnections }
+  return { CanvasBody, projectRequest, AgentConnections, LibraryPicker }
 }
 
 function apply(ctx) {

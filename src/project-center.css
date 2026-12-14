@@ -1,3 +1,39 @@
+.dai-library-picker {
+  --picker-border: var(--drawai-border, #dedfea);
+  --picker-color: var(--drawai-accent, #6553db);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 650px;
+  margin: 0 auto 16px;
+  color: inherit;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.dai-library-picker > strong { font-size: 17px }
+.dai-library-picker > p { margin: 0; color: inherit; overflow-wrap: anywhere }
+.dai-library-picker [role=radiogroup] { display: grid; gap: 8px; min-width: 0 }
+.dai-library-picker [role=radiogroup] label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border: 1px solid var(--picker-border);
+  border-radius: 10px;
+}
+.dai-library-picker label:has(:checked) { border-color: var(--picker-color); background: color-mix(in srgb, var(--picker-color) 7%, transparent) }
+.dai-library-picker label span { display: block; min-width: 0 }
+.dai-library-picker label span span { opacity: .76; font-size: 13px }
+.dai-library-picker input[type=radio] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--picker-color) }
+.dai-library-picker .dai-project-row { gap: 8px; justify-content: flex-end }
+.dai-library-picker button { color: inherit; background: transparent; border-radius: 7px; padding: 8px 12px; cursor: pointer }
+.dai-library-picker button.dai-project-primary { color: white; background: var(--picker-color) }
+.dai-library-picker button:disabled { opacity: .5; cursor: default }
+.ds-library .dai-library-picker { background: white; padding: clamp(14px, 4vw, 32px); border: 1px solid var(--picker-border); border-radius: 16px }
 .drawai-root .dai-project-center {
   display: flex;
   flex-direction: column;

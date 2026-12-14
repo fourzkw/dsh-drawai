@@ -5596,6 +5596,10 @@ function sanitizeNewName(raw) {
         sendJson(res, 200, { ok: true, ...library.show(sessionId) })
         return
       }
+      if (action === 'choose-library') {
+        sendJson(res, 200, { ok: true, ...await library.choose(sessionId, body.selection, body.index) })
+        return
+      }
       const ticket = body.ticket
       library.checkTicket(sessionId, ticket, !['open', 'inventory', 'history'].includes(action))
       let result

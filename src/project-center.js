@@ -87,6 +87,47 @@ function AgentConnections({ sessionId, project, onBack }) {
       button('查看配置', () => select(v.id)), ' ', button('撤回授权', () => send('revoke', { connection: v.id })))))
 }
 
+// Shared by the standalone home, the DSH creator page and the project menu.
+// Never preselect a library or let a stale list silently change a selection.
+function LibraryPicker({ sessionId, catalog, onChange }) {
+  const h = React.createElement
+  const [selected, select] = React.useState(null)
+  const [busy, pending] = React.useState(false)
+  const [error, warn] = React.useState('')
+  const token = catalog.selection
+  const name = 'library-' + token
+  const checked = selected?.token === token ? selected.index : null
+  async function submit(refresh) {
+    if (busy || (!refresh && checked === null)) return
+    pending(true)
+    warn('')
+    try {
+      const result = refresh ? await projectRequest(sessionId, 'list') :
+        await projectRequest(sessionId, 'choose-library', { selection: token, index: checked })
+      select(null)
+      onChange(result)
+    } catch (e) {
+      warn(e.message)
+      select(null)
+    } finally { pending(false) }
+  }
+  return h('section', { className: 'dai-library-picker', 'aria-label': '选择主工程库', 'aria-busy': busy },
+    h('strong', null, '选择主工程库'),
+    h('p', null, '检测到多个工程库。独立版和 DSH 的所有工作区将共用所选目录。其他目录原样保留，工程不会自动合并。'),
+    h('div', { role: 'radiogroup', 'aria-label': '已有工程库' },
+      catalog.choices.map((item, index) => h('label', { key: item.directory },
+        h('input', { type: 'radio', name, checked: checked === index, disabled: busy || item.blocked,
+          onChange: () => { select({ token, index }); warn('') } }),
+        h('span', null, h('b', null, item.origins.join(' / '), ' · ', item.count, ' 项'),
+          h('span', { dir: 'auto' }, item.directory),
+          item.blocked && h('small', null, '请从工程库以外的工作区操作'))))),
+    error && h('p', { role: 'alert' }, error),
+    h('div', { className: 'dai-project-row' },
+      h('button', { type: 'button', disabled: busy, onClick: () => submit(true), className: 'drawai-btn' }, '重新检查'),
+      h('button', { type: 'button', disabled: busy || checked === null, className: 'drawai-btn dai-project-primary ds-main',
+        onClick: () => submit(false) }, '使用所选工程库')))
+}
+
 function ProjectCenter(props) {
   const h = React.createElement
   const { sessionId, current, path, onOpen, onClose, onLocal, onRefresh, beforeTransfer } = props
@@ -140,7 +181,7 @@ function ProjectCenter(props) {
       setCatalog(data)
       if (props.initial === 'create') {
         if (data.enabled) startCreate(data.projects)
-        else onLocal()
+        else if (data.workspaceOnly) onLocal()
       }
     }).catch((cause) => { if (active) setError(cause.message) })
     return () => { active = false; mounted.current = false }
@@ -272,6 +313,9 @@ function ProjectCenter(props) {
     h('div', { className: 'dai-project-heading' },
       h('strong', null, '工程中心'), button('关闭', onClose, { name: '关闭工程中心' })),
     !catalog ? (!error && note('正在读取本机工程库…')) :
+      catalog.choices ? h('div', { className: 'dai-project-body' }, h(LibraryPicker, {
+        sessionId, catalog, onChange(data) { setCatalog(data); onRefresh?.(data.projects); change(null) },
+      })) :
       !catalog.enabled ? h('div', { className: 'dai-project-body' }, note(catalog.reason), button('新建工作区画布…', onLocal))
         : form ? renderForm() : renderCatalog(),
     busy && h('div', { role: 'status' }, busy),

@@ -59,7 +59,7 @@ function Controls({ info, dismiss }) {
       }).catch((e) => { if (!pending.signal.aborted) setError(e.message) })
     return () => pending.abort()
   }, [])
-  const data = [['工程库', info.library || info.libraryError], ['本地文件目录', info.workspace], ['用户数据', info.home],
+  const data = [['工程库', state?.library.reason || state?.library.directory || info.libraryError || info.library], ['本地文件目录', info.workspace], ['用户数据', info.home],
     ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
     ...(state ? [['预览浏览器', state.browser.path || state.browser.reason],
       ['合成取帧', state.browser.verified ? state.browser.version + ' · 两帧通过，' + state.browser.elapsedMs + ' ms'
@@ -75,7 +75,7 @@ function Controls({ info, dismiss }) {
     <footer><button className="ds-main" onClick={dismiss}>完成</button></footer>
   </Dialog>
 }
-function Library({ info, request, open, active }) {
+function Library({ info, request, open, active, LibraryPicker }) {
   const [data, setData] = useState(null)
   const [query, setQuery] = useState('')
   const [form, setForm] = useState(null)
@@ -91,7 +91,7 @@ function Library({ info, request, open, active }) {
       const next = await request('list')
       if (version !== order.current || !alive.current) return
       setData(next)
-      setError(next.enabled ? '' : next.reason)
+      setError(next.enabled || next.choices ? '' : next.reason)
     } catch (e) { if (alive.current) setError(e.message) }
   }
   useEffect(() => {
@@ -152,6 +152,11 @@ function Library({ info, request, open, active }) {
           {offerStudy && !!all.length && <button disabled={disabled} onClick={() => act('example')}>添加示例《拾音》</button>}
           <button disabled={busy} onClick={refresh} aria-label="刷新工程列表" title="刷新工程列表"><Icon name="refresh" size={16}/></button>
         </div></div>
+      {data?.choices && <LibraryPicker sessionId={info.sessionId} catalog={data} onChange={(next) => {
+        ++order.current
+        setData(next)
+        setError(next.enabled || next.choices ? '' : next.reason)
+      }}/>}
       {error && !form && <p role="alert">{error}</p>}
       {!data && !error && <p>正在读取工程库…</p>}
       {data?.enabled && !all.length && offerStudy && <div className="ds-first ds-study">
@@ -199,7 +204,7 @@ function start(plugin, info) {
     connect(open) { bridge.open = open; return () => { bridge.open = null } },
     active(project) { bridge.onActive?.(project) },
   }
-  const { CanvasBody, projectRequest, AgentConnections } = plugin.createCanvasEditor({
+  const { CanvasBody, projectRequest, AgentConnections, LibraryPicker } = plugin.createCanvasEditor({
     remote: {}, get() {},
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     interval(fn, ms) { const id = setInterval(fn, ms); return () => clearInterval(id) },
@@ -256,7 +261,7 @@ function start(plugin, info) {
       <div className="ds-editor" hidden={home} inert={home || undefined}>
         <CanvasBody sessionId={info.sessionId}/>
       </div>
-      {home && <Library info={info} request={request} open={open} active={active}/>}
+      {home && <Library LibraryPicker={LibraryPicker} info={info} request={request} open={open} active={active}/>}
       {connections && active?.id && <Dialog title="连接 Agent" dismiss={() => connect(false)}>
         <AgentConnections key={active.id} sessionId={info.sessionId} project={active}/>
       </Dialog>}

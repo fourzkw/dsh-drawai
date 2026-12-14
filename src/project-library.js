@@ -3,7 +3,7 @@
 // cannot list the library or grant themselves access by guessing an ID.
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
-import { libraryLocation } from './library-location.js'
+import { confirmLibraryChoice, libraryChoices, libraryLocation } from './library-location.js'
 import { dirname, isAbsolute, join } from 'node:path'
 import { parseCanvas } from './canvas-format.js'
 import { canvasProjectDir } from './motion/canvas-project.js'
@@ -39,15 +39,22 @@ function projectTitle(value) {
 
 export function createProjectLibrary({ sessionOf, policyFor, directory, userData, grantRoot, grantRead, remoteOf, now = Date.now }) {
   const configured = directory || process.env.DRAWAI_PROJECT_LIBRARY
-  const binding = libraryLocation({ directory: configured, userData })
-  const library = binding.directory
-  const projects = join(library, 'projects'), index = join(library, 'catalog')
+  const options = { directory: configured, userData }
+  let binding, library, projects, index
+  function bindLocation(next) {
+    binding = next
+    library = binding.directory
+    projects = join(library, 'projects')
+    index = join(library, 'catalog')
+  }
+  bindLocation(libraryLocation(options))
+  const selections = new Map()
   const grants = new Map(), tickets = new Map()
   const registration = typeof grantRoot === 'function'
   const supported = registration || !!configured
   const projectPath = (id) => join(projects, keyOf(id))
   const recordPath = (id) => join(index, keyOf(id) + '.json')
-  function localScope(sessionId, write = false) {
+  function hostScope(sessionId, write = false) {
     const session = sessionOf(sessionId)
     if (!session) throw accessDenied()
     const policy = policyFor(sessionId)
@@ -61,9 +68,13 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
       !policy.additionalWritableRoots?.some((dir) => isAbsolute(dir) && inside(dir, library))) {
       throw workspaceOnly('请在宿主中授权工程库目录，或使用工作区画布')
     }
-    binding.verify()
-    if (inside(library, root)) throw new Error('请在工程库以外的工作区使用工程中心')
     return { session, sessionId, root, readOnly: policy.mode === 'read-only' }
+  }
+  function localScope(sessionId, write = false) {
+    const scope = hostScope(sessionId, write)
+    binding.verify()
+    if (inside(library, scope.root)) throw new Error('请在工程库以外的工作区使用工程中心')
+    return scope
   }
 
   function ensureDirectories() {
@@ -134,7 +145,9 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     for (const grant of grants.values()) {
       if (grant.expires <= now() || sessionOf(grant.sessionId) !== grant.session) close(grant)
     }
-    for (const [key, ticket] of tickets) if (ticket.expires <= now() || sessionOf(key) !== ticket.session) tickets.delete(key)
+    for (const issued of [tickets, selections]) {
+      for (const [key, ticket] of issued) if (ticket.expires <= now() || sessionOf(key) !== ticket.session) issued.delete(key)
+    }
   }
   const timer = setInterval(sweep, 60000)
   timer.unref?.()
@@ -142,12 +155,61 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     clearInterval(timer)
     for (const grant of grants.values()) close(grant)
     tickets.clear()
+    selections.clear()
+  }
+
+  // Only a local, writable project-center session can resolve the initial
+  // ambiguity. No client path is accepted. A working library can never be
+  // switched by this API, even after a disk goes offline.
+  function pendingChoice(sessionId) {
+    const scope = hostScope(sessionId)
+    const latest = libraryLocation(options)
+    if (!latest.pending) {
+      if (!latest.pinned) throw new Error('候选工程库已离线或位置改变，请检查原目录后重新打开')
+      latest.verify()
+      bindingChange(latest)
+      return
+    }
+    if (scope.readOnly) return
+    const choices = libraryChoices(options)
+    if (!choices.length) return
+    const previous = selections.get(sessionId)
+    const unchanged = previous?.session === scope.session && previous.choices.length === choices.length &&
+      choices.every((item, i) => item.snapshot === previous.choices[i].snapshot)
+    const value = unchanged ? previous.value : randomUUID()
+    selections.set(sessionId, { session: scope.session, choices, value, expires: now() + 10 * 60 * 1000 })
+    return { enabled: false, reason: '检测到多个工程库，请先选择主目录。', projects: [], selection: value,
+      choices: choices.map(({ directory, origins, count }) => ({ directory, origins, count, blocked: inside(directory, scope.root) })) }
+  }
+  function bindingChange(next) {
+    if (!binding.pending || grants.size || tickets.size) throw accessDenied()
+    bindLocation(next)
+    selections.clear()
+  }
+  async function choose(sessionId, token, index) {
+    const ticket = selections.get(sessionId)
+    function authorize() {
+      const scope = hostScope(sessionId, true)
+      if (!binding.pending || !ticket || selections.get(sessionId) !== ticket || ticket.session !== scope.session ||
+        ticket.expires <= now() || ticket.value !== token || !Number.isInteger(index) || !ticket.choices[index] ||
+        inside(ticket.choices[index].directory, scope.root) || grants.size || tickets.size) throw accessDenied()
+    }
+    authorize()
+    await confirmLibraryChoice(options, ticket.choices, index, authorize)
+    // A concurrent list may already have adopted the newly pinned location.
+    if (binding.pending) bindingChange(libraryLocation(options))
+    return show(sessionId)
   }
   function show(sessionId) {
     sweep()
     let scope
-    try { scope = localScope(sessionId) }
-    catch (error) { return { enabled: false, reason: error.message, workspaceOnly: error.workspaceOnly === true, projects: [] } }
+    try {
+      if (binding.pending) {
+        const pending = pendingChoice(sessionId)
+        if (pending) return pending
+      }
+      scope = localScope(sessionId)
+    } catch (error) { return { enabled: false, reason: error.message, workspaceOnly: error.workspaceOnly === true, projects: [] } }
     const ticket = { session: scope.session, value: randomUUID(), expires: now() + 15 * 60 * 1000 }
     // Multiple windows sharing a session can use the same short-lived UI ticket.
     const previous = tickets.get(sessionId)
@@ -313,6 +375,6 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     })
   }
 
-  return { show, checkTicket, select, inventory, publish, access, owns, checkSelected, registered, assertIndependent,
+  return { show, choose, checkTicket, select, inventory, publish, access, owns, checkSelected, registered, assertIndependent,
     location, writeCanvas, dispose, sweep, validate }
 }
