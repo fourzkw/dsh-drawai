@@ -130,8 +130,9 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
     } : shot) }
   }, [local, preview.fontFaces, preview.theme, pose])
   const inputs = React.useMemo(() => ({
-    backend: preview.backend, proxyMode: preview.proxyMode, inputProps: { plan }, total, width: plan.width, height: plan.height, fps: plan.fps, loop: true,
-  }), [plan, total, preview.backend, preview.proxyMode])
+    backend: preview.backend, proxyMode: preview.proxyMode, resourceProfile: preview.resourceProfile,
+    inputProps: { plan }, total, width: plan.width, height: plan.height, fps: plan.fps, loop: true,
+  }), [plan, total, preview.backend, preview.proxyMode, preview.resourceProfile])
   const { stageRef, playerRef, loadPreview } = useWorkbenchPreview(inputs, {
     getPlayhead: store.getFrame, mediaBase: String(preview.mediaBase || '').replace(/\/$/, ''),
     previewMediaBase: String(preview.previewMediaBase || '').replace(/\/$/, ''),

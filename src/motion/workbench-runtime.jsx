@@ -12,6 +12,7 @@ import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTION
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { SequenceEditor } from './workbench-sequence.jsx'
 import { gradeControls } from './source-adapters.js'
+import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
@@ -554,6 +555,27 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-picker-empty{min-height:140px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--wb-faint);font-size:12px;line-height:1.7;padding:24px}
 .wb-picker-error{padding:8px 14px;color:var(--wb-danger);border-top:1px solid var(--wb-danger-border);background:var(--wb-danger-bg);font-size:11.5px}
 .wb-picker-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap}
+.wb-res-open{display:inline-flex;gap:6px;align-items:center;padding:5px 3px;cursor:pointer;background:none;border:0;color:var(--wb-muted);font:inherit;font-size:11px}
+.wb-res-open svg{color:var(--wb-accent-soft)}
+.wb-res-open:hover{color:var(--wb-text-strong)}
+.wb-resources{color:var(--wb-text);background:var(--wb-bg-elev);border:1px solid var(--wb-border-strong);border-radius:14px;padding:0;box-shadow:var(--wb-shadow);width:min(440px,94vw);max-height:90vh;overflow:auto;font:inherit;font-size:12px}
+.wb-resources::backdrop{background:#080a107a}
+.wb-res-content{padding:20px;display:flex;flex-direction:column;gap:10px;font-variant-numeric:tabular-nums}
+.wb-res-content header,.wb-res-usage>div,.wb-res-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.wb-res-content header{margin-bottom:6px}
+.wb-res-content header strong{font-size:16px}
+.wb-res-content p{font-size:11px;line-height:1.6;color:var(--wb-muted);margin:0}
+.wb-res-choice{display:flex;background:var(--wb-bg);border-radius:9px;padding:3px;gap:3px}
+.wb-res-choice .wb-btn{flex:1;border-color:transparent;background:none}
+.wb-res-choice .wb-btn[aria-pressed=true]{background:var(--wb-accent-bg);color:white}
+.wb-res-usage{display:grid;gap:8px;padding-top:16px;margin-top:4px;border-top:1px solid var(--wb-border)}
+.wb-res-usage>div{color:var(--wb-muted);font-size:11px}
+.wb-res-usage>div:first-child{font-size:12px;color:var(--wb-text)}
+.wb-res-meter{border-radius:8px;height:7px;background:var(--wb-bg-input);overflow:hidden}
+.wb-res-meter i{display:block;height:100%;background:var(--wb-accent-soft);border-radius:inherit}
+.wb-res-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;background:var(--wb-bg);color:var(--wb-muted);font-size:10.5px;padding:12px 8px;border-radius:9px;text-align:center}
+.wb-res-figures b{display:block;color:var(--wb-text-strong);font-size:16px;margin-bottom:3px}
+.wb-res-actions{margin-top:5px;color:var(--wb-muted);font-size:11px}
 .wb-transport{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wb-muted);flex-wrap:wrap}
 .wb-transport .tc{font-variant-numeric:tabular-nums;color:var(--wb-text-strong);letter-spacing:.2px}
 .wb-inspector{width:292px;flex-shrink:0;overflow:auto;padding:14px;background:var(--wb-bg-panel);border-left:1px solid var(--wb-border)}
@@ -742,6 +764,7 @@ function App() {
   })
   const [backendLabel, setBackendLabel] = React.useState(BOOT.nativeOnly ? 'DrawAI' : 'Remotion')
   const [proxyMode, setProxyMode] = React.useState('auto')
+  const [resourceProfile, chooseBudget] = React.useState(initialBudget)
   const [draftPose, setDraftPose] = React.useState(null)
   const [playing, setPlaying] = React.useState(false)
   const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
@@ -842,8 +865,8 @@ function App() {
     finally { setCaching(false) }
   }
   const previewInputs = React.useMemo(() => visiblePlan && ({
-    backend, proxyMode, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
-  }), [visiblePlan, backend, proxyMode, previewSegments, total, timeline.width, timeline.height, fps, loop, previewQuality])
+    backend, proxyMode, resourceProfile, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [visiblePlan, backend, proxyMode, resourceProfile, previewSegments, total, timeline.width, timeline.height, fps, loop, previewQuality])
   const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
   const scheduler = React.useMemo(() => createSeekScheduler({
     player: () => playerRef.current,
@@ -1707,7 +1730,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1920,7 +1943,8 @@ function App() {
                 <option value="webcodecs">跳帧 · WebCodecs</option>
                 <option value="video">跳帧 · 不缓存</option>
               </select>}
-            <span className="wb-mini" title="当前实际使用的预览引擎">{backendLabel}</span>
+            <ResourceMonitor label={backendLabel} playerRef={playerRef} profile={resourceProfile}
+              choose={chooseBudget} playing={playing} />
             <button className="wb-btn" onClick={cacheHere}
               disabled={readOnly || dirty || caching || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor}
               title={dirty ? '保存时间线后可缓存' : '后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效'}>
@@ -2035,7 +2059,7 @@ function App() {
       {message ? <div className="wb-toast" role="status">{message}</div> : null}
       {sequenceId && <SequenceEditor timeline={timeline} sourceId={sequenceId} close={() => editSequence('')}
         readOnly={readOnly || !!conflict} commit={commitSequence} makeStore={createPlayheadStore} Inspector={ClipInspector} PlayheadContext={PlayheadContext}
-        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
+        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         history={{ snapshot, undo, redo, saving, save, canSave: dirty && !saving && !conflict && !readOnly,
           canUndo: !readOnly && !saving && past.length > 0, canRedo: !readOnly && !saving && future.length > 0 }} />}
       {canvasPicker ? (
