@@ -11,6 +11,7 @@ import { inspectPreviewStorage, cleanPreviewStorage } from '../src/motion/previe
 import { previewVideoDirectory } from '../src/motion/preview-media.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
 import { movingScene } from './motion-html-fixture.mjs'
+import { glbFixture } from './motion-glb-fixture.mjs'
 
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
@@ -396,6 +397,35 @@ try {
   assert.deepEqual(nestedSave.tracks.flatMap((t) => t.clips).find((c) => c.id === graded.id), graded)
   console.log('PASS scoped HTML fields, element animation, clip markers, undo, redo and nested-only save')
   await snapshot('nested-elements')
+  const mesh = await page.evaluate(async (encoded) => {
+    const { btn, sel, wait, rangeInput, chooseKey } = window
+    btn('返回主合成').click()
+    await wait(() => !sel('.wb-seq'), '返回主合成导入模型')
+    const files = new DataTransfer()
+    files.items.add(new File([Uint8Array.from(atob(encoded), (s) => s.charCodeAt(0))], 'desk.glb', { type: 'model/gltf-binary' }))
+    const input = sel('input[aria-label="导入 GLB 模型"]')
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    const yaw = 'input[aria-label="起始朝向"]'
+    await wait(() => sel(yaw) && sel('[aria-label="GLB 信息"]')?.textContent.includes('6 个三角形'), '显示 GLB 模型详情')
+    if (sel('select[aria-label="三维材质"]').value !== 'original') throw Error('导入后应保留原始材质')
+    rangeInput(yaw, 55)
+    await wait(() => sel(yaw).value === '55', '设置模型起始角')
+    chooseKey('', '三维材质', 'metal')
+    await wait(() => sel('select[aria-label="三维材质"]').value === 'metal', '设置模型材质')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存模型')
+    return window.errors
+  }, glbFixture().toString('base64'))
+  assert.deepEqual(mesh, [])
+  const importedModel = readTimeline(dir)
+  const asset = importedModel.shots.find((item) => item.name === 'desk')
+  assert.equal(asset.graphic.model, 'glb')
+  assert.equal(asset.graphic.glb.data, glbFixture().toString('base64'))
+  assert.deepEqual(importedModel.tracks.flatMap((t) => t.clips).find((c) => c.shotId === asset.id).parameters,
+    { yaw: 55, surface: 'metal' })
+  console.log('PASS local GLB model selection, geometry summary, material, yaw and self-contained save')
+  await snapshot('glb')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

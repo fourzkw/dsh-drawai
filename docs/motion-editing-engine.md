@@ -43,7 +43,19 @@
 ]
 ```
 
-模型 `model` 支持环面结 `knot`、同心环 `rings`、魔方 `cube` 和晶体 `crystal`。材质 `surface` 支持 `satin`、`metal`、`wire`。`turns` 范围为 −8 到 8，`tilt` 范围为 −90° 到 90°。渲染需要 WebGL 2，编辑器、播放器与导出页按需读取插件内的 Three.js 模块。每页三维实例共用绘制上下文，实例分别持有自己的场景和透明画面。此入口处理内置模型。
+模型 `model` 支持环面结 `knot`、同心环 `rings`、魔方 `cube` 和晶体 `crystal`。材质 `surface` 支持 `satin`、`metal`、`wire`。`turns` 范围为 −8 到 8，`tilt` 范围为 −90° 到 90°。渲染需要 WebGL 2，编辑器、播放器与导出页按需读取插件内的 Three.js 模块。每页三维实例共用绘制上下文，实例分别持有自己的场景和透明画面。
+
+### 导入本地 GLB 模型
+
+通过「＋ 动效 → 导入 GLB 模型…」添加文件，或先用 `motion_project` 的 `import_glb` 登记模型，再用返回的 `sourceId` 插入片段。原文件的数据保存在素材中，同一素材可以上轨多次。AI 查看工程时只返回网格、材质和三角形等摘要。属性面板可以保留原材质或覆盖成缎面、金属、线框，并设置旋转、起始朝向、俯仰和翻滚角。
+
+```json
+{"tool":"motion_project","action":"import_glb","file":"radio.glb","name":"收音机"}
+```
+
+导入器读取 [glTF 2.0 二进制格式](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) 的静态子集。单个文件最多 1 MiB，只使用默认场景，须自包含一个二进制缓冲区。支持节点层级与变换、索引或非索引三角网格、顶点法线和颜色、基础色、金属度、粗糙度及自发光。最多 512 个节点、128 组网格和 128 种材质，按实例累计最多 256 个绘制单元和 25 万个三角形。请先移除贴图、外部引用、骨骼、变形、动画和扩展，解压压缩网格。渲染器将模型居中，使用统一的摄影棚光照。
+
+素材的 `model` 固定为 `glb`。在 `patch.parameters` 中用 `surface: "original"` 保留原材质。设置 `turns: 0` 可固定模型，`yaw` 和 `roll` 各为 −180° 到 180°，`tilt` 为 −90° 到 90°。正式渲染和浏览器预览共用 Three.js 适配器。
 
 ### 导入 Lottie 矢量动画
 

@@ -1,5 +1,6 @@
 import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
+import { importGlb, glbSummary, MAX_GLB_BYTES } from './glb.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
 import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
@@ -32,6 +33,17 @@ export function GraphicThumbnail({ source, fps }) {
 export function GraphicPicker({ disabled, onSelect, message }) {
   const input = React.useRef(null)
   const html = React.useRef(null)
+  const model = React.useRef(null)
+  async function importModel(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || disabled) return
+    try {
+      if (file.size > MAX_GLB_BYTES) throw new Error('GLB 模型不能超过 1 MiB')
+      const graphic = importGlb(new Uint8Array(await file.arrayBuffer()))
+      onSelect('three', graphic, file.name.replace(/\.glb$/i, '').slice(0, 100))
+    } catch (error) { message(error.message) }
+  }
   async function importHtml(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -58,6 +70,8 @@ export function GraphicPicker({ disabled, onSelect, message }) {
     }
   }
   return <>
+    <input type="file" ref={model} accept=".glb,model/gltf-binary" aria-label="导入 GLB 模型" hidden
+      disabled={disabled} onChange={importModel} />
     <input type="file" ref={html} accept=".html,.htm,text/html" aria-label="导入 HTML 动画" hidden
       disabled={disabled} onChange={importHtml} />
     <input type="file" ref={input} accept=".json,application/json" aria-label="导入 Lottie JSON" hidden
@@ -65,12 +79,14 @@ export function GraphicPicker({ disabled, onSelect, message }) {
     <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
       value="" disabled={disabled} onChange={(event) => {
         if (event.target.value === 'lottie') input.current.click()
+        else if (event.target.value === 'glb') model.current.click()
         else if (event.target.value === 'html') html.current.click()
         else onSelect(event.target.value)
       }}>
       <option value="" disabled>＋ 动效</option>
       {Object.entries(graphicPresets).map(([value, preset]) =>
         <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON…' : value === 'html' ? '导入 HTML 动画…' : preset.label}</option>)}
+      <option value="glb">导入 GLB 模型…</option>
     </select>
   </>
 }
@@ -110,6 +126,7 @@ export function clipMarkerFrames(clip) {
 
 export function GraphicInspector({ source, clip, disabled, begin, update }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
+  const model = graphic.glb && glbSummary(graphic.glb)
   const content = graphic.scene && webSceneContents(graphic.scene)
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
@@ -164,16 +181,19 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
           {label}
         </label>)}
     </> : graphic.preset === 'three' ? <>
-      <label className="wb-field">三维模型
+      {model ? <p className="wb-mini" aria-label="GLB 信息">
+        GLB · {model.meshes} 组网格 · {model.triangles.toLocaleString()} 个三角形 · {model.materials} 种材质
+      </p> : <label className="wb-field">三维模型
         <select aria-label="三维模型" value={graphic.model} disabled={disabled}
           onChange={(event) => { begin(); change('model', event.target.value) }}>
           <option value="knot">环面结</option><option value="rings">同心环</option>
           <option value="cube">魔方</option><option value="crystal">晶体</option>
         </select>
-      </label>
+      </label>}
       <label className="wb-field">材质
         <select aria-label="三维材质" value={graphic.surface} disabled={disabled}
           onChange={(event) => { begin(); change('surface', event.target.value) }}>
+          {model && <option value="original">模型原材质</option>}
           <option value="satin">缎面</option><option value="metal">金属</option><option value="wire">线框</option>
         </select>
       </label>
@@ -185,6 +205,11 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         <input type="range" aria-label="俯仰角" min="-90" max="90" value={graphic.tilt} disabled={disabled}
           onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('tilt', Number(event.target.value))} />
       </label>
+      {model && [['yaw', '起始朝向'], ['roll', '翻滚角']].map(([field, label]) =>
+        <label key={field} className="wb-field">{label} {graphic[field]}°
+          <input type="range" aria-label={label} min="-180" max="180" value={graphic[field]} disabled={disabled}
+            onPointerDown={begin} onKeyDown={begin} onChange={(event) => change(field, Number(event.target.value))} />
+        </label>)}
     </> : <>
       {text('title', '标题')}
       {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
@@ -201,7 +226,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
     </div>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + (transparent ? 2 : 3) + ', 1fr)', gap: 8 }}>
       {graphic.preset !== 'lottie' && color('color', ['particles', 'three'].includes(graphic.preset) ? '高光色' : '文字颜色')}
-      {(graphic.preset !== 'lottie' || graphic.tint) && color('accent', '强调色')}
+      {graphic.surface !== 'original' && (graphic.preset !== 'lottie' || graphic.tint) && color('accent', '强调色')}
       {!transparent && color('background', '背景色')}
     </div>
     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

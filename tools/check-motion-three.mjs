@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { applyTimelineCommands } from '../src/motion/commands.js'
+import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
+import { importGlb, decodeGlb, glbSummary, MAX_GLB_BYTES } from '../src/motion/glb.js'
+import { glbFixture } from './motion-glb-fixture.mjs'
 import { graphicOptions } from '../src/motion/graphics.js'
 import { normalizeTimeline, compileTimeline } from '../src/motion/timeline-ops.js'
 import { readTimeline, writeTimeline } from '../src/motion/project.js'
@@ -15,7 +17,42 @@ import { decodePng } from '../src/raster.js'
 for (const invalid of [{ model: 'custom.js' }, { surface: 'chrome' }, { turns: Infinity }, { tilt: 91 }, { turns: -8.2 }])
   assert.throws(() => graphicOptions({ preset: 'three', ...invalid }))
 assert.throws(() => graphicOptions({ preset: 'title' }, { model: 'rings' }))
-const width = 640, height = 360, fps = 24, durationInFrames = 132
+const glb = importGlb(glbFixture())
+const { summary, roots } = decodeGlb(glb.glb)
+assert.deepEqual(summary, { bytes: glbFixture().length, objects: 4, meshes: 2, primitives: 3, triangles: 6, materials: 2 })
+assert.equal(roots[0].children[0].parts, roots[0].children[2].parts)
+assert.equal(roots[0].children[1].parts[0].color.values[1], 1)
+assert.equal(glbSummary(glb.glb).triangles, 6)
+assert.throws(() => importGlb(Buffer.alloc(MAX_GLB_BYTES + 1)), /MiB/)
+assert.throws(() => importGlb(glbFixture().subarray(0, 48)), /glTF/)
+assert.throws(() => graphicOptions(glb, { glb: glb.glb }))
+assert.throws(() => graphicOptions(glb, { model: 'cube' }))
+assert.throws(() => graphicOptions(glb, { yaw: 181 }))
+assert.throws(() => graphicOptions({ preset: 'three', model: 'glb' }))
+const changed = structuredClone(glb.glb)
+glbSummary(changed)
+changed.data = 'broken'
+assert.throws(() => glbSummary(changed), /GLB/)
+for (const change of [
+  (d) => { d.buffers[0].uri = 'mesh.bin' },
+  (d) => { d.images = [{ uri: 'external.png' }] },
+  (d) => { d.animations = [{}] },
+  (d) => { d.extensionsUsed = ['KHR_draco_mesh_compression'] },
+  (d) => { d.nodes[0].children.push(0) },
+  (d) => { d.nodes[0].children.push(2) },
+  (d) => { d.nodes[1].mesh = 9 },
+  (d) => { d.nodes[2].matrix[15] = 0 },
+  (d) => { d.accessors[0].count = 30000000 },
+  (d) => { d.accessors[0].sparse = {} },
+  (d) => { d.bufferViews[0].byteStride = 2 },
+  (d) => { d.accessors[1].byteOffset = 112 },
+  (d) => { d.meshes[0].primitives[0].mode = 0 },
+  (d) => { d.materials[1].pbrMetallicRoughness.metallicFactor = 3 },
+  (_, bytes) => bytes.writeUInt16LE(18, 112),
+  (_, bytes) => bytes.writeFloatLE(NaN),
+]) assert.throws(() => importGlb(glbFixture(change)), /GLB/)
+console.log('PASS GLB chunks, interleaved attributes, transforms, PBR materials, validation and shared instances')
+const width = 640, height = 360, fps = 24, durationInFrames = 200
 const base = normalizeTimeline({
   version: 2, width, height, fps, durationInFrames,
   shots: [{ id: 'paper', file: 'paper.png', recipeId: 'image', sourceDurationFrames: durationInFrames }],
@@ -32,7 +69,15 @@ for (let i = 0; i < 2; i++) operations.push(
   { op: 'insert_clip', clipId: 'copy-' + i, role: 'overlay', shotId: 'object', startFrame: 100, durationFrames: 24, inOffset: i * 24 },
   { op: 'update_clip', clipId: 'copy-' + i, patch: { transform: { x: i ? 155 : -155, scale: .74 },
     parameters: { accent: i ? '#ff7b4b' : '#45e9f7' } } })
+operations.push(
+  { op: 'create_graphic', sourceId: 'import', graphic: glb, durationFrames: 60 },
+  { op: 'insert_clip', clipId: 'model', role: 'overlay', shotId: 'import', startFrame: 132, durationFrames: 36 },
+  { op: 'insert_clip', clipId: 'other', role: 'overlay', shotId: 'import', startFrame: 168, durationFrames: 24 },
+  { op: 'update_clip', clipId: 'other', patch: { parameters: { surface: 'metal', yaw: -20, roll: 50, turns: 0 } } })
 const timeline = applyTimelineCommands(base, operations).timeline
+const brief = summarizeTimeline(timeline).sources.find((s) => s.id === 'import').graphic
+assert.deepEqual(brief.geometry, summary)
+assert.equal(brief.glb, undefined)
 const graph = buildRenderGraph(compileTimeline(timeline))
 const at = (frame) => frameRequests(pictureFrame(graph, frame, false)).filter((s) => s.engine === 'three')
 assert.deepEqual(at(102).map((s) => s.state.sourceFrame), [2, 26])
@@ -47,7 +92,7 @@ const { openMotionPreview, capturePreview } = await import('./motion-preview-tes
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-three-'))
-const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127]
+const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 146, 179, 198]
 function diff(a, b, left = 0, right = width) {
   let d = 0
   for (let y = 0; y < height; y++) for (let x = left; x < right; x++) {
@@ -77,11 +122,17 @@ try {
   const native = await stills('drawai')
   assert.ok(!existsSync(join(dir, 'entry.gen.jsx')))
   assert.ok(diff(native.get(0), native.get(127)) < .01)
-  for (const frame of frames.slice(1, -1)) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
+  for (const frame of frames.slice(1, -1).filter((f) => f !== 127)) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
   assert.ok(diff(native.get(6), native.get(17)) > 6)
   assert.ok(diff(native.get(31), native.get(49)) > 6)
   for (const x of [0, width / 2]) assert.ok(diff(native.get(0), native.get(106), x, x + width / 2) > 4)
-  console.log('PASS actual lit geometry, isolated simultaneous views, deterministic removal')
+  const rgb = (x, y) => [...native.get(132).data.slice((width * y + x) * 4, (width * y + x) * 4 + 3)]
+  const left = rgb(250, 150), right = rgb(390, 150)
+  assert.ok(left[0] - left[1] > 60 && right[1] - right[0] > 60, JSON.stringify({ left, right }))
+  assert.ok(diff(native.get(132), native.get(146)) > 1)
+  assert.ok(diff(native.get(146), native.get(179)) > 1)
+  assert.ok(diff(native.get(198), native.get(0)) < .01)
+  console.log('PASS actual lit geometry, isolated simultaneous views, GLB colors, rotation, override and deterministic removal')
   for (const nativeOnly of [true, false]) {
     preview = await openMotionPreview(dir, saved, { nativeOnly })
     const { page } = preview

@@ -10,6 +10,7 @@ import { writeTimeline } from '../src/motion/project.js'
 import { canvasProjectDir } from '../src/motion/canvas-project.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
 import { movingScene } from './motion-html-fixture.mjs'
+import { glbFixture } from './motion-glb-fixture.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-motion-edit-host-'))
 const assetRoot = join(root, 'runtime-assets')
@@ -444,6 +445,30 @@ try {
   assert.equal(cardSummary.graphic.title, '第一章')
   assert.equal(cardSummary.graphic.scene, undefined)
   console.log('PASS HTML import, byte limit, rejection of scripts, read-only mode, stale revision and compact summary')
+  const importModel = (file, baseRevision) => projectTool.execute({ path: 'edit.drawai', action: 'import_glb',
+    file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)
+  writeFileSync(join(root, 'product.glb'), glbFixture())
+  writeFileSync(join(root, 'linked.glb'), glbFixture((d) => { d.buffers[0].uri = 'extra.bin' }))
+  writeFileSync(join(root, 'large.glb'), Buffer.alloc(1048577))
+  const beforeModel = readFileSync(timelineFile)
+  await assert.rejects(importModel('linked.glb'), /外部缓冲/)
+  await assert.rejects(importModel('large.glb'), /1 MiB/)
+  await assert.rejects(importModel('product.glb', 'stale'), /revision conflict/)
+  await assert.rejects(importModel('../outside.glb'), /工作区/)
+  readOnly = true
+  await assert.rejects(importModel('product.glb'), /只读/)
+  readOnly = false
+  assert.ok(beforeModel.equals(readFileSync(timelineFile)))
+  const model = detailsOf(await importModel('product.glb', card.revision))
+  assert.equal(model.geometry.triangles, 6)
+  assert.equal(model.name, 'product')
+  const modelSummary = detailsOf(await edit({ action: 'get' })).sources.find((s) => s.id === model.sourceId)
+  assert.equal(modelSummary.graphic.model, 'glb')
+  assert.equal(modelSummary.graphic.glb, undefined)
+  assert.equal(modelSummary.graphic.geometry.materials, 2)
+  assert.equal(JSON.parse(readFileSync(timelineFile)).shots.find((s) => s.id === model.sourceId).graphic.glb.data,
+    glbFixture().toString('base64'))
+  console.log('PASS GLB workspace import, embedded data, read-only mode, size, stale revision and compact AI response')
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })

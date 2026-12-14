@@ -40,7 +40,7 @@ export const motionRuntimeFiles = [
     'core/audio-buffer-pool.js', 'core/preview-resources.js',
     'core/transport-clock.js', 'core/playback-scheduler.js', 'core/proxy-pool.js', 'core/interval-index.js',
     'core/engine-registry.js', 'adapters/browser-media.js', 'adapters/sequence.js', 'adapters/remotion.jsx',
-    'adapters/graphic.js', 'adapters/particles.js', 'graphics.js', 'lottie.js', 'adapters/web-scene.js', 'web-scene.js',
+    'adapters/graphic.js', 'adapters/particles.js', 'graphics.js', 'lottie.js', 'glb.js', 'adapters/web-scene.js', 'web-scene.js',
     'adapters/structured-svg.js', 'compositor/svg-model.js',
     'compositor/composition-planner.js', 'compositor/layer-style.js', 'compositor/gpu-compositor.js',
     'compositor/hybrid-compositor.js', 'compositor/captions.js',

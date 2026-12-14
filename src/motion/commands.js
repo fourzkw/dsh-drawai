@@ -54,6 +54,7 @@ import { changeTransition, deleteTransition, transitionRowsOf } from './transiti
 import { captureSequence, sequenceTimeline } from './sequences.js'
 import { createGraphic } from './graphics.js'
 import { animationElements } from './web-scene.js'
+import { glbSummary } from './glb.js'
 import { readWorkbenchSpec } from './spec.js'
 import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
@@ -836,6 +837,10 @@ function sourceElementSummary(source) {
 }
 
 function graphicSummary(graphic) {
+  if (graphic.preset === 'three' && graphic.model === 'glb') {
+    const { glb, ...options } = graphic
+    return { ...options, geometry: glbSummary(glb) }
+  }
   if (graphic.preset === 'html') {
     const { scene, ...options } = graphic
     return { ...options, width: scene.width, height: scene.height, duration: scene.duration }
