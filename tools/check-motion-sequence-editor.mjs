@@ -35,8 +35,13 @@ const timeline = normalizeTimeline({
 assert.deepEqual(normalizeTimeline(timeline).tracks, timeline.tracks, '默认空叠加轨重复规范化应一致')
 let current = timeline
 const saves = []
+const exportsRequested = []
 const oldRange = join(previewVideoDirectory(dir), 'range-' + 'a'.repeat(64) + '.mp4')
 async function request(body) {
+  if (body.action === 'render') {
+    exportsRequested.push(body)
+    return { ok: true, job: { id: 'fine', kind: 'film', backend: 'drawai', status: 'done' } }
+  }
   if (body.action === 'preview-storage') return { ok: true, storage: inspectPreviewStorage(dir, current, body) }
   if (body.action === 'clean-preview-storage') return { ok: true, removed: cleanPreviewStorage(dir, current, body) }
   if (body.action === 'save') {
@@ -442,6 +447,17 @@ try {
   assert.deepEqual(glbClip.elementKeyframes['node-2'].map((k) => k.value), [1, 1.08, 1])
   console.log('PASS local GLB model selection, geometry summary, node animation, material, yaw and self-contained save')
   await snapshot('glb')
+  await page.evaluate(async () => {
+    const menu = window.sel('select[aria-label="成片导出引擎"]')
+    menu.value = 'drawai-2x'
+    menu.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise(requestAnimationFrame)
+    window.btn('导出成片', 'header').click()
+    await window.wait(() => document.body.innerText.includes('已提交导出') || document.body.innerText.includes('fine'), '提交精细导出')
+  })
+  assert.equal(exportsRequested.length, 1)
+  assert.deepEqual([exportsRequested[0].backend, exportsRequested[0].scale], ['drawai', 2])
+  console.log('PASS workbench requests independent 2x film without changing the project')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

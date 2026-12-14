@@ -111,13 +111,15 @@ try {
   await setup()
   const request = { backend: 'drawai', operation: 'full' }
   assert.equal(resolveExportBackend(timeline, request).backend, 'drawai')
-  assert.match(resolveExportBackend(timeline, { ...request, render: { scale: 2 } }).warning, /Remotion/)
+  assert.equal(resolveExportBackend(timeline, { ...request, render: { scale: 2 } }).backend, 'drawai')
+  assert.match(resolveExportBackend(timeline, { ...request, render: { scale: 1.5 } }).warning, /Remotion/)
+  assert.match(resolveExportBackend(timeline, { ...request, render: { samples: 2 } }).warning, /Remotion/)
   const unsupported = structuredClone(timeline)
   unsupported.shots[0].recipeId = 'scene'
   unsupported.shots[0].file = 'untrusted.tsx'
   assert.match(resolveExportBackend(unsupported, request).warning, /clip-red/)
   const frames = [23, 0, 47, 1, 8, 4, 15, 23]
-  const job = renderProject(dir, { backend: 'drawai', operation: 'still', frames })
+  const job = renderProject(dir, { backend: 'drawai', operation: 'still', frames, render: { scale: 2 } })
   assert.equal(job.backend, 'drawai')
   const stills = await job.promise
   assert.equal(stills.frames[0].sha256, stills.frames.at(-1).sha256, '同一帧重复取图必须一致')
@@ -154,6 +156,28 @@ try {
   const sound = await readMovie(pilot.output, 17, 13)
   assert.ok(sound(19, 440) > .04 && sound(19, 960) > .035 && sound(28, 440) < .005 && sound(28, 960) > .035)
   console.log('PASS inclusive pilot range with project-time sound and image')
+  const fine = renderProject(dir, { ...request, frameRange: [0, 29], render: { scale: 2 }, output: join(out, 'fine.mp4') })
+  const fineResult = await fine.promise
+  assert.equal(fineResult.backend, 'drawai')
+  assert.equal(fineResult.frames, 30)
+  assert.equal(fineResult.browser.rasterScale, 2)
+  const detail = decodePng(readFileSync(join(out, 'poster.png')))
+  assert.deepEqual([detail.width, detail.height], [2 * width, 2 * height])
+  for (const frame of fineResult.qa.frames) {
+    const image = decodePng(readFileSync(join(out, 'qa', frame.filename)))
+    assert.deepEqual([image.width, image.height], [2 * width, 2 * height])
+    // The highlighted caption is a DOM layer. Its baseline must keep
+    // exactly the same project coordinates as the moving WebGL mask.
+    if (frame.frame === 6) {
+      let green = 0
+      for (let i = 4 * image.width * 210; i < image.data.length; i += 4)
+        if (image.data[i + 1] > 200 && image.data[i] < 60 && image.data[i + 2] < 60) green++
+      assert.ok(green > 20)
+    }
+  }
+  const fineSound = await readMovie(fine.output, 0, 30)
+  assert.ok(fineSound(19, 440) > .04 && fineSound(19, 960) > .035 && fineSound(28, 440) < .005)
+  console.log('PASS 2x backing raster and caption layout, native-size H.264, original audio timing and 1x stills')
   const qaPath = join(out, 'qa', 'report.json'), posterPath = join(out, 'poster.png')
   const qa = readFileSync(qaPath), poster = readFileSync(posterPath)
   const cache = { nativeOnly: true, baseRevision: timelineRevision(readTimeline(dir)), frame: 11, bundleKey: nativePreviewKey() }

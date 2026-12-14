@@ -17,6 +17,9 @@ async function start() {
   const response = await fetch('./plan.json')
   if (!response.ok) throw new Error('无法读取导出工程')
   const { plan, resources, fonts } = await response.json()
+  // CSS and SVG follow the emulated pixel ratio automatically. Give the
+  // raster backends the same backing-store density without changing layout.
+  plan.rasterScale = window.devicePixelRatio
   for (const { family, weight, style, url } of fonts) {
     document.fonts.add(new FontFace(family, 'url(' + url + ')', { weight: String(weight), style }))
   }

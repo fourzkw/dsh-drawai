@@ -1,6 +1,6 @@
 import { evaluateFrame, pictureAt } from '../render-graph.js'
 import { indexIntervals } from '../core/interval-index.js'
-import { frameImage, graphicEngine, mediaFile, structuredDrawing } from '../source-adapters.js'
+import { frameImage, graphicEngine, mediaFile, pictureDensity, structuredDrawing } from '../source-adapters.js'
 import { mixedPalette } from './layer-style.js'
 
 // Both the Remotion component and the hybrid compositor use this slice.
@@ -120,7 +120,7 @@ export function groupSurfaces(surfaces, maxGpuGroups) {
 export function budgetSurfaces(groups, plan, limits = {}) {
   let bytes = 0, count = 0, limited = 0
   const output = []
-  const scale = plan.previewQuality === 'low' ? .5 : 1
+  const scale = pictureDensity(plan)
   const width = Math.max(1, Math.round(plan.width * scale))
   const height = Math.max(1, Math.round(plan.height * scale))
   for (const group of groups) {

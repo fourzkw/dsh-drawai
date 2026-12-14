@@ -74,7 +74,7 @@ function launch(cwd, signal) {
   return { executable, send, close }
 }
 
-export async function openStage(url, plan, { cwd, signal }) {
+export async function openStage(url, plan, { cwd, signal, scale = 1 }) {
   const browser = launch(cwd, signal)
   try {
     const { product } = await browser.send('Browser.getVersion')
@@ -91,7 +91,7 @@ export async function openStage(url, plan, { cwd, signal }) {
       return result.value
     }
     await send('Emulation.setDeviceMetricsOverride', {
-      width: plan.width, height: plan.height, deviceScaleFactor: 1, mobile: false,
+      width: plan.width, height: plan.height, deviceScaleFactor: scale, mobile: false,
     })
     const { errorText } = await send('Page.navigate', { url })
     if (errorText) throw new Error('无法打开独立合成页 ' + errorText)
@@ -104,11 +104,17 @@ export async function openStage(url, plan, { cwd, signal }) {
       if (Date.now() - started > 15000) throw new Error('打开独立合成页超时')
     }
     return {
-      browser: { executable: browser.executable, version: product, downloaded: false },
+      browser: { executable: browser.executable, version: product, downloaded: false, rasterScale: scale },
       async capture(frame) {
         const backend = await evaluate('window.drawFrame(' + outputFrame(frame, plan.durationFrames) + ')')
         const { data } = await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })
-        return { backend, bytes: Buffer.from(data, 'base64') }
+        const bytes = Buffer.from(data, 'base64')
+        // Keep layout in project pixels. Never label a 1x screenshot as
+        // supersampled if the browser silently ignored the density.
+        if (bytes.length < 24 || bytes.readUInt32BE(16) !== plan.width * scale ||
+          bytes.readUInt32BE(20) !== plan.height * scale)
+          throw new Error('合成截图尺寸与所选采样倍率不一致，请检查浏览器或降低采样倍率')
+        return { backend, bytes }
       },
       close: browser.close,
     }

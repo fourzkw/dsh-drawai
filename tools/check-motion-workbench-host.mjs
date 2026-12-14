@@ -701,7 +701,9 @@ try {
   assert.ok(existsSync(join(otherInfo.dir, 'assets', 'fonts', previewSans.file)),
     '重新打包预览也要走同一套字体准备')
 
+  const requestedScales = []
   workbenchHooks.renderProject = (dir, options) => {
+    requestedScales.push(options.render?.scale)
     const variant = JSON.parse(readFileSync(join(dir, 'timeline.json'), 'utf8')).testVariant
     copyFileSync(variant === 'B' ? fixtureB : fixtureA, options.output)
     return { promise: Promise.resolve({ frames: 30 }), cancel() {}, output: options.output }
@@ -733,8 +735,9 @@ try {
     .clips.find((clip) => clip.id === 'overlay-chart').shotId, chartV2.id)
   assert.ok(replaced.payload.timeline.shots.some((item) => item.id === chart.id), '替换片段后旧版本仍在工程素材里')
 
-  const renderB = await call(api, { body: { action: 'render', token: firstInfo.token, baseRevision: replaced.payload.revision } })
+  const renderB = await call(api, { body: { action: 'render', token: firstInfo.token, baseRevision: replaced.payload.revision, backend: 'drawai', scale: 2 } })
   assert.equal(renderB.status, 200, renderB.payload?.error)
+  assert.deepEqual(requestedScales, [undefined, 2], '工作台的采样倍率应只用于当前任务')
   const jobB = await waitJob(firstInfo.token, renderB.payload.job.id)
   assert.equal(jobB.status, 'done')
   assert.notEqual(jobA.output, jobB.output, '每次导出必须保留独立成片')

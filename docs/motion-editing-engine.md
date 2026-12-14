@@ -208,10 +208,12 @@ AI 在 `update_clip` 的 `patch.appearance` 内传 `grade`。亮度和对比度�
 {"tool":"motion_preview","backend":"drawai","frames":[0,12,23]}
 {"tool":"motion_render","action":"start","backend":"drawai","range":[0,23]}
 {"tool":"motion_render","action":"start","backend":"drawai"}
+{"tool":"motion_render","action":"start","backend":"drawai","scale":2}
 ```
 
 - 帧号从 0 开始，样片区间包含两端。抽帧和成片共用渲染图、图层顺序、字幕、逐词高亮和效果。音频沿用源片裁入点、变速、淡入淡出、循环和旁白避让。独立音轨的整片响度归一沿用 `audioMix.normalize` 设置。
-- 支持浏览器可解码的 MP4、M4V、WebM、PNG、JPEG、GIF、WebP、AVIF、内置动态图形、独立静态 SVG、结构化 SVG 及其嵌套子序列，支持叠化、擦除、颜色插值和共享元素转场。成片使用偶数宽高、单采样、1 倍、H.264、yuv420p、BT.709 和 44.1 或 48 kHz。TSX 场景、缺少元素登记的共享转场或其他输出规格会在开始前切换到标准渲染并提示原因。浏览器无法解码具体文件时会报错，可以改选标准渲染。
+- 支持浏览器可解码的 MP4、M4V、WebM、PNG、JPEG、GIF、WebP、AVIF、内置动态图形、独立静态 SVG、结构化 SVG 及其嵌套子序列，支持叠化、擦除、颜色插值和共享元素转场。成片使用偶数宽高、单次时间采样、1 或 2 倍空间采样、H.264、yuv420p、BT.709 和 44.1 或 48 kHz。TSX 场景、缺少元素登记的共享转场或其他输出规格会在开始前切换到标准渲染并提示原因。浏览器无法解码具体文件时会报错，可以改选标准渲染。
+- 成片引擎里选择「DrawAI 精细 2×」或给 `motion_render` 传 `scale: 2`，可对整片或样片做空间超采样。保持工程坐标不变，DOM、SVG、字幕、三维场景和图形在两倍宽高绘制，FFmpeg 用 Lanczos 缩回原尺寸。预览和单帧截取保持原尺寸。渲染过程的 QA 样图和海报保留高分辨率。每帧处理的像素约为原来的四倍，显存紧张时可选普通合成。低分辨率的原始视频和位图不会增加细节。
 - 未登记元素的静态 SVG 以独立图片保留固有比例，适合图标、标志和矢量背景。独立导出支持基本形状、路径、渐变、片内引用和简单静态样式。脚本、外部引用、SMIL、CSS 动画和部分内嵌图片会在读取时提示不支持。要编辑节点或使用共享元素转场，请使用结构化画布 SVG。
 - GIF、WebP 和 AVIF 通过 [WebCodecs ImageDecoder](https://www.w3.org/TR/webcodecs/#imagedecoder-interface) 定位。请用支持相应格式的 Chromium 内核浏览器，通过本机地址或 HTTPS 打开。动图采用原始帧时长和循环次数，有限循环结束后停在末帧。首次跳到远处会先读取此前各帧时长。每个可见实例保留一个画布，原文件与解码器内部内存未计入代理帧缓存预算。
 - 这条输出路径需要本机 Chrome 或 Edge、FFmpeg。有字幕、动态图形或结构化 SVG 时还需要 DrawAI 字体包。可通过 `DRAWAI_CHROME_PATH` 指定浏览器。受支持的截帧和成片不加载 Remotion 运行时，不生成项目 JSX。工作台编辑器和独立播放器随插件构建，打开工程时可以直接使用。

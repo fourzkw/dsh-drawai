@@ -1373,7 +1373,8 @@ function App() {
         if (!saved) return
         baseRevision = saved.revision
       }
-      const result = await request('render', { baseRevision, format, backend: exportEngine })
+      const quality = exportEngine === 'drawai-2x' ? { backend: 'drawai', scale: 2 } : { backend: exportEngine }
+      const result = await request('render', { baseRevision, format, ...quality })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
         return
@@ -1892,10 +1893,11 @@ function App() {
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
-          title="DrawAI 逐帧合成多轨媒体、字幕与效果。程序化场景等暂用 Remotion，连续主轨视频可选直剪">
+          title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。TSX 场景需要标准渲染。">
           <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
           <option value="auto">自动（优先 DrawAI）</option>
-          <option value="drawai">DrawAI 合成</option><option value="ffmpeg">优先直剪</option>
+          <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
+          <option value="ffmpeg">优先直剪</option>
         </select>
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>

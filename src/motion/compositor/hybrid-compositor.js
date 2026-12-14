@@ -1,6 +1,7 @@
 import { budgetSurfaces, groupSurfaces } from './composition-planner.js'
 import { createCompositor } from './gpu-compositor.js'
 import { layerStyles } from './layer-style.js'
+import { pictureDensity } from '../source-adapters.js'
 
 const fill = { position: 'absolute', inset: '0', width: '100%', height: '100%' }
 const bitmap = (value) => typeof ImageBitmap === 'function' && value instanceof ImageBitmap
@@ -133,7 +134,7 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       slots.push({ canvas, gpu, lost })
     }
     const { canvas, gpu } = slots[slot]
-    const scale = plan.previewQuality === 'low' ? 0.5 : 1
+    const scale = pictureDensity(plan)
     const w = Math.max(1, Math.round(plan.width * scale)), h = Math.max(1, Math.round(plan.height * scale))
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
     gpu.paint(plan, layers)

@@ -1,5 +1,6 @@
 import lottie from 'lottie-web/build/player/lottie_light_canvas.js'
 import { lottieFrame, validateLottie } from '../lottie.js'
+import { pictureDensity } from '../source-adapters.js'
 
 // Lottie mutates paths on initialization and owns its drawing context.
 // Keep that state private, separate from the editor and all other instances.
@@ -12,9 +13,10 @@ export function createPlayer(canvas) {
     player = source = error = null
   }
   return {
-    paint(clip, frame, { width, height, fps, previewQuality }) {
+    paint(clip, frame, plan) {
+      const { width, height, fps } = plan
       const { graphic } = clip
-      const factor = previewQuality === 'low' ? .5 : 1
+      const factor = pictureDensity(plan)
       const w = Math.max(1, Math.round(width * factor)), h = Math.max(1, Math.round(height * factor))
       if (source !== graphic.animation) {
         release()

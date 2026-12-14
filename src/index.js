@@ -7607,7 +7607,8 @@ function sanitizeNewName(raw) {
         }
         const running = motionJobs.list(session.dir).find((job) => ['queued', 'running'].includes(job.status))
         if (running) throw new Error('这个工程已有渲染任务在跑：' + running.id)
-        const { backend, warning } = await prepareExportBackend(timeline, { operation: 'full', backend: body.backend })
+        const render = exportScale(body.scale)
+        const { backend, warning } = await prepareExportBackend(timeline, { operation: 'full', backend: body.backend, render })
         const styleGate = assertTimelineStyleQuality(session.dir, timeline)
         const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
@@ -7615,7 +7616,7 @@ function sanitizeNewName(raw) {
         motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
         let handle
         try {
-          handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output, backend,
+          handle = workbenchRenderProject(session.dir, { operation: 'full', timeline, output, backend, render,
             onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
         } catch (error) {
           motionJobs.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: messageOf(error) })
@@ -8631,6 +8632,12 @@ function sanitizeNewName(raw) {
   // 以前第一次 motion_preview 会在拼图时**静默下载** 110MB FFmpeg（motion_render 更早还要装 259MB 运行时），
   // 而下载发生在一次工具调用的 await 里：没有进度、宿主不能中止、慢网络下能卡几十分钟。
   // 现在安装归 motion_setup 显式执行，其它工具在环境没就绪时立刻给出可操作提示。
+  function exportScale(value) {
+    if (value === undefined) return undefined
+    if (value !== 1 && value !== 2) throw new Error('成片采样倍率 scale 只能为 1 或 2')
+    return { scale: value }
+  }
+
   async function prepareExportBackend(timeline, options, exec) {
     const choice = !options.backend && !videoRuntimeState().ready ? { ...options, backend: 'auto' } : options
     const decision = resolveExportBackend(timeline, choice)
@@ -8794,6 +8801,7 @@ function sanitizeNewName(raw) {
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
       backend: { type: 'string', enum: ['auto', 'remotion', 'drawai', 'ffmpeg'], description: 'auto 依次判断 DrawAI 独立合成、FFmpeg 整片直剪、Remotion 兼容渲染。drawai 和 ffmpeg 仅在不支持时回退 Remotion 并说明原因' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
+      scale: { type: 'number', enum: [1, 2], description: '整片和样片的空间采样倍率。2 会按两倍宽高绘制再缩回工程画幅，抽帧仍按原尺寸' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
@@ -8834,7 +8842,8 @@ function sanitizeNewName(raw) {
       const kind = operation === 'still' ? 'still' : ranged ? 'pilot' : 'film'
       const outputName = kind === 'still' ? 'still.mp4' : kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'
       const timeline = readTimeline(dir)
-      const { backend, warning } = await prepareExportBackend(timeline, { operation, backend: args.backend, frameRange: ranged ? renderRange : undefined }, exec)
+      const render = exportScale(args.scale)
+      const { backend, warning } = await prepareExportBackend(timeline, { operation, backend: args.backend, render, frameRange: ranged ? renderRange : undefined }, exec)
       const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)
       const engineGate = styleGate?.engine
       const qualityGate = styleGate?.quality
@@ -8845,7 +8854,7 @@ function sanitizeNewName(raw) {
       motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
       let handle
       try {
-        handle = renderProject(dir, { operation, timeline, backend, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
+        handle = renderProject(dir, { operation, timeline, backend, render, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
           output,
           onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
       } catch (error) {

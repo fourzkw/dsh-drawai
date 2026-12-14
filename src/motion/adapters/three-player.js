@@ -9,6 +9,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { buildImportedModel } from './glb-model.js'
 import { clipKeyframeValue } from '../keyframes.js'
+import { pictureDensity } from '../source-adapters.js'
 
 const tau = Math.PI * 2
 let device, idle, idleSignal, clients = 0
@@ -158,12 +159,13 @@ export function createPlayer(canvas) {
     if (!--clients) releaseWhenIdle(playback)
   }
   return {
-    paint(clip, frame, { width, height, previewQuality }, localFrame = frame, playbackSignal, prewarm) {
+    paint(clip, frame, plan, localFrame = frame, playbackSignal, prewarm) {
       if (failure) throw failure
       if (preparing) return false
       playback = playbackSignal
       const { graphic } = clip
-      const ratio = previewQuality === 'low' ? .5 : 1
+      const { width, height } = plan
+      const ratio = pictureDensity(plan)
       const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio))
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
       const { renderer, environment } = rendererFor(w, h)
