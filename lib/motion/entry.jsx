@@ -3,40 +3,16 @@ import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, d
 import { MotionPicture } from './motion-picture.jsx'
 import { cueGain, duckWindows } from './audio-plan.js'
 import { activeCaptions } from './compositor/composition-planner.js'
+import { captionView } from './compositor/captions.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
 
 export function SubtitleText({ row, frame }) {
-  const style = row.style || {}
-  const words = Array.isArray(row.words) ? row.words : []
-  const textStyle = {
-    fontSize: Math.max(12, Number(style.fontSize) || 42),
-    color: style.color || '#fff',
-    fontWeight: Math.max(100, Number(style.fontWeight) || 600),
-    lineHeight: 1.35,
-    textAlign: ['left', 'center', 'right'].includes(style.align) ? style.align : 'center',
-    whiteSpace: 'pre-wrap',
-  }
-  const boxStyle = {
-    position: 'absolute', left: '6%', right: '6%', bottom: Math.max(0, Number(style.bottom) || 72) + 'px',
-    display: 'flex', justifyContent: style.align === 'left' ? 'flex-start' : style.align === 'right' ? 'flex-end' : 'center',
-    pointerEvents: 'none',
-  }
-  const innerStyle = {
-    maxWidth: Math.max(120, Number(style.maxWidth) || 1120) + 'px',
-    color: textStyle.color, background: style.backgroundColor || 'rgba(0,0,0,0.62)',
-    borderRadius: 8, padding: '10px 18px', fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
-    fontSize: textStyle.fontSize + 'px', fontWeight: textStyle.fontWeight, lineHeight: textStyle.lineHeight,
-    textAlign: textStyle.textAlign, whiteSpace: textStyle.whiteSpace,
-  }
+  const { boxStyle, innerStyle, words } = captionView(row, frame)
   return (
     <div style={boxStyle}>
       <div style={innerStyle}>
-        {words.length
-          ? words.map((word, index) => {
-            const active = frame >= Number(word.offsetFrames || 0) && frame < Number(word.offsetFrames || 0) + Math.max(1, Number(word.durationFrames) || 1)
-            return <span key={index} style={active ? { color: style.highlightColor || '#ffd66b' } : undefined}>{word.text}</span>
-          })
-          : row.text}
+        {words.length ? words.map(({ text, color }, index) =>
+          <span key={index} style={color ? { color } : undefined}>{text}</span>) : row.text}
       </div>
     </div>
   )

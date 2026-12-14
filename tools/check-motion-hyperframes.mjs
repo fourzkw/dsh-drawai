@@ -83,6 +83,11 @@ window.__timelines = { main:tl }
     assert.equal(await preview.page.evaluate(() => window.test.backends.at(-1)), 'WebGL 2')
   } finally { await preview.close() }
   console.log('PASS transparent foreground in the DrawAI GPU preview')
+  const independent = renderProject(dir, { backend: 'drawai', operation: 'still', frames })
+  assert.equal(independent.backend, 'drawai')
+  for (const { filename, frame } of (await independent.promise).frames)
+    inspect(decodePng(readFileSync(join(dir, '.out', 'qa', filename))), frame)
+  console.log('PASS transparent foreground in independent DrawAI output')
   const capture = await renderProject(dir, { operation: 'still', frames }).promise
   for (const { filename, frame } of capture.frames) inspect(decodePng(readFileSync(join(dir, '.out', 'qa', filename))), frame)
   console.log('PASS animated HyperFrames foreground and transparent pixels in real Remotion output')

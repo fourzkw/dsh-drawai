@@ -6,6 +6,7 @@
 //   3. 永远先出图：预览走 renderStill，几秒钟，不跑全片。
 
 import { renderDirect, supportsDirectExport } from './ffmpeg-export.js'
+import { drawaiExportIssue, renderDrawai } from './export/drawai.js'
 import { videoRuntimeDirectory } from './video-runtime.js'
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -87,10 +88,22 @@ function prepare(dir, options, timeline) {
   return { composition, outDirectory, publicDir: existsSync(publicDir) ? publicDir : undefined }
 }
 
+export function resolveExportBackend(timeline, options = {}) {
+  const { backend, operation = 'still' } = options
+  if (!['drawai', 'ffmpeg'].includes(backend)) return { backend: 'remotion' }
+  const plan = options.composition || compileTimeline(timeline)
+  const settings = resolveRenderSettings(timeline, options.render)
+  if (backend === 'drawai') {
+    const issue = drawaiExportIssue(plan, settings, operation)
+    if (!issue) return { backend, needsFonts: !!plan.subtitles?.length }
+    return { backend: 'remotion', warning: issue + '，已切换到 Remotion' }
+  }
+  if (operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)) return { backend }
+  return { backend: 'remotion', warning: '直剪仅支持连续主轨视频，已切换到 Remotion' }
+}
+
 export function selectExportBackend(timeline, options) {
-  if (options.backend === 'ffmpeg' && options.operation === 'full' && !options.frameRange &&
-      supportsDirectExport(options.composition || compileTimeline(timeline), resolveRenderSettings(timeline, options.render))) return 'ffmpeg'
-  return 'remotion'
+  return resolveExportBackend(timeline, options).backend
 }
 
 // 起一个 render worker。返回 { promise, cancel }：
@@ -104,10 +117,15 @@ export function renderProject(dir, options = {}) {
   const render = operation === 'still' ? { ...settings, scale: 1, samples: 1, estimatedCost: 1 }
     : layer ? { ...settings, scale: 1 } : settings
   const output = options.output || outputPath(dir, operation === 'still' ? 'still.mp4' : 'film.mp4')
-  if (selectExportBackend(timeline, options) === 'ffmpeg') {
+  const decision = resolveExportBackend(timeline, options)
+  if (decision.backend !== 'remotion') {
+    if (decision.needsFonts) writeBundledFonts(dir)
     const composition = options.composition || buildComposition(dir, timeline)
-    const syncReceipt = timeline.sync ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
-    const handle = renderDirect(dir, composition, render, output, options)
+    const syncReceipt = timeline.sync && operation === 'full' && !options.frameRange
+      ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
+    const handle = decision.backend === 'drawai'
+      ? renderDrawai(dir, composition, render, output, { ...options, operation, mix: { ...timeline.audioMix, ...options.mix } })
+      : renderDirect(dir, composition, render, output, options)
     return { ...handle, promise: handle.promise.then((result) => {
       if (syncReceipt) writeFileSync(output + '.sync.json', JSON.stringify({ ...syncReceipt, filmHash: filmHash(output) }))
       return { ...result, renderSummary: describeRenderSettings(render) }
@@ -227,7 +245,7 @@ export function renderProject(dir, options = {}) {
     if (operation === 'full' && !options.frameRange && syncReceipt) writeFileSync(output + '.sync.json', JSON.stringify({ ...syncReceipt, filmHash: filmHash(output) }))
     return { ...result, render, renderSummary: describeRenderSettings(render) }
   })
-  return { promise: completed, cancel, output, bundleDir, render, backend: 'remotion' }
+  return { promise: completed, cancel, output, bundleDir, render, backend: 'remotion', warning: decision.warning }
 }
 
 export function outputInfo(file) {

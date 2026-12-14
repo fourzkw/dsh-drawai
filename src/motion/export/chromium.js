@@ -1,0 +1,119 @@
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { browserExecutable } from '../capture.js'
+import { outputFrame } from '../core/transport-clock.js'
+
+// A fresh headless instance per job. Two inherited pipes carry CDP messages,
+// so there is no debugging port and no connection to an existing profile.
+function launch(cwd, signal) {
+  signal.throwIfAborted()
+  const executable = browserExecutable()
+  const child = spawn(executable, [
+    '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+    '--disable-extensions', '--force-color-profile=srgb', '--remote-debugging-pipe',
+    '--user-data-dir=' + join(cwd, 'profile'), 'about:blank',
+  ], { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
+  const input = child.stdio[3], output = child.stdio[4]
+  const pending = new Map()
+  let serial = 0, error, stderr = '', partial = ''
+  function fail(reason) {
+    error ??= reason
+    for (const item of pending.values()) item.reject(error)
+    pending.clear()
+  }
+  function abort() { fail(signal.reason); child.kill() }
+  signal.addEventListener('abort', abort, { once: true })
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-1200) })
+  child.on('error', fail)
+  input.on('error', fail)
+  output.on('error', fail)
+  const closed = new Promise((resolve) => child.once('close', (code) => {
+    signal.removeEventListener('abort', abort)
+    fail(new Error('独立合成浏览器退出（' + code + '）' + stderr))
+    resolve()
+  }))
+  output.setEncoding('utf8')
+  output.on('data', (chunk) => {
+    let start = 0, end
+    while ((end = chunk.indexOf('\0', start)) >= 0) {
+      const raw = partial + chunk.slice(start, end)
+      partial = ''
+      start = end + 1
+      try {
+        const message = JSON.parse(raw)
+        const item = pending.get(message.id)
+        if (!item) continue
+        pending.delete(message.id)
+        if (message.error) item.reject(new Error(item.method + ' ' + message.error.message))
+        else item.resolve(message.result)
+      } catch (reason) { fail(reason) }
+    }
+    partial += chunk.slice(start)
+  })
+  function send(method, params = {}, sessionId) {
+    if (error) return Promise.reject(error)
+    const id = ++serial
+    const timer = setTimeout(() => {
+      const item = pending.get(id)
+      pending.delete(id)
+      item?.reject(new Error('独立合成器响应超时 ' + method))
+    }, 45000)
+    return new Promise((resolve, reject) => {
+      pending.set(id, { method, resolve, reject })
+      input.write(JSON.stringify({ id, method, params, sessionId }) + '\0')
+    }).finally(() => clearTimeout(timer))
+  }
+  async function close() {
+    const timer = setTimeout(() => child.kill(), 3000)
+    if (!error) send('Browser.close').catch(() => child.kill())
+    else child.kill()
+    await closed
+    clearTimeout(timer)
+  }
+  return { executable, send, close }
+}
+
+export async function openStage(url, plan, { cwd, signal }) {
+  const browser = launch(cwd, signal)
+  try {
+    const { product } = await browser.send('Browser.getVersion')
+    const { targetInfos } = await browser.send('Target.getTargets')
+    const target = targetInfos.find((info) => info.type === 'page') ||
+      await browser.send('Target.createTarget', { url: 'about:blank' })
+    const { sessionId } = await browser.send('Target.attachToTarget', { targetId: target.targetId, flatten: true })
+    const send = (method, params) => browser.send(method, params, sessionId)
+    const evaluate = async (expression) => {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', {
+        expression, awaitPromise: true, returnByValue: true,
+      })
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text)
+      return result.value
+    }
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: plan.width, height: plan.height, deviceScaleFactor: 1, mobile: false,
+    })
+    const { errorText } = await send('Page.navigate', { url })
+    if (errorText) throw new Error('无法打开独立合成页 ' + errorText)
+    const started = Date.now()
+    while (true) {
+      await delay(25, undefined, { signal })
+      const status = await evaluate('({ready: !!window.drawFrame, error: window.stageError})')
+      if (status.error) throw new Error(status.error)
+      if (status.ready) break
+      if (Date.now() - started > 15000) throw new Error('打开独立合成页超时')
+    }
+    return {
+      browser: { executable: browser.executable, version: product, downloaded: false },
+      async capture(frame) {
+        const backend = await evaluate('window.drawFrame(' + outputFrame(frame, plan.durationFrames) + ')')
+        const { data } = await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })
+        return { backend, bytes: Buffer.from(data, 'base64') }
+      },
+      close: browser.close,
+    }
+  } catch (error) {
+    await browser.close()
+    throw signal.aborted ? signal.reason : error
+  }
+}

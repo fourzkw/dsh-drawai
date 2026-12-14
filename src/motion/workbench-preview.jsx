@@ -5,9 +5,10 @@ import { staticFile } from 'remotion'
 import { createMediaPlayer, supportsMediaPlan } from './media-engine.js'
 import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
-import { createCaptionSurface, registerRemotionSurface } from './adapters/remotion.jsx'
+import { registerRemotionSurface } from './adapters/remotion.jsx'
+import { createCaptionSurface } from './compositor/captions.js'
 import { Player } from '@remotion/player'
-import { MotionMovie, SubtitleText } from './entry.gen.jsx'
+import { MotionMovie } from './entry.gen.jsx'
 
 class PreviewBoundary extends React.Component {
   state = { failed: false }
@@ -136,7 +137,7 @@ export function registerWorkbenchPreview(scenes) {
             standard.pause()
             flushSync(() => root.render(null))
             backend = createMediaPlayer({
-              root: document.body, urlOf: staticFile, fallback, registry, captions: createCaptionSurface(SubtitleText),
+              root: document.body, urlOf: staticFile, fallback, registry, captions: createCaptionSurface(),
               host,
             })
             backend.render(inputs, initial)

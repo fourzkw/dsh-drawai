@@ -53,7 +53,7 @@ import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, readWorkbenchSpec } from './motion/spec.js'
 import { readTimeline, buildComposition, listFiles, registerProject, registerSceneSource, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
 import { cachePreviewRange } from './motion/preview-cache.js'
-import { renderProject, outputInfo, selectExportBackend } from './motion/render.js'
+import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
 import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
@@ -7563,9 +7563,7 @@ function sanitizeNewName(raw) {
         }
         const running = motionJobs.list(session.dir).find((job) => ['queued', 'running'].includes(job.status))
         if (running) throw new Error('这个工程已有渲染任务在跑：' + running.id)
-        const backend = selectExportBackend(timeline, { operation: 'full', backend: body.backend })
-        await assertMotionEnvironment(undefined, backend === 'ffmpeg' ? { need: ['ffmpeg'] } : {})
-        if (backend !== 'ffmpeg') await ensureMotionAssets('渲染视频')
+        const { backend, warning } = await prepareExportBackend(timeline, { operation: 'full', backend: body.backend })
         const styleGate = assertTimelineStyleQuality(session.dir, timeline)
         const job = motionJobs.create({ kind: 'film', dir: session.dir, nodeId: session.projectId })
         const output = jobFilmPath(session.dir, job.id)
@@ -7580,7 +7578,8 @@ function sanitizeNewName(raw) {
           throw error
         }
         motionJobs.attach(job, handle)
-        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token), warnings: styleGate.warnings })
+        sendJson(res, 200, { ok: true, job: workbenchJobView({ ...job, _cancel: undefined }, body.token),
+          warnings: warning ? [warning, ...(styleGate.warnings || [])] : styleGate.warnings })
         return
       }
       if (action === 'job') {
@@ -8537,6 +8536,14 @@ function sanitizeNewName(raw) {
   // 以前第一次 motion_preview 会在拼图时**静默下载** 110MB FFmpeg（motion_render 更早还要装 259MB 运行时），
   // 而下载发生在一次工具调用的 await 里：没有进度、宿主不能中止、慢网络下能卡几十分钟。
   // 现在安装归 motion_setup 显式执行，其它工具在环境没就绪时立刻给出可操作提示。
+  async function prepareExportBackend(timeline, options, exec) {
+    const decision = resolveExportBackend(timeline, options)
+    const compatibility = decision.backend === 'remotion'
+    await assertMotionEnvironment(exec, compatibility ? {} : { need: ['ffmpeg'] })
+    if (compatibility || decision.needsFonts) await ensureMotionAssets(options.operation === 'still' ? '预览视频' : '渲染视频')
+    return decision
+  }
+
   async function assertMotionEnvironment(exec, options = {}) {
     const need = options.need || ['runtime', 'ffmpeg']
     const problems = []
@@ -8636,6 +8643,7 @@ function sanitizeNewName(raw) {
     description: '预览当前 .drawai 画布唯一对应的剪辑工程。按文档持久 ID 定位，翻页、改名或移动画布后仍是同一个工程，不需要视频节点。渲染指定帧并直接返回拼图；省略 frames 时取主轨前 6 个片段的中点。第一次调用要打包，之后复用缓存；视频环境未安装时先运行 motion_setup。要看锯齿、色带或字重时传 crop 输出 1:1 局部。',
     parameters: {
       path: { type: 'string' }, page: { type: 'number' },
+      backend: { type: 'string', enum: ['remotion', 'drawai'], description: 'drawai 用独立混合合成器截帧，不支持的片段自动切换到 Remotion' },
       frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧；省略 = 每段中点' },
       cols: { type: 'number', description: '拼图列数，默认 3' },
       crop: {
@@ -8658,17 +8666,17 @@ function sanitizeNewName(raw) {
     async execute(args, exec) {
       const { scope, dir } = await motionProjectOf(args, exec)
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
-      await assertMotionEnvironment(exec)
-      await ensureMotionAssets('预览视频')
+      const timeline = readTimeline(dir)
+      const { backend, warning } = await prepareExportBackend(timeline, { operation: 'still', backend: args.backend }, exec)
       const requestedFrames = jsonArray(args.frames)
       const requested = requestedFrames.length ? requestedFrames.map(Number).filter((n) => Number.isFinite(n)).slice(0, 9) : []
       const frames = requested.length ? requested : (() => {
-        const timeline = readTimeline(dir)
         const clips = mainClipsOf(timeline).slice(0, 6)
         return clips.length ? clips.map((clip) => clip.startFrame + Math.floor(clip.durationFrames * 0.6)) : [0]
       })()
-      const preview = await previewProject(dir, { frames, cols: args.cols, crop: jsonValue(args.crop), attachments: ctx.get?.('attachments'), signal: exec.signal })
-      const payload = { summary: '已渲染 ' + frames.length + ' 帧并拼图' + (preview.crop ? '（1:1 局部 ' + preview.crop.w + '×' + preview.crop.h + '）' : ''), details: JSON.stringify({ frames: preview.frames, sheet: preview.sheet, crop: preview.crop }) }
+      const preview = await previewProject(dir, { timeline, backend, frames, cols: args.cols, crop: jsonValue(args.crop), attachments: ctx.get?.('attachments'), signal: exec.signal })
+      const payload = { summary: '已渲染 ' + frames.length + ' 帧并拼图' + (preview.crop ? '（1:1 局部 ' + preview.crop.w + '×' + preview.crop.h + '）' : '') +
+        ' · ' + backend + (warning ? ' · ' + warning : ''), details: JSON.stringify({ backend, warning, frames: preview.frames, sheet: preview.sheet, crop: preview.crop }) }
       const ref = preview.attachment
       if (ref && typeof ref.attachmentId === 'string') {
         const image = { attachmentId: String(ref.attachmentId) }
@@ -8685,11 +8693,11 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_render',
-    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId（后台跑，不要等）；range 出样片（kind=pilot），不传 range 出整片（kind=film）；每次渲染写进独立任务目录，避免新一轮覆盖上一版。status 查进度，list 列任务，cancel 取消。预览和导出都读同一份 timeline（素材、裁入点、片段时长、叠放顺序）及 Remotion 合成。这里没有 apply/回填画布：成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
+    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。默认标准渲染，可选 DrawAI 独立合成或 FFmpeg 直剪。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
     parameters: {
       action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
-      backend: { type: 'string', enum: ['remotion', 'ffmpeg'], description: 'ffmpeg 优先直剪无特效的连续主轨视频，其余工程回退 Remotion' },
+      backend: { type: 'string', enum: ['remotion', 'drawai', 'ffmpeg'], description: 'drawai 逐帧合成多轨媒体、字幕与效果，ffmpeg 优先直剪连续主轨视频。不支持的工程回退 Remotion 并说明原因' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },
@@ -8731,13 +8739,11 @@ function sanitizeNewName(raw) {
       const kind = operation === 'still' ? 'still' : ranged ? 'pilot' : 'film'
       const outputName = kind === 'still' ? 'still.mp4' : kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'
       const timeline = readTimeline(dir)
-      const backend = selectExportBackend(timeline, { operation, backend: args.backend, frameRange: ranged ? renderRange : undefined })
-      await assertMotionEnvironment(exec, backend === 'ffmpeg' ? { need: ['ffmpeg'] } : {})
-      if (backend !== 'ffmpeg') await ensureMotionAssets('渲染视频')
+      const { backend, warning } = await prepareExportBackend(timeline, { operation, backend: args.backend, frameRange: ranged ? renderRange : undefined }, exec)
       const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)
       const engineGate = styleGate?.engine
       const qualityGate = styleGate?.quality
-      const gateWarnings = styleGate?.warnings || []
+      const gateWarnings = [...(warning ? [warning] : []), ...(styleGate?.warnings || [])]
       const job = motionJobs.create({ kind, dir, nodeId: projectId })
       const output = jobOutputPath(dir, job.id, outputName)
       mkdirSync(dirnamePath(output), { recursive: true })
@@ -8755,7 +8761,7 @@ function sanitizeNewName(raw) {
       const renderLine = handle.render ? describeRenderSettings(handle.render) : ''
       return { summary: '已开始渲染' + (kind === 'pilot' ? '样片' : '') + '（' + job.id + '）' + (renderLine ? ' · ' + renderLine : '')
           + gateWarnings.map((warning) => ' ⚠ ' + warning).join('') + '，用 motion_render status 查进度',
-        details: JSON.stringify({ jobId: job.id, kind, output,
+        details: JSON.stringify({ jobId: job.id, kind, output, backend, warning,
           ...(handle.render ? { render: handle.render } : {}),
           ...(engineGate ? { engine: { required: engineGate.required, detected: engineGate.detected, missing: engineGate.missing, deviation: engineGate.deviation, warning: engineGate.warning } } : {}),
           ...(qualityGate ? { quality: { fonts: qualityGate.fonts, warnings: qualityGate.warnings } } : {}),

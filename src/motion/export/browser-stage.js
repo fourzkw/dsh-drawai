@@ -1,0 +1,62 @@
+// Loaded only in the private export page. No player, wall clock or proxy
+// selection: the caller explicitly requests one project frame at a time.
+import { createEngineRegistry, createFrameSources } from '../core/engine-registry.js'
+import { outputFrame } from '../core/transport-clock.js'
+import { registerBrowserMedia } from '../adapters/browser-media.js'
+import { buildRenderGraph } from '../render-graph.js'
+import { createCaptionSurface } from '../compositor/captions.js'
+import { activeCaptions, frameRequests, pictureFrame } from '../compositor/composition-planner.js'
+import { createHybridCompositor } from '../compositor/hybrid-compositor.js'
+
+const nextPaint = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+async function start() {
+  const response = await fetch('./plan.json')
+  if (!response.ok) throw new Error('无法读取导出工程')
+  const { plan, resources, fonts } = await response.json()
+  for (const { family, weight, style, url } of fonts) {
+    document.fonts.add(new FontFace(family, 'url(' + url + ')', { weight: String(weight), style }))
+  }
+  const registry = createEngineRegistry()
+  const urls = new Map(resources)
+  registerBrowserMedia(registry, (file) => {
+    if (!urls.has(file)) throw new Error('未登记的导出素材 ' + file)
+    return urls.get(file)
+  })
+  const graph = buildRenderGraph(plan)
+  let error, backend, invalidated
+  const sources = createFrameSources(registry, { fail(reason) { error = reason } })
+  const compositor = createHybridCompositor({
+    root: document.body, captions: createCaptionSurface(),
+    invalidate() { invalidated = true },
+    onBackend(label) { backend = label },
+  })
+  compositor.configure(plan)
+  window.addEventListener('pagehide', () => { sources.dispose(); compositor.dispose() }, { once: true })
+
+  window.drawFrame = async (frame) => {
+    outputFrame(frame, plan.durationFrames)
+    const rows = frameRequests(pictureFrame(graph, frame, false))
+    const time = { frame, playing: false, exact: true, plan, assets: {}, fps: plan.fps }
+    const start = performance.now()
+    do {
+      if (error) throw error
+      if (performance.now() - start > 30000) throw new Error('等待媒体解码超时，工程帧 ' + frame)
+      const surfaces = sources.prepare(rows, time)
+      if (!surfaces) { await nextPaint(); continue }
+      invalidated = false
+      const captions = activeCaptions(plan.subtitles, frame)
+      compositor.paint(surfaces, captions, frame)
+      if (captions.length) {
+        // Trigger layout before waiting, so newly visible glyphs participate.
+        void document.body.offsetHeight
+        await document.fonts.ready
+        for (const font of document.fonts) if (font.status === 'error') throw new Error('字幕字体加载失败 ' + font.family)
+      }
+      await nextPaint()
+      if (!invalidated) return backend
+    } while (true)
+  }
+}
+
+start().catch((error) => { window.stageError = error.message || String(error) })

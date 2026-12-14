@@ -56,18 +56,3 @@ export function registerRemotionSurface(registry, scenes) {
     },
   })
 }
-
-export function createCaptionSurface(SubtitleText) {
-  let root, last = []
-  return {
-    paint(parent, active) {
-      if (active.length === last.length && active.every(({ row, local }, index) =>
-        row === last[index].row && (!row.words?.length || local === last[index].local))) return
-      last = active
-      if (!root) root = createRoot(parent)
-      flushSync(() => root.render(active.map(({ row, local }) =>
-        <SubtitleText key={row.id || row.startFrame + ':' + row.text} row={row} frame={local} />)))
-    },
-    dispose() { root?.unmount() },
-  }
-}

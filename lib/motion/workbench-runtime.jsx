@@ -1827,8 +1827,8 @@ function App() {
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
-          title="仅连续主轨视频可直剪，复杂工程自动使用 Remotion">
-          <option value="remotion">标准渲染</option><option value="ffmpeg">优先直剪</option>
+          title="DrawAI 逐帧合成多轨媒体、字幕与效果。程序化场景等暂用 Remotion，连续主轨视频可选直剪">
+          <option value="remotion">标准渲染</option><option value="drawai">DrawAI 合成</option><option value="ffmpeg">优先直剪</option>
         </select>
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>

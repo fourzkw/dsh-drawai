@@ -32,7 +32,7 @@ export function registerBrowserMedia(registry, urlOf) {
             // Stay just inside the target frame, avoiding a round down to the
             // previous microsecond at non-integral frame boundaries.
             const target = Math.min(el.duration, state.sourceFrame / fps + 0.0005)
-            const tolerance = live && !exact ? 0.09 : 0.45 / fps
+            const tolerance = live && !exact ? 0.09 : 0.0006
             if (Math.abs(target - el.currentTime) > tolerance && (!live || !el.seeking))
               el.currentTime = target
             if (live && el.paused && !el.seeking) el.play().catch((error) => {

@@ -17,6 +17,7 @@
 | 混合预览 | DrawAI 时钟、浏览器视频解码、WebGL 2、DOM、Web Audio | 多轨媒体、字幕、叠化、遮罩和程序化场景可在同一画面中播放 |
 | 缓存本段 | 预渲染播放头所在的 3 秒区间 | 重复检查复杂镜头。字幕和独立音轨仍由播放器实时处理 |
 | 标准渲染（默认） | Remotion 和 FFmpeg | 正式合成、抽帧检查、样片 |
+| DrawAI 合成 | 本机 Chrome 或 Edge 逐帧合成，FFmpeg 编码 | 常规视频、图片、字幕、多轨特效、透明 WebM，支持样片和抽帧 |
 | 优先直剪 | FFmpeg 解码、拼接、重新编码 | 1 到 24 段连续无空隙的主轨视频，保留视频原声 |
 | 导出剪映草稿 | 保留可表达的轨道，复杂片段先渲染 | TSX 与子序列转为视频。跨轨混合会将画面合成一轨，保留独立声音和字幕 |
 
@@ -28,6 +29,21 @@
 - 兼容预览与标准渲染仍使用 Remotion。混合预览的场景也依赖 Remotion，导出继续使用原素材。不同浏览器的颜色管理、代理素材和实时解码可能影响预览，交付前用正式渲染抽帧核对。
 
 大视频优先使用 960×540 范围内的代理，关键帧间隔上限为 15 帧。预览分辨率和缓存不改变交付规格。缓存前先保存工程。绿色区段表示缓存已启用，修改有关片段、转场或场景后会失效。工作台最多保留 64 个启用区段。「停用缓存」只取消使用，磁盘文件保留供复用。关闭工程后可在 `.out/workbench/preview-media/videos/` 识别 `range-*.mp4` 分段文件。导出始终读取工程素材和场景。
+
+### 使用 DrawAI 独立合成
+
+在工作台顶部的成片导出引擎选择「DrawAI 合成」，然后点「导出成片」。工具调用也支持指定同一引擎。
+
+```json
+{"tool":"motion_preview","backend":"drawai","frames":[0,12,23]}
+{"tool":"motion_render","action":"start","backend":"drawai","range":[0,23]}
+{"tool":"motion_render","action":"start","backend":"drawai"}
+```
+
+- 帧号从 0 开始，样片区间包含两端。抽帧和成片共用渲染图、图层顺序、字幕、逐词高亮和效果。音频沿用源片裁入点、变速、淡入淡出、循环和旁白避让。独立音轨的整片响度归一沿用 `audioMix.normalize` 设置。
+- 支持浏览器可解码的 MP4、M4V、WebM、PNG、JPEG，支持叠化和擦除。成片使用偶数宽高、单采样、1 倍、H.264、yuv420p、BT.709 和 44.1 或 48 kHz。场景源码、子序列、结构化 SVG、共享元素、色板转场或其他输出规格会在开始前切换到标准渲染并提示原因。浏览器无法解码具体文件时会报错，可以改选标准渲染。
+- 这条输出路径需要本机 Chrome 或 Edge、FFmpeg。有字幕时还需要 DrawAI 字体包。可通过 `DRAWAI_CHROME_PATH` 指定浏览器。受支持的截帧和成片不加载 Remotion 运行时，不生成项目 JSX。工作台界面的打包仍依赖视频运行时。
+- DrawAI 在独立临时浏览器目录中打开本地合成页。每次只提供本次使用的模块和素材。截图通过管道送入编码器。临时磁盘需要容纳未交付的 MP4、混音及当前解码音轨。48 kHz 双声道浮点音频每条每分钟约 23 MB。成功后替换目标，取消或失败时清理临时文件。
 
 「优先直剪」仅用于完整成片，要求 H.264、BT.709、YUV 4:2:0、偶数宽高、1 倍输出。支持 MP4、MOV、MKV 和 WebM 输入。叠加、变换、变速、独立音轨、字幕、转场或其他不支持的规格自动回退标准渲染。可通过 `motion_render` 的 `backend` 指定 `ffmpeg` 或 `remotion`。
 
@@ -89,6 +105,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - [timeline-ops.js](../src/motion/timeline-ops.js) 的 `compileTimeline` 生成共享合成计划。[render-graph.js](../src/motion/render-graph.js) 按帧查找可见图层、转场两端、关键帧和下一段待解码视频。时间范围采用左闭右开区间，源帧由裁入点加局部帧乘倍速得到。
 - [playback.js](../src/motion/playback.js) 合并同一刷新周期的拖动请求，松手再请求最终帧。[transport-clock.js](../src/motion/core/transport-clock.js) 维护工程位置和循环。[engine-registry.js](../src/motion/core/engine-registry.js) 按片段实例管理资源。[composition-planner.js](../src/motion/compositor/composition-planner.js) 选择可见画面与合成组。[audio-plan.js](../src/motion/audio-plan.js) 为两种预览提供一致的增益、淡入淡出和旁白避让规则。
 - `npm run test:motion-hybrid` 使用本机 Chrome 或 Edge，检查多轨前后遮挡、TSX 局部帧、逐字字幕、叠化、效果切换、GPU 中断、引擎切换和释放。它还会抽取五个正式渲染帧，用相同的颜色断言核对预览。需要视频运行时、FFmpeg 和素材包。
+- `npm run test:motion-drawai` 将视频运行时指向不存在的目录，使用合成测试素材验证 48 fps 半速定位、中文逐词字幕、蒙版与效果、拼图、成片、样片、音频频率、取消和清理。测试需要本机 Chrome 或 Edge、FFmpeg 和字体包。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。
 - `npm run test:motion-engine` 覆盖命令、求值、嵌套和缓存。装有视频运行时与素材包时，用 `npm run test:motion-engine:render` 验证真实导出的帧数、像素、声音及打包复用。用 `npm run test:motion-sync -- --remotion` 检查音画同步。
 - `npm run bench:motion-preview` 生成 1080p、30 fps 测试图，在本机无头 Chrome 或 Edge 上比较两种引擎和原片、代理。每组在预热后正反向各跳转 24 次。P95 统计所有可见视频提交目标源帧 ±1 帧所需的时间，`allExact` 统计所有轨道都精确命中的次数。四路使用同一内容的不同 URL 和偏移。该指标不含 UI 与 GPU 显示延迟，不能推断真实工程连续播放帧率。原始统计保存在 `.tmp/seek-*.json`。
