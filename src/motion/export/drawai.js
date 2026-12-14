@@ -27,8 +27,15 @@ export function drawaiExportIssue(plan, render, operation) {
     }
     if (Object.keys(clip.elementKeyframes || {}).length) return '包含元素动画 ' + clip.id
     const supported = clip.recipeId === 'video' ? /\.(mp4|m4v|webm)$/i.test(clip.file)
-      : frameImage(clip) || clip.recipeId === 'image' && /\.(png|jpe?g)$/i.test(clip.file)
+      : frameImage(clip) || clip.recipeId === 'image' && /\.(png|jpe?g|svg)$/i.test(clip.file)
     if (!supported) return '片段需要兼容渲染 ' + clip.id + '（' + clip.recipeId + '）'
+  }
+  if (plan.transitions?.some((item) => item.type === 'shared_element')) {
+    const drawings = new Set(plan.shots.filter(structuredDrawing).map((clip) => clip.id))
+    for (const item of plan.transitions) {
+      if (item.type === 'shared_element' && (!drawings.has(item.fromClipId) || !drawings.has(item.toClipId)))
+        return '共享元素需要两张已登记元素的 SVG ' + item.id
+    }
   }
   const transition = plan.transitions?.find((item) => !['crossfade', 'wipe', 'shared_element', 'color_morph'].includes(item.type))
   return transition ? '转场需要兼容渲染 ' + transition.type : null

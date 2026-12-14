@@ -3,7 +3,7 @@ import { registerImageSequence } from './image-sequence.js'
 
 // The decoder belongs to the clip. Reusing the same element for DOM and
 // WebGL keeps its time, original audio and decoded frames across effects.
-export function registerBrowserMedia(registry, urlOf) {
+export function registerBrowserMedia(registry, urlOf, { svgUrl } = {}) {
   registerImageSequence(registry, urlOf)
   for (const engine of ['video', 'image']) {
     registry.register(engine, {
@@ -21,7 +21,11 @@ export function registerBrowserMedia(registry, urlOf) {
           el.preload = 'auto'
         }
         el.onerror = () => { broken = true }
-        if (!proxy) el.src = url
+        if (!video && svgUrl && /\.svg$/i.test(resource)) {
+          svgUrl(url, resource, signal).then((src) => {
+            if (!signal.aborted) el.src = src
+          }).catch(fail)
+        } else if (!proxy) el.src = url
         function suspend() { if (video && !el.paused) el.pause() }
         function release() { pool?.release(owner); pool = null }
         return {

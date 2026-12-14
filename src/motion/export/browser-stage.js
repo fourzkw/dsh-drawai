@@ -5,7 +5,7 @@ import { outputFrame } from '../core/transport-clock.js'
 import { registerBrowserMedia } from '../adapters/browser-media.js'
 import { registerSequenceSource } from '../adapters/sequence.js'
 import { registerGraphicSource } from '../adapters/graphic.js'
-import { registerDrawingSources } from '../adapters/structured-svg.js'
+import { registerDrawingSources, staticSvgUrl } from '../adapters/structured-svg.js'
 import { buildRenderGraph } from '../render-graph.js'
 import { createCaptionSurface } from '../compositor/captions.js'
 import { indexCaptions, frameRequests, pictureFrame } from '../compositor/composition-planner.js'
@@ -28,7 +28,7 @@ async function start() {
     if (!urls.has(file)) throw new Error('未登记的导出素材 ' + file)
     return urls.get(file)
   }
-  registerBrowserMedia(registry, urlOf)
+  registerBrowserMedia(registry, urlOf, { svgUrl: staticSvgUrl })
   registerDrawingSources(registry, urlOf)
   const graph = buildRenderGraph(plan)
   const captionsAt = indexCaptions(plan.subtitles)

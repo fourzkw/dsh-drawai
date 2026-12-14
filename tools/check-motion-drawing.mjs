@@ -50,6 +50,19 @@ assert.deepEqual(resolveExportBackend(timeline, { backend: 'drawai' }), { backen
 const unknown = structuredClone(plan)
 delete unknown.shots[0].elements
 assert.equal(resolveExportBackend(null, { composition: unknown, backend: 'drawai' }).backend, 'remotion')
+delete unknown.shots[0].elementKeyframes
+assert.equal(resolveExportBackend(null, { composition: unknown, backend: 'drawai' }).backend, 'remotion')
+const plain = {
+  version: 2, width, height, fps, durationInFrames: 24, shots: [
+    { id: 'logo', recipeId: 'image', file: 'logo.svg', sourceDurationFrames: 1 },
+  ],
+  tracks: [{ id: 'main', role: 'main', clips: [
+    { id: 'letterbox', shotId: 'logo', startFrame: 0, durationFrames: 12 },
+    { id: 'fill', shotId: 'logo', startFrame: 12, durationFrames: 12, transform: { fit: 'cover' } },
+  ] }],
+}
+assert.deepEqual(resolveExportBackend(plain, { backend: 'drawai' }), { backend: 'drawai', needsFonts: false })
+assert.equal(resolveExportBackend(plain, { backend: 'auto' }).backend, 'drawai')
 console.log('PASS drawing adapter, hidden groups, ordered shared surface, endpoints and unstructured fallback')
 if (process.argv.includes('--unit')) process.exit(0)
 
@@ -152,6 +165,38 @@ try {
   const rejected = renderProject(dir, { timeline, backend: 'drawai', operation: 'still', frames: [0] })
   await assert.rejects(rejected.promise, /SVG.*script/i)
   console.log('PASS independent renderer rejects active content before DOM insertion')
+  const logo = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
+    '<style>.paper{fill:#235adc}</style><rect width="100" height="100" class="paper"/>' +
+    '<defs><circle id="mark" cx="50" cy="50" r="18" fill="#fc5512"/></defs><use href="#mark"/></svg>'
+  draw('logo', logo)
+  writeTimeline(dir, plain)
+  const staticStills = async (backend) => {
+    const job = renderProject(dir, { backend, operation: 'still', frames: [4, 17] })
+    assert.equal(job.backend, backend)
+    const pictures = new Map()
+    for (const { frame, filename } of (await job.promise).frames) {
+      const png = decodePng(readFileSync(join(dir, '.out', 'qa', filename)))
+      const px = (x, i) => png.data[4 * (90 * width + x) + i]
+      assert.ok(px(160, 0) > 220 && px(160, 2) < 50)
+      assert.ok(px(96, 2) > 190)
+      assert.equal(px(26, 2) > 190, frame === 17, 'intrinsic SVG aspect ratio in contain / cover mode')
+      pictures.set(frame, png)
+    }
+    return pictures
+  }
+  const icons = await staticStills('drawai')
+  preview = await openMotionPreview(dir, plain, { nativeOnly: true })
+  for (const frame of [17, 4]) assert.ok(difference(icons.get(frame), decodePng(await capturePreview(preview.page, frame))) < .2)
+  await preview.close()
+  preview = null
+  for (const [frame, picture] of await staticStills('remotion')) assert.ok(difference(icons.get(frame), picture) < .2)
+  console.log('PASS plain SVG fit, passive local style and internal reference in preview and both renderers')
+  for (const fragment of ['<animate attributeName="fill" dur="1s"/>', '<style>@keyframes moving {}</style>', '<use href="other.svg#dot"/>']) {
+    draw('logo', heading + fragment + '</svg>')
+    const task = renderProject(dir, { backend: 'drawai', operation: 'still', frames: [0] })
+    await assert.rejects(task.promise, /SVG.*(animate|style|href)/i)
+  }
+  console.log('PASS plain SVG renderer rejects autonomous animation and external references')
 } finally {
   await preview?.close()
   if (process.env.DRAWAI_KEEP_TEST_OUTPUT) console.log(dir)
