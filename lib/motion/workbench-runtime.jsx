@@ -10,6 +10,7 @@ import * as COMMANDS from './commands.js'
 import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
+import { SequenceEditor } from './workbench-sequence.jsx'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -723,6 +724,8 @@ function App() {
   const playheadStore = playheadStoreRef.current
   const layout = usePaneLayout()
   const [sourceMonitor, showSource] = React.useState(null)
+  const [sequenceId, editSequence] = React.useState('')
+  const [previewUrl, setPreviewUrl] = React.useState('')
   const [editingStage, editStage] = React.useState(false)
   const [expanded, expand] = React.useState(false)
   const [segments, setSegments] = React.useState([])
@@ -986,7 +989,10 @@ function App() {
   }, [renderJob?.id, renderJob?.status])
 
   const snapshot = React.useCallback(() => {
-    setPast((list) => [...list.slice(-49), clone(timelineRef.current)])
+    // Capture immediately. React may run the updater after the next edit
+    // has already switched timelineRef to a different project state.
+    const current = clone(timelineRef.current)
+    setPast((list) => [...list.slice(-49), current])
     setFuture([])
   }, [])
 
@@ -1007,39 +1013,29 @@ function App() {
     }
   }, [apply, snapshot])
 
-  const undo = React.useCallback(() => {
+  const restoreHistory = React.useCallback((next) => {
     commandJournalRef.current.length = 0
     fullSaveRequiredRef.current = true
-    setPast((list) => {
-      if (!list.length) return list
-      const previous = list[list.length - 1]
-      setFuture((forward) => [clone(timelineRef.current), ...forward].slice(0, 50))
-      setTimeline(previous)
-      timelineRef.current = previous
-      LIVE_TIMELINE = previous
-      setDirty(true)
-      setSelected(null)
-      setSelectedClipIds([])
-      return list.slice(0, -1)
-    })
-  }, [])
+    apply(next)
+    setSelected(null)
+    setSelectedClipIds([])
+  }, [apply])
+
+  const undo = React.useCallback(() => {
+    if (!past.length) return
+    const current = clone(timelineRef.current)
+    setPast(past.slice(0, -1))
+    setFuture((forward) => [current, ...forward].slice(0, 50))
+    restoreHistory(past.at(-1))
+  }, [past, restoreHistory])
 
   const redo = React.useCallback(() => {
-    commandJournalRef.current.length = 0
-    fullSaveRequiredRef.current = true
-    setFuture((list) => {
-      if (!list.length) return list
-      const next = list[0]
-      setPast((back) => [...back.slice(-49), clone(timelineRef.current)])
-      setTimeline(next)
-      timelineRef.current = next
-      LIVE_TIMELINE = next
-      setDirty(true)
-      setSelected(null)
-      setSelectedClipIds([])
-      return list.slice(1)
-    })
-  }, [])
+    if (!future.length) return
+    const current = clone(timelineRef.current)
+    setFuture(future.slice(1))
+    setPast((back) => [...back.slice(-49), current])
+    restoreHistory(future[0])
+  }, [future, restoreHistory])
 
   const seek = React.useCallback((frame, scrubbing = false) => {
     const next = clamp(frameOf(frame), 0, total - 1)
@@ -1217,6 +1213,7 @@ function App() {
     if (activeBundleKey && activeBundleKey !== bundle.bundleKey) setSegments([])
     activeBundleKey = bundle.bundleKey
     activeBundleVersion = bundle.bundleVersion
+    setPreviewUrl(bundle.bundleUrl)
     setPreviewReady(true)
   }, [loadPreview])
 
@@ -1701,6 +1698,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
+      if (event.target?.closest?.('.wb-seq')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1731,6 +1729,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
+    if (target?.closest?.('.wb-seq')) return
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -1779,6 +1778,18 @@ function App() {
   }, [seek])
   const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
   const editNative = React.useCallback((operation) => run((current) => runCommand(current, operation)), [run])
+  const openSequence = (source) => {
+    playerRef.current?.pause()
+    showSource(null)
+    editSequence(source.id)
+  }
+  const commitSequence = (sourceId, local, operation, record) => {
+    const prepared = commandWithStableIds(local, operation)
+    const next = runCommand(timelineRef.current, { op: 'edit_sequence', sourceId, operations: [prepared] })
+    if (record) snapshot()
+    apply(next)
+    return prepared
+  }
   const createSceneFor = React.useCallback((clip, source) => {
     const sceneId = OPS.newClipId('scene')
     run((current) => {
@@ -1844,7 +1855,10 @@ function App() {
       {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
       <div className="wb-main">
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
-        <SourceMonitorContext.Provider value={(source) => { playerRef.current?.pause(); showSource(source); setLibraryOpen(false) }}>
+        <SourceMonitorContext.Provider value={(source) => {
+          if (source.recipeId === 'sequence') return openSequence(source)
+          playerRef.current?.pause(); showSource(source); setLibraryOpen(false)
+        }}>
         <SourceLibrary arrange={!readOnly && unused.length && unused.length <= 200
           ? () => editNative({ op: 'arrange_sources', shotIds: unused.map((s) => s.id), idPrefix: OPS.newClipId('arrange') }) : null}
           open={libraryOpen} onClose={closeLibrary}
@@ -1923,7 +1937,7 @@ function App() {
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
               sources={sourceList} onReplace={replaceSelectedSource}
-              readOnly={readOnly} styleResolver={styleResolver} onCommand={editNative} onCreateScene={createSceneFor}
+              readOnly={readOnly} styleResolver={styleResolver} onCommand={editNative} onCreateScene={createSceneFor} onOpenSequence={openSequence}
             />
           ) : selectedScene ? (
             <div>
@@ -1982,6 +1996,11 @@ function App() {
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
       />
       {message ? <div className="wb-toast" role="status">{message}</div> : null}
+      {sequenceId && <SequenceEditor timeline={timeline} sourceId={sequenceId} close={() => editSequence('')}
+        readOnly={readOnly || !!conflict} commit={commitSequence} makeStore={createPlayheadStore} Inspector={ClipInspector} PlayheadContext={PlayheadContext}
+        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
+        history={{ snapshot, undo, redo, saving, save, canSave: dirty && !saving && !conflict && !readOnly,
+          canUndo: !readOnly && !saving && past.length > 0, canRedo: !readOnly && !saving && future.length > 0 }} />}
       {canvasPicker ? (
         <CanvasNodePicker
           state={canvasPicker}
@@ -2220,7 +2239,7 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
-  readOnly, styleResolver, onCommand, onCreateScene }) {
+  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence }) {
   const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset, clip.speed)
   const sourceLimited = Number.isFinite(maxDuration)
@@ -2251,14 +2270,15 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const begin = () => {
     if (!locked) onBegin()
   }
-  const edit = (fn) => {
+  const edit = (operation) => {
     if (locked) {
       onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再修改片段。')
       return
     }
-    try { onApply(fn(clone(timeline))) } catch (error) { onMessage(error.message) }
+    if (onScopedEdit) return onScopedEdit(operation)
+    try { onApply(runCommand(clone(timeline), operation)) } catch (error) { onMessage(error.message) }
   }
-  const updateClip = (patch) => edit((current) => runCommand(current, { op: 'update_clip', clipId: clip.id, patch }))
+  const updateClip = (patch) => edit({ op: 'update_clip', clipId: clip.id, patch })
   const moveLayer = (direction) => {
     if (locked) {
       onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再调整层级。')
@@ -2266,6 +2286,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     }
     try {
       onBegin()
+      if (onScopedEdit) return onScopedEdit({ op: 'move_track_layer', trackId: track.id, direction })
       onApply(runCommand(clone(timeline), { op: 'move_track_layer', trackId: track.id, direction }))
       onMessage(direction > 0 ? '叠加轨已上移一层' : '叠加轨已下移一层')
     } catch (error) { onMessage(error.message) }
@@ -2285,9 +2306,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     if (property === 'transform.scale') return transform.scale
     return transform.rotation
   }
-  const setKeyframes = (rows) => edit((current) => runCommand(current, {
-    op: 'set_keyframes', clipId: clip.id, keyframes: rows,
-  }))
+  const setKeyframes = (rows) => edit({ op: 'set_keyframes', clipId: clip.id, keyframes: rows })
   const recordKeyframe = () => {
     if (localFrame < 0 || localFrame > clip.durationFrames) {
       onMessage('播放头不在这个片段内，不能记录关键帧')
@@ -2323,11 +2342,13 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
+      {onOpenSequence && source?.recipeId === 'sequence' &&
+        <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
-      <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
+      {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
         resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
-        onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />
-      {!clip.sceneId && !locked && !readOnly ? (
+        onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />}
+      {onCreateScene && !clip.sceneId && !locked && !readOnly ? (
         <button type="button" className="wb-btn" onClick={() => onCreateScene(clip, source)}>为片段创建场景</button>
       ) : null}
       {transitionTargets.map(({ transition, to }) => (
@@ -2664,6 +2685,7 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'main', 'overwrite')}
               title="覆盖当前播放头之后的主轨内容，不移动后续片段">覆盖</button>
             {['video', 'image'].includes(type) && source.file && <button className="wb-btn" type="button" onClick={() => monitor(source)}>试播</button>}
+            {type === 'sequence' && <button className="wb-btn" type="button" onClick={() => monitor(source)}>编辑</button>}
           </div>
         ) : null}
         {confirmDelete && !deleteBlocked ? (

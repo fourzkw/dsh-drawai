@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { applyTimelineCommands } from '../src/motion/commands.js'
+import { normalizeTimeline, timelineRevision } from '../src/motion/timeline.js'
+import { writeTimeline, readTimeline } from '../src/motion/project.js'
+import { runFfmpeg } from '../src/motion/ffmpeg.js'
+import { openMotionPreview } from './motion-preview-test.mjs'
+
+const tmp = resolve('.tmp')
+mkdirSync(tmp, { recursive: true })
+const dir = mkdtempSync(join(tmp, 'sequence-editor-'))
+const main = (...clips) => ({ id: 'main', role: 'main', clips })
+const seq = (id, name, shotId) => ({
+  id, name, recipeId: 'sequence', sourceDurationFrames: 48, file: '',
+  sequence: { tracks: [main({ id: 'instance', shotId, startFrame: 0, durationFrames: 48 })] },
+})
+const timeline = normalizeTimeline({
+  version: 2, width: 640, height: 360, fps: 24, durationInFrames: 96,
+  shots: [
+    { id: 'picture', name: '测试图', recipeId: 'image', file: 'picture.png', sourceDurationFrames: 48 },
+    seq('inner', '产品特写', 'picture'), seq('outer', '产品展示', 'inner'),
+  ],
+  tracks: [main({ id: 'instance', shotId: 'outer', startFrame: 0, durationFrames: 48 },
+    { id: 'repeat', shotId: 'outer', startFrame: 48, durationFrames: 48 })],
+})
+assert.deepEqual(normalizeTimeline(timeline).tracks, timeline.tracks, '默认空叠加轨重复规范化应一致')
+let current = timeline
+const saves = []
+async function request(body) {
+  if (body.action === 'save') {
+    assert.equal(body.baseRevision, timelineRevision(current))
+    saves.push(body)
+    current = body.operations ? applyTimelineCommands(current, body.operations).timeline : normalizeTimeline(body.timeline)
+    writeTimeline(dir, current)
+  }
+  return { ok: true, revision: timelineRevision(current), applied: body.operations?.length, timeline: current, jobs: [] }
+}
+let preview
+async function snapshot(name) {
+  if (!preview?.page || !process.env.DRAWAI_KEEP_TEST_OUTPUT) return
+  const result = await preview.page._client().send('Page.captureScreenshot', { format: 'png' })
+  writeFileSync(join(dir, name + '.png'), Buffer.from(result.value.data, 'base64'))
+}
+
+try {
+  mkdirSync(join(dir, 'assets'))
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=640x360', '-frames:v', '1', 'assets/picture.png'], { cwd: dir })
+  writeTimeline(dir, timeline)
+  preview = await openMotionPreview(dir, timeline, { editor: { boot: { revision: timelineRevision(timeline) }, request } })
+  const { page } = preview
+  const first = await page.evaluate(async () => {
+    const wait = window.wait = async (predicate, message) => {
+      const start = performance.now()
+      while (!predicate() && !window.errors.length && performance.now() - start < 14000)
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+      if (!predicate() || window.errors.length) throw Error(message + ' ' + JSON.stringify(window.errors) + document.body.innerText.slice(-360))
+    }
+    const select = window.sel = (selector) => document.querySelector(selector)
+    const btn = window.btn = (name, root = '.wb-seq') =>
+      [...document.querySelectorAll(root + ' button')].find((button) => button.textContent.trim() === name)
+    const input = window.rangeInput = (selector, value) => {
+      const element = select(selector)
+      element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, String(value))
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const shown = window.shown = (target, root = '.wb-seq') => {
+      const stage = select(root + ' iframe.active')?.contentDocument?.querySelector('[data-drawai-frame]')
+      return stage?.dataset.drawaiFrame === String(target)
+    }
+    await wait(() => select('.wb-stage iframe.active'), '主播放器')
+    const engine = select('select[aria-label="预览引擎"]')
+    engine.value = 'media'
+    engine.dispatchEvent(new Event('change', { bubbles: true }))
+    await wait(() => shown(0, '.wb-preview-col'), '混合预览')
+    select('button[title="下一帧 →"]').click()
+    await wait(() => shown(1, '.wb-preview-col'), '主播放头跳帧')
+    const card = [...document.querySelectorAll('.wb-source')].find((el) => el.textContent.includes('产品展示'))
+    const edit = [...card.querySelectorAll('button')].find((b) => b.textContent === '编辑')
+    edit.click()
+    await wait(() => shown(0) && btn('进入下一级'), '子序列')
+    input('.wb-seq-controls input', 11)
+    await wait(() => shown(11), '子序列跳帧')
+    btn('进入下一级').click()
+    await wait(() => shown(0) && select('.wb-seq-path strong')?.textContent === '产品特写', '孙序列')
+    input('.wb-seq-controls input', 17)
+    await wait(() => shown(17), '指定局部帧')
+    input('.wb-seq-right input[type="range"]', 58)
+    await wait(() => select('.wb-seq-right')?.textContent.includes('透明度 58%'), '透明度')
+    btn('记录').click()
+    await wait(() => select('.wb-seq-right')?.textContent.includes('透明度 @ 17'), '局部关键帧')
+    btn('保存工程').click()
+    await wait(() => select('.wb-seq')?.textContent.includes('已保存整个工程'), '保存')
+    return { path: select('.wb-seq-path').innerText, export: !!select('option[value="drawai"]'), errors: window.errors }
+  })
+  assert.deepEqual(first.errors, [])
+  assert.ok(first.export)
+  assert.match(first.path, /产品特写/)
+  assert.equal(saves.length, 1)
+  assert.ok(saves[0].operations.every((op) => op.op === 'edit_sequence' && op.sourceId === 'inner'))
+  const saved = readTimeline(dir)
+  const inner = saved.shots.find((source) => source.id === 'inner').sequence.tracks[0].clips[0]
+  assert.equal(inner.opacity, .58)
+  assert.equal(inner.keyframes[0].frame, 17)
+  assert.deepEqual(saved.tracks, timeline.tracks)
+  console.log('PASS navigate two levels, record local frame 17 and save only scoped commands with colliding clip IDs')
+  await snapshot('editor')
+  const result = await page.evaluate(async () => {
+    const { sel, btn, wait, shown } = window
+    btn('分割').click()
+    await wait(() => document.querySelectorAll('.wb-seq-lane button').length === 2, '分割')
+    btn('撤销').click()
+    await wait(() => document.querySelectorAll('.wb-seq-lane button').length === 1, '撤销')
+    btn('重做').click()
+    await wait(() => document.querySelectorAll('.wb-seq-lane button').length === 2, '重做')
+    btn('产品展示').click()
+    await wait(() => shown(11) && sel('.wb-seq-path strong')?.textContent === '产品展示', '恢复上一层播放头')
+    btn('返回主合成').click()
+    await wait(() => !sel('.wb-seq') && shown(1, '.wb-preview-col'), '恢复主播放头')
+    return { errors: window.errors, players: document.querySelectorAll('.wb-stage-frame').length }
+  })
+  assert.deepEqual(result, { errors: [], players: 1 })
+  console.log('PASS child split, global undo and redo, breadcrumb, independent parent playheads and release')
+} catch (error) {
+  await snapshot('failure')
+  throw error
+} finally {
+  await preview?.close()
+  if (process.env.DRAWAI_KEEP_TEST_OUTPUT) console.log(dir)
+  else rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
+}

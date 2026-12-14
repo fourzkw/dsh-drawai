@@ -98,7 +98,11 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 ]
 ```
 
-这里的 `chartScene` 是已登记并读取 `parameters.title` 的 TSX 场景。使用 `insert_clip` 或 `replace_clip_asset` 引用 `opening-seq` 后，`edit_sequence` 的修改会出现在所有引用位置。子序列内部支持画面片段编辑、关键帧和转场。工作台目前提供捕获与复用，内部修改通过命令执行。
+这里的 `chartScene` 是已登记并读取 `parameters.title` 的 TSX 场景。使用 `insert_clip` 或 `replace_clip_asset` 引用 `opening-seq` 后，`edit_sequence` 的修改会出现在所有引用位置。
+
+工作台里可以在子序列素材卡点「编辑」，也可以选中时间轴片段，在属性区点「编辑子序列」。在局部时间轴选择片段，使用「画面编辑」移动、缩放或旋转画面，或在右侧设置变换、蒙版、关键帧、转场和片段长度。可以分割、替换、删除或加入新素材。双击嵌套片段或点「进入下一级」继续编辑，顶部路径返回上一层。
+
+进入子序列会暂停主合成。各层分别保留播放头，撤销与重做使用整个工程的历史。「返回主合成」保留未保存修改，「保存工程」保存当前整个工程。子序列是共享素材，修改会同步影响所有引用。
 
 ## 实现与验证
 
@@ -107,6 +111,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-hybrid` 使用本机 Chrome 或 Edge，检查多轨前后遮挡、TSX 局部帧、逐字字幕、叠化、效果切换、GPU 中断、引擎切换和释放。它还会抽取五个正式渲染帧，用相同的颜色断言核对预览。需要视频运行时、FFmpeg 和素材包。
 - `npm run test:motion-drawai` 将视频运行时指向不存在的目录，使用合成测试素材验证 48 fps 半速定位、中文逐词字幕、蒙版与效果、拼图、成片、样片、音频频率、取消和清理。测试需要本机 Chrome 或 Edge、FFmpeg 和字体包。
 - `npm run test:motion-sequences` 对同一子序列同时使用两种裁入点，检查两层嵌套的局部帧、原声起止、重叠音量、工作台预览和 DrawAI 导出的对应像素。
+- `npm run test:motion-sequence-editor` 在真实浏览器中操作工作台，检查同名片段隔离、局部关键帧、命令保存与磁盘读回、分割、撤销重做、分层返回和播放器释放。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。
 - `npm run test:motion-engine` 覆盖命令、求值、嵌套和缓存。装有视频运行时与素材包时，用 `npm run test:motion-engine:render` 验证真实导出的帧数、像素、声音及打包复用。用 `npm run test:motion-sync -- --remotion` 检查音画同步。
 - `npm run bench:motion-preview` 生成 1080p、30 fps 测试图，在本机无头 Chrome 或 Edge 上比较两种引擎和原片、代理。每组在预热后正反向各跳转 24 次。P95 统计所有可见视频提交目标源帧 ±1 帧所需的时间，`allExact` 统计所有轨道都精确命中的次数。四路使用同一内容的不同 URL 和偏移。该指标不含 UI 与 GPU 显示延迟，不能推断真实工程连续播放帧率。原始统计保存在 `.tmp/seek-*.json`。

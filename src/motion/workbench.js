@@ -15,7 +15,7 @@ import { videoRuntimeDirectory, videoRuntimeRequire } from './video-runtime.js'
 
 const sourcePath = (name) => fileURLToPath(new URL('./' + name, import.meta.url))
 const EDITOR_FILES = [
-  'workbench-runtime.jsx', 'workbench-stage.jsx', 'playback.js', 'workbench-preview-frame.js', 'timeline-ops.js', 'commands.js',
+  'workbench-runtime.jsx', 'workbench-stage.jsx', 'workbench-sequence.jsx', 'playback.js', 'workbench-preview-frame.js', 'timeline-ops.js', 'commands.js',
   'spec.js', 'placeholders.js', 'native-production.js', 'keyframes.js', 'timeline-time.js',
   'style-resolver.js', 'transitions.js', 'audio-plan.js', 'sequences.js', 'render-graph.js', 'source-adapters.js', 'cache-window.js',
 ]

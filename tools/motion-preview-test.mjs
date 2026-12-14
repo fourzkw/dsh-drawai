@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
 import { videoRuntimeRequire } from '../src/motion/video-runtime.js'
-import { ensureWorkbenchBundle } from '../src/motion/workbench.js'
+import { ensureWorkbenchBundle, ensureWorkbenchEditor, workbenchBundleDir } from '../src/motion/workbench.js'
 import { workbenchPlanOf } from '../src/motion/timeline-ops.js'
 
 const executable = [process.env.DRAWAI_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -13,9 +13,23 @@ const executable = [process.env.DRAWAI_CHROME_PATH, 'C:/Program Files/Google/Chr
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((x) => x && existsSync(x))
 if (!executable) throw new Error('需要本机 Chrome 或 Edge，可通过 DRAWAI_CHROME_PATH 指定')
 
-function previewServer(files) {
+function previewServer(files, onRequest) {
   return createServer((req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname
+    if (onRequest && path === '/drawai/workbench/api' && req.method === 'POST') {
+      let body = ''
+      req.setEncoding('utf8')
+      req.on('data', (chunk) => { body += chunk })
+      req.on('end', async () => {
+        try {
+          const result = await onRequest(JSON.parse(body))
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+        } catch (error) {
+          res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.message }))
+        }
+      })
+      return
+    }
     if (path === '/favicon.ico') { res.writeHead(204); res.end(); return }
     const item = files.get(path)
     if (!item) { res.writeHead(404); res.end(); return }
@@ -29,12 +43,12 @@ function previewServer(files) {
   })
 }
 
-export async function openMotionPreview(dir, timeline) {
+export async function openMotionPreview(dir, timeline, { editor } = {}) {
   const assets = join(dir, 'assets')
   const plan = workbenchPlanOf(timeline)
   const { width, height, fps } = plan
   const files = new Map()
-  const server = previewServer(files)
+  const server = previewServer(files, editor?.request)
   let browser
   async function close() {
     const current = browser
@@ -45,6 +59,7 @@ export async function openMotionPreview(dir, timeline) {
   try {
     const bundle = await ensureWorkbenchBundle({ dir, timeline })
     files.set('/', { data: readFileSync(join(bundle.dir, 'player.html')), type: 'text/html' })
+    files.set('/player.html', files.get('/'))
     for (const file of readdirSync(bundle.dir).filter((n) => n.endsWith('.js'))) {
       files.set('/' + file, { data: readFileSync(join(bundle.dir, file)), type: 'text/javascript' })
     }
@@ -53,12 +68,25 @@ export async function openMotionPreview(dir, timeline) {
       const type = types[extname(file)]
       if (type) files.set('/media/' + encodeURIComponent(file), { data: readFileSync(join(assets, file)), type })
     }
+    if (editor) {
+      const { version } = await ensureWorkbenchEditor({ dir })
+      const folder = workbenchBundleDir(dir, 'editor', version)
+      for (const file of readdirSync(folder).filter((name) => name.endsWith('.js')))
+        files.set('/editor/' + file, { data: readFileSync(join(folder, file)), type: 'text/javascript' })
+      const boot = { project: { name: 'DrawAI 测试工程' }, sources: timeline.shots, timeline, token: 'test', mediaBase: '/media/',
+        previewMediaBase: '/media/', bundleKey: bundle.key, bundleVersion: bundle.version, bundleUrl: '/bundle.js', ...editor.boot }
+      const html = '<!doctype html><meta charset="UTF-8"><div id="root"></div><script>window.errors=[];' +
+        'window.onerror=(e)=>errors.push(String(e));window.onunhandledrejection=(e)=>errors.push(String(e.reason));' +
+        'window.__DRAWAI_WORKBENCH__=' + JSON.stringify(boot).replaceAll('<', '\\u003c') + '</script><script src="/editor/bundle.js"></script>'
+      files.set('/', { data: Buffer.from(html), type: 'text/html' })
+    }
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
     browser = await videoRuntimeRequire()('@remotion/renderer').openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
     const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
       onBrowserLog: null, onLog: () => {} })
-    await page.setViewport({ width, height, deviceScaleFactor: 1 })
+    await page.setViewport({ width: editor ? 1360 : width, height: editor ? 846 : height, deviceScaleFactor: 1 })
     await page.goto({ url: 'http://127.0.0.1:' + server.address().port + '/', timeout: 15000 })
+    if (editor) return { page, close }
     await page.evaluate(({ plan, width, height, fps }) => {
       const state = window.test = { errors: [], backends: [], frame: 0, ready: false }
       window.addEventListener('error', (e) => state.errors.push(e.message))
