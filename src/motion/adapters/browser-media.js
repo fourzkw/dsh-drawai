@@ -1,8 +1,10 @@
 import { synchronizedRate } from '../core/transport-clock.js'
+import { registerImageSequence } from './image-sequence.js'
 
 // The decoder belongs to the clip. Reusing the same element for DOM and
 // WebGL keeps its time, original audio and decoded frames across effects.
 export function registerBrowserMedia(registry, urlOf) {
+  registerImageSequence(registry, urlOf)
   for (const engine of ['video', 'image']) {
     registry.register(engine, {
       output: 'media',

@@ -1,6 +1,6 @@
 import { compileTimeline } from './timeline-ops.js'
 import { resolveExportBackend } from './render.js'
-import { graphicEngine, structuredDrawing } from './source-adapters.js'
+import { frameImage, graphicEngine, structuredDrawing } from './source-adapters.js'
 import { pictureNeedsFonts } from './sequences.js'
 
 // A single background can span many independent overlays. Collect concise
@@ -22,6 +22,7 @@ function sceneEvents(plan) {
       const mark = event(clip, start, end, 'clip')
       if (!mark) continue
       const engine = clip.recipeId === 'graphic' ? graphicEngine(clip.graphic)
+        : frameImage(clip) ? 'image-sequence'
         : structuredDrawing(clip) ? 'svg' : clip.recipeId === 'scene' ? 'remotion' : clip.recipeId
       engines.add(engine)
       if (clip.childPlan) {

@@ -207,7 +207,8 @@ AI 在 `update_clip` 的 `patch.appearance` 内传 `grade`。亮度和对比度�
 ```
 
 - 帧号从 0 开始，样片区间包含两端。抽帧和成片共用渲染图、图层顺序、字幕、逐词高亮和效果。音频沿用源片裁入点、变速、淡入淡出、循环和旁白避让。独立音轨的整片响度归一沿用 `audioMix.normalize` 设置。
-- 支持浏览器可解码的 MP4、M4V、WebM、PNG、JPEG、内置动态图形、结构化 SVG 及其嵌套子序列，支持叠化、擦除、颜色插值和共享元素转场。成片使用偶数宽高、单采样、1 倍、H.264、yuv420p、BT.709 和 44.1 或 48 kHz。TSX 场景、未登记元素的 SVG 或其他输出规格会在开始前切换到标准渲染并提示原因。浏览器无法解码具体文件时会报错，可以改选标准渲染。
+- 支持浏览器可解码的 MP4、M4V、WebM、PNG、JPEG、GIF、WebP、AVIF、内置动态图形、结构化 SVG 及其嵌套子序列，支持叠化、擦除、颜色插值和共享元素转场。成片使用偶数宽高、单采样、1 倍、H.264、yuv420p、BT.709 和 44.1 或 48 kHz。TSX 场景、未登记元素的 SVG 或其他输出规格会在开始前切换到标准渲染并提示原因。浏览器无法解码具体文件时会报错，可以改选标准渲染。
+- GIF、WebP 和 AVIF 通过 [WebCodecs ImageDecoder](https://www.w3.org/TR/webcodecs/#imagedecoder-interface) 定位。请用支持相应格式的 Chromium 内核浏览器，通过本机地址或 HTTPS 打开。动图采用原始帧时长和循环次数，有限循环结束后停在末帧。首次跳到远处会先读取此前各帧时长。每个可见实例保留一个画布，原文件与解码器内部内存未计入代理帧缓存预算。
 - 这条输出路径需要本机 Chrome 或 Edge、FFmpeg。有字幕、动态图形或结构化 SVG 时还需要 DrawAI 字体包。可通过 `DRAWAI_CHROME_PATH` 指定浏览器。受支持的截帧和成片不加载 Remotion 运行时，不生成项目 JSX。工作台编辑器和独立播放器随插件构建，打开工程时可以直接使用。
 - DrawAI 在独立临时浏览器目录中打开本地合成页。每次只提供本次使用的模块和素材。截图通过管道送入编码器。临时磁盘需要容纳未交付的 MP4、混音及当前解码音轨。48 kHz 双声道浮点音频每条每分钟约 23 MB。成功后替换目标，取消或失败时清理临时文件。
 
@@ -332,6 +333,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-html` 对照 11 个时间点，检查 CSS 关键帧、局部延迟、暂停、倒拖、文案覆盖和嵌套首帧。
 - `npm run test:motion-palette` 对比 HTML 动画和页面背景的颜色插值，核对倒序播放、独立导出与标准渲染。
 - `npm run test:motion-grade` 检查四个调色参数、预设效果、转动后的蒙版、裁剪、透明度和四向划像。在同一底色上对比 GPU、丢失 GPU 后的 DOM、独立导出与 Remotion，单独验证 PNG 透明通道。
+- `npm run test:motion-images` 从素材导入开始检查变帧时长 GIF、动态 WebP、静态 AVIF，核对同源双实例、切开后的时间、连续改目标、倒序拖动和两条输出路径的 22 帧像素。
 - `npm run test:motion-drawing` 直接调用画布 SVG 导出器，检查节点动画、共享元素转场、叠放顺序、首次缓存、倒序跳帧和正式渲染。独立合成按黑底比较，兼容 PNG 单独检查透明通道。
 - `npm run test:motion-resources` 验证共享缓存的淘汰、播放保护、两张 4K 图片在不同预算下的分组合成与取色。可追加 `-- --bundle` 测试带兼容运行时的混合预览。`npm run test:motion-sequence-editor` 同时检查工作台切换预算、空闲清理和播放头保持。
 - `npm run test:motion-proxies` 测试独立播放器，追加 `-- --bundle` 测试带 Remotion 运行时的混合预览。四条代理轨道使用不同 URL 和裁入点。测试检查像素、快速切换、内存预算、播放恢复和解码降级。记录 20 个新位置和 20 次回看，从发出跳帧请求计到所有图层完成合成提交，不包括显示器刷新。

@@ -1,6 +1,6 @@
 import { sequenceTimeline, validateSequences } from './sequences.js'
 import { graphicOptions } from './graphics.js'
-import { normalizeAppearance, sourceAdapter } from './source-adapters.js'
+import { frameImage, normalizeAppearance, sourceAdapter } from './source-adapters.js'
 import { readTrack } from './audio-plan.js'
 // 多轨时间轴：工程数据模型与纯函数编辑操作。
 //
@@ -58,7 +58,7 @@ export function sourceDurationOf(shot) {
 // A graphic has a natural duration, but its drawing function remains valid
 // beyond that duration. Keep absolute source time for cuts made on the tail.
 function sourceTrimLimit(shot) {
-  return shot.recipeId === 'graphic' ? Infinity : sourceDurationOf(shot)
+  return shot.recipeId === 'graphic' || frameImage(shot) ? Infinity : sourceDurationOf(shot)
 }
 
 function clipInPoint(source, frame, fallback = 0) {
@@ -77,7 +77,7 @@ export function recipeOfSource(source) {
 
 /** 图片/透明 SVG/静态图表是“保持画面”，没有真实的播放时间上限。 */
 export function isStaticSource(source) {
-  return recipeOfSource(source) === 'image'
+  return recipeOfSource(source) === 'image' && !frameImage(source)
 }
 
 /** 视频不能超过素材本身；图片和动画场景可以先占住时间轴，时长由剪辑决定。 */

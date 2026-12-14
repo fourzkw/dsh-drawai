@@ -1,7 +1,8 @@
 import React from 'react'
 import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender } from 'remotion'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
-import { graphicEngine, mediaFile } from './source-adapters.js'
+import { frameImage, graphicEngine, mediaFile } from './source-adapters.js'
+import { createImageReader } from './adapters/image-sequence.js'
 import { buildRenderGraph, pictureAt } from './render-graph.js'
 import { layerStyles, mixedPalette } from './compositor/layer-style.js'
 import { pictureFrame } from './compositor/composition-planner.js'
@@ -42,6 +43,41 @@ function GraphicPicture({ clip, frame, localFrame, previewQuality }) {
   return <Surface ref={canvas} style={{ display: 'block', position: 'relative', width: '100%', height: '100%' }} />
 }
 
+function ImageSequence({ file, frame, style }) {
+  const { fps } = useVideoConfig()
+  const { isRendering } = useRemotionEnvironment()
+  const canvas = React.useRef(null)
+  const reader = React.useRef(null)
+  const [error, setError] = React.useState(null)
+  React.useLayoutEffect(() => {
+    const current = reader.current = createImageReader(canvas.current, staticFile(file), file)
+    return () => current.dispose()
+  }, [file])
+  React.useLayoutEffect(() => {
+    const current = reader.current
+    const lookup = current.request(frame, fps)
+    if (!lookup) { current.present(); return }
+    const handle = isRendering ? delayRender('等待动图解码') : null
+    let active = true
+    const finish = () => {
+      if (active && handle != null) continueRender(handle)
+      active = false
+    }
+    lookup.then(() => {
+      if (active) current.present()
+      finish()
+    }).catch((reason) => {
+      if (!active) return
+      if (isRendering) cancelRender(reason)
+      else setError(reason)
+      finish()
+    })
+    return finish
+  }, [file, frame, fps, isRendering])
+  if (error) throw error
+  return <canvas ref={canvas} style={style} />
+}
+
 function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {
   const [failedWarmup, setFailedWarmup] = React.useState(null)
   const style = { width: '100%', height: '100%', objectFit: fit, display: 'block' }
@@ -57,6 +93,9 @@ function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {
   }
   if (hiddenElements.length || Object.keys(clip.elementKeyframes || {}).length) {
     return <AnimatedElementImage key={clip.file} clip={clip} localFrame={localFrame} fit={fit} hiddenElements={hiddenElements} />
+  }
+  if (frameImage(clip)) {
+    return <ImageSequence key={clip.file} file={clip.file} frame={localFrame + (clip.inOffset || 0)} style={style} />
   }
   const file = mediaFile(clip)
   return <Img src={staticFile(file)} style={style} />

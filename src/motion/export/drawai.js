@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { outputFrame, outputRange } from '../core/transport-clock.js'
 import { timeoutFor } from '../render-settings.js'
 import { normalizeMix } from '../audiomix.js'
-import { structuredDrawing } from '../source-adapters.js'
+import { frameImage, structuredDrawing } from '../source-adapters.js'
 import { runFfmpeg } from '../ffmpeg.js'
 import { exportAssets, serveStage } from './stage-server.js'
 import { openStage } from './chromium.js'
@@ -27,7 +27,7 @@ export function drawaiExportIssue(plan, render, operation) {
     }
     if (Object.keys(clip.elementKeyframes || {}).length) return '包含元素动画 ' + clip.id
     const supported = clip.recipeId === 'video' ? /\.(mp4|m4v|webm)$/i.test(clip.file)
-      : clip.recipeId === 'image' && /\.(png|jpe?g)$/i.test(clip.file)
+      : frameImage(clip) || clip.recipeId === 'image' && /\.(png|jpe?g)$/i.test(clip.file)
     if (!supported) return '片段需要兼容渲染 ' + clip.id + '（' + clip.recipeId + '）'
   }
   const transition = plan.transitions?.find((item) => !['crossfade', 'wipe', 'shared_element', 'color_morph'].includes(item.type))
