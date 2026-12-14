@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { agentFixture, client } from './check-agent-bridge.mjs'
 import { codexConfig, revokeConnection } from '../lib/studio/connections.js'
 
@@ -16,6 +17,22 @@ mkdirSync(workspace)
 const env = { ...process.env, ...(process.platform === 'win32' ? {} : { HOME: home }) }
 for (const key of Object.keys(env)) if (/TOKEN|KEY|PASSW|SECRET|CREDENTIAL|^CODEX_(?!HOME)|^OPENAI_|^AZURE_|^ANTHROPIC_/.test(key)) delete env[key]
 const server = 'drawai_' + grant.id.slice(0, 8)
+// An installed DSH desktop host emits its own executable, not the Node
+// running this harness. Ask that runtime to produce exactly the same TOML
+// the user would copy. A duplicate key fails before server discovery.
+let config = codexConfig(grant)
+const electron = process.argv.indexOf('--electron')
+if (electron !== -1) {
+  const command = process.argv[electron + 1]
+  if (!command) throw new Error('请提供 DSH 桌面程序完整路径')
+  const entry = new URL('../lib/studio/connections.js', import.meta.url)
+  config = execFileSync(command, ['--input-type=module', '--eval',
+    'import { codexConfig } from ' + JSON.stringify(entry.href) + '; console.log(codexConfig({id:' + JSON.stringify(grant.id) + '}))'],
+  { env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, cwd: workspace, encoding: 'utf8', timeout: 15000, windowsHide: true })
+  assert.equal(config.match(/^ELECTRON_RUN_AS_NODE/gm)?.length, 1)
+  assert.ok(config.includes(JSON.stringify(command)))
+  console.log('PASS Electron 宿主生成本机连接配置')
+}
 writeFileSync(join(home, 'config.toml'), [
   'cli_auth_credentials_store = "file"',
   'model_provider = "fixture"',
@@ -27,7 +44,7 @@ writeFileSync(join(home, 'config.toml'), [
   'wire_api = "responses"',
   '[analytics]',
   'enabled = false',
-  codexConfig(grant), '',
+  config, '',
 ].join('\n'))
 const proc = client(process.env.DRAWAI_CODEX_PATH || 'codex', ['app-server'], { env, cwd: workspace })
 try {
