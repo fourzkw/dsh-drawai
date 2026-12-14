@@ -3,8 +3,11 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { staticFile } from 'remotion'
 import { createMediaPlayer, supportsMediaPlan } from './media-engine.js'
+import { createEngineRegistry } from './core/engine-registry.js'
+import { registerBrowserMedia } from './adapters/browser-media.js'
+import { createCaptionSurface, registerRemotionSurface } from './adapters/remotion.jsx'
 import { Player } from '@remotion/player'
-import { MotionMovie } from './entry.gen.jsx'
+import { MotionMovie, SubtitleText } from './entry.gen.jsx'
 
 class PreviewBoundary extends React.Component {
   state = { failed: false }
@@ -16,6 +19,11 @@ class PreviewBoundary extends React.Component {
 export function registerWorkbenchPreview(scenes) {
   const host = window.__DRAWAI_WORKBENCH_PREVIEW__
   const root = createRoot(document.getElementById('root'))
+  const fonts = document.createElement('style')
+  document.head.appendChild(fonts)
+  const registry = createEngineRegistry()
+  registerBrowserMedia(registry, staticFile)
+  registerRemotionSurface(registry, scenes)
   let player = null
   let frameRendered = false
   let notified = false
@@ -45,10 +53,11 @@ export function registerWorkbenchPreview(scenes) {
   const waitForFrame = () => {
     if (notified) return
     // The new frame stays underneath the active preview while its media and fonts load.
-    const loadingMedia = [...document.querySelectorAll('#root video, #root img')].some((media) =>
+    const loadingMedia = [...document.querySelectorAll('video, img')].some((media) =>
       !media.closest('[data-drawai-prewarm]') &&
       (media.tagName === 'VIDEO' ? media.readyState < 2 || media.seeking : !media.complete))
-    if (!player || !frameRendered || loadingMedia || document.fonts?.status === 'loading') {
+    const painted = backend === standard ? player && frameRendered : document.querySelector('[data-drawai-frame]')
+    if (!painted || loadingMedia || document.fonts?.status === 'loading') {
       requestAnimationFrame(waitForFrame)
       return
     }
@@ -102,31 +111,41 @@ export function registerWorkbenchPreview(scenes) {
     standardPreview(backend.getCurrentFrame() ?? 0, backend.isPlaying())
     if (!notified) requestAnimationFrame(waitForFrame)
   }
-  window.addEventListener('pagehide', () => backend.dispose?.(), { once: true })
+  let disposed = false
+  function dispose() {
+    if (disposed) return
+    disposed = notified = true
+    backend.dispose?.()
+    root.unmount()
+    fonts.remove()
+  }
+  window.addEventListener('pagehide', dispose, { once: true })
   host.connect({
     render(inputs, initial) {
       latest = inputs
       const plan = inputs.inputProps.plan
+      const css = (plan.fontFaces || []).map((face) =>
+        '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(staticFile('fonts/' + face.file)) +
+        ') format("truetype");font-weight:' + Number(face.weight) + ';font-style:normal;font-display:block}').join('\n')
+      if (css !== fonts.textContent) fonts.textContent = css
       if (inputs.backend !== 'media') failed = ''
       if (inputs.backend === 'media' && !failed && supportsMediaPlan(plan)) {
         if (backend === standard) {
-          const canvas = document.createElement('canvas')
-          canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain'
           try {
-            const next = createMediaPlayer({ canvas, urlOf: staticFile, fallback,
-              host: { ...host, ready() { if (!notified) { notified = true; host.ready() } } } })
             const resume = standard.isPlaying()
             standard.pause()
             flushSync(() => root.render(null))
-            document.body.appendChild(canvas)
-            backend = next
+            backend = createMediaPlayer({
+              root: document.body, urlOf: staticFile, fallback, registry, captions: createCaptionSurface(SubtitleText),
+              host,
+            })
             backend.render(inputs, initial)
-            host.backend?.('WebGL 2')
             if (resume) backend.play()
           } catch (error) { fallback(error) }
         } else backend.render(inputs, initial)
       } else standardPreview(initial, backend !== standard && backend.isPlaying())
     },
+    dispose,
     getCurrentFrame: () => backend.getCurrentFrame(),
     isPlaying: () => backend.isPlaying(),
     play: (event) => backend.play(event),

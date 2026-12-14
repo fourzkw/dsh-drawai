@@ -2,10 +2,10 @@ import React from 'react'
 import { registerRoot, Composition, AbsoluteFill, Sequence, Audio, staticFile, delayRender, continueRender, cancelRender, useCurrentFrame } from 'remotion'
 import { MotionPicture } from './motion-picture.jsx'
 import { cueGain, duckWindows } from './audio-plan.js'
+import { activeCaptions } from './compositor/composition-planner.js'
 const defaults = { plan: { width: 1280, height: 720, fps: 30, durationFrames: 90, shots: [], audio: [] }, assets: {} }
 
-function SubtitleText({ row }) {
-  const frame = useCurrentFrame()
+export function SubtitleText({ row, frame }) {
   const style = row.style || {}
   const words = Array.isArray(row.words) ? row.words : []
   const textStyle = {
@@ -43,12 +43,9 @@ function SubtitleText({ row }) {
 }
 
 function SubtitleTrack({ subtitles }) {
-  return (Array.isArray(subtitles) ? subtitles : []).map((row) => (
-    <Sequence key={row.id || row.startFrame + ':' + row.text} from={Math.max(0, Number(row.startFrame) || 0)}
-      durationInFrames={Math.max(1, (Number(row.endFrame) || Number(row.startFrame) + 1) - (Number(row.startFrame) || 0))}>
-      <SubtitleText row={row} />
-    </Sequence>
-  ))
+  const frame = useCurrentFrame()
+  return activeCaptions(subtitles, frame).map(({ row, local }) =>
+    <SubtitleText key={row.id || row.startFrame + ':' + row.text} row={row} frame={local} />)
 }
 
 /**

@@ -727,7 +727,10 @@ function App() {
   const [segments, setSegments] = React.useState([])
   const [caching, setCaching] = React.useState(false)
   const [exportEngine, chooseExportEngine] = React.useState('remotion')
-  const [backend, chooseBackend] = React.useState('remotion')
+  const [backend, chooseBackend] = React.useState(() => {
+    try { return window.localStorage.getItem('drawai.workbench.preview-engine') === 'media' ? 'media' : 'remotion' }
+    catch { return 'remotion' }
+  })
   const [backendLabel, setBackendLabel] = React.useState('Remotion')
   const [draftPose, setDraftPose] = React.useState(null)
   const [playing, setPlaying] = React.useState(false)
@@ -1857,9 +1860,13 @@ function App() {
             <button className="wb-btn" aria-pressed={!sourceMonitor} onClick={() => showSource(null)}>成片</button>
             {sourceMonitor && <span>素材试播</span>}
             <select className="wb-btn" aria-label="预览引擎" value={backend} disabled={playing}
-              onChange={(e) => chooseBackend(e.target.value)}>
+              title="混合预览按图层选择 WebGL、DOM 或 Remotion，兼容预览沿用标准渲染合成"
+              onChange={(e) => {
+                chooseBackend(e.target.value)
+                try { window.localStorage.setItem('drawai.workbench.preview-engine', e.target.value) } catch { /* optional */ }
+              }}>
               <option value="remotion">兼容预览</option>
-              <option value="media">媒体加速</option>
+              <option value="media">混合预览</option>
             </select>
             <span className="wb-mini" title="当前实际使用的预览引擎">{backendLabel}</span>
             <button className="wb-btn" onClick={cacheHere}

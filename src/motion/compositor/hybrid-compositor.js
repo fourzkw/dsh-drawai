@@ -1,0 +1,177 @@
+import { groupSurfaces } from './composition-planner.js'
+import { createCompositor } from './gpu-compositor.js'
+import { layerStyles } from './layer-style.js'
+
+const fill = { position: 'absolute', inset: '0', width: '100%', height: '100%' }
+
+function box(parent, style = fill) {
+  const el = document.createElement('div')
+  Object.assign(el.style, style)
+  parent?.appendChild(el)
+  return el
+}
+
+function applyStyle(element, style) {
+  // Removing a mask or changing the style must also remove obsolete CSS
+  // variables. Assigning undefined to CSSStyleDeclaration leaves stale values.
+  element.style.cssText = ''
+  Object.assign(element.style, fill)
+  for (const [key, value] of Object.entries(style)) {
+    if (value == null) continue
+    if (key.startsWith('--')) element.style.setProperty(key, value)
+    else element.style[key] = value
+  }
+}
+
+function domLayer(element, output) {
+  const outer = box()
+  const opacity = box(outer), transform = box(opacity), crop = box(transform)
+  // Direct <video> composition can pick a different colour conversion from
+  // texture upload for untagged YUV. Copy decoded video to an sRGB canvas
+  // for the DOM path too, while leaving playback and audio on the decoder.
+  const picture = element.tagName === 'VIDEO' ? document.createElement('canvas') : element
+  const ctx = picture !== element ? picture.getContext('2d') : null
+  if (picture !== element && !ctx) throw new Error('无法创建视频图层画布')
+  outer.dataset.drawaiSurface = output === 'dom' ? 'remotion' : 'dom'
+  crop.appendChild(picture)
+  return { outer, element, update({ clip, state, effect }) {
+    if (output === 'dom') {
+      // The embedded composition owns its transforms. Blending needs the
+      // surrounding siblings, so it belongs on the host surface.
+      applyStyle(outer, { mixBlendMode: clip.appearance?.blendMode, ...effect })
+      return
+    }
+    const styles = layerStyles(clip, state, effect)
+    applyStyle(outer, styles.outer)
+    applyStyle(opacity, styles.opacity)
+    applyStyle(transform, styles.transform)
+    applyStyle(crop, styles.crop)
+    if (ctx) {
+      if (picture.width !== element.videoWidth) picture.width = element.videoWidth
+      if (picture.height !== element.videoHeight) picture.height = element.videoHeight
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(element, 0, 0)
+    }
+    Object.assign(picture.style, fill, { display: 'block', objectFit: state.transform.fit })
+  } }
+}
+
+function reorder(parent, ordered) {
+  let next = parent.firstChild
+  for (const node of ordered) {
+    if (next === node) next = node.nextSibling
+    else parent.insertBefore(node, next)
+  }
+  while (next) {
+    const stale = next
+    next = next.nextSibling
+    stale.remove()
+  }
+}
+
+export function createHybridCompositor({ root, captions, invalidate, onBackend, maxGpuGroups = 4 }) {
+  const viewport = box(root, { ...fill, overflow: 'hidden' })
+  const stage = box(viewport, { position: 'absolute', transformOrigin: '0 0', overflow: 'hidden', isolation: 'isolate' })
+  const main = box(stage, { ...fill, isolation: 'isolate' })
+  const overlays = box(stage)
+  const text = box(stage)
+  const slots = [], dom = new Map()
+  let plan, disabled = '', lastLabel, disposed = false
+
+  function resize() {
+    if (!plan || disposed) return
+    const w = viewport.clientWidth, h = viewport.clientHeight
+    const factor = Math.min(w / plan.width, h / plan.height)
+    Object.assign(stage.style, {
+      width: plan.width + 'px', height: plan.height + 'px',
+      left: (w - plan.width * factor) / 2 + 'px', top: (h - plan.height * factor) / 2 + 'px',
+      transform: 'scale(' + factor + ')',
+    })
+  }
+  const observer = new ResizeObserver(resize)
+  observer.observe(viewport)
+
+  function releaseGpu() {
+    for (const { canvas, gpu, lost } of slots.splice(0)) {
+      canvas.removeEventListener('webglcontextlost', lost)
+      gpu.dispose()
+      canvas.remove()
+    }
+  }
+  function gpuLayer(group) {
+    const { slot, layers } = group
+    if (!slots[slot]) {
+      const canvas = document.createElement('canvas')
+      canvas.dataset.drawaiSurface = 'webgl2'
+      Object.assign(canvas.style, fill)
+      const gpu = createCompositor(canvas)
+      const lost = (event) => {
+        event.preventDefault()
+        disabled = 'GPU 连接中断'
+        releaseGpu()
+        invalidate()
+      }
+      canvas.addEventListener('webglcontextlost', lost)
+      slots.push({ canvas, gpu, lost })
+    }
+    const { canvas, gpu } = slots[slot]
+    const scale = plan.previewQuality === 'low' ? 0.5 : 1
+    const w = Math.max(1, Math.round(plan.width * scale)), h = Math.max(1, Math.round(plan.height * scale))
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+    gpu.paint(plan, layers)
+    return canvas
+  }
+
+  function paint(surfaces, subtitles, frame) {
+    const groups = groupSurfaces(surfaces, disabled ? 0 : maxGpuGroups)
+    const live = new Set()
+    const ordered = { main: [], overlay: [] }
+    let count = 0
+    for (const group of groups) {
+      if (group.kind === 'gpu') {
+        try {
+          ordered[group.role].push(gpuLayer(group))
+          count++
+        } catch (error) {
+          // Keep the same decoder instances and the same transport.
+          disabled = error.message || 'GPU 不可用'
+          releaseGpu()
+          return paint(surfaces, subtitles, frame)
+        }
+      } else {
+        const { row, element, output } = group.layers[0]
+        let node = dom.get(row.id)
+        if (node?.element !== element) {
+          node = domLayer(element, output)
+          dom.set(row.id, node)
+        }
+        live.add(row.id)
+        node.update(row)
+        ordered[group.role].push(node.outer)
+      }
+    }
+    for (const key of dom.keys()) if (!live.has(key)) dom.delete(key)
+    for (let i = count; i < slots.length; i++) slots[i].gpu.idle()
+    reorder(main, ordered.main)
+    reorder(overlays, ordered.overlay)
+    captions.paint(text, subtitles)
+    stage.dataset.drawaiFrame = String(frame)
+    const hasDom = live.size > 0 || subtitles.length > 0
+    const base = count ? hasDom ? 'WebGL 2 + DOM' : 'WebGL 2' : disabled ? 'DOM · ' + disabled : 'DOM'
+    const label = surfaces.some(({ row }) => row.engine === 'remotion') ? base + ' · Remotion' : base
+    if (lastLabel !== label) { lastLabel = label; onBackend?.(label) }
+  }
+
+  return {
+    configure(next) { plan = next; resize() },
+    paint,
+    dispose() {
+      disposed = true
+      observer.disconnect()
+      captions.dispose()
+      releaseGpu()
+      dom.clear()
+      viewport.remove()
+    },
+  }
+}

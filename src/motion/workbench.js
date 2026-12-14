@@ -17,7 +17,7 @@ const sourcePath = (name) => fileURLToPath(new URL('./' + name, import.meta.url)
 const EDITOR_FILES = [
   'workbench-runtime.jsx', 'workbench-stage.jsx', 'playback.js', 'workbench-preview-frame.js', 'timeline-ops.js', 'commands.js',
   'spec.js', 'placeholders.js', 'native-production.js', 'keyframes.js', 'timeline-time.js',
-  'style-resolver.js', 'transitions.js', 'audio-plan.js', 'sequences.js', 'render-graph.js', 'media-engine.js', 'source-adapters.js', 'cache-window.js',
+  'style-resolver.js', 'transitions.js', 'audio-plan.js', 'sequences.js', 'render-graph.js', 'source-adapters.js', 'cache-window.js',
 ]
 const PREVIEW_ENTRY = 'workbench-entry.gen.jsx'
 const PREVIEW_RUNTIME = 'workbench-preview.gen.jsx'

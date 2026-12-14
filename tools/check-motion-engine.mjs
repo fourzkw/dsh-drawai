@@ -47,7 +47,7 @@ assert.equal(fastPlan.shots[0].durationFrames, 45)
 assert.equal(fastPlan.shots[1].startFrame, 45)
 assert.equal(fastPlan.durationFrames, 135)
 assert.deepEqual(fastPlan.shots[0].appearance, appearance)
-assert.equal(supportsMediaPlan(fastPlan), false)
+assert.equal(supportsMediaPlan(fastPlan), true)
 assert.equal(supportsDirectExport(fastPlan, RENDER_DEFAULTS), false)
 const splitVideo = (timeline, frame) => mutate(timeline, { op: 'split_clip', clipId: 'pair-0', frame })
 const splitFast = splitVideo(fast, 10)
@@ -116,7 +116,7 @@ const nested = mutate(arranged,
   { op: 'replace_clip_asset', clipId: 'pair-0', shotId: 'intro' },
   { op: 'edit_sequence', sourceId: 'intro', operations: [{ op: 'update_clip', clipId: 'logo', patch: { opacity: .7 } }] })
 assert.equal(workbenchPlanOf(nested).shots[0].childPlan.shots[1].opacity, .7)
-assert.equal(supportsMediaPlan(workbenchPlanOf(nested)), false)
+assert.equal(supportsMediaPlan(workbenchPlanOf(nested)), true)
 assert.equal(jianyingNeedsRender(nested), true)
 assert.throws(() => mutate(nested, { op: 'delete_asset', sourceId: 'c' }), /子序列/)
 assert.throws(() => mutate(nested, { op: 'edit_sequence', sourceId: 'intro',

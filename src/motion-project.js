@@ -37,6 +37,9 @@ export const motionRuntimeFiles = [
     'keyframes.js', 'timeline-time.js', 'transitions.js', 'motion-picture.jsx', 'render-graph.js',
     'media-engine.js', 'source-adapters.js', 'audio-plan.js', 'audio-engine.js', 'structured-svg.jsx',
     'core/transport-clock.js', 'core/playback-scheduler.js',
+    'core/engine-registry.js', 'adapters/browser-media.js', 'adapters/remotion.jsx',
+    'compositor/composition-planner.js', 'compositor/layer-style.js', 'compositor/gpu-compositor.js',
+    'compositor/hybrid-compositor.js',
   ].map((name) => [name, name]),
 ].map(([generated, source]) => [generated, fileURLToPath(new URL('./motion/' + source, import.meta.url))])
 const GENERATED_HEADER = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
