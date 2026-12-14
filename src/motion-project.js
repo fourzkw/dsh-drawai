@@ -37,7 +37,7 @@ export const motionRuntimeFiles = [
     'keyframes.js', 'timeline-time.js', 'transitions.js', 'motion-picture.jsx', 'render-graph.js',
     'media-engine.js', 'source-adapters.js', 'audio-plan.js', 'audio-engine.js', 'structured-svg.jsx',
     'core/transport-clock.js', 'core/playback-scheduler.js',
-    'core/engine-registry.js', 'adapters/browser-media.js', 'adapters/remotion.jsx',
+    'core/engine-registry.js', 'adapters/browser-media.js', 'adapters/sequence.js', 'adapters/remotion.jsx',
     'compositor/composition-planner.js', 'compositor/layer-style.js', 'compositor/gpu-compositor.js',
     'compositor/hybrid-compositor.js', 'compositor/captions.js',
   ].map((name) => [name, name]),

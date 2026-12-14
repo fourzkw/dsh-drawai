@@ -5,6 +5,7 @@ import { staticFile } from 'remotion'
 import { createMediaPlayer, supportsMediaPlan } from './media-engine.js'
 import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
+import { registerSequenceSource } from './adapters/sequence.js'
 import { registerRemotionSurface } from './adapters/remotion.jsx'
 import { createCaptionSurface } from './compositor/captions.js'
 import { Player } from '@remotion/player'
@@ -24,6 +25,7 @@ export function registerWorkbenchPreview(scenes) {
   document.head.appendChild(fonts)
   const registry = createEngineRegistry()
   registerBrowserMedia(registry, staticFile)
+  registerSequenceSource(registry)
   registerRemotionSurface(registry, scenes)
   let player = null
   let frameRendered = false

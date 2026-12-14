@@ -27,7 +27,7 @@ export function activeCaptions(subtitles, frame) {
 }
 
 function isStructured(row) {
-  return row.clip.recipeId === 'sequence' || row.clip.recipeId === 'scene' ||
+  return row.clip.recipeId === 'scene' ||
     row.hiddenElements?.length || Object.keys(row.clip.elementKeyframes || {}).length > 0
 }
 
@@ -51,7 +51,9 @@ export function frameRequests(picture) {
     }
     const id = 'clip:' + clip.id
     const role = clip.trackRole === 'overlay' ? 'overlay' : 'main'
-    if (isStructured(row)) {
+    if (clip.recipeId === 'sequence') {
+      requests.push({ ...row, id, role, engine: 'sequence', resource: clip.sourceId || clip.id })
+    } else if (isStructured(row)) {
       requests.push({ ...row, id, role, engine: 'remotion', resource: clip.sourceId || clip.file, clips: [clip] })
     } else {
       requests.push({ ...row, id, role, engine: clip.recipeId, resource: mediaFile(clip) })
