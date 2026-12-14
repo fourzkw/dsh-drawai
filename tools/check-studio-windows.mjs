@@ -48,7 +48,7 @@ export function windowsKit(path, env) {
     assert.ok(!existsSync(join(app, 'node_modules', 'remotion')))
     assert.ok(!existsSync(join(app, 'lib', 'index.js')))
     const result = await cli('doctor')
-    assert.ok(result.browser.ready && result.library.ready && result.assets.ready && result.sample)
+    assert.ok(result.browser.ready && result.browser.verified && result.browser.frameCount === 2 && result.library.ready && result.assets.ready && result.sample)
     assert.equal(result.compatibility.ready, false)
     assert.equal(result.assets.source, 'bundled')
     assert.equal(result.ffmpeg.source, 'bundled')

@@ -62,8 +62,10 @@ function Controls({ info, dismiss }) {
   const data = [['工程库', info.library || info.libraryError], ['本地文件目录', info.workspace], ['用户数据', info.home],
     ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
     ...(state ? [['预览浏览器', state.browser.path || state.browser.reason],
+      ['合成取帧', state.browser.verified ? state.browser.version + ' · 两帧通过，' + state.browser.elapsedMs + ' ms'
+        : state.browser.reason || '只读模式跳过取帧检查'],
       ['字体和内置素材', state.assets.ready ? (state.assets.source === 'bundled' ? '程序自带' : '本机缓存') : '需要时联网准备'],
-      ['视频导出', state.ffmpeg.ready ? (state.ffmpeg.source === 'bundled' ? '程序自带 FFmpeg' : state.ffmpeg.path)
+      ['编码器', state.ffmpeg.ready ? (state.ffmpeg.source === 'bundled' ? '程序自带 FFmpeg' : state.ffmpeg.path)
         : state.ffmpeg.reason || (info.readOnly ? '只读模式跳过检查' : '待准备')]] : [])]
   return <Dialog title="本机设置" dismiss={dismiss}>
     <dl>{data.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>

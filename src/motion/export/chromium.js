@@ -16,7 +16,7 @@ function launch(cwd, signal) {
   ], { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
   const input = child.stdio[3], output = child.stdio[4]
   const pending = new Map()
-  let serial = 0, error, stderr = '', partial = ''
+  let serial = 0, error, stderr = '', partial = '', connected = false
   function fail(reason) {
     error ??= reason
     for (const item of pending.values()) item.reject(error)
@@ -30,7 +30,8 @@ function launch(cwd, signal) {
   output.on('error', fail)
   const closed = new Promise((resolve) => child.once('close', (code) => {
     signal.removeEventListener('abort', abort)
-    fail(new Error('独立合成浏览器退出（' + code + '）' + stderr))
+    const hint = connected ? '' : '，尚未完成握手。请检查浏览器或设置 DRAWAI_CHROME_PATH。'
+    fail(new Error('独立合成浏览器退出（' + code + '）' + hint + stderr))
     resolve()
   }))
   output.setEncoding('utf8')
@@ -44,6 +45,7 @@ function launch(cwd, signal) {
         const message = JSON.parse(raw)
         const item = pending.get(message.id)
         if (!item) continue
+        connected = true
         pending.delete(message.id)
         if (message.error) item.reject(new Error(item.method + ' ' + message.error.message))
         else item.resolve(message.result)
