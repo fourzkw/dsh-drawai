@@ -74,6 +74,9 @@ function handler(files, media) {
 
 // 独立测试页内拦截 video 创建，以便测量不挂载到 DOM 的 WebGL 解码器。
 async function measure({mode,inputs,targets,warmups}) {
+  // This baseline measures callbacks from the original HTMLVideoElement.
+  // The WebCodecs workload in check-motion-proxies measures painted frames.
+  inputs.proxyMode = 'video'
   const root = document.getElementById('root')
   const wait = ms => new Promise(r => setTimeout(r,ms))
   const clips = inputs.inputProps.plan.shots

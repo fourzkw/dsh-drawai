@@ -50,7 +50,7 @@ export function createCompositor(canvas) {
     const texture = existing || gl.createTexture()
     if (!texture) throw new Error('GPU 纹理创建失败')
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    if (existing && element.tagName === 'IMG') return
+    if (existing && (element.tagName === 'IMG' || typeof ImageBitmap === 'function' && element instanceof ImageBitmap)) return
     if (!existing) {
       textures.set(element, texture)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)

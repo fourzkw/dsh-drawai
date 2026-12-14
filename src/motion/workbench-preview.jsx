@@ -154,6 +154,7 @@ export function registerWorkbenchPreview(scenes) {
     },
     dispose,
     getCurrentFrame: () => backend.getCurrentFrame(),
+    proxyStats: () => backend.proxyStats?.() ?? null,
     isPlaying: () => backend.isPlaying(),
     play: (event) => backend.play(event),
     pause: () => backend.pause(),

@@ -738,6 +738,7 @@ function App() {
     catch { return 'remotion' }
   })
   const [backendLabel, setBackendLabel] = React.useState(BOOT.nativeOnly ? 'DrawAI' : 'Remotion')
+  const [proxyMode, setProxyMode] = React.useState('auto')
   const [draftPose, setDraftPose] = React.useState(null)
   const [playing, setPlaying] = React.useState(false)
   const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
@@ -838,8 +839,8 @@ function App() {
     finally { setCaching(false) }
   }
   const previewInputs = React.useMemo(() => visiblePlan && ({
-    backend, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
-  }), [visiblePlan, backend, previewSegments, total, timeline.width, timeline.height, fps, loop, previewQuality])
+    backend, proxyMode, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
+  }), [visiblePlan, backend, proxyMode, previewSegments, total, timeline.width, timeline.height, fps, loop, previewQuality])
   const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
   const scheduler = React.useMemo(() => createSeekScheduler({
     player: () => playerRef.current,
@@ -1907,6 +1908,14 @@ function App() {
               <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '兼容预览（需运行时）' : '兼容预览'}</option>
               <option value="media">混合预览</option>
             </select>
+            {backend === 'media' && (previewMedia.videos?.length > 0 || timeline.shots.some((shot) => shot.previewVideo)) &&
+              <select className="wb-btn" aria-label="代理跳帧方式" value={proxyMode} disabled={playing}
+                title="暂停或拖动时使用。自动模式先用视频解码，回看时复用缓存。"
+                onChange={(event) => setProxyMode(event.target.value)}>
+                <option value="auto">跳帧 · 自动</option>
+                <option value="webcodecs">跳帧 · WebCodecs</option>
+                <option value="video">跳帧 · 不缓存</option>
+              </select>}
             <span className="wb-mini" title="当前实际使用的预览引擎">{backendLabel}</span>
             <button className="wb-btn" onClick={cacheHere}
               disabled={readOnly || dirty || caching || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor}
@@ -2022,7 +2031,7 @@ function App() {
       {message ? <div className="wb-toast" role="status">{message}</div> : null}
       {sequenceId && <SequenceEditor timeline={timeline} sourceId={sequenceId} close={() => editSequence('')}
         readOnly={readOnly || !!conflict} commit={commitSequence} makeStore={createPlayheadStore} Inspector={ClipInspector} PlayheadContext={PlayheadContext}
-        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
+        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         history={{ snapshot, undo, redo, saving, save, canSave: dirty && !saving && !conflict && !readOnly,
           canUndo: !readOnly && !saving && past.length > 0, canRedo: !readOnly && !saving && future.length > 0 }} />}
       {canvasPicker ? (

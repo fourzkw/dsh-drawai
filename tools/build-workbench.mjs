@@ -10,7 +10,10 @@ export async function workbenchAssets() {
   const entries = {
     editor: "import {registerWorkbenchRoot} from './workbench-runtime.jsx';registerWorkbenchRoot()",
     media: "import './workbench-native.js'",
+    codecs: "import './adapters/proxy-reader.js'",
   }
+  const mediaVersion = JSON.parse(readFileSync('node_modules/mediabunny/package.json', 'utf8')).version
+  const mediaLicense = readFileSync('node_modules/mediabunny/LICENSE', 'utf8').replace(/\r\n/g, '\n').trim()
   const files = {}
   for (const [name, contents] of Object.entries(entries)) {
     const result = await build({
@@ -25,6 +28,8 @@ export async function workbenchAssets() {
         },
       }],
       bundle: true, format: 'iife', platform: 'browser', target: 'chrome110',
+      // Preserve whitespace in the decoder's GLSL strings as escapes.
+      supported: name === 'codecs' ? { 'template-literal': false } : undefined,
       define: { 'process.env.NODE_ENV': '"production"' },
       write: false, metafile: true, minify: true, legalComments: 'inline', charset: 'utf8',
     })
@@ -32,7 +37,9 @@ export async function workbenchAssets() {
       /[/\\]node_modules[/\\](?:@remotion|remotion)[/\\]/.test('/' + file) || (name === 'media' && file.includes('node_modules/')))
     if (runtime.length) throw new Error('工作台静态构建意外依赖视频运行时 ' + runtime.join(', '))
     const header = '// DrawAI generated workbench ' + name + '\n' +
-      (name === 'editor' ? '/*! React, React DOM, Scheduler\n' + license + '\n*/\n' : '')
+      (name === 'editor' ? '/*! React, React DOM, Scheduler\n' + license + '\n*/\n' : '') +
+      (name === 'codecs' ? '/*! Mediabunny ' + mediaVersion + ' (Vanilagy), MPL-2.0\n' +
+        'Source: https://registry.npmjs.org/mediabunny/-/mediabunny-' + mediaVersion + '.tgz\n' + mediaLicense + '\n*/\n' : '')
     files['lib/workbench/' + name + '.js'] = header + result.outputFiles[0].text
   }
   return files

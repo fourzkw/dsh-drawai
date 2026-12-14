@@ -3,6 +3,7 @@ import { createCompositor } from './gpu-compositor.js'
 import { layerStyles } from './layer-style.js'
 
 const fill = { position: 'absolute', inset: '0', width: '100%', height: '100%' }
+const bitmap = (value) => typeof ImageBitmap === 'function' && value instanceof ImageBitmap
 
 function box(parent, style = fill) {
   const el = document.createElement('div')
@@ -29,7 +30,7 @@ function domLayer(element, engine) {
   // Direct <video> composition can pick a different colour conversion from
   // texture upload for untagged YUV. Copy decoded video to an sRGB canvas
   // for the DOM path too, while leaving playback and audio on the decoder.
-  const picture = element.tagName === 'VIDEO' ? document.createElement('canvas') : element
+  const picture = element.tagName === 'VIDEO' || bitmap(element) ? document.createElement('canvas') : element
   const ctx = picture !== element ? picture.getContext('2d') : null
   if (picture !== element && !ctx) throw new Error('无法创建视频图层画布')
   outer.dataset.drawaiSurface = ['sequence', 'remotion', 'svg', 'shared-svg'].includes(engine) ? engine : 'dom'
@@ -51,8 +52,9 @@ function domLayer(element, engine) {
     applyStyle(transform, styles.transform)
     applyStyle(crop, styles.crop)
     if (ctx) {
-      if (picture.width !== element.videoWidth) picture.width = element.videoWidth
-      if (picture.height !== element.videoHeight) picture.height = element.videoHeight
+      const width = element.videoWidth || element.width, height = element.videoHeight || element.height
+      if (picture.width !== width) picture.width = width
+      if (picture.height !== height) picture.height = height
       ctx.globalCompositeOperation = 'copy'
       ctx.drawImage(element, 0, 0)
     }
@@ -167,7 +169,9 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       (row.engine === 'sequence' && element.dataset.drawaiChildBackend?.includes('Remotion')))
     const unavailable = surfaces.some(({ element }) => element.dataset?.drawaiUnavailable ||
       element.dataset?.drawaiChildBackend?.includes('需视频运行时'))
-    const label = unavailable ? base + ' · 需视频运行时' : embedded ? base + ' · Remotion' : base
+    const decoder = ['WebCodecs', '帧缓存'].find((name) => surfaces.some((surface) =>
+      surface.decoder === name || surface.element.dataset?.drawaiChildBackend?.includes(name)))
+    const label = base + (decoder ? ' · ' + decoder : '') + (unavailable ? ' · 需视频运行时' : embedded ? ' · Remotion' : '')
     if (lastLabel !== label) { lastLabel = label; onBackend?.(label) }
   }
 

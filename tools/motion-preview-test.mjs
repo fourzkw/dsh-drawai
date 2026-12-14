@@ -7,6 +7,7 @@ import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
 import { videoRuntimeRequire } from '../src/motion/video-runtime.js'
 import { ensureWorkbenchBundle, ensureWorkbenchEditor, workbenchBundleDir } from '../src/motion/workbench.js'
 import { workbenchPlanOf } from '../src/motion/timeline-ops.js'
+import { previewVideoDirectory } from '../src/motion/preview-media.js'
 
 const executable = [process.env.DRAWAI_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium',
@@ -43,7 +44,7 @@ function previewServer(files, onRequest) {
   })
 }
 
-export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] } = {}) {
+export async function openMotionPreview(dir, timeline, { editor, fontFaces = [], nativeOnly = editor?.boot?.nativeOnly } = {}) {
   const assets = join(dir, 'assets')
   const plan = workbenchPlanOf(timeline, fontFaces)
   const { width, height, fps } = plan
@@ -57,7 +58,7 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] 
     finally { if (server.listening) { server.closeAllConnections(); server.close() } }
   }
   try {
-    const bundle = await ensureWorkbenchBundle({ dir, timeline, nativeOnly: editor?.boot?.nativeOnly })
+    const bundle = await ensureWorkbenchBundle({ dir, timeline, nativeOnly })
     files.set('/', { data: readFileSync(join(bundle.dir, 'player.html')), type: 'text/html' })
     files.set('/player.html', files.get('/'))
     for (const file of readdirSync(bundle.dir).filter((n) => n.endsWith('.js'))) {
@@ -74,6 +75,12 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] 
       files.set('/media/fonts/' + encodeURIComponent(face.file), entry)
       files.set('/media/fonts%2F' + encodeURIComponent(face.file), entry)
     }
+    if (existsSync(previewVideoDirectory(dir))) {
+      for (const name of readdirSync(previewVideoDirectory(dir)).filter((file) => file.endsWith('.mp4'))) {
+        files.set('/media/__preview/videos/' + encodeURIComponent(name),
+          { data: readFileSync(join(previewVideoDirectory(dir), name)), type: 'video/mp4' })
+      }
+    }
     if (editor) {
       const { version } = await ensureWorkbenchEditor({ dir })
       const folder = workbenchBundleDir(dir, 'editor', version)
@@ -89,7 +96,7 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] 
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
     // The test driver may come from devDependencies. The browser payload
     // and the project under test must work with no installed video runtime.
-    const driver = editor?.boot?.nativeOnly ? await import('@remotion/renderer') : videoRuntimeRequire()('@remotion/renderer')
+    const driver = nativeOnly ? await import('@remotion/renderer') : videoRuntimeRequire()('@remotion/renderer')
     browser = await driver.openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
     const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
       onBrowserLog: null, onLog: () => {} })
@@ -103,6 +110,7 @@ export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] 
       window.remotion_staticBase = '/media'
       state.inputs = { backend: 'media', inputProps: { plan }, total: plan.durationFrames, width, height, fps, loop: false }
       window.__DRAWAI_WORKBENCH_PREVIEW__ = {
+        assetBase: '/media',
         connect(runtime) { state.runtime = runtime; runtime.render(state.inputs, 0) },
         backend(value) { state.backends.push(value) },
         frame(n) { state.frame = n },

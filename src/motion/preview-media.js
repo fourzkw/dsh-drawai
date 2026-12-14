@@ -65,7 +65,7 @@ export function videoPreviewName(source, info) {
       Number(info?.size) || 0,
       Math.trunc(Number(info?.mtimeMs) || 0),
     ].join('|')).digest('hex')
-  return 'v-' + slug(source?.name || source?.label || source?.file) + '-' + identity.slice(0, 14) + '-g15.mp4'
+  return 'v-' + slug(source?.name || source?.label || source?.file) + '-' + identity.slice(0, 14) + '-709-g15.mp4'
 }
 
 function previewVideoPath(projectDir, source, info) {
@@ -111,7 +111,10 @@ export async function ensureVideoPreview(projectDir, source) {
       await runFfmpeg([
         '-loglevel', 'error', '-threads', '2', '-filter_threads', '1', '-i', found.path,
         '-map', '0:v:0', '-map', '0:a:0?',
-        '-vf', 'scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1',
+        // Untagged proxies can be decoded as different YUV matrices by
+        // HTML video and VideoDecoder. Convert the pixels and label them.
+        '-vf', 'scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,setsar=1,' +
+          'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709',
         '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '28', '-g', '15', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '96k', '-fps_mode', 'passthrough',
         '-movflags', '+faststart', temporary,
