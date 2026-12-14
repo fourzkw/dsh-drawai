@@ -9,7 +9,8 @@ import { buildCanvas, parseCanvas } from './canvas-format.js'
 import { mediaRootFor, sanitizeClipId } from './media.js'
 import { blankTimeline } from './motion/canvas-project.js'
 import { validateProjectTimeline } from './motion/commands.js'
-import { readTimeline, timelineExists, writeTimeline } from './motion/timeline-store.js'
+import { readTimeline, timelineExists } from './motion/timeline-store.js'
+import { commitTimeline } from './motion/timeline-commit.js'
 import { emptyDocument } from './document-core.js'
 import { timelineRevision } from './motion/timeline.js'
 import { recipeOfSource } from './motion/timeline-ops.js'
@@ -176,7 +177,7 @@ export async function publishProject({ parent, destination, title, source, expec
       sums[name] = original
     }
     writeFileSync(join(stage, 'Canvas.drawai'), text, { flag: 'wx' })
-    if (!timelineExists(motion)) writeTimeline(motion, blankTimeline())
+    if (!timelineExists(motion)) await commitTimeline(motion, { createIfMissing: true, timeline: blankTimeline() })
     writeFileSync(join(motion, 'canvas-project.json'), JSON.stringify({ format: 'drawai-motion-canvas-project', version: 2, projectId: id, at: manifest.createdAt }), { flag: 'wx' })
     const timeline = readTimeline(motion)
     if (scan?.summary.timelineRevision && timelineRevision(timeline) !== scan.summary.timelineRevision) throw new Error('迁移后时间线不一致')

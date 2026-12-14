@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseCanvas } from './canvas-format.js'
 import { canvasProjectDir } from './motion/canvas-project.js'
+import { rememberProjectVersion } from './project-versions.js'
 import { withFileLease } from './motion/file-lease.js'
 import { availableBytes, checkedPath, fingerprint, inside, inspectTransfer, pathKey, publishProject } from './project-transfer.js'
 
@@ -207,7 +208,8 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     const id = loaded.projectId
     const managed = access(sessionId, loaded.absolute, { id, write })
     if (managed) return { dir: managed.motion, projectId: id, root: workspaceRoot, managed: true,
-      lockKey: { key: pathKey(managed.motion), lease: managed.root, verify: () => validate(managed, true, id) } }
+      lockKey: { key: pathKey(managed.motion), lease: managed.root, verify: () => validate(managed, true, id),
+        checkpoint: (current) => rememberProjectVersion(managed, 'timeline', current) } }
     assertIndependent(id)
     if (!workspaceRoot) throw new Error('无法确定当前工作区')
     const dir = canvasProjectDir(workspaceRoot, id)
@@ -287,9 +289,17 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     }
     return withFileLease(grant.root, async () => {
       validate(grant, true, parseCanvas(text).projectId)
-      const current = readFileSync(grant.canvas, 'utf8')
-      if (!original || current !== original) {
-        throw Object.assign(new Error('revision conflict，工程已由另一个窗口修改'), { code: 'DRAWAI_STALE_CANVAS', current })
+      const verify = () => {
+        validate(grant, true)
+        const current = readFileSync(grant.canvas, 'utf8')
+        if (!original || current !== original) {
+          throw Object.assign(new Error('revision conflict，工程已由另一个窗口修改'), { code: 'DRAWAI_STALE_CANVAS', current })
+        }
+      }
+      verify()
+      if (text !== original) {
+        await rememberProjectVersion(grant, 'canvas', original)
+        verify()
       }
       return action()
     })

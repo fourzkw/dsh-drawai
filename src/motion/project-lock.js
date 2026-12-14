@@ -4,7 +4,7 @@ const locks = new Map()
 
 export async function withCanvasProjectLock(key, task) {
   // A managed project passes a capability, never a user-provided path. Verify
-  // it again after waiting: the workspace may have been unlinked in the queue.
+  // it again after waiting: session permissions may have changed in the queue.
   const capability = key?.lease ? key : null
   if (capability) key = capability.key
   const previous = locks.get(key) || Promise.resolve()

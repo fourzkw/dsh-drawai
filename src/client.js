@@ -15100,6 +15100,12 @@ function CanvasView(props) {
           onOpenTab(project.path, undefined, undefined, undefined, project)
           if (target === project.path) setNonce((value) => value + 1)
         },
+        onRestore: (kind, revision) => {
+          setDocMenu(null)
+          if (kind === 'timeline' && motionWorkbench && !motionWorkbenchDirtyRef.current) closeMotionWorkbench()
+          setNonce((value) => value + 1)
+          setSaveNote('已恢复' + (kind === 'timeline' ? '时间线' : '画布') + ' ' + revision)
+        },
         beforeTransfer: async () => {
           if (motionWorkbenchDirtyRef.current) throw new Error('请先保存剪辑工作台的草稿')
           const error = await saveNow()

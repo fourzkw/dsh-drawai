@@ -72,6 +72,7 @@ import { appendTransaction, markTransactionUndone, transactionById, transactionH
 import { BUNDLE_KEY_FILE } from './motion/bundle-cache.js'
 import { ensureWorkbenchBundle, ensureWorkbenchEditor, pruneWorkbenchPreviews, workbenchBundleDir, workbenchBundleKey, workbenchPreviewStatus } from './motion/workbench.js'
 import { ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
+import { projectHistory, protectVersionClips, restoreProjectVersion } from './project-versions.js'
 import { createProjectLibrary } from './project-library.js'
 import { inside, checkedPath } from './project-transfer.js'
 import { importCanvasSources, importLocalVideo } from './motion/canvas-import.js'
@@ -3278,9 +3279,10 @@ export function apply(ctx, config = {}) {
     return ctx.fs.contains(rootTarget, target)
   }
 
-  function saveCanvas(sessionId, target, original, text) {
+  function saveCanvas(sessionId, target, original, text, verify) {
     const path = absoluteHint(target, '')
     return library.writeCanvas(sessionId, path, original, text, () => {
+      verify?.()
       const policy = policyFor(sessionId)
       if (policy?.mode === 'read-only') throw new Error('当前会话为只读')
       return policy === undefined ? ctx.fs.writeText(target, text) : ctx.fs.writeText(target, text, undefined, undefined, policy)
@@ -5604,12 +5606,35 @@ function sanitizeNewName(raw) {
         return
       }
       const ticket = body.ticket
-      library.checkTicket(sessionId, ticket, !['open', 'inventory'].includes(action))
+      library.checkTicket(sessionId, ticket, !['open', 'inventory', 'history'].includes(action))
       let result
       if (['open', 'rename'].includes(action)) {
         result = await library.select(sessionId, ticket, body.id, action, body.title)
       } else if (action === 'create') {
         result = await library.publish(sessionId, ticket, { title: body.title })
+      } else if (['history', 'restore'].includes(action)) {
+        if (!rawPath || !library.owns(rawPath)) throw new Error('请先打开全局工程')
+        const project = library.access(sessionId, rawPath, { write: action === 'restore', id: body.id })
+        result = await documents.run(project.canvas, async () => {
+          const loaded = await loadDoc(project.canvas, sessionId)
+          if (action === 'history') {
+            return { items: projectHistory(project), revisions: { canvas: loaded.doc.revision,
+              timeline: timelineRevision(readTimeline(project.motion)) } }
+          }
+          const restored = await restoreProjectVersion(project, body.kind, body.key)
+          library.checkTicket(sessionId, ticket, true)
+          if (body.kind === 'canvas') {
+            if (loaded.doc.revision !== body.baseRevision) throw new Error('画布已变化，请重新查看版本历史')
+            const target = await resolveTarget(project.canvas, sessionId)
+            await saveCanvas(sessionId, target, loaded.text, restored.value, restored.verify)
+            return { revision: contentHash(restored.value) }
+          }
+          const { lockKey } = library.location(sessionId, loaded, workspaceRootOf(sessionId), true)
+          const result = await commitTimeline(project.motion, { lockKey, baseRevision: body.baseRevision,
+            requireBase: true, timeline: restored.value, beforeWrite: restored.verify })
+          if (result.conflict) throw new Error('时间线已变化，请重新查看版本历史')
+          return { revision: result.revision }
+        })
       } else if (['inventory', 'import'].includes(action)) {
         if (!isNativeCanvasPath(rawPath)) throw new Error('请打开原生 .drawai 画布')
         const target = await resolveTarget(rawPath, sessionId)
@@ -6947,16 +6972,25 @@ function sanitizeNewName(raw) {
           return
         }
         if (body.action === 'media-cleanup') {
-          const current = await loadDoc(drawioAbs, sessionId, 0)
-          const nodes = [...(body.doc?.nodes || [])]
-          for (let page = 0; page < current.pageNames.length; page++) {
-            const parsed = page === 0 ? current : await loadDoc(drawioAbs, sessionId, page)
-            nodes.push(...parsed.doc.nodes)
+          const clean = async () => {
+            const current = await loadDoc(drawioAbs, sessionId, 0)
+            const nodes = [...(body.doc?.nodes || [])]
+            for (let page = 0; page < current.pageNames.length; page++) {
+              const parsed = page === 0 ? current : await loadDoc(drawioAbs, sessionId, page)
+              nodes.push(...parsed.doc.nodes)
+            }
+            const leases = new Set([...drawingTasks.leases(drawioAbs, { workspaceRoot: managed?.root || mediaRoot }),
+              ...videoExports.leases(drawioAbs), ...motionTasks.leases({ sessionId, drawioAbs })])
+            for (const job of videoTraceJobs.values()) if (job.drawioAbs === drawioAbs) leases.add(job.clip)
+            for (const clip of audioService.leases({ drawioAbs })) leases.add(clip)
+            if (managed) {
+              await protectVersionClips(managed, leases)
+              library.validate(managed, true)
+            }
+            return cleanupUnreferencedClips(drawioAbs, { nodes }, leases)
           }
-          const leases = new Set([...drawingTasks.leases(drawioAbs, { workspaceRoot: managed?.root || mediaRoot }), ...videoExports.leases(drawioAbs), ...motionTasks.leases({ sessionId, drawioAbs })])
-          for (const job of videoTraceJobs.values()) if (job.drawioAbs === drawioAbs) leases.add(job.clip)
-          for (const clip of audioService.leases({drawioAbs})) leases.add(clip)
-          const removed = cleanupUnreferencedClips(drawioAbs, { nodes }, leases)
+          const removed = managed ? await withCanvasProjectLock({ key: managed.motion, lease: managed.root,
+            verify: () => library.validate(managed, true) }, clean) : await clean()
           sendJson(res, 200, { ok: true, removed: removed })
           return
         }
@@ -8555,7 +8589,7 @@ function sanitizeNewName(raw) {
           if (!entry) throw new Error('当前 revision 没有可' + (action === 'undo' ? '撤销' : '重做') + '的事务')
           const target = action === 'undo' ? entry.before : entry.after
           const committed = await commitTimeline(dir, {
-            assumeLock: true,
+            assumeLock: true, lockKey: project.lockKey,
             baseRevision: currentRevision,
             timeline: target,
           })
