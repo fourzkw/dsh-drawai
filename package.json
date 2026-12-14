@@ -47,6 +47,7 @@
     "test:motion-palette": "node tools/check-motion-palette.mjs",
     "bench:motion-timeline": "node tools/check-motion-long-project.mjs --benchmark",
     "bench:motion-sources": "node tools/check-motion-many-sources.mjs",
+    "bench:motion-hyperframes": "node tools/bench-motion-hyperframes.mjs",
     "test:motion-resources": "node tools/check-motion-resources.mjs",
     "test:motion-proxies": "node tools/check-motion-proxies.mjs",
     "test:motion-drawing": "node tools/check-motion-drawing.mjs",
