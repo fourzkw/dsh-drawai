@@ -11,6 +11,7 @@ import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { SequenceEditor } from './workbench-sequence.jsx'
+import { GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -275,7 +276,7 @@ function isPlayableSource(source) {
 function sourceTypeLabel(source) {
   if (source?.generator?.engine === 'hyperframes') return source.generator.transparent ? 'HyperFrames · 透明' : 'HyperFrames 动画'
   if (source?.generator?.engine) return source.generator.engine + ' 动画'
-  return { sequence: '子序列', scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
+  return { graphic: '动态图形', sequence: '子序列', scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
 }
 
 const SOURCE_CATEGORIES = [
@@ -371,7 +372,7 @@ function stableJson(value) {
 function timelineSignatureWithoutImports(timeline) {
   if (!timeline || typeof timeline !== 'object') return ''
   const rest = { ...timeline }
-  rest.sequenceSources = (timeline.shots || []).filter((s) => s.recipeId === 'sequence')
+  rest.authoredSources = (timeline.shots || []).filter((s) => ['sequence', 'graphic'].includes(s.recipeId))
   delete rest.shots
   delete rest.audio
   return JSON.stringify(stableJson(rest))
@@ -379,10 +380,10 @@ function timelineSignatureWithoutImports(timeline) {
 
 function mergeProjectSources(timeline, diskTimeline) {
   if (!timeline || !Array.isArray(diskTimeline?.shots)) return timeline
-  // Sequences are editable state. Importing a file cannot remove a new
-  // sequence from an unsaved draft or restore it into its own undo snapshot.
-  const local = (timeline.shots || []).filter((s) => s.recipeId === 'sequence')
-  return { ...timeline, shots: clone([...diskTimeline.shots.filter((s) => s.recipeId !== 'sequence'), ...local]) }
+  // Authored sources are editable state. Importing a file must preserve
+  // unsaved graphics and sequences as well as their undo snapshots.
+  const local = (timeline.shots || []).filter((s) => ['sequence', 'graphic'].includes(s.recipeId))
+  return { ...timeline, shots: clone([...diskTimeline.shots.filter((s) => !['sequence', 'graphic'].includes(s.recipeId)), ...local]) }
 }
 
 function mergeProjectImports(timeline, diskTimeline, includeAudio) {
@@ -770,7 +771,10 @@ function App() {
   const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
   const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
-  const [fontFaces, setFontFaces] = React.useState(BOOT.fontFaces || [])
+  const [fontFaces, setFontFaces] = React.useState(() => {
+    const faces = BOOT.fontFaces || []
+    return [...faces, ...(BOOT.graphicFonts || []).filter((face) => !faces.some((item) => item.file === face.file))]
+  })
   const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
   const rootRef = React.useRef(null)
@@ -784,8 +788,8 @@ function App() {
   const remoteSyncRef = React.useRef({ sources: null, reload: null, jobs: null })
   const workbenchMounted = React.useRef(false)
   const readOnly = BOOT.project?.readOnly === true
-  const sourceList = React.useMemo(() => [...importedSources.filter((s) => s.recipeId !== 'sequence'),
-    ...timeline.shots.filter((s) => s.recipeId === 'sequence')], [importedSources, timeline.shots])
+  const sourceList = React.useMemo(() => [...importedSources.filter((s) => !['sequence', 'graphic'].includes(s.recipeId)),
+    ...timeline.shots.filter((s) => ['sequence', 'graphic'].includes(s.recipeId))], [importedSources, timeline.shots])
   const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
   const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
   const sourceUsageById = React.useMemo(() => sourceUsageByIdOf(timeline, sourceList), [timeline, sourceList])
@@ -1779,6 +1783,24 @@ function App() {
   }, [seek])
   const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
   const editNative = React.useCallback((operation) => run((current) => runCommand(current, operation)), [run])
+  const addGraphic = React.useCallback((preset) => {
+    if (readOnly || !preset) return
+    playerRef.current?.pause()
+    showSource(null)
+    run((current) => {
+      const sourceId = OPS.newClipId('graphic')
+      const create = { op: 'create_graphic', sourceId, graphic: { preset } }
+      const insert = commandWithStableIds(current, { op: 'insert_clip', shotId: sourceId,
+        role: 'overlay', startFrame: playheadStore.getFrame() })
+      const next = COMMANDS.applyTimelineCommands(current, [create, insert]).timeline
+      commandJournalRef.current.push(create, insert)
+      setSelected({ kind: 'clip', id: insert.clipId })
+      setSelectedClipIds([insert.clipId])
+      setInspectorOpen(true)
+      if (window.innerWidth <= 980) setLibraryOpen(false)
+      return next
+    })
+  }, [readOnly, playheadStore, run])
   const openSequence = (source) => {
     playerRef.current?.pause()
     showSource(null)
@@ -1985,7 +2007,7 @@ function App() {
       </div>
 
       {layout.handle('tracks', '调整时间轴高度')}
-      <TimelinePanel onCommand={editNative} previewSegments={previewSegments}
+      <TimelinePanel onCommand={editNative} onGraphic={addGraphic} previewSegments={previewSegments}
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
         onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
@@ -2347,6 +2369,8 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       {onOpenSequence && source?.recipeId === 'sequence' &&
         <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
+      {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip}
+        disabled={readOnly || locked} begin={begin} update={updateClip} />}
       {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
         resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
         onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />}
@@ -2662,7 +2686,9 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
     <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
       <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
         {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} loading="lazy" decoding="async" draggable={false} /> : null}
-        {!preview ? <span className="placeholder">{sourceTypeLabel(source)}</span> : null}
+        {!preview && (type === 'graphic'
+          ? <GraphicThumbnail source={source} fps={fps} />
+          : <span className="placeholder">{sourceTypeLabel(source)}</span>)}
         <span className="wb-source-kind">{sourceTypeLabel(source)}</span>
         {isLatest && versionCount > 1 ? <span className="wb-source-new">NEW</span> : null}
         <span className="wb-source-duration">{sourceDurationLabel(source, fps)}</span>
@@ -2917,6 +2943,7 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
             clipIds: [...selectedClipIds], name: '子序列 ' + (timeline.shots.filter((s) => s.recipeId === 'sequence').length + 1) })}
           title="将选中的画面片段存入素材库，可重复上轨">存为子序列</button>
         <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
+        <GraphicPicker disabled={readOnly} onSelect={props.onGraphic} />
         <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
         <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
         <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>

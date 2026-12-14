@@ -7,6 +7,7 @@ import {
   addClipAtPlayhead,
   clipEnd,
   groupClips,
+  isPlayableSource,
   mainClipsOf,
   maxClipDurationFor,
   moveClipAt,
@@ -51,11 +52,12 @@ import {
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
 import { captureSequence, sequenceTimeline } from './sequences.js'
+import { createGraphic } from './graphics.js'
 import { readWorkbenchSpec } from './spec.js'
 import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
-  'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
+  'create_graphic', 'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
   'set_project_spec',
   'add_placeholder',
   'update_placeholder',
@@ -200,6 +202,14 @@ function applyOne(timeline, raw, index) {
   const where = 'operations[' + index + '] ' + op
 
   switch (op) {
+    case 'create_graphic': {
+      const sourceId = optionalIdField(raw, 'sourceId', index) || newClipId('graphic')
+      return {
+        timeline: createGraphic(timeline, { sourceId, name: typeof raw.name === 'string' ? raw.name.trim() : '',
+          graphic: raw.graphic, durationFrames: frameField(raw, 'durationFrames', index, true) }),
+        detail: { sourceId },
+      }
+    }
     case 'capture_sequence': {
       const sourceId = optionalIdField(raw, 'sourceId', index) || newClipId('sequence')
       if (!Array.isArray(raw.clipIds)) throw new Error('子序列需要 clipIds')
@@ -279,7 +289,7 @@ function applyOne(timeline, raw, index) {
       const gap = placeholder.remaining.find((range) => range.endFrame - range.startFrame >= VIDEO_MIN_DURATION)
       if (!gap) throw new Error('该占位没有足够的主轨空档：' + placeholder.name)
       const source = timeline.shots.find((item) => item.id === shotId)
-      if (!source || !['image', 'video', 'scene'].includes(recipeOfSource(source))) throw new Error('找不到可上轨素材：' + shotId)
+      if (!source || !isPlayableSource(source)) throw new Error('找不到可上轨素材：' + shotId)
       const inOffset = frameField(raw, 'inOffset', index, true) ?? 0
       if (inOffset < 0 || (recipeOfSource(source) === 'video' && sourceDurationOf(source) - inOffset < VIDEO_MIN_DURATION)) {
         throw new Error('素材裁入点之后没有足够帧数')
@@ -896,6 +906,7 @@ export function summarizeTimeline(input) {
       recipeId: recipeOfSource(source),
       ...(source.generator ? { generator: source.generator } : {}),
       ...(source.recipeId === 'sequence' ? { sequence: source.sequence } : {}),
+      ...(source.recipeId === 'graphic' ? { graphic: source.graphic } : {}),
       file: source.file || '',
       sourceDurationFrames: sourceDurationOf(source),
       ...(Array.isArray(source.elements) && source.elements.length

@@ -6,6 +6,7 @@ import { createMediaPlayer, supportsMediaPlan } from './media-engine.js'
 import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
 import { registerSequenceSource } from './adapters/sequence.js'
+import { registerGraphicSource } from './adapters/graphic.js'
 import { registerRemotionSurface } from './adapters/remotion.jsx'
 import { createCaptionSurface } from './compositor/captions.js'
 import { Player } from '@remotion/player'
@@ -26,6 +27,7 @@ export function registerWorkbenchPreview(scenes) {
   const registry = createEngineRegistry()
   registerBrowserMedia(registry, staticFile)
   registerSequenceSource(registry)
+  registerGraphicSource(registry)
   registerRemotionSurface(registry, scenes)
   let player = null
   let frameRendered = false
@@ -129,7 +131,7 @@ export function registerWorkbenchPreview(scenes) {
       const plan = inputs.inputProps.plan
       const css = (plan.fontFaces || []).map((face) =>
         '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(staticFile('fonts/' + face.file)) +
-        ') format("truetype");font-weight:' + Number(face.weight) + ';font-style:normal;font-display:block}').join('\n')
+        ') format("truetype");font-weight:' + face.weight + ';font-style:normal;font-display:block}').join('\n')
       if (css !== fonts.textContent) fonts.textContent = css
       if (inputs.backend !== 'media') failed = ''
       if (inputs.backend === 'media' && !failed && supportsMediaPlan(plan)) {

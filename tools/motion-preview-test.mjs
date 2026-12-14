@@ -43,9 +43,9 @@ function previewServer(files, onRequest) {
   })
 }
 
-export async function openMotionPreview(dir, timeline, { editor } = {}) {
+export async function openMotionPreview(dir, timeline, { editor, fontFaces = [] } = {}) {
   const assets = join(dir, 'assets')
-  const plan = workbenchPlanOf(timeline)
+  const plan = workbenchPlanOf(timeline, fontFaces)
   const { width, height, fps } = plan
   const files = new Map()
   const server = previewServer(files, editor?.request)
@@ -68,12 +68,17 @@ export async function openMotionPreview(dir, timeline, { editor } = {}) {
       const type = types[extname(file)]
       if (type) files.set('/media/' + encodeURIComponent(file), { data: readFileSync(join(assets, file)), type })
     }
+    for (const face of fontFaces) {
+      const entry = { data: readFileSync(join(assets, 'fonts', face.file)), type: 'font/ttf' }
+      files.set('/media/fonts/' + encodeURIComponent(face.file), entry)
+      files.set('/media/fonts%2F' + encodeURIComponent(face.file), entry)
+    }
     if (editor) {
       const { version } = await ensureWorkbenchEditor({ dir })
       const folder = workbenchBundleDir(dir, 'editor', version)
       for (const file of readdirSync(folder).filter((name) => name.endsWith('.js')))
         files.set('/editor/' + file, { data: readFileSync(join(folder, file)), type: 'text/javascript' })
-      const boot = { project: { name: 'DrawAI 测试工程' }, sources: timeline.shots, timeline, token: 'test', mediaBase: '/media/',
+      const boot = { project: { name: 'DrawAI 测试工程' }, sources: timeline.shots, timeline, fontFaces, token: 'test', mediaBase: '/media/',
         previewMediaBase: '/media/', bundleKey: bundle.key, bundleVersion: bundle.version, bundleUrl: '/bundle.js', ...editor.boot }
       const html = '<!doctype html><meta charset="UTF-8"><div id="root"></div><script>window.errors=[];' +
         'window.onerror=(e)=>errors.push(String(e));window.onunhandledrejection=(e)=>errors.push(String(e.reason));' +

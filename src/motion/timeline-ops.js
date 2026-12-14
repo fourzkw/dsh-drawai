@@ -1,4 +1,5 @@
 import { sequenceTimeline, validateSequences } from './sequences.js'
+import { graphicOptions } from './graphics.js'
 import { normalizeAppearance, sourceAdapter } from './source-adapters.js'
 import { readTrack } from './audio-plan.js'
 // 多轨时间轴：工程数据模型与纯函数编辑操作。
@@ -34,8 +35,8 @@ export const TIMELINE_VERSION = 2
 export const MAIN_TRACK_ID = 'main'
 export const OVERLAY_TRACK_ID = 'overlay-1'
 export const VIDEO_MIN_DURATION = 2
-export const PLAYABLE_RECIPES = new Set(['sequence', 'scene', 'image', 'video'])
-export const SOURCE_RECIPES = new Set(['sequence', 'scene', 'image', 'video', 'shotcard', 'mgstyle'])
+export const PLAYABLE_RECIPES = new Set(['sequence', 'graphic', 'scene', 'image', 'video'])
+export const SOURCE_RECIPES = new Set([...PLAYABLE_RECIPES, 'shotcard', 'mgstyle'])
 
 let clipSequence = 0
 
@@ -52,6 +53,16 @@ const integer = (value, fallback = 0) => {
 
 export function sourceDurationOf(shot) {
   return Math.max(1, integer(shot?.sourceDurationFrames ?? shot?.durationFrames, 1))
+}
+
+// A graphic has a natural duration, but its drawing function remains valid
+// beyond that duration. Keep absolute source time for cuts made on the tail.
+function sourceTrimLimit(shot) {
+  return shot.recipeId === 'graphic' ? Infinity : sourceDurationOf(shot)
+}
+
+function clipInPoint(source, frame, fallback = 0) {
+  return isStaticSource(source) ? 0 : Math.max(0, Math.min(integer(frame, fallback), sourceTrimLimit(source) - 1))
 }
 
 export function recipeOfSource(source) {
@@ -110,12 +121,12 @@ function normalizeClip(raw, track, timeline, index) {
   const offset = source.recipeId === 'video' && Number.isFinite(raw.inOffset)
     ? Math.round(raw.inOffset * 2) / 2 : integer(raw.inOffset, 0)
   const inOffset = isStaticSource(source) ? 0 : Math.max(0, offset)
-  const sourceDurationFrames = sourceDurationOf(source)
-  if (!isStaticSource(source) && inOffset >= sourceDurationFrames) throw new Error('片段裁入点超出场景长度：' + (raw.id || shotId))
+  if (!isStaticSource(source) && inOffset >= sourceTrimLimit(source)) throw new Error('片段裁入点超出场景长度：' + (raw.id || shotId))
   // 时长可以超过场景的原始长度：Remotion 场景是帧的纯函数，旁白重排/拉长时按新时长重算
   // （原管线就是这个语义）。sourceDurationFrames 只用来保留右裁后的收尾动画时间。
   const opacity = track.kind === 'video' ? Math.min(1, Math.max(0, Number(raw.opacity ?? 1))) : 1
   const keyframes = normalizeKeyframes(raw.keyframes).filter((item) => item.frame <= durationFrames)
+  if (source.recipeId === 'graphic' && raw.parameters != null) graphicOptions(source.graphic, raw.parameters)
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newClipId('clip'),
     shotId,
@@ -226,6 +237,10 @@ export function normalizeTimeline(input) {
     if (shotIds.has(shot.id)) throw new Error('shot.id 重复：' + shot.id)
     shotIds.add(shot.id)
     shot.recipeId = recipeOfSource(shot)
+    if (shot.recipeId === 'graphic') {
+      shot.file = ''
+      shot.graphic = graphicOptions(shot.graphic)
+    }
     const seconds = Number(shot.seconds)
     const inferredFrames = Number.isFinite(seconds) && seconds > 0 ? Math.max(1, Math.round(seconds * timeline.fps)) : 0
     shot.sourceDurationFrames = isPlayableSource(shot)
@@ -730,8 +745,7 @@ export function addOverlayClip(timeline, { shotId, startFrame, durationFrames, i
   if (!isPlayableSource(source)) throw new Error('这个素材不能直接上轨：' + shotId)
   const start = Math.max(0, integer(startFrame, 0))
   const duration = Math.max(1, integer(durationFrames, 1))
-  const offset = isStaticSource(source) ? 0
-    : Math.max(0, Math.min(integer(inOffset, 0), Math.max(0, sourceDurationOf(source) - 1)))
+  const offset = clipInPoint(source, inOffset)
   const safeDuration = Math.min(duration, maxClipDurationFor(source, offset))
   const overlay = freeOverlayTrack(next, start, start + safeDuration, '', trackId)
   const clip = { id: preferredId(clipId) || newClipId('overlay'), shotId, startFrame: start, durationFrames: safeDuration, inOffset: offset,
@@ -752,11 +766,10 @@ export function addClipAtPlayhead(timeline, {
   const source = sourceOf(next, shotId)
   if (!isPlayableSource(source)) throw new Error('这个素材不能直接上轨：' + source.id)
   const sourceDuration = sourceDurationOf(source)
-  const offset = isStaticSource(source) ? 0
-    : Math.max(0, Math.min(integer(inOffset, 0), Math.max(0, sourceDuration - 1)))
+  const offset = clipInPoint(source, inOffset)
   const start = Math.max(0, integer(startFrame, 0))
   const recipeId = recipeOfSource(source)
-  const fallback = ['sequence', 'video', 'scene'].includes(recipeId)
+  const fallback = ['sequence', 'graphic', 'video', 'scene'].includes(recipeId)
     ? Math.max(VIDEO_MIN_DURATION, sourceDuration - offset)
     : Math.max(VIDEO_MIN_DURATION, Math.round(next.fps * 5))
   const duration = Math.min(
@@ -867,9 +880,8 @@ export function overwriteClipAt(timeline, {
   if (!isPlayableSource(source)) throw new Error('这个素材不能直接上轨：' + shotId)
   const start = Math.max(0, integer(startFrame, 0))
   const sourceDuration = sourceDurationOf(source)
-  const offset = isStaticSource(source) ? 0
-    : Math.max(0, Math.min(integer(inOffset, 0), Math.max(0, sourceDuration - 1)))
-  const fallback = recipeOfSource(source) === 'video' || recipeOfSource(source) === 'scene'
+  const offset = clipInPoint(source, inOffset)
+  const fallback = ['video', 'scene', 'graphic', 'sequence'].includes(recipeOfSource(source))
     ? Math.max(VIDEO_MIN_DURATION, sourceDuration - offset)
     : Math.max(VIDEO_MIN_DURATION, Math.round(next.fps * 5))
   const duration = Math.min(
@@ -941,8 +953,8 @@ export function splitClipAt(timeline, clipId, frame, rightClipId = '') {
   if (local <= 0 || local >= hit.clip.durationFrames) return null
   const source = sourceOf(next, hit.clip.shotId)
   if (!isStaticSource(source)) {
-    if (hit.clip.inOffset >= sourceDurationOf(source)) return null
-    if (sourceFrameAt(hit.clip, at) >= sourceDurationOf(source)) return null
+    if (hit.clip.inOffset >= sourceTrimLimit(source)) return null
+    if (sourceFrameAt(hit.clip, at) >= sourceTrimLimit(source)) return null
   }
   const right = {
     ...structuredClone(hit.clip),
@@ -979,7 +991,7 @@ export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
   if (!hit) throw new Error('找不到片段：' + clipId)
   assertTrackUnlocked(hit.track, '裁剪片段')
   const source = sourceOf(next, hit.clip.shotId)
-  const sourceDuration = sourceDurationOf(source)
+  const sourceDuration = sourceTrimLimit(source)
   const at = integer(frame, 0)
   const right = hit.clip.startFrame + hit.clip.durationFrames
   const index = hit.track.clips.indexOf(hit.clip)
@@ -1004,7 +1016,7 @@ export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
     assignElementKeyframes(hit.clip, elementKeyframesForRange(originalElementKeyframes, trimmedFrom, duration))
   } else {
     const staticSource = isStaticSource(source)
-    const sourceEnd = staticSource ? Infinity : projectFrameAt(hit.clip, sourceDuration)
+    const sourceEnd = staticSource || !Number.isFinite(sourceDuration) ? Infinity : projectFrameAt(hit.clip, sourceDuration)
     const trackEnd = nextClip ? nextClip.startFrame : Infinity
     const maxEnd = Math.min(trackEnd, sourceEnd)
     const end = Math.max(hit.clip.startFrame + VIDEO_MIN_DURATION, Math.min(at, maxEnd))
@@ -1041,7 +1053,6 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
     throw new Error('主镜头轨请用重排改变起点；可以直接改片段长度，后续片段会自动顺延')
   }
   const source = sourceOf(next, hit.clip.shotId)
-  const staticSource = isStaticSource(source)
   const originalDuration = hit.clip.durationFrames
   if (patch.speed !== undefined) {
     if (recipeOfSource(source) !== 'video' || ![0.5, 1, 1.5, 2, 3, 4].includes(patch.speed)) throw new Error('不支持的素材类型或视频倍速')
@@ -1051,9 +1062,7 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
   }
   if (patch.opacity !== undefined) hit.clip.opacity = Math.min(1, Math.max(0, Number(patch.opacity)))
   if (patch.inOffset !== undefined) {
-    hit.clip.inOffset = staticSource
-      ? 0
-      : Math.max(0, Math.min(integer(patch.inOffset, hit.clip.inOffset), Math.max(0, sourceDurationOf(source) - 1)))
+    hit.clip.inOffset = clipInPoint(source, patch.inOffset, hit.clip.inOffset)
     if (patch.durationFrames === undefined) {
       hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset, hit.clip.speed))
     }
@@ -1291,13 +1300,16 @@ export function replaceClipSource(timeline, clipId, shotId) {
   assertTrackUnlocked(hit.track, '替换片段素材')
   const source = sourceOf(next, shotId)
   if (!isPlayableSource(source)) throw new Error('目标不是可上轨素材：' + shotId)
+  if (hit.clip.shotId !== shotId && (source.recipeId === 'graphic' || sourceOf(next, hit.clip.shotId).recipeId === 'graphic')) {
+    delete hit.clip.parameters
+  }
   hit.clip.shotId = shotId
   // 最短片段为 2 帧；裁入点再靠后就不够读完新素材，不能只夹到最后一帧。
   if (recipeOfSource(source) !== 'video') {
     delete hit.clip.speed
     hit.clip.inOffset = Math.round(hit.clip.inOffset)
   }
-  const maxOffset = isStaticSource(source) ? 0 : Math.max(0, sourceDurationOf(source) - VIDEO_MIN_DURATION * (hit.clip.speed || 1))
+  const maxOffset = isStaticSource(source) ? 0 : Math.max(0, sourceTrimLimit(source) - VIDEO_MIN_DURATION * (hit.clip.speed || 1))
   hit.clip.inOffset = isStaticSource(source) ? 0 : Math.min(Number(hit.clip.inOffset) || 0, maxOffset)
   hit.clip.durationFrames = Math.min(hit.clip.durationFrames, maxClipDurationFor(source, hit.clip.inOffset, hit.clip.speed))
   if (hit.track.role === 'overlay') placeOverlayClip(next, hit)
@@ -1661,6 +1673,7 @@ export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorat
       const recipeId = recipeOfSource(source)
       const fields = recipeId === 'sequence'
         ? { childPlan: compileTimeline(sequenceTimeline(timeline, source), { fontFaces, legacyTheme, decorate }) }
+        : recipeId === 'graphic' ? { graphic: graphicOptions(source.graphic, clip.parameters) }
         : decorate(source, recipeId)
       shots.push({
         ...fields,

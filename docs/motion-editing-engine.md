@@ -9,6 +9,26 @@
 5. 多选画面片段后点「存为子序列」。素材库里会多一个可复用的子序列，原片段保留。它保存相对位置、图层、关键帧、片段原声和内部转场。独立音轨、字幕和分镜仍归外层工程管理。子序列最多嵌套 8 层，循环引用会被拒绝。
 6. 桌面布局可以拖动素材库、属性面板和时间轴的分隔条。双击恢复默认尺寸。浏览器会保存布局。可用「放大预览」临时集中查看画面。
 
+## 添加动态图形
+
+把播放头放到需要的帧，点时间轴工具栏的「＋ 动效」，选择动态标题、信息条、数字计数、柱状图或环形动效。工作台会新建一个默认三秒的素材，插入叠加轨并打开属性。两步可以一起撤销。素材卡可以再上主轨或叠加轨。每个片段分别设置文字、强调色、背景和数据，「恢复素材默认值」只作用于当前片段。
+
+动态标题按短边适配横屏和竖屏。拉长片段后标题会停留、环形动画会继续旋转。分割或左裁会保留源帧，字幕、蒙版、透明度和运动关键帧仍可独立设置。播放与导出共用同一个 Canvas 2D 绘制函数，中文使用素材包中的 Noto Sans SC。
+
+也可通过 `motion_edit` 的 `apply` 运行以下操作。在空工程中将柱状图放到主轨，然后单独改变这个片段的最后一列。`update_clip` 的 `parameters` 会整体替换该片段的局部参数，传 `null` 恢复素材默认值。
+
+```json
+[
+  { "op": "create_graphic", "sourceId": "growth", "durationFrames": 96,
+    "graphic": { "preset": "bars", "title": "季度交付量", "subtitle": "春,夏,秋,冬",
+      "values": [18, 30, 32, 40], "background": "#10223c", "accent": "#66f5ce" } },
+  { "op": "insert_clip", "shotId": "growth", "role": "main", "startFrame": 0, "clipId": "first" },
+  { "op": "update_clip", "clipId": "first", "patch": { "parameters": { "values": [18, 30, 32, 42] } } }
+]
+```
+
+`preset` 可用 `title`、`lowerThird`、`counter`、`bars` 或 `orbit`。颜色 `color`、`accent`、`background` 使用六位十六进制，背景也可填 `transparent`。`counter` 使用 `value` 和 `suffix`。`bars` 使用 1 到 24 个非负数字和逗号分隔的列名。图形只保存数据，工程文件中无需脚本。
+
 ## 预览与导出
 
 | 入口 | 执行方式 | 使用范围 |
@@ -17,9 +37,9 @@
 | 混合预览 | DrawAI 时钟、浏览器视频解码、WebGL 2、DOM、Web Audio | 多轨媒体、字幕、叠化、遮罩和程序化场景可在同一画面中播放 |
 | 缓存本段 | 预渲染播放头所在的 3 秒区间 | 重复检查复杂镜头。字幕和独立音轨仍由播放器实时处理 |
 | 标准渲染（默认） | Remotion 和 FFmpeg | 正式合成、抽帧检查、样片 |
-| DrawAI 合成 | 本机 Chrome 或 Edge 逐帧合成，FFmpeg 编码 | 常规视频、图片、字幕、多轨特效、透明 WebM，支持样片和抽帧 |
+| DrawAI 合成 | 本机 Chrome 或 Edge 逐帧合成，FFmpeg 编码 | 常规视频、图片、动态图形、字幕、多轨特效、透明 WebM，支持样片和抽帧 |
 | 优先直剪 | FFmpeg 解码、拼接、重新编码 | 1 到 24 段连续无空隙的主轨视频，保留视频原声 |
-| 导出剪映草稿 | 保留可表达的轨道，复杂片段先渲染 | TSX 与子序列转为视频。跨轨混合会将画面合成一轨，保留独立声音和字幕 |
+| 导出剪映草稿 | 保留可表达的轨道，复杂片段先渲染 | TSX、动态图形与子序列转为视频。跨轨混合会将画面合成一轨，保留独立声音和字幕 |
 
 预览引擎选「混合预览」后，右侧显示当前画面实际使用的引擎组合。浏览器会记住上次选择。视频运行时已安装且没有偏好时先使用兼容预览。
 
@@ -115,6 +135,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-sequences` 对同一子序列同时使用两种裁入点，检查两层嵌套的局部帧、原声起止、重叠音量、工作台预览和 DrawAI 导出的对应像素。
 - `npm run test:motion-sequence-editor` 在真实浏览器中操作工作台，检查同名片段隔离、局部关键帧、命令保存与磁盘读回、分割、撤销重做、分层返回和播放器释放。
 - `npm run test:motion-standalone` 将视频运行时指向空目录，检查预编译工作台、独立预览、缓存复用和成片。浏览器测试驱动使用仓库的开发依赖。
+- `npm run test:motion-graphics` 为五类动态图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。
 - `npm run test:motion-engine` 覆盖命令、求值、嵌套和缓存。装有视频运行时与素材包时，用 `npm run test:motion-engine:render` 验证真实导出的帧数、像素、声音及打包复用。用 `npm run test:motion-sync -- --remotion` 检查音画同步。
 - `npm run bench:motion-preview` 生成 1080p、30 fps 测试图，在本机无头 Chrome 或 Edge 上比较两种引擎和原片、代理。每组在预热后正反向各跳转 24 次。P95 统计所有可见视频提交目标源帧 ±1 帧所需的时间，`allExact` 统计所有轨道都精确命中的次数。四路使用同一内容的不同 URL 和偏移。该指标不含 UI 与 GPU 显示延迟，不能推断真实工程连续播放帧率。原始统计保存在 `.tmp/seek-*.json`。

@@ -126,6 +126,42 @@ try {
   })
   assert.deepEqual(result, { errors: [], players: 1 })
   console.log('PASS child split, global undo and redo, breadcrumb, independent parent playheads and release')
+  const graphicEdit = await page.evaluate(async () => {
+    const { btn, sel, wait, rangeInput } = window
+    const picker = sel('select[aria-label="添加动态图形"]')
+    const graphics = () => [...document.querySelectorAll('.wb-source')].filter((node) => node.textContent.includes('动态图形'))
+    const add = () => {
+      picker.value = 'title'
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    add()
+    await wait(() => graphics().length === 1 && sel('input[aria-label="动效标题"]'), '插入动态图形')
+    btn('撤销', '.wb-tl-toolbar').click()
+    await wait(() => !graphics().length, '整体撤销')
+    add()
+    const title = 'input[aria-label="动效标题"]'
+    await wait(() => graphics().length === 1 && sel(title), '再次插入动态图形')
+    sel(title).focus()
+    rangeInput(title, '运动中的图形')
+    await wait(() => sel(title).value === '运动中的图形', '设置标题')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存动效')
+    const step = sel('button[title="下一帧 →"]')
+    for (let n = 1; n <= 18; n++) {
+      step.click()
+      await wait(() => window.shown(n + 1, '.wb-preview-col'), '标题播放')
+    }
+    return window.errors
+  })
+  assert.deepEqual(graphicEdit, [])
+  const updated = readTimeline(dir)
+  const graphics = updated.shots.filter((s) => s.recipeId === 'graphic')
+  assert.equal(graphics.length, 1)
+  const graphicClip = updated.tracks.flatMap((track) => track.clips).find((clip) => clip.shotId === graphics[0].id)
+  assert.equal(graphicClip.startFrame, 1)
+  assert.equal(graphicClip.parameters.title, '运动中的图形')
+  console.log('PASS add, undo and customize a graphic in the editor, then reload the project from disk')
+  await snapshot('graphic')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

@@ -3,6 +3,7 @@
 const adapters = {
   video: { type: 'video', timed: true, bounded: true, realtime: true, preview: (s) => !s.generator?.transparent && s.previewVideo },
   image: { type: 'image', timed: false, bounded: false, realtime: true, preview: (s) => s.previewFile },
+  graphic: { type: 'graphic', timed: true, bounded: false, realtime: true },
   scene: { type: 'scene', timed: true, bounded: false, realtime: false },
   sequence: { type: 'sequence', timed: true, bounded: true, realtime: false },
 }

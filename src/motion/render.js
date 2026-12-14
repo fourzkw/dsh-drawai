@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { allPlanClips } from './sequences.js'
+import { allPlanClips, pictureNeedsFonts } from './sequences.js'
 import { compileTimeline } from './timeline-ops.js'
 import { outputFrame, outputRange } from './core/transport-clock.js'
 import { buildComposition, readTimeline } from './project.js'
@@ -95,7 +95,7 @@ export function resolveExportBackend(timeline, options = {}) {
   const settings = resolveRenderSettings(timeline, options.render)
   if (backend === 'drawai') {
     const issue = drawaiExportIssue(plan, settings, operation)
-    if (!issue) return { backend, needsFonts: !!plan.subtitles?.length }
+    if (!issue) return { backend, needsFonts: pictureNeedsFonts(plan) }
     return { backend: 'remotion', warning: issue + '，已切换到 Remotion' }
   }
   if (operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)) return { backend }

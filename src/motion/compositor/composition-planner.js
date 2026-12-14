@@ -51,8 +51,8 @@ export function frameRequests(picture) {
     }
     const id = 'clip:' + clip.id
     const role = clip.trackRole === 'overlay' ? 'overlay' : 'main'
-    if (clip.recipeId === 'sequence') {
-      requests.push({ ...row, id, role, engine: 'sequence', resource: clip.sourceId || clip.id })
+    if (clip.recipeId === 'sequence' || clip.recipeId === 'graphic') {
+      requests.push({ ...row, id, role, engine: clip.recipeId, resource: clip.sourceId || clip.id })
     } else if (isStructured(row)) {
       requests.push({ ...row, id, role, engine: 'remotion', resource: clip.sourceId || clip.file, clips: [clip] })
     } else {

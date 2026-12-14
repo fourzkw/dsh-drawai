@@ -1,0 +1,100 @@
+import React from 'react'
+import { graphicOptions, graphicPresets } from './graphics.js'
+import { loadGraphicFonts, paintGraphic } from './adapters/graphic.js'
+
+export function GraphicThumbnail({ source, fps }) {
+  const canvas = React.useRef(null)
+  const { graphic, sourceDurationFrames } = source
+  React.useEffect(() => {
+    const node = canvas.current
+    let cancelled = false
+    const draw = () => {
+      if (!cancelled) paintGraphic(node, { graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68),
+        { width: 320, height: 200, fps })
+    }
+    loadGraphicFonts().then(draw, draw)
+    return () => { cancelled = true }
+  }, [fps, graphic, sourceDurationFrames])
+  return <canvas ref={canvas} aria-hidden style={{ display: 'block', width: '100%', height: '100%', background: '#0e1731' }} />
+}
+
+export function GraphicPicker({ disabled, onSelect }) {
+  return <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
+    value="" disabled={disabled} onChange={(event) => onSelect(event.target.value)}>
+    <option value="" disabled>＋ 动效</option>
+    {Object.entries(graphicPresets).map(([value, preset]) => <option key={value} value={value}>{preset.label}</option>)}
+  </select>
+}
+
+// Keep an unfinished list (e.g. a trailing comma) out of the timeline and
+// commit it as one edit when the user leaves the field.
+function GraphicValues({ values, onCommit, disabled }) {
+  const [draft, setDraft] = React.useState(null)
+  const [error, setError] = React.useState('')
+  function commit() {
+    if (draft === null) return
+    const tokens = draft.split(/[,，]/).map((item) => item.trim())
+    const numbers = tokens.map(Number)
+    if (tokens.some((item) => !item) || numbers.length > 24 || numbers.some((n) => !Number.isFinite(n) || n < 0 || n > 1e9)) {
+      setError('请填写 1 到 24 个非负数字，用逗号分隔，单个数字最大为十亿。')
+      return
+    }
+    if (numbers.join() !== values.join()) onCommit(numbers)
+    setError('')
+    setDraft(null)
+  }
+  return <label className="wb-field">数据（逗号分隔）
+    <input aria-label="柱状图数据" value={draft ?? values.join(', ')} disabled={disabled} aria-invalid={!!error}
+      onChange={(event) => { setDraft(event.target.value); setError('') }}
+      onBlur={commit} onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') { setDraft(null); setError('') }
+      }} />
+    {error && <span role="alert" style={{ color: 'var(--wb-danger)' }}>{error}</span>}
+  </label>
+}
+
+export function GraphicInspector({ source, clip, disabled, begin, update }) {
+  const graphic = graphicOptions(source.graphic, clip.parameters)
+  const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
+  const text = (field, label) => <label className="wb-field">{label}
+    <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}
+      value={graphic[field]} disabled={disabled} onFocus={begin} onChange={(event) => change(field, event.target.value)} />
+  </label>
+  const color = (field, label) => <label className="wb-field">{label}
+    <input type="color" style={{ padding: 2, height: 30, cursor: 'pointer' }} aria-label={'动效' + label}
+      value={graphic[field]} disabled={disabled} onFocus={begin} onChange={(event) => change(field, event.target.value)} />
+  </label>
+  const transparent = graphic.background === 'transparent'
+  return <section aria-label="动态图形属性" style={{ marginBlock: 12 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+      <strong>{graphicPresets[graphic.preset].label}</strong>
+      <button type="button" className="wb-btn" disabled={disabled || !clip.parameters} onClick={() => {
+        begin()
+        update({ parameters: null })
+      }}>恢复素材默认值</button>
+    </div>
+    {text('title', '标题')}
+    {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
+    {graphic.preset === 'bars' && <GraphicValues values={graphic.values} disabled={disabled}
+      onCommit={(values) => { begin(); change('values', values) }} />}
+    {graphic.preset === 'counter' && <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 8 }}>
+      <label className="wb-field">目标数字
+        <input aria-label="动效目标数字" type="number" step="any" min={-1e9} max={1e9}
+          value={graphic.value} disabled={disabled} onFocus={begin}
+          onChange={(event) => change('value', Number(event.target.value))} />
+      </label>
+      {text('suffix', '单位')}
+    </div>}
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + (transparent ? 2 : 3) + ', 1fr)', gap: 8 }}>
+      {color('color', '文字颜色')}
+      {color('accent', '强调色')}
+      {!transparent && color('background', '背景色')}
+    </div>
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <input type="checkbox" checked={transparent} disabled={disabled}
+        onChange={() => { begin(); change('background', transparent ? '#0e1731' : 'transparent') }} />
+      透明背景
+    </label>
+  </section>
+}

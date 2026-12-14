@@ -3,6 +3,7 @@
 import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
 import { registerSequenceSource } from './adapters/sequence.js'
+import { registerGraphicSource } from './adapters/graphic.js'
 import { createCaptionSurface } from './compositor/captions.js'
 import { createMediaPlayer } from './media-engine.js'
 
@@ -11,6 +12,7 @@ const registry = createEngineRegistry()
 const urlOf = (file) => host.assetBase + '/' + file.split('/').map(encodeURIComponent).join('/')
 registerBrowserMedia(registry, urlOf)
 registerSequenceSource(registry)
+registerGraphicSource(registry)
 registry.register('remotion', {
   output: 'dom',
   create() {
@@ -46,7 +48,7 @@ host.connect({
     const { plan } = inputs.inputProps
     const css = (plan.fontFaces || []).map((face) =>
       '@font-face{font-family:' + JSON.stringify(face.family) + ';src:url(' + JSON.stringify(urlOf('fonts/' + face.file)) +
-      ') format("truetype");font-weight:' + Number(face.weight) + ';font-style:normal;font-display:block}').join('\n')
+      ') format("truetype");font-weight:' + face.weight + ';font-style:normal;font-display:block}').join('\n')
     if (css !== fonts.textContent) fonts.textContent = css
     player.render(inputs, initial)
   },

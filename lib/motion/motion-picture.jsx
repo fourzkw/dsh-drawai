@@ -1,10 +1,37 @@
 import React from 'react'
-import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, interpolateColors } from 'remotion'
+import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender, interpolateColors } from 'remotion'
+import { loadGraphicFonts, paintGraphic } from './adapters/graphic.js'
 import { mediaFile } from './source-adapters.js'
 import { buildRenderGraph, pictureAt } from './render-graph.js'
 import { layerStyles } from './compositor/layer-style.js'
 import { pictureFrame } from './compositor/composition-planner.js'
 import { AnimatedElementImage, SharedElementPicture } from './structured-svg.jsx'
+
+function GraphicPicture({ clip, frame, previewQuality }) {
+  const canvas = React.useRef(null)
+  const { width, height, fps } = useVideoConfig()
+  const { isRendering } = useRemotionEnvironment()
+  React.useLayoutEffect(() => {
+    const handle = isRendering ? delayRender('等待动态图形字体') : null
+    let active = true
+    const release = () => { if (handle != null) continueRender(handle) }
+    loadGraphicFonts().then(() => {
+      if (!active) return
+      paintGraphic(canvas.current, clip, frame, { width, height, fps, previewQuality })
+      active = false
+      release()
+    }).catch((error) => {
+      if (!active) return
+      if (isRendering) cancelRender(error)
+      else console.error(error)
+    })
+    return () => {
+      if (active) release()
+      active = false
+    }
+  }, [width, height, fps, frame, clip, previewQuality, isRendering])
+  return <canvas ref={canvas} style={{ display: 'block', width: '100%', height: '100%' }} />
+}
 
 function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {
   const [failedWarmup, setFailedWarmup] = React.useState(null)
@@ -39,7 +66,7 @@ function ClipPicture({ clip, state, frame, assets, scenes, render, effect, palet
   const sourceId = clip.sourceId || clip.id
   const Component = scenes[sourceId]
   if (scene && !Component) throw new Error('场景组件缺失：' + sourceId)
-  if (!scene && !nested && !['image', 'video'].includes(clip.recipeId)) throw new Error('无法合成片段：' + clip.id)
+  if (!scene && !nested && !['image', 'video', 'graphic'].includes(clip.recipeId)) throw new Error('无法合成片段：' + clip.id)
   // Scene components keep source time and duration even when the clip is trimmed.
   const sourceDuration = Math.max(Number(clip.sceneDurationFrames) || 0, Number(clip.sourceDurationFrames) || duration, inOffset + duration)
   const allowed = scene ? Object.fromEntries((clip.referenceIds || []).map((id) => [id, assets[id] || []])) : {}
@@ -58,6 +85,8 @@ function ClipPicture({ clip, state, frame, assets, scenes, render, effect, palet
                 <MotionPicture plan={{ ...clip.childPlan, render, previewQuality: render.preview?.quality }} assets={assets} scenes={scenes} />
               </Sequence> : scene
                 ? <Component parameters={clip.parameters || {}} shot={shot} anchors={shot.anchors} assets={allowed} render={render} style={style} />
+                : clip.recipeId === 'graphic'
+                ? <GraphicPicture clip={clip} frame={state.sourceFrame} previewQuality={render.preview?.quality} />
                 : <MediaClip clip={clip} localFrame={state.frame} fit={transform.fit} held={held} prewarm={prewarm} hiddenElements={hiddenElements} />}
               </AbsoluteFill>
             </AbsoluteFill>
