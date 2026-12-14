@@ -13,7 +13,7 @@ import {
 import { resolveTimelineStyles } from './style-resolver.js'
 import { transitionRowsOf } from './transitions.js'
 import { placeholderRowsOf } from './placeholders.js'
-import { animationElements } from './web-scene.js'
+import { animationElements } from './graphics.js'
 
 const SELECTS = new Set([
   'project',
@@ -220,8 +220,8 @@ function assetRows(timeline) {
       ...(range ? { range } : {}),
       ...(source.cardId ? { cardId: source.cardId, styleKey: source.styleKey || '' } : {}),
       ...(source.styleSlug ? { styleSlug: source.styleSlug } : {}),
-      ...(Array.isArray(source.elements) && source.elements.length
-        ? { elementCount: source.elements.length }
+      ...(animationElements(source).length
+        ? { elementCount: animationElements(source).length }
         : {}),
     }
   })
@@ -458,7 +458,7 @@ function entityMap(timeline, select) {
   } else if (select === 'transitions') {
     for (const transition of transitionRowsOf(timeline)) map.set(transition.id, transition)
   } else if (select === 'elements') {
-    for (const element of timeline.shots.flatMap((asset) => (Array.isArray(asset.elements) ? asset.elements : [])
+    for (const element of timeline.shots.flatMap((asset) => animationElements(asset)
       .map((item) => ({ assetId: asset.id, ...structuredClone(item) })))) {
       map.set(element.assetId + ':' + element.id, element)
     }

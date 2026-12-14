@@ -14,7 +14,7 @@ import { SequenceEditor } from './workbench-sequence.jsx'
 import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
-import { animationElements } from './web-scene.js'
+import { animationElements } from './graphics.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -2325,7 +2325,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const [replaceId, setReplaceId] = React.useState('')
   const [keyframeProperty, setKeyframeProperty] = React.useState('opacity')
   const [target, setTarget] = React.useState('')
-  const targets = source?.graphic?.preset === 'html' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
+  const targets = source?.recipeId === 'graphic' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
   const elementId = targets.some((item) => item.id === target) ? target : ''
   const rows = elementId ? Object.hasOwn(clip.elementKeyframes || {}, elementId) && clip.elementKeyframes[elementId] : clip.keyframes
   const keyframes = Array.isArray(rows) ? rows : []
@@ -2570,7 +2570,8 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
               {elementId ? '清除此元素的关键帧' : '清除全部关键帧'}</button>
           </div>
         ) : <div className="wb-mini">还没有关键帧。移动播放头到片段内，选择属性后点“记录”。</div>}
-        <div className="wb-mini">{elementId ? '只修改本片段内的选中元素。位置单位为素材像素。' :
+        <div className="wb-mini">{elementId && source?.graphic?.model === 'glb' ? '沿节点局部轴移动。位移以模型中心平面上的工程像素换算，旋转绕局部 Z 轴。' :
+          elementId ? '只修改本片段内的选中元素。位置单位为素材像素。' :
           '有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。'}</div>
       </div>
       <div className="wb-field">

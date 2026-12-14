@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
+import { queryTimeline } from '../src/motion/operation-loop.js'
 import { importGlb, decodeGlb, glbSummary, MAX_GLB_BYTES } from '../src/motion/glb.js'
 import { glbFixture } from './motion-glb-fixture.mjs'
 import { graphicOptions } from '../src/motion/graphics.js'
@@ -73,8 +74,20 @@ operations.push(
   { op: 'create_graphic', sourceId: 'import', graphic: glb, durationFrames: 60 },
   { op: 'insert_clip', clipId: 'model', role: 'overlay', shotId: 'import', startFrame: 132, durationFrames: 36 },
   { op: 'insert_clip', clipId: 'other', role: 'overlay', shotId: 'import', startFrame: 168, durationFrames: 24 },
-  { op: 'update_clip', clipId: 'other', patch: { parameters: { surface: 'metal', yaw: -20, roll: 50, turns: 0 } } })
+  { op: 'update_clip', clipId: 'other', patch: { parameters: { surface: 'metal', yaw: -20, roll: 50, turns: 0 } } },
+  { op: 'set_element_keyframes', clipId: 'model', elementId: 'node-1',
+    keyframes: [1, 0, .5, 1].map((value, frame) => ({ frame, value, property: 'opacity' })) },
+  { op: 'set_element_keyframes', clipId: 'model', elementId: 'node-2',
+    keyframes: [0, -70, 0].map((value, frame) => ({ frame, value, property: 'transform.x' })) },
+  { op: 'set_element_keyframes', clipId: 'other', elementId: 'node-0',
+    keyframes: [{ frame: 11, property: 'opacity', value: 1 }, { frame: 15, property: 'opacity', value: 0 }] })
 const timeline = applyTimelineCommands(base, operations).timeline
+const targets = queryTimeline(timeline, { select: 'elements', ids: ['import'] }).items
+assert.deepEqual(targets.map((e) => e.id), ['node-0', 'node-1', 'node-2', 'node-3'])
+assert.equal(targets[1].animations[0].clipId, 'model')
+assert.equal(targets[2].animations[0].keyframeCount, 3)
+assert.equal(targets[3].animations, undefined)
+assert.throws(() => applyTimelineCommands(base, [...operations, { ...operations.at(-1), elementId: 'node-9' }]), /node-9/)
 const brief = summarizeTimeline(timeline).sources.find((s) => s.id === 'import').graphic
 assert.deepEqual(brief.geometry, summary)
 assert.equal(brief.glb, undefined)
@@ -92,7 +105,7 @@ const { openMotionPreview, capturePreview } = await import('./motion-preview-tes
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-three-'))
-const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 146, 179, 198]
+const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198]
 function diff(a, b, left = 0, right = width) {
   let d = 0
   for (let y = 0; y < height; y++) for (let x = left; x < right; x++) {
@@ -122,13 +135,20 @@ try {
   const native = await stills('drawai')
   assert.ok(!existsSync(join(dir, 'entry.gen.jsx')))
   assert.ok(diff(native.get(0), native.get(127)) < .01)
-  for (const frame of frames.slice(1, -1).filter((f) => f !== 127)) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
+  for (const frame of frames.slice(1, -1).filter((f) => f !== 127 && f !== 183)) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
   assert.ok(diff(native.get(6), native.get(17)) > 6)
   assert.ok(diff(native.get(31), native.get(49)) > 6)
   for (const x of [0, width / 2]) assert.ok(diff(native.get(0), native.get(106), x, x + width / 2) > 4)
-  const rgb = (x, y) => [...native.get(132).data.slice((width * y + x) * 4, (width * y + x) * 4 + 3)]
+  const rgb = (x, y, frame = 132) => [...native.get(frame).data.slice((width * y + x) * 4, (width * y + x) * 4 + 3)]
   const left = rgb(250, 150), right = rgb(390, 150)
   assert.ok(left[0] - left[1] > 60 && right[1] - right[0] > 60, JSON.stringify({ left, right }))
+  assert.deepEqual(rgb(250, 150, 133), rgb(250, 150, 0))
+  assert.ok(rgb(320, 150, 133)[1] - rgb(320, 150, 133)[0] > 60)
+  const faded = rgb(250, 150, 134)[0]
+  assert.ok(faded > 30 && faded < left[0] - 20)
+  assert.ok(diff(native.get(179), native.get(181)) > 1)
+  assert.ok(diff(native.get(183), native.get(0)) < .01)
+  console.log('PASS per-node matrix translation, opacity, parent visibility and isolated clip animation')
   assert.ok(diff(native.get(132), native.get(146)) > 1)
   assert.ok(diff(native.get(146), native.get(179)) > 1)
   assert.ok(diff(native.get(198), native.get(0)) < .01)

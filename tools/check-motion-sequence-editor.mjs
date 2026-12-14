@@ -413,6 +413,10 @@ try {
     await wait(() => sel(yaw).value === '55', '设置模型起始角')
     chooseKey('', '三维材质', 'metal')
     await wait(() => sel('select[aria-label="三维材质"]').value === 'metal', '设置模型材质')
+    chooseKey('', '关键帧目标', 'node-2')
+    await wait(() => sel('select[aria-label="元素动画预设"]'), '选择 GLB 节点')
+    chooseKey('', '元素动画预设', 'pulse')
+    await wait(() => sel('option[value="node-2"]')?.textContent.includes('◆3'), '为模型节点添加缩放关键帧')
     sel('.wb-save').click()
     await wait(() => sel('.wb-save')?.textContent === '已保存', '保存模型')
     return window.errors
@@ -422,9 +426,10 @@ try {
   const asset = importedModel.shots.find((item) => item.name === 'desk')
   assert.equal(asset.graphic.model, 'glb')
   assert.equal(asset.graphic.glb.data, glbFixture().toString('base64'))
-  assert.deepEqual(importedModel.tracks.flatMap((t) => t.clips).find((c) => c.shotId === asset.id).parameters,
-    { yaw: 55, surface: 'metal' })
-  console.log('PASS local GLB model selection, geometry summary, material, yaw and self-contained save')
+  const glbClip = importedModel.tracks.flatMap((t) => t.clips).find((c) => c.shotId === asset.id)
+  assert.deepEqual(glbClip.parameters, { yaw: 55, surface: 'metal' })
+  assert.deepEqual(glbClip.elementKeyframes['node-2'].map((k) => k.value), [1, 1.08, 1])
+  console.log('PASS local GLB model selection, geometry summary, node animation, material, yaw and self-contained save')
   await snapshot('glb')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))

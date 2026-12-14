@@ -1,5 +1,5 @@
 import { validateLottie } from './lottie.js'
-import { glbSummary } from './glb.js'
+import { glbSummary, glbElements } from './glb.js'
 import { validateWebScene, webSceneContents } from './web-scene.js'
 
 // Built-in graphics are time-based assets stored as data in timeline.json.
@@ -19,6 +19,14 @@ const base = { color: '#ffffff', accent: '#68e1ce', background: 'transparent', v
 const fields = new Set(['title', 'subtitle', 'color', 'accent', 'background', 'value', 'suffix', 'values', 'form'])
 const threeFields = new Set(['model', 'surface', 'turns', 'tilt'])
 const bounded = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
+
+export function animationElements(source) {
+  if (source?.recipeId === 'graphic') {
+    if (source.graphic?.preset === 'html') return webSceneContents(source.graphic.scene).elements
+    if (source.graphic?.model === 'glb') return glbElements(source.graphic.glb)
+  }
+  return Array.isArray(source?.elements) ? source.elements : []
+}
 
 export function graphicOptions(input, overrides) {
   if (!input || typeof input.preset !== 'string' || !Object.hasOwn(graphicPresets, input.preset)) throw new Error('动态图形需要有效的 preset')

@@ -33,12 +33,6 @@ export function webSceneContents(scene) {
   return { fields, elements: [...layers.values()] }
 }
 
-export function animationElements(source) {
-  if (source?.recipeId === 'graphic' && source.graphic?.preset === 'html')
-    return webSceneContents(source.graphic.scene).elements
-  return Array.isArray(source?.elements) ? source.elements : []
-}
-
 function checkCss(text) {
   if (typeof text !== 'string') fail('样式需要字符串')
   // Local, fixed layout with CSS keyframes only. No resources, imports,
