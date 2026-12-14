@@ -6,11 +6,71 @@ import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { capturePreview } from './motion-preview-test.mjs'
 
-function begin({ count, span, fps }) {
+// Observe PCM at the final Web Audio gain. Keep the original output intact
+// and send silence through the measuring branch.
+function installPulseProbe() {
+  const probe = window.audioProbe = { times: [] }
+  const Base = window.AudioContext
+  window.AudioContext = class extends Base {
+    constructor(...args) {
+      super(...args)
+      const meter = this.createGain()
+      probe.context = this
+      probe.meter = meter
+      this.attachProbe(meter).catch((error) => { probe.error = String(error) })
+    }
+    async attachProbe(meter) {
+      const source = `class Tap extends AudioWorkletProcessor {
+        constructor() { super(); this.next = 0 }
+        process(inputs) {
+          const channel = inputs[0][0]
+          if (channel && currentFrame >= this.next) {
+            for (let i = 0; i < channel.length; i++) {
+              if (Math.abs(channel[i]) <= .015) continue
+              this.port.postMessage((currentFrame + i) / sampleRate)
+              this.next = currentFrame + sampleRate * .25
+              break
+            }
+          }
+          return true
+        }
+      }
+      registerProcessor('drawai-pulse-tap', Tap)`
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+      try {
+        await this.audioWorklet.addModule(url)
+        const tap = new AudioWorkletNode(this, 'drawai-pulse-tap')
+        tap.port.onmessage = ({ data }) => probe.times.push(data)
+        tap.onprocessorerror = () => { probe.error = 'AudioWorklet probe failed' }
+        meter.connect(tap).connect(this.destination)
+        probe.tap = tap
+      } finally { URL.revokeObjectURL(url) }
+    }
+    createGain() {
+      const gain = super.createGain()
+      const connect = gain.connect.bind(gain)
+      gain.connect = (target, ...args) => {
+        if (target === this.destination && gain !== probe.meter) connect(probe.meter)
+        return connect(target, ...args)
+      }
+      return gain
+    }
+  }
+}
+
+function begin({ count, span, fps, mixed }) {
   const { runtime } = window.test
   const stage = document.querySelector('[data-drawai-frame]')
   const result = window.playback = { rows: [], done: false, error: null }
   const total = count * span, started = performance.now()
+  const gaps = [], audioOffsets = [], longest = []
+  let clockStart = null
+  const quantiles = (values) => {
+    if (!values.length) return null
+    const sorted = values.slice().sort((a, b) => a - b)
+    const get = (q) => Number(sorted[Math.ceil(q * sorted.length) - 1].toFixed(3))
+    return { count: sorted.length, p50: get(.5), p95: get(.95), p99: get(.99), max: get(1) }
+  }
   const scratch = document.createElement('canvas')
   scratch.width = 320
   scratch.height = 180
@@ -41,6 +101,13 @@ function begin({ count, span, fps }) {
     if (frame === last) return
     if (!Number.isInteger(frame) || frame < last || frame >= total) throw Error('invalid frame ' + frame + ' after ' + last)
     const now = performance.now(), gap = round(now - lastAt)
+    gaps.push(gap)
+    if (last && (longest.length < 12 || gap > longest.at(-1).gapMs)) {
+      longest.push({ gapMs: gap, frame, previous: last, clip: Math.floor(frame / span),
+        time: round((now - started) / 1000), holds: runtime.resourceStats?.()?.transport?.audioHolds })
+      longest.sort((a, b) => b.gapMs - a.gapMs)
+      longest.length = Math.min(12, longest.length)
+    }
     if (gap > maxGapMs) { maxGapMs = gap; maxGapFrame = frame }
     last = frame
     lastAt = now
@@ -48,7 +115,8 @@ function begin({ count, span, fps }) {
     const id = Math.floor(frame / span)
     if (row?.id !== id) {
       if (row) result.rows.push(row)
-      row = { id, arrival: frame % span, gapMs: gap, observed: 0, samples: [], ...window.resources }
+      row = { id, arrival: frame % span, gapMs: gap, observed: 0, samples: [], ...window.resources,
+        ...(mixed && { pulsesAtCut: window.audioProbe.times.length, holds: runtime.resourceStats?.()?.transport?.audioHolds }) }
     }
     row.observed++
     if (frame % span >= thresholds[row.samples.length]) row.samples.push(read())
@@ -61,13 +129,26 @@ function begin({ count, span, fps }) {
   function tick() {
     if (result.error) return
     const now = performance.now()
-    if (window.test.errors.length) result.error = window.test.errors.join('\n')
+    const probe = window.audioProbe
+    if (mixed && probe?.context?.state === 'running') {
+      const clock = probe.context.currentTime
+      clockStart ??= clock - runtime.getCurrentFrame() / fps
+      audioOffsets.push(Math.abs((clock - clockStart) * fps - runtime.getCurrentFrame()))
+    }
+    if (probe?.error) result.error = probe.error
+    else if (window.test.errors.length) result.error = window.test.errors.join('\n')
     else if (now - lastAt > 12000 || now - started > (total / fps + 90) * 1000) result.error = 'stalled at frame ' + last
     else if (!runtime.isPlaying() && last === total - 1) {
       observer.disconnect()
       result.rows.push(row)
       result.summary = { observed, total, skipped: total - observed, elapsedSeconds: round((now - started) / 1000),
-        maxGapMs, maxGapFrame, backends: [...new Set(window.test.backends)] }
+        maxGapMs, maxGapFrame, backends: [...new Set(window.test.backends)],
+        firstFrameMs: gaps[0], gapMs: quantiles(gaps.slice(1)), longest,
+        cutGapMs: quantiles(result.rows.slice(1).map((item) => item.gapMs)),
+        holds: runtime.resourceStats?.()?.transport?.audioHolds,
+        ...(mixed && { pulses: probe.times.length, expected: total / fps, audioOffsetFrames: quantiles(audioOffsets),
+          pulseErrorFrames: quantiles(probe.times.map((at, i) => Math.abs(at - clockStart - i - .5) * fps)),
+          pulseSpacingFrames: quantiles(probe.times.map((at, i) => Math.abs(at - probe.times[0] - i) * fps)) }) }
       result.done = true
     } else requestAnimationFrame(tick)
   }
@@ -75,12 +156,13 @@ function begin({ count, span, fps }) {
   requestAnimationFrame(tick)
 }
 
-export async function runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly }) {
+export async function runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed = false }) {
   const file = join(tmp, 'source-playback-' + Date.now() + '.json')
-  const report = { nativeOnly, width, height, fps, count, span, rows: [] }
+  const report = { nativeOnly, mixed, width, height, fps, count, span, rows: [] }
   console.log('Continuous source playback', file)
+  if (mixed) await page.evaluate(installPulseProbe)
   await capturePreview(page, 0)
-  await page.evaluate(begin, { count, span, fps })
+  await page.evaluate(begin, { count, span, fps, mixed })
   for (;;) {
     const batch = await page.evaluate(async (seen) => {
       const p = window.playback, start = performance.now()
@@ -88,7 +170,10 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
         await new Promise((ok) => setTimeout(ok, 250))
       return { ...p, rows: p.rows.slice(seen) }
     }, report.rows.length)
-    if (batch.error) throw Error(batch.error)
+    if (batch.error) {
+      writeFileSync(file, JSON.stringify({ ...report, error: batch.error, rows: [...report.rows, ...batch.rows] }, null, 2))
+      throw Error(batch.error)
+    }
     if (!batch.done && !batch.rows.length) continue
     report.rows.push(...batch.rows)
     report.summary = batch.summary
@@ -108,7 +193,8 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
     maxCutGapMs: Math.max(...rows.slice(1).map((r) => r.gapMs)),
     latestArrival: Math.max(...rows.slice(1).map((r) => r.arrival)) })
   writeFileSync(file, JSON.stringify(report, null, 2))
-  console.log('Playback', JSON.stringify(summary))
+  const { longest, ...stats } = summary
+  console.log('Playback', JSON.stringify(stats))
   assert.deepEqual(end.errors, [])
   assert.equal(rows.length, count)
   for (const [id, row] of rows.entries()) {
@@ -119,6 +205,12 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
       assert.equal(sample.secondHalf, sample.frame % span >= span / 2, 'wrong local time at ' + JSON.stringify(sample))
       assert.equal(sample.colored > 32, id % 5 === 0, 'missing or stale mesh at ' + JSON.stringify(sample))
     }
+  }
+  if (mixed) {
+    assert.equal(summary.pulses, summary.expected, 'PCM output must include every scheduled pulse exactly once')
+    assert.ok(summary.pulseErrorFrames?.max <= 2, 'pulse timing exceeds two frames')
+    assert.ok(summary.pulseSpacingFrames?.max <= 2, 'pulse spacing exceeds two frames')
+    assert.ok(summary.audioOffsetFrames?.count > 0)
   }
   assert.equal(end.videos, 0)
   assert.equal(end.gl, 0)
