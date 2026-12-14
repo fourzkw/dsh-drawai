@@ -6,15 +6,17 @@ export const graphicPresets = Object.freeze({
   counter: { label: '数字计数', title: '完成进度', subtitle: '' },
   bars: { label: '柱状图', title: '每月趋势', subtitle: '1 月,2 月,3 月,4 月,5 月,6 月' },
   orbit: { label: '环形动效', title: 'DrawAI', subtitle: '' },
+  particles: { label: '粒子曲面', title: '', subtitle: '' },
 })
 const base = { color: '#ffffff', accent: '#68e1ce', background: 'transparent', value: 96, suffix: '%', values: [32, 45, 39, 63, 69, 92] }
-const fields = new Set(['title', 'subtitle', 'color', 'accent', 'background', 'value', 'suffix', 'values'])
+const fields = new Set(['title', 'subtitle', 'color', 'accent', 'background', 'value', 'suffix', 'values', 'form'])
 const bounded = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
 
 export function graphicOptions(input, overrides) {
   if (!input || typeof input.preset !== 'string' || !Object.hasOwn(graphicPresets, input.preset)) throw new Error('动态图形需要有效的 preset')
   const preset = graphicPresets[input.preset]
   const defaults = { ...base, values: [...base.values], title: preset.title, subtitle: preset.subtitle }
+  if (input.preset === 'particles') defaults.form = 'cycle'
   for (const config of [input, overrides]) {
     if (config == null) continue
     if (typeof config !== 'object' || Array.isArray(config)) throw new Error('动态图形参数必须是对象')
@@ -23,6 +25,9 @@ export function graphicOptions(input, overrides) {
       if (!fields.has(key)) throw new Error('未知动态图形参数 ' + key)
       if (['title', 'subtitle', 'suffix'].includes(key)) {
         if (typeof value !== 'string' || value.length > (key === 'suffix' ? 12 : 200)) throw new Error('动态图形文字无效或过长 ' + key)
+      } else if (key === 'form') {
+        if (input.preset !== 'particles' || !['cycle', 'sphere', 'wave', 'torus'].includes(value))
+          throw new Error('粒子曲面只支持自动变形、球面、波浪或圆环')
       } else if (key === 'value') {
         if (!bounded(value)) throw new Error('计数值须为有限数字，绝对值不超过十亿')
       } else if (key === 'values') {

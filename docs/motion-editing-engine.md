@@ -11,7 +11,7 @@
 
 ## 添加动态图形
 
-把播放头放到需要的帧，点时间轴工具栏的「＋ 动效」，选择动态标题、信息条、数字计数、柱状图或环形动效。工作台会新建一个默认三秒的素材，插入叠加轨并打开属性。两步可以一起撤销。素材卡可以再上主轨或叠加轨。每个片段分别设置文字、强调色、背景和数据，「恢复素材默认值」只作用于当前片段。
+把播放头放到需要的帧，点时间轴工具栏的「＋ 动效」，选择动态标题、信息条、数字计数、柱状图、环形动效或粒子曲面。工作台会新建一个默认三秒的素材，插入叠加轨并打开属性。两步可以一起撤销。素材卡可以再上主轨或叠加轨。每个片段分别设置文字、强调色、背景和数据，「恢复素材默认值」只作用于当前片段。
 
 动态标题按短边适配横屏和竖屏。拉长片段后标题会停留、环形动画会继续旋转。分割或左裁会保留源帧，字幕、蒙版、透明度和运动关键帧仍可独立设置。播放与导出共用同一个 Canvas 2D 绘制函数，中文使用素材包中的 Noto Sans SC。
 
@@ -27,7 +27,9 @@
 ]
 ```
 
-`preset` 可用 `title`、`lowerThird`、`counter`、`bars` 或 `orbit`。颜色 `color`、`accent`、`background` 使用六位十六进制，背景也可填 `transparent`。`counter` 使用 `value` 和 `suffix`。`bars` 使用 1 到 24 个非负数字和逗号分隔的列名。图形只保存数据，工程文件中无需脚本。
+`preset` 可用 `title`、`lowerThird`、`counter`、`bars`、`orbit` 或 `particles`。颜色 `color`、`accent`、`background` 使用六位十六进制，背景也可填 `transparent`。`counter` 使用 `value` 和 `suffix`。`bars` 使用 1 到 24 个非负数字和逗号分隔的列名。图形只保存数据，工程文件中无需脚本。
+
+粒子曲面使用同一网格上的 3,840 个点，在三维空间中变形、旋转，再按深度投影。`form` 可选自动变形 `cycle`、球面 `sphere`、波浪 `wave` 或圆环 `torus`。源时长决定一轮变化的周期。文字留空时整幅画面留给粒子，可在上方另加标题或图形。
 
 ## 预览与导出
 
@@ -137,6 +139,17 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 
 进入子序列会暂停主合成。各层分别保留播放头，撤销与重做使用整个工程的历史。「返回主合成」保留未保存修改，「保存工程」保存当前整个工程。子序列是共享素材，修改会同步影响所有引用。
 
+## 用同一份工程试做成片
+
+在仓库根目录运行 `npm run demo:motion-drawai`。需要 Chrome 或 Edge、FFmpeg 和字体包。脚本在 `.tmp/drawai-form-study-*` 创建独立工程，打印工程目录和成片路径。默认流程无需 Remotion 或 HyperFrames。
+
+工程时长 12 秒，1280 × 720，24 fps。六条画面轨组合 SVG 背景、节点动画、三维粒子、标题与刻度。音乐和三个转场音效由脚本在本地合成。
+
+将打印的 `Workspace` 目录作为工作区根目录，打开其中的 `Motion.drawai`，再打开剪辑工作台。画布上的四张卡片是分镜说明，时间轴中的片段可以调整配色、动画时机和混音。复制时请一起保留同级的 `.drawai-motion` 文件夹。
+
+- 只检查九个关键位置可运行 `npm run demo:motion-drawai -- --stills`。PNG 位于工程的 `.out/qa/`。
+- 若要对照透明动画层，安装 HyperFrames CLI 和 GSAP 后运行 `npm run demo:motion-drawai -- --hyperframes`。可用 `DRAWAI_HYPERFRAMES_CLI` 指向本地 CLI 入口，`DRAWAI_GSAP_PATH` 指向 `gsap.min.js`。此模式将刻度替换为独立反转的 GSAP 外圈和卫星，先生成透明 WebM，再由 DrawAI 合成整片。两种模式会创建不同的工程。
+
 ## 实现与验证
 
 - [timeline-ops.js](../src/motion/timeline-ops.js) 的 `compileTimeline` 生成共享合成计划。[render-graph.js](../src/motion/render-graph.js) 按帧查找可见图层、转场两端、关键帧和下一段待解码视频。时间范围采用左闭右开区间，源帧由裁入点加局部帧乘倍速得到。
@@ -146,7 +159,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-sequences` 对同一子序列同时使用两种裁入点，检查两层嵌套的局部帧、原声起止、重叠音量、工作台预览和 DrawAI 导出的对应像素。
 - `npm run test:motion-sequence-editor` 在真实浏览器中操作工作台，检查同名片段隔离、局部关键帧、命令保存与磁盘读回、分割、撤销重做、分层返回和播放器释放。
 - `npm run test:motion-standalone` 将视频运行时指向空目录，检查预编译工作台、独立预览、缓存复用和成片。浏览器测试驱动使用仓库的开发依赖。
-- `npm run test:motion-graphics` 为五类动态图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
+- `npm run test:motion-graphics` 为六类动态图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
 - `npm run test:motion-drawing` 直接调用画布 SVG 导出器，检查节点动画、共享元素转场、叠放顺序、首次缓存、倒序跳帧和正式渲染。独立合成按黑底比较，兼容 PNG 单独检查透明通道。
 - `npm run test:motion-proxies` 测试独立播放器，追加 `-- --bundle` 测试带 Remotion 运行时的混合预览。四条代理轨道使用不同 URL 和裁入点。测试检查像素、快速切换、内存预算、播放恢复和解码降级。记录 20 个新位置和 20 次回看，从发出跳帧请求计到所有图层完成合成提交，不包括显示器刷新。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。

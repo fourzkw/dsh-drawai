@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
 import { graphicOptions, graphicPresets } from '../src/motion/graphics.js'
+import { weights } from '../src/motion/adapters/particles.js'
 import { normalizeTimeline, compileTimeline } from '../src/motion/timeline-ops.js'
 import { readTimeline, writeTimeline } from '../src/motion/project.js'
 import { pictureAt } from '../src/motion/render-graph.js'
@@ -21,7 +22,18 @@ for (const bad of [{ preset: 'constructor' }, { preset: 'bars', values: [] }, { 
   { preset: 'title', color: '#fff' }, { preset: 'title', css: 'url()' }, { preset: 'title', title: 'a'.repeat(201) }]) {
   assert.throws(() => apply(base, { op: 'create_graphic', graphic: bad }))
 }
-const sources = Object.keys(graphicPresets)
+assert.throws(() => graphicOptions({ preset: 'particles', form: 'unknown' }))
+assert.throws(() => graphicOptions({ preset: 'counter', form: 'sphere' }))
+for (const [i, form] of ['sphere', 'wave', 'torus'].entries()) {
+  assert.equal(weights(form, .125)[i], 1)
+  assert.equal(weights('cycle', [.125, .36, .61][i])[i], 1)
+}
+for (let i = 0; i <= 100; i++) {
+  const blend = weights('cycle', i / 100)
+  assert.ok(blend.every((v) => v >= 0 && v <= 1))
+  assert.ok(Math.abs(blend.reduce((a, b) => a + b, 0) - 1) < 1e-8)
+}
+const sources = Object.keys(graphicPresets).filter((id) => id !== 'particles')
 const operations = sources.flatMap((preset, i) => [
   { op: 'create_graphic', sourceId: preset, durationFrames: 48, graphic: {
     preset, accent: '#61f2bc', background: '#121933', ...(preset === 'title' ? { title: '从图到影', subtitle: 'DrawAI Motion' } : {}),
@@ -29,6 +41,9 @@ const operations = sources.flatMap((preset, i) => [
   { op: 'insert_clip', role: 'main', shotId: preset, startFrame: i * 48, clipId: 'clip-' + preset },
 ])
 const timeline = apply(base, ...operations,
+  { op: 'create_graphic', sourceId: 'surface', durationFrames: 96,
+    graphic: { preset: 'particles', accent: '#64ffdd', background: '#121933' } },
+  { op: 'insert_clip', role: 'main', shotId: 'surface', clipId: 'particles', startFrame: 336, durationFrames: 96 },
   { op: 'insert_clip', role: 'overlay', shotId: 'lowerThird', startFrame: 208, durationFrames: 32, clipId: 'copy' },
   { op: 'update_clip', clipId: 'copy', patch: { parameters: { title: '第二次引用', accent: '#ffa15b', background: 'transparent' } } },
   { op: 'update_clip', clipId: 'clip-counter', patch: { parameters: { value: 87.5 } } },
@@ -63,7 +78,7 @@ const { openMotionPreview, capturePreview } = await import('./motion-preview-tes
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-graphics-'))
-const frames = [23, 84, 110, 139, 188, 201, 233, 3, 109]
+const frames = [23, 84, 110, 139, 188, 201, 233, 3, 109, 349, 371, 396]
 let preview
 function diff(left, right) {
   assert.deepEqual([left.width, left.height], [width, height])
@@ -92,6 +107,7 @@ try {
     assert.ok(painted > 80, '缺少文字或图形 ' + frame + ' ' + painted)
   }
   assert.ok(diff(native.get(3), native.get(23)) > 1)
+  assert.ok(diff(native.get(349), native.get(371)) > 1 && diff(native.get(371), native.get(396)) > 1)
   assert.ok(diff(native.get(109), native.get(110)) < 2, '分割点跳回第一帧')
   console.log('PASS DrawAI stills retain animation progress, original colors and transparent overlays')
   const fontFaces = availableBundledFontFaces(dir).filter((face) => face.family === 'Noto Sans SC')

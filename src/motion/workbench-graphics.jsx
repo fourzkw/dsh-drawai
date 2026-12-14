@@ -74,6 +74,15 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         update({ parameters: null })
       }}>恢复素材默认值</button>
     </div>
+    {graphic.preset === 'particles' && <label className="wb-field">三维形态
+      <select aria-label="粒子形态" value={graphic.form} disabled={disabled}
+        onChange={(event) => { begin(); change('form', event.target.value) }}>
+        <option value="cycle">自动变形</option>
+        <option value="sphere">球面</option>
+        <option value="wave">波浪</option>
+        <option value="torus">圆环</option>
+      </select>
+    </label>}
     {text('title', '标题')}
     {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
     {graphic.preset === 'bars' && <GraphicValues values={graphic.values} disabled={disabled}
@@ -87,7 +96,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       {text('suffix', '单位')}
     </div>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + (transparent ? 2 : 3) + ', 1fr)', gap: 8 }}>
-      {color('color', '文字颜色')}
+      {color('color', graphic.preset === 'particles' ? '高光色' : '文字颜色')}
       {color('accent', '强调色')}
       {!transparent && color('background', '背景色')}
     </div>

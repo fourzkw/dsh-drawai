@@ -1,3 +1,5 @@
+import { particleSurface } from './particles.js'
+
 // Logical coordinates are relative to the shorter side of the composition.
 // Nothing depends on playback speed, requestAnimationFrame or random numbers.
 const tau = Math.PI * 2
@@ -136,7 +138,7 @@ function orbit({ ctx, graphic, w, arc, rect, text, phase, enter }) {
   text(subtitle, 0, 76, 36, 480, { fill: accent, weight: 400, alpha: enter })
 }
 
-const painters = { title: headline, lowerThird, counter, bars, orbit }
+const painters = { title: headline, lowerThird, counter, bars, orbit, particles: particleSurface }
 
 export function paintGraphic(canvas, clip, frame, { width, height, fps, previewQuality }) {
   const scale = previewQuality === 'low' ? .5 : 1
