@@ -1,4 +1,5 @@
 import { validateLottie } from './lottie.js'
+import { typographyOptions } from './type-layout.js'
 import { CAMERA_FIELDS } from './keyframes.js'
 import { glbSummary, glbElements } from './glb.js'
 import { validateWebScene, webSceneContents } from './web-scene.js'
@@ -100,6 +101,10 @@ export function graphicOptions(input, overrides) {
         if (key === 'surface' && !['satin', 'metal', 'wire'].includes(value)) throw new Error('三维材质无效')
         if (key === 'turns' && (!bounded(value) || Math.abs(value) > 8)) throw new Error('旋转圈数应在 -8 到 8 之间')
         if (key === 'tilt' && (!bounded(value) || Math.abs(value) > 90)) throw new Error('俯仰角应在 -90 到 90 度之间')
+        continue
+      }
+      if (key === 'typography' && ['title', 'lowerThird'].includes(input.preset)) {
+        if (value !== null) typographyOptions(value)
         continue
       }
       if (key === 'fit' && ['title', 'lowerThird'].includes(input.preset) && typeof value === 'boolean') continue

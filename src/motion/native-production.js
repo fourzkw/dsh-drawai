@@ -418,6 +418,10 @@ function sourceElementIds(source) {
 }
 
 export function setElementKeyframes(timeline, clipId, elementId, keyframes) {
+  return setElementGroup(timeline, clipId, [{ elementId, keys: keyframes }])
+}
+
+function setElementGroup(timeline, clipId, records) {
   const next = structuredClone(timeline)
   const clip = findClip(next, text(clipId, 160))
   if (!clip) throw new Error('找不到片段：' + clipId)
@@ -426,14 +430,16 @@ export function setElementKeyframes(timeline, clipId, elementId, keyframes) {
   const structured = source?.recipeId === 'graphic' && (source.graphic?.preset === 'html' || source.graphic?.model === 'glb')
   if (!source || (!/\.svg$/i.test(text(source.file, 500)) && !structured))
     throw new Error('元素级动画只支持 SVG 图片素材、HTML 动画和 GLB 模型：' + clip.shotId)
-  const element = text(elementId, 160)
   const ids = sourceElementIds(source)
   if (!ids.size) throw new Error('素材没有登记结构化元素 ID，请导入含元素的 SVG 或声明 data-layer 的 HTML：' + source.id)
-  if (!ids.has(element)) throw new Error('素材 ' + source.id + ' 没有元素：' + element)
-  const rows = normalizeKeyframes(keyframes, KEYFRAME_PROPERTIES).filter((row) => row.frame <= clip.durationFrames)
   clip.elementKeyframes = clip.elementKeyframes || {}
-  if (rows.length) clip.elementKeyframes[element] = rows
-  else delete clip.elementKeyframes[element]
+  for (const { elementId, keys } of records) {
+    const element = text(elementId, 160)
+    if (!ids.has(element)) throw new Error('素材 ' + source.id + ' 没有元素：' + element)
+    const rows = normalizeKeyframes(keys, KEYFRAME_PROPERTIES).filter((row) => row.frame <= clip.durationFrames)
+    if (rows.length) Object.defineProperty(clip.elementKeyframes, element, { value: rows, writable: true, enumerable: true, configurable: true })
+    else delete clip.elementKeyframes[element]
+  }
   if (!Object.keys(clip.elementKeyframes).length) delete clip.elementKeyframes
   return normalizeNativeProduction(next)
 }
@@ -481,6 +487,21 @@ export function animationPresetKeyframes(preset, options = {}) {
   return normalizeKeyframes(rows)
 }
 
+// Schedule the whole group first and validate all IDs before mutating any
+// channel. A large GLB should be cloned once, not once per selected node.
+export function scheduleElements(count, duration, { durationFrames = Math.min(30, duration), delayFrames = 0, staggerFrames = 0 }) {
+  if (!Number.isSafeInteger(staggerFrames) || staggerFrames < 0 || staggerFrames > 600) throw Error('元素错峰间隔应为 0 至 600 帧')
+  if (!Number.isSafeInteger(delayFrames) || delayFrames < 0 || delayFrames >= duration) throw Error('元素动画起点必须在片段内')
+  if (!Number.isSafeInteger(durationFrames) || durationFrames < 1) throw Error('请指定正整数动画时长')
+  if (!Number.isInteger(count) || count < 1 || count > 200) throw Error('一次可选择 1 至 200 个元素')
+  if (staggerFrames && duration - delayFrames < 2) throw Error('片段剩余时长不足以错峰入场')
+  const spacing = staggerFrames ? Math.min(staggerFrames, Math.max(0, (duration - delayFrames - 2) / Math.max(count - 1, 1))) : 0
+  const length = staggerFrames ? Math.min(durationFrames, duration - delayFrames - Math.round(spacing * (count - 1))) : durationFrames
+  return Array.from({ length: count }, (_, i) => ({
+    delayFrames: delayFrames + Math.round(spacing * i), durationFrames: length,
+  }))
+}
+
 export function applyAnimationPreset(timeline, params = {}) {
   const clipId = text(params.clipId, 160)
   const clip = findClip(timeline, clipId)
@@ -488,14 +509,14 @@ export function applyAnimationPreset(timeline, params = {}) {
   const ids = Array.isArray(params.elementIds) ? params.elementIds
     : params.elementId ? [params.elementId] : []
   if (!ids.length) throw new Error('apply_animation_preset 需要 elementId 或 elementIds')
-  const keys = animationPresetKeyframes(params.preset, {
-    durationFrames: params.durationFrames ?? Math.min(30, clip.durationFrames),
-    delayFrames: params.delayFrames,
-    easing: params.easing,
-  })
-  let next = timeline
-  for (const id of ids) next = setElementKeyframes(next, clipId, id, keys)
-  return { timeline: normalizeNativeProduction(next), applied: ids.map((elementId) => ({ elementId, preset: params.preset, keyframeCount: keys.length })) }
+  if (new Set(ids).size !== ids.length) throw Error('元素列表中存在重复的 ID')
+  const schedule = scheduleElements(ids.length, clip.durationFrames, params)
+  const records = ids.map((elementId, i) => ({ elementId, ...schedule[i],
+    keys: animationPresetKeyframes(params.preset, { ...schedule[i], easing: params.easing }) }))
+  const next = setElementGroup(timeline, clipId, records)
+  return { timeline: next, applied: records.map(({ elementId, keys, delayFrames, durationFrames }) => ({
+    elementId, preset: params.preset, keyframeCount: keys.length, delayFrames, durationFrames,
+  })) }
 }
 
 export function elementValueAt(rows, property, frame, fallback) {

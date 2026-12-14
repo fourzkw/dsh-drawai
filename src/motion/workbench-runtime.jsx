@@ -21,6 +21,7 @@ import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { creativeModes } from './creative-policy.js'
+import { ElementStagger } from './workbench-stagger.jsx'
 import { PathEditor } from './workbench-path.jsx'
 import { hasMotionPath, isPosition } from './spatial-path.js'
 import { keyframeProperties, pathHeading, putKeyframe, THREE_KEYS } from './keyframes.js'
@@ -2798,6 +2799,8 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
             {clip.elementKeyframes?.[element.id]?.length ? ' · ◆' + clip.elementKeyframes[element.id].length : ''}
           </option>)}
         </select>}
+        {targets.length > 1 && <ElementStagger key={clip.id + ':' + clip.shotId} targets={targets} clip={clip}
+          frame={localFrame} fps={timeline.fps} disabled={locked || readOnly} submit={(op) => { begin(); edit(op) }} />}
         {elementId && <select aria-label="元素动画预设" value="" disabled={locked || readOnly || localFrame < 0 || clip.durationFrames - localFrame < 3}
           onChange={(e) => applyElementPreset(e.target.value)}>
           <option value="">{keyframes.length ? '用预设替换此元素动画…' : '从当前帧添加元素动画…'}</option>

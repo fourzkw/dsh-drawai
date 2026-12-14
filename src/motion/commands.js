@@ -697,6 +697,7 @@ function applyOne(timeline, raw, index) {
         preset: raw.preset,
         durationFrames: raw.durationFrames === undefined ? undefined : requireDuration(raw.durationFrames, where + '.durationFrames'),
         delayFrames: raw.delayFrames === undefined ? 0 : frameField(raw, 'delayFrames', index),
+        staggerFrames: raw.staggerFrames === undefined ? 0 : frameField(raw, 'staggerFrames', index),
         easing: raw.easing,
       })
       return { timeline: applied.timeline, detail: { clipId, applied: applied.applied } }

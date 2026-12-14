@@ -1,5 +1,7 @@
 import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
+import { typographyOptions } from './type-layout.js'
+import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { CAMERA_FIELDS } from './keyframes.js'
 import { importGlb, glbSummary, MAX_GLB_BYTES } from './glb.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
@@ -126,6 +128,49 @@ export function clipMarkerFrames(clip) {
   return [...new Set(rows.map((item) => Number(item.frame)).filter(Number.isFinite))]
 }
 
+function TypographyInspector({ value, disabled, begin, apply }) {
+  const settings = typographyOptions(value || {})
+  function patch(values) { apply({ ...settings, ...values }) }
+  function choice(key, title, options) {
+    return <label className="wb-field">{title}
+      <select aria-label={title} disabled={disabled} value={key === 'unit' && !value ? 'default' : settings[key]}
+        onChange={(e) => { begin(); if (e.target.value === 'default') apply(null); else patch({ [key]: e.target.value }) }}>
+        {options.map(([id, text]) => <option value={id} key={id}>{text}</option>)}
+      </select>
+    </label>
+  }
+  const timing = (name, label, min, max) => <label className="wb-field">{label} {settings[name]} 帧
+    <input type="range" aria-label={label} min={min} max={Math.max(max, settings[name])} value={settings[name]}
+      disabled={disabled} onPointerDown={begin} onKeyDown={begin} onChange={(e) => patch({ [name]: +e.target.value })} />
+  </label>
+  return <details className="wb-field" aria-label="文字编排">
+    <summary>文字编排{value ? ' · 自定义' : ''}</summary>
+    {choice('unit', '入场分组', [['default', '原有动效'], ['glyph', '逐字'], ['word', '逐词'], ['line', '逐行'], ['all', '整段']])}
+    {value && <>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {choice('motion', '文字动作', [['rise', '上移'], ['slide', '横移'], ['scale', '缩放'], ['fade', '淡入'], ['still', '静止']])}
+        {choice('align', '文字对齐', [['auto', '自动'], ['left', '靠左'], ['center', '居中'], ['right', '靠右']])}
+      </div>
+      {settings.motion !== 'still' && <>
+        {settings.unit !== 'all' && <>
+          {choice('order', '入场顺序', [['forward', '从前到后'], ['center', '从中间展开'], ['reverse', '从后到前']])}
+          {timing('staggerFrames', '错峰间隔', 0, 24)}
+        </>}
+        {timing('durationFrames', '单组时长', 1, 90)}
+        <label className="wb-field">文字缓动
+          <EasingSelect label="文字缓动" disabled={disabled} value={settings.easing} change={(easing) => { begin(); patch({ easing }) }} />
+        </label>
+        <CurveEditor value={settings.easing} disabled={disabled} change={(easing) => { begin(); patch({ easing }) }} />
+        <p className="wb-mini">入场过长时等比加快，留出末尾的完整阅读时间。</p>
+      </>}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 8 }}>
+        <input type="checkbox" checked={settings.rule} disabled={disabled}
+          onChange={(e) => { begin(); patch({ rule: e.target.checked }) }} />装饰线
+      </label>
+    </>}
+  </details>
+}
+
 export function GraphicInspector({ source, clip, disabled, begin, update }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
   const model = graphic.glb && glbSummary(graphic.glb)
@@ -229,6 +274,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       {text('title', '标题')}
       {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
     </>}
+    {['title', 'lowerThird'].includes(graphic.preset) && <TypographyInspector disabled={disabled} begin={begin}
+      value={graphic.typography} apply={(v) => change('typography', v)} />}
     {graphic.preset === 'bars' && <GraphicValues values={graphic.values} disabled={disabled}
       onCommit={(values) => { begin(); change('values', values) }} />}
     {graphic.preset === 'counter' && <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 8 }}>
