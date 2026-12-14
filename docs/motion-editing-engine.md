@@ -182,6 +182,14 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 
 ## 用同一份工程试做成片
 
+### 三维与 HTML 合成样片
+
+在仓库根目录执行 `npm run demo:motion-studio` 会生成另一份 12 秒、1280 × 720、24 fps 的工程。需要支持 WebGL 2 的浏览器、FFmpeg 及字体素材包。追加 `-- --stills` 可以只生成九个检查帧。工作区位于 `.tmp/drawai-studio-*`，以它为根打开 `Motion.drawai`，进入剪辑工作台并选择「混合预览」。
+
+三个章节使用同一份可编辑的 HTML 字卡、Lottie 刻度和 Three.js 模型。第 32、106、182 帧分别显示立方阵、环面结和同心环。第 257 帧同一模型的三个引用同时可见。每个片段可以单独编辑，SVG 控制光晕、阴影和进度。工作区内的 `studio-title.html` 和 `studio-dial.json` 也可单独导入其他工程。
+
+### 粒子与透明叠层样片
+
 在仓库根目录运行 `npm run demo:motion-drawai`。需要 Chrome 或 Edge、FFmpeg 和字体包。脚本在 `.tmp/drawai-form-study-*` 创建独立工程，打印工程目录和成片路径。默认流程无需 Remotion 或 HyperFrames。
 
 工程时长 12 秒，1280 × 720，24 fps。六条画面轨组合 SVG 背景、节点动画、三维粒子、标题与刻度。音乐和三个转场音效由脚本在本地合成。
@@ -207,6 +215,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-graphics` 为六类 Canvas 2D 图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
 - `npm run test:motion-three` 验证三维模型的独立播放、倒序跳帧、同源实例和按需加载，比较九个位置的实际导出像素。
 - `npm run test:motion-lottie` 对照源帧率不同、非零起始帧的矢量动画，检查切点、循环、反向播放和透明实例。
+- `npm run test:motion-html` 对照 11 个时间点，检查 CSS 关键帧、局部延迟、暂停、倒拖、文案覆盖和嵌套首帧。
 - `npm run test:motion-drawing` 直接调用画布 SVG 导出器，检查节点动画、共享元素转场、叠放顺序、首次缓存、倒序跳帧和正式渲染。独立合成按黑底比较，兼容 PNG 单独检查透明通道。
 - `npm run test:motion-proxies` 测试独立播放器，追加 `-- --bundle` 测试带 Remotion 运行时的混合预览。四条代理轨道使用不同 URL 和裁入点。测试检查像素、快速切换、内存预算、播放恢复和解码降级。记录 20 个新位置和 20 次回看，从发出跳帧请求计到所有图层完成合成提交，不包括显示器刷新。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。

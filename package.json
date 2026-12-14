@@ -48,6 +48,7 @@
     "test:motion-drawing": "node tools/check-motion-drawing.mjs",
     "test:motion-graphics": "node tools/check-motion-graphics.mjs",
     "demo:motion-drawai": "node tools/demo-motion-drawai.mjs",
+    "demo:motion-studio": "node tools/demo-motion-studio.mjs",
     "test:motion-sequences": "node tools/check-motion-sequences.mjs",
     "test:motion-sequence-editor": "node tools/check-motion-sequence-editor.mjs",
     "test:motion-standalone": "node tools/check-motion-sequence-editor.mjs --native && node tools/check-motion-drawai-export.mjs",
