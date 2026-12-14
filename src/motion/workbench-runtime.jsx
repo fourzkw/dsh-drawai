@@ -1786,13 +1786,13 @@ function App() {
   }, [seek])
   const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
   const editNative = React.useCallback((operation) => run((current) => runCommand(current, operation)), [run])
-  const addGraphic = React.useCallback((preset, animation, name) => {
+  const addGraphic = React.useCallback((preset, options, name) => {
     if (readOnly || !preset) return
     playerRef.current?.pause()
     showSource(null)
     run((current) => {
       const sourceId = OPS.newClipId('graphic')
-      const create = { op: 'create_graphic', sourceId, ...(name && { name }), graphic: { preset, ...(animation && { animation }) } }
+      const create = { op: 'create_graphic', sourceId, ...(name && { name }), graphic: { preset, ...options } }
       const insert = commandWithStableIds(current, { op: 'insert_clip', shotId: sourceId,
         role: 'overlay', startFrame: playheadStore.getFrame() })
       const next = COMMANDS.applyTimelineCommands(current, [create, insert]).timeline

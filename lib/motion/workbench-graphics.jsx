@@ -1,32 +1,50 @@
 import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
-import { mountGraphic } from './adapters/graphic.js'
+import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
 import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
+import { compileWebScene, MAX_HTML_BYTES } from './web-scene.js'
 
 export function GraphicThumbnail({ source, fps }) {
   const canvas = React.useRef(null)
   const { graphic, sourceDurationFrames } = source
+  const engine = graphicEngine(graphic)
+  const Surface = graphicTag(engine)
   const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
     const node = canvas.current
     let cancelled = false
-    const image = mountGraphic(node, graphicEngine(graphic))
+    const image = mountGraphic(node, engine)
     image.ready.then(() => {
       if (cancelled) return
       image.paint({ graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68), { width: 320, height: 200, fps })
+      image.present()
       setFailed(false)
-    }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => image.dispose())
+    }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (Surface === 'canvas') image.dispose() })
     return () => { cancelled = true; image.dispose() }
-  }, [fps, graphic, sourceDurationFrames])
+  }, [fps, graphic, sourceDurationFrames, engine, Surface])
   return <>
-    <canvas ref={canvas} aria-hidden style={{ display: 'block', width: '100%', height: '100%', background: '#0e1731' }} />
+    <Surface ref={canvas} aria-hidden style={{ display: 'block', position: 'relative', width: '100%', height: '100%', background: '#0e1731' }} />
     {failed && <span className="placeholder">缩略图不可用</span>}
   </>
 }
 
 export function GraphicPicker({ disabled, onSelect, message }) {
   const input = React.useRef(null)
+  const html = React.useRef(null)
+  async function importHtml(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || disabled) return
+    try {
+      if (file.size > MAX_HTML_BYTES) throw new Error('HTML 动画不能超过 192 KiB')
+      // Template content is inert. Only the validated tree is used by the
+      // renderer. Never insert the template or its nodes into a live page.
+      const template = document.createElement('template')
+      template.innerHTML = (await file.text()).replace(/^\uFEFF/, '')
+      onSelect('html', compileWebScene(template.content), file.name.replace(/\.html?$/i, '').slice(0, 100))
+    } catch (error) { message(error.message) }
+  }
   async function importLottie(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -34,22 +52,25 @@ export function GraphicPicker({ disabled, onSelect, message }) {
     try {
       if (file.size > MAX_LOTTIE_BYTES) throw new Error('Lottie JSON 不能超过 512 KiB')
       const data = validateLottie(JSON.parse((await file.text()).replace(/^\uFEFF/, '')))
-      onSelect('lottie', data, file.name.replace(/\.json$/i, '').slice(0, 100))
+      onSelect('lottie', { animation: data }, file.name.replace(/\.json$/i, '').slice(0, 100))
     } catch (error) {
       message(error instanceof SyntaxError ? '无法读取 Lottie，请选择 JSON 动画文件。' : error.message)
     }
   }
   return <>
+    <input type="file" ref={html} accept=".html,.htm,text/html" aria-label="导入 HTML 动画" hidden
+      disabled={disabled} onChange={importHtml} />
     <input type="file" ref={input} accept=".json,application/json" aria-label="导入 Lottie JSON" hidden
       disabled={disabled} onChange={importLottie} />
     <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
       value="" disabled={disabled} onChange={(event) => {
         if (event.target.value === 'lottie') input.current.click()
+        else if (event.target.value === 'html') html.current.click()
         else onSelect(event.target.value)
       }}>
       <option value="" disabled>＋ 动效</option>
       {Object.entries(graphicPresets).map(([value, preset]) =>
-        <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON…' : preset.label}</option>)}
+        <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON…' : value === 'html' ? '导入 HTML 动画…' : preset.label}</option>)}
     </select>
   </>
 }
@@ -82,6 +103,10 @@ function GraphicValues({ values, onCommit, disabled }) {
   </label>
 }
 
+function hasField(node, field) {
+  return typeof node !== 'string' && (node.attrs['data-editable'] === field || node.children.some((child) => hasField(child, field)))
+}
+
 export function GraphicInspector({ source, clip, disabled, begin, update }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
@@ -94,6 +119,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       value={graphic[field]} disabled={disabled} onFocus={begin} onChange={(event) => change(field, event.target.value)} />
   </label>
   const transparent = graphic.background === 'transparent'
+  const imported = graphic.preset === 'lottie' || graphic.preset === 'html'
+  const kind = graphic.preset === 'html' ? 'HTML' : 'Lottie'
   return <section aria-label="动态图形属性" style={{ marginBlock: 12 }}>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
       <strong>{graphicPresets[graphic.preset].label}</strong>
@@ -111,17 +138,21 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         <option value="torus">圆环</option>
       </select>
     </label>}
-    {graphic.preset === 'lottie' ? <>
+    {imported ? <>
       <div className="wb-mini" style={{ marginBottom: 8 }}>
-        {graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层
+        {graphic.scene
+          ? <>{graphic.scene.width} × {graphic.scene.height} · {graphic.scene.duration} 秒</>
+          : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
+      {graphic.scene && hasField(graphic.scene.root, 'title') && text('title', '标题')}
+      {graphic.scene && hasField(graphic.scene.root, 'subtitle') && text('subtitle', '副标题')}
       <label className="wb-field">动画速度 {graphic.rate}×
-        <input type="range" aria-label="Lottie 倍速" min="0.1" max="8" step="0.1" value={graphic.rate} disabled={disabled}
+        <input type="range" aria-label={kind + ' 倍速'} min="0.1" max="8" step="0.1" value={graphic.rate} disabled={disabled}
           onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('rate', Number(event.target.value))} />
       </label>
-      {[['loop', '循环播放'], ['reverse', '反向播放'], ['tint', '统一着色']].map(([field, label]) =>
+      {[['loop', '循环播放'], ['reverse', '反向播放'], ['tint', '统一着色']].filter(([field]) => field in graphic).map(([field, label]) =>
         <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-          <input type="checkbox" aria-label={'Lottie ' + label} checked={graphic[field]} disabled={disabled}
+          <input type="checkbox" aria-label={kind + ' ' + label} checked={graphic[field]} disabled={disabled}
             onChange={(event) => { begin(); change(field, event.target.checked) }} />
           {label}
         </label>)}

@@ -1,6 +1,6 @@
 import React from 'react'
 import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender, interpolateColors } from 'remotion'
-import { mountGraphic } from './adapters/graphic.js'
+import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine, mediaFile } from './source-adapters.js'
 import { buildRenderGraph, pictureAt } from './render-graph.js'
 import { layerStyles } from './compositor/layer-style.js'
@@ -11,6 +11,7 @@ function GraphicPicture({ clip, frame, previewQuality }) {
   const canvas = React.useRef(null)
   const player = React.useRef(null)
   const engine = graphicEngine(clip.graphic)
+  const Surface = graphicTag(engine)
   const { width, height, fps } = useVideoConfig()
   const { isRendering } = useRemotionEnvironment()
   React.useLayoutEffect(() => {
@@ -25,6 +26,7 @@ function GraphicPicture({ clip, frame, previewQuality }) {
     instance.ready.then(() => {
       if (!active) return
       instance.paint(clip, frame, { width, height, fps, previewQuality })
+      instance.present()
       active = false
       release()
     }).catch((error) => {
@@ -37,7 +39,7 @@ function GraphicPicture({ clip, frame, previewQuality }) {
       active = false
     }
   }, [width, height, fps, frame, clip, previewQuality, isRendering])
-  return <canvas ref={canvas} style={{ display: 'block', width: '100%', height: '100%' }} />
+  return <Surface ref={canvas} style={{ display: 'block', position: 'relative', width: '100%', height: '100%' }} />
 }
 
 function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {

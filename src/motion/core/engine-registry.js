@@ -60,7 +60,7 @@ export function createFrameSources(registry, { fail }) {
       const element = source.renderFrame(row, time)
       if (row.prewarmFrame != null) continue
       if (!element) pending = true
-      else surfaces.push({ row, element, output: adapter.output, decoder: source.decoder })
+      else surfaces.push({ row, element, output: adapter.output, decoder: source.decoder, present: source.present })
     }
     return pending ? null : surfaces
   }

@@ -1,0 +1,49 @@
+<meta charset="utf-8">
+<style>
+  .plate {
+    position:relative;
+    width:1280px;
+    height:720px;
+    overflow:hidden;
+    color:var(--ink,#191e26);
+    font-family:"Noto Sans SC",sans-serif;
+    --tone:var(--accent,#f05c35);
+    animation:leave .38s 2.62s cubic-bezier(.52,.02,.76,.55) both;
+  }
+  .copy {position:absolute;left:76px;top:239px}
+  .trim {display:flex;align-items:center;gap:14px;height:30px;padding-left:6px}
+  .rule {
+    width:76px;height:3px;background:var(--tone);
+    transform-origin:left center;animation:draw .56s ease-out both;
+  }
+  .trim span {
+    font-size:16px;font-weight:700;letter-spacing:4px;
+    animation:caption .52s .16s ease-out both;
+  }
+  .window {overflow:hidden;padding-right:22px}
+  .name {
+    margin:4px 0 14px -2px;font-size:126px;font-weight:700;
+    line-height:1.24;letter-spacing:-5px;white-space:nowrap;
+    transform-origin:left bottom;animation:lift .78s .04s cubic-bezier(.18,.82,.12,1) both;
+  }
+  .name::after {
+    content:"";display:inline-block;width:19px;height:19px;background:var(--tone);
+    margin-left:15px;border-radius:50%;animation:mark .64s .48s cubic-bezier(.18,.9,.27,1.41) both;
+  }
+  .detail {
+    margin:5px 0 0 6px;font-size:23px;line-height:1.5;letter-spacing:.5px;
+    animation:caption .54s .35s ease-out both;
+  }
+  @keyframes draw {from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  @keyframes lift {from{transform:translateY(110%) skewY(6deg)}to{transform:translateY(0) skewY(0)}}
+  @keyframes mark {from{transform:scale(0)}to{transform:scale(1)}}
+  @keyframes caption {from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:translateX(0)}}
+  @keyframes leave {from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-35px)}}
+</style>
+<section class="plate" data-composition-id="studio" data-width="1280" data-height="720" data-duration="3">
+  <div class="copy">
+    <div class="trim"><i class="rule"></i><span>FORM STUDIES</span></div>
+    <div class="window"><h1 class="name" data-editable="title">立方阵</h1></div>
+    <p class="detail" data-editable="subtitle">26 个方块，拼成一座小方阵。</p>
+  </div>
+</section>

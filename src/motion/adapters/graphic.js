@@ -1,4 +1,5 @@
 import { particleSurface } from './particles.js'
+import { createWebPlayer } from './web-scene.js'
 
 // Logical coordinates are relative to the shorter side of the composition.
 // Nothing depends on playback speed, requestAnimationFrame or random numbers.
@@ -173,7 +174,10 @@ const players = {
   } },
   three: { output: 'canvas', load: async () => (await import('./three-player.js')).createPlayer },
   lottie: { output: 'canvas', load: async () => (await import('./lottie-player.js')).createPlayer },
+  html: { output: 'dom', load: async () => { await loadGraphicFonts(); return createWebPlayer } },
 }
+
+export const graphicTag = (engine) => players[engine].output === 'dom' ? 'div' : 'canvas'
 
 // All entry points, including thumbnails and the compatibility renderer,
 // share these factories. Pending imports cannot resurrect a discarded clip.
@@ -184,6 +188,7 @@ export function mountGraphic(element, engine) {
   })
   return {
     ready,
+    present() { player?.present?.() },
     paint(clip, frame, plan) {
       if (!player || closed) return null
       player.paint(clip, frame, plan)
@@ -202,10 +207,11 @@ export function registerGraphicSource(registry) {
   for (const [engine, { output }] of Object.entries(players)) registry.register(engine, {
     output,
     create(_row, { fail }) {
-      const element = document.createElement(output === 'canvas' ? 'canvas' : 'div')
+      const element = document.createElement(graphicTag(engine))
       const instance = mountGraphic(element, engine)
       instance.ready.catch(fail)
       return {
+        present: output === 'dom' ? instance.present : undefined,
         renderFrame({ clip, state }, { plan }) {
           return instance.paint(clip, state.sourceFrame, plan)
         },

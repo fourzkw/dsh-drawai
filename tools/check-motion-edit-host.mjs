@@ -9,6 +9,7 @@ import { timelineRevision } from '../src/motion/timeline.js'
 import { writeTimeline } from '../src/motion/project.js'
 import { canvasProjectDir } from '../src/motion/canvas-project.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
+import { movingScene } from './motion-html-fixture.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-motion-edit-host-'))
 const assetRoot = join(root, 'runtime-assets')
@@ -407,6 +408,30 @@ try {
   assert.equal(published.shots.find((s) => s.id === lottie.id).graphic.animation.layers.length, 1)
   assert.ok(published.tracks.some((t) => t.clips.some((clip) => clip.id === 'new-lottie')))
   console.log('PASS local Lottie import, read-only, stale revision, external asset rejection and source reuse')
+  const importHtml = (file, baseRevision) => projectTool.execute({ path: 'edit.drawai', action: 'import_html',
+    file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)
+  writeFileSync(join(root, 'card.html'), '\uFEFF' + movingScene)
+  writeFileSync(join(root, 'script.html'), movingScene + '<script>throw Error()</script>')
+  writeFileSync(join(root, 'large.html'), ' '.repeat(192 * 1024 + 1))
+  const beforeHtml = readFileSync(timelineFile)
+  await assert.rejects(importHtml('script.html'), /不支持/)
+  await assert.rejects(importHtml('large.html'), /192 KiB/)
+  await assert.rejects(importHtml('card.html', 'stale'), /revision conflict/)
+  await assert.rejects(importHtml('../outside.html'), /工作区/)
+  await assert.rejects(importHtml('badge.json'), /HTML 文件/)
+  readOnly = true
+  await assert.rejects(importHtml('card.html'), /只读/)
+  readOnly = false
+  assert.ok(readFileSync(timelineFile).equals(beforeHtml))
+  const card = detailsOf(await importHtml('card.html', timelineRevision(published)))
+  assert.equal(card.name, 'card')
+  assert.equal(card.width, 480)
+  assert.equal(card.height, 270)
+  const cardSummary = detailsOf(await edit({ action: 'get' })).sources.find((s) => s.id === card.sourceId)
+  assert.equal(cardSummary.graphic.preset, 'html')
+  assert.equal(cardSummary.graphic.title, '第一章')
+  assert.equal(cardSummary.graphic.scene, undefined)
+  console.log('PASS HTML import, byte limit, rejection of scripts, read-only mode, stale revision and compact summary')
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })

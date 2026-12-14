@@ -8,6 +8,7 @@ import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { decodePng } from '../src/raster.js'
 import { openMotionPreview } from './motion-preview-test.mjs'
 import { movingBadge } from './motion-lottie-fixture.mjs'
+import { movingScene } from './motion-html-fixture.mjs'
 
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
@@ -238,6 +239,37 @@ try {
   assert.deepEqual(lottie.tracks.flatMap((track) => track.clips).find((c) => c.shotId === badge.id).parameters,
     { rate: 1.6, reverse: true })
   console.log('PASS local Lottie file selection, speed, reverse and save')
+  const markupErrors = await page.evaluate(async (source) => {
+    const { sel, wait, rangeInput } = window
+    const input = sel('input[aria-label="导入 HTML 动画"]')
+    const files = new DataTransfer()
+    files.items.add(new File([source], 'card.html', { type: 'text/html' }))
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    const rate = 'input[aria-label="HTML 倍速"]'
+    const title = 'input[aria-label="动效标题"]'
+    await wait(() => sel(rate) && sel(title)?.value === '第一章', '导入本地 HTML')
+    if (sel('input[aria-label="动效副标题"]')) throw Error('没有声明副标题')
+    sel(title).focus()
+    rangeInput(title, '动画标题')
+    await wait(() => sel(title).value === '动画标题', 'HTML 标题')
+    rangeInput(rate, 1.2)
+    await wait(() => sel(rate).value === '1.2', 'HTML 倍速')
+    sel('input[aria-label="HTML 循环播放"]').click()
+    await wait(() => sel('input[aria-label="HTML 循环播放"]').checked, 'HTML 循环播放')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存 HTML')
+    return window.errors
+  }, movingScene)
+  assert.deepEqual(markupErrors, [])
+  const html = readTimeline(dir)
+  const card = html.shots.find((s) => s.graphic?.preset === 'html')
+  assert.equal(card.name, 'card')
+  assert.equal(card.sourceDurationFrames, 48)
+  assert.equal(card.graphic.title, '第一章')
+  assert.deepEqual(html.tracks.flatMap((track) => track.clips).find((c) => c.shotId === card.id).parameters,
+    { title: '动画标题', rate: 1.2, loop: true })
+  console.log('PASS local HTML selection, editable field discovery, title, rate, loop and save')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

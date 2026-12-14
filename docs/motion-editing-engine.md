@@ -57,6 +57,21 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 
 支持不超过 512 KiB 的自包含二维矢量 JSON，可含形状、纯色、空对象和内嵌预合成。请先将文字转为路径，移除表达式、重复器、外链、图像和音频。使用轻量版 [lottie-web](https://github.com/airbnb/lottie-web) 画到透明画布，按原始帧率和工程播放头定位。`loop` 默认开启，`reverse` 和 `tint` 默认关闭。`rate` 为 0.1 到 8，统一着色使用 `accent`。改变速度保留当前片段的长度。
 
+### 导入 HTML 动画
+
+「＋ 动效 → 导入 HTML 动画…」可以把自包含的 CSS 关键帧片头、角标或字幕卡放到当前播放头。可直接试用 [三秒字卡](../examples/motion/studio-title.html)。导入后可以移走原文件。选中片段即可调整文字、颜色、速度、循环和反向，其他引用保留原文。
+
+- 用单个容器声明 `data-width`、`data-height` 和 `data-duration`，时长以秒计。画面等比居中，默认透明，文字颜色为 `var(--ink)`，强调色为 `var(--accent)`。
+- 用 `<style>` 内的 `@keyframes` 定义运动。子元素可声明相对父元素的 `data-start` 和 `data-duration`。CSS 延迟从该元素的起点计算，播放头控制动画时间。默认到末尾停在最后一帧，`loop` 可改成循环。
+- 给纯文字元素加 `data-editable="title"` 或 `data-editable="subtitle"`，属性区会显示对应输入框。一个字段对应一段文字。选择「恢复素材默认值」可以撤销此引用的参数覆盖。
+- AI 通过 `motion_project` 的 `import_html` 登记工作区文件，然后用返回的 `sourceId` 插入片段。`update_clip` 的 `patch.parameters` 可以调整上述参数。
+
+```json
+{"tool":"motion_project","action":"import_html","file":"examples/motion/studio-title.html","name":"字卡"}
+```
+
+单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。只支持文字、布局标签及本地样式，导入和播放时都检查场景树。脚本、事件处理器、外部资源、网页嵌入、网址和额外时间轴不受支持。需要 GSAP 或脚本的可信工程可以先用下文的 HyperFrames 命令离线生成透明视频。
+
 ## 预览与导出
 
 | 入口 | 执行方式 | 使用范围 |

@@ -829,6 +829,10 @@ export function validateProjectTimeline(input) {
 }
 
 function graphicSummary(graphic) {
+  if (graphic.preset === 'html') {
+    const { scene, ...options } = graphic
+    return { ...options, width: scene.width, height: scene.height, duration: scene.duration }
+  }
   if (graphic.preset !== 'lottie') return graphic
   const { animation, ...options } = graphic
   return { ...options, width: animation.w, height: animation.h, fps: animation.fr, layers: animation.layers.length }
