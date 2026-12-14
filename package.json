@@ -69,6 +69,7 @@
     "test:motion-grade": "node tools/check-motion-grade.mjs",
     "test:motion-palette": "node tools/check-motion-palette.mjs",
     "bench:motion-timeline": "node tools/check-motion-long-project.mjs --benchmark",
+    "bench:motion-uhd": "node tools/check-motion-many-sources.mjs --uhd",
     "bench:motion-sources": "node tools/check-motion-many-sources.mjs",
     "bench:motion-hyperframes": "node tools/bench-motion-hyperframes.mjs",
     "test:motion-resources": "node tools/check-motion-resources.mjs",

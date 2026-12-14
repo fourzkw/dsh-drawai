@@ -5,14 +5,16 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { decodePng } from '../src/raster.js'
+import { ensureVideoPreview, attachVideoPreviews } from '../src/motion/preview-media.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { normalizeTimeline } from '../src/motion/timeline-ops.js'
 import { inspectComposition } from '../src/motion/review.js'
 import { openMotionPreview, capturePreview } from './motion-preview-test.mjs'
 
-const continuous = process.argv.includes('--continuous')
-const short = continuous && process.argv.includes('--smoke')
-const mixed = continuous && process.argv.includes('--audio')
+const uhd = process.argv.includes('--uhd')
+const continuous = uhd || process.argv.includes('--continuous')
+const short = uhd || (continuous && process.argv.includes('--smoke'))
+const mixed = uhd || (continuous && process.argv.includes('--audio'))
 const width = continuous ? 1920 : 320, height = continuous ? 1080 : 180, fps = 24
 const count = short ? 6 : 100, seconds = short ? 4 : 18
 const span = seconds * fps, durationInFrames = count * span
@@ -24,15 +26,15 @@ if (nativeOnly) process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(dir, 'missing-runtim
 
 async function fixture() {
   mkdirSync(join(dir, 'assets'))
-  const scale = continuous ? 3 : 1
+  const scale = uhd ? 12 : continuous ? 3 : 1
   const boxes = Array.from({ length: 8 }, (_, i) => {
     const predicate = i === 7 ? 'gte(mod(n,' + span + '),' + span / 2 + ')'
       : 'bitand(floor(n/' + span + ')+1,' + (1 << i) + ')'
     return "drawbox=x=" + (i * 40 * scale) + ":y=0:w=" + 38 * scale + ":h=" + 20 * scale + ":color=white:t=fill:enable='" + predicate + "'"
   })
-  const input = continuous ? 'testsrc2=s=960x540' : 'color=c=black:s=320x180'
-  if (continuous) boxes.unshift('drawbox=x=0:y=0:w=960:h=60:color=black:t=fill',
-    'drawbox=x=240:y=120:w=480:h=300:color=black:t=fill')
+  const input = continuous ? 'testsrc2=s=' + (320 * scale) + 'x' + (180 * scale) : 'color=c=black:s=320x180'
+  if (continuous) boxes.unshift('drawbox=x=0:y=0:w=' + 320 * scale + ':h=' + 20 * scale + ':color=black:t=fill',
+    'drawbox=x=' + 80 * scale + ':y=' + 40 * scale + ':w=' + 160 * scale + ':h=' + 100 * scale + ':color=black:t=fill')
   await runFfmpeg(['-f', 'lavfi', '-i', input + ':r=' + fps + ':d=' + count * seconds,
     '-vf', boxes.join(','), '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', continuous ? '30' : '23', '-g', String(fps),
     '-sc_threshold', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-f', 'segment', '-segment_time', String(seconds),
@@ -60,8 +62,15 @@ async function fixture() {
       overlays.push({ id: 'overlay-' + i, shotId: name, startFrame, durationFrames: span, transform: { scale: .68 } })
     }
   }
+  // The second stream advances independently through another set of cuts.
+  // Place its ID strip at (236, 36) in the 320 x 180 readback.
+  const inset = main.map((clip, i) => ({
+    ...clip, id: 'inset-' + i, shotId: main[(i + 2) % count].shotId,
+    transform: { x: 696, y: -189, scale: .25 },
+  }))
   return normalizeTimeline({ version: 2, width, height, fps, durationInFrames, shots, audio, subtitles, tracks: [
     { id: 'main', role: 'main', clips: main }, { id: 'overlay', role: 'overlay', clips: overlays },
+    ...(uhd ? [{ id: 'inset', role: 'overlay', clips: inset }] : []),
   ] })
 }
 
@@ -72,6 +81,7 @@ function instrument() {
   // Store a small rolling window only. Source IDs are fixture ordinals, never
   // file paths. Long tasks can arrive after the paint mutation they explain.
   const events = window.mediaEvents = []
+  const decoded = window.decodedSizes = []
   const remember = (row) => { events.push(row); if (events.length > 160) events.shift() }
   const now = () => Math.round(performance.now() * 10) / 10
   if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
@@ -84,6 +94,9 @@ function instrument() {
     const element = create(tag, ...args)
     if (tag === 'video') {
       const id = ++probe.created - 1
+      element.addEventListener('loadedmetadata', () => decoded.push({
+        width: element.videoWidth, height: element.videoHeight, proxy: element.currentSrc.includes('/__preview/'),
+      }))
       for (const kind of ['loadstart', 'loadeddata', 'waiting', 'stalled', 'playing', 'seeking', 'seeked', 'ended', 'error']) {
         element.addEventListener(kind, () => remember({ kind, at: now(), id, ready: element.readyState,
           time: Math.round(element.currentTime * 1000) / 1000, seeking: element.seeking }))
@@ -196,15 +209,27 @@ let preview
 try {
   const timeline = await fixture()
   const review = inspectComposition(timeline, !nativeOnly)
-  assert.equal(review.visibleClipInstances, count + Math.ceil(count / 5))
+  assert.equal(review.visibleClipInstances, count * (uhd ? 2 : 1) + Math.ceil(count / 5))
   assert.equal(review.film.backend, 'drawai')
   if (!short) assert.equal(review.samples.length, 9)
-  preview = await openMotionPreview(dir, timeline, { nativeOnly, beforeLoad: instrument })
-  const { page } = preview
-  if (continuous) {
-    const { runSourcePlayback } = await import('./motion-sources-playback.mjs')
-    await runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed })
-  } else await checkSeeks(page)
+  for (const variant of uhd ? ['4k-original', '4k-proxy'] : ['standard']) {
+    if (variant === '4k-proxy') {
+      for (const shot of timeline.shots.filter((shot) => shot.recipeId === 'video')) {
+        assert.ok(await ensureVideoPreview(dir, shot))
+      }
+      attachVideoPreviews(dir, timeline)
+      assert.equal(timeline.shots.filter((shot) => shot.previewVideo).length, count)
+    }
+    console.log('Source playback variant', variant)
+    preview = await openMotionPreview(dir, timeline, { nativeOnly, beforeLoad: instrument })
+    const { page } = preview
+    if (continuous) {
+      const { runSourcePlayback } = await import('./motion-sources-playback.mjs')
+      await runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed, variant })
+    } else await checkSeeks(page)
+    await preview.close()
+    preview = null
+  }
 } finally {
   await preview?.close()
   if (process.env.DRAWAI_KEEP_TEST_OUTPUT) console.log('Fixture', dir)

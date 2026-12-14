@@ -58,7 +58,7 @@ function installPulseProbe() {
   }
 }
 
-function begin({ count, span, fps, mixed }) {
+function begin({ count, span, fps, mixed, dual }) {
   const { runtime } = window.test
   const stage = document.querySelector('[data-drawai-frame]')
   const result = window.playback = { rows: [], done: false, error: null }
@@ -89,7 +89,13 @@ function begin({ count, span, fps, mixed }) {
       const offset = 4 * (y * 320 + x)
       if (data[offset] + data[offset + 1] + data[offset + 2] > 64) colored++
     }
-    return { frame: last, source: (code & 127) - 1, secondHalf: !!(code & 128), colored, planes: planes.length }
+    let inset
+    if (dual) {
+      let id = 0
+      for (let i = 0; i < 8; i++) if (data[4 * (320 * 38 + 241 + i * 10)] > 128) id |= 1 << i
+      inset = { source: (id & 127) - 1, secondHalf: !!(id & 128) }
+    }
+    return { frame: last, source: (code & 127) - 1, secondHalf: !!(code & 128), colored, planes: planes.length, inset }
   }
 
   // Frame zero was submitted by the initial capture. Observe the first
@@ -161,13 +167,14 @@ function begin({ count, span, fps, mixed }) {
   requestAnimationFrame(tick)
 }
 
-export async function runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed = false }) {
+export async function runSourcePlayback(page, { count, span, width, height, fps, tmp, nativeOnly, mixed = false, variant = 'standard' }) {
+  const dual = variant.startsWith('4k-')
   const file = join(tmp, 'source-playback-' + Date.now() + '.json')
-  const report = { nativeOnly, mixed, width, height, fps, count, span, rows: [] }
+  const report = { nativeOnly, mixed, variant, width, height, fps, count, span, rows: [] }
   console.log('Continuous source playback', file)
   if (mixed) await page.evaluate(installPulseProbe)
   await capturePreview(page, 0)
-  await page.evaluate(begin, { count, span, fps, mixed })
+  await page.evaluate(begin, { count, span, fps, mixed, dual })
   for (;;) {
     const batch = await page.evaluate(async (seen) => {
       const p = window.playback, start = performance.now()
@@ -191,7 +198,7 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
     window.test.runtime.dispose()
     const start = performance.now()
     while (window.resources.gl && performance.now() - start < 3000) await new Promise(requestAnimationFrame)
-    return { ...window.resources, errors: window.test.errors }
+    return { ...window.resources, decoded: window.decodedSizes, errors: window.test.errors }
   })
   const { rows, summary } = report
   Object.assign(summary, end, { samples: rows.reduce((total, row) => total + row.samples.length, 0),
@@ -208,6 +215,10 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
     for (const sample of row.samples) {
       assert.equal(sample.source, id, 'wrong source at ' + JSON.stringify(sample))
       assert.equal(sample.secondHalf, sample.frame % span >= span / 2, 'wrong local time at ' + JSON.stringify(sample))
+      if (dual) {
+        assert.deepEqual(sample.inset, { source: (id + 2) % count, secondHalf: sample.secondHalf },
+          'wrong second stream at ' + JSON.stringify(sample))
+      }
       assert.equal(sample.colored > 32, id % 5 === 0, 'missing or stale mesh at ' + JSON.stringify(sample))
     }
   }
@@ -221,8 +232,14 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
   }
   assert.equal(end.videos, 0)
   assert.equal(end.gl, 0)
-  assert.equal(end.peakVideos, 2)
+  assert.equal(end.peakVideos, dual ? 3 : 2)
   assert.ok(end.peakGl >= 2 && end.peakGl <= 3)
-  assert.equal(end.created, count, 'each decoder should be reused across its prewarmed cut')
+  assert.equal(end.created, count * (dual ? 2 : 1), 'each decoder should be reused across its prewarmed cut')
+  if (dual) {
+    const proxy = variant === '4k-proxy'
+    assert.equal(end.decoded.length, count * 2)
+    for (const size of end.decoded)
+      assert.deepEqual(size, { width: proxy ? 960 : 3840, height: proxy ? 540 : 2160, proxy })
+  }
   console.log('PASS continuous cuts, media IDs, local time, Three.js overlays and resource release')
 }
