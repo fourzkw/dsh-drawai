@@ -1,5 +1,5 @@
 import React from 'react'
-import { shiftKeyframes } from './keyframes.js'
+import { linkedKeyframes, shiftKeyframes } from './keyframes.js'
 
 const css = `
 .wb-kf-ruler{margin:8px 0 5px;padding:10px;background:var(--wb-bg);border:1px solid var(--wb-border);border-radius:9px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
@@ -74,9 +74,10 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
       next = rows.filter((v) => v.property === row.property && v.frame >= Math.min(row.frame, at) && v.frame <= Math.max(row.frame, at))
     } else {
       anchor.current = row.frame
-      next = multi ? (selection.includes(id(row)) ? picked.filter((v) => v !== row) : [...picked, row])
+      next = multi ? (selection.includes(id(row)) ? picked.filter((v) => !linkedKeyframes(rows, [row]).includes(v)) : [...picked, row])
         : selection.includes(id(row)) && picked.length > 1 ? picked : [row]
     }
+    next = linkedKeyframes(rows, next)
     setSelection(next.map(id))
     return next
   }

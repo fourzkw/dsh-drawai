@@ -9,7 +9,7 @@ export const KEYFRAME_PROPERTIES = Object.freeze([
   'transform.rotation',
 ])
 
-export const KEYFRAME_EASINGS = Object.freeze(['linear', 'step', 'easeIn', 'easeOut', 'easeInOut'])
+export const KEYFRAME_EASINGS = Object.freeze(['linear', 'step', 'easeIn', 'easeOut', 'easeInOut', 'inertia', 'spring'])
 
 // Camera center offsets are percentages of the original viewport. Zoom is
 // applied during projection, before the frame is rasterized or composited.
@@ -49,8 +49,50 @@ export function bezierPoints(easing) {
   return points
 }
 
-export const isKeyframeEasing = (easing) => EASING_SET.has(easing) || !!bezierPoints(easing)
-const curved = (easing) => easing === 'easeIn' || easing === 'easeOut' || easing === 'easeInOut' || !!bezierPoints(easing)
+// The response is evaluated analytically at a normalized time. It has no
+// previous-frame state, so scrubbing backwards matches a sequential render.
+const springCache = new Map()
+export function springSettings(value) {
+  if (value === 'spring') return [1.5, 6]
+  if (typeof value !== 'string' || value.length > 72 || !value.startsWith('spring(')) return null
+  if (springCache.has(value)) return springCache.get(value)
+  const match = /^spring\(\s*(\d*\.?\d+)\s*,\s*(\d*\.?\d+)\s*\)$/.exec(value)
+  if (!match) return null
+  const cycles = +match[1], decay = +match[2]
+  if (!(cycles >= .5 && cycles <= 5 && decay >= 3 && decay <= 16)) return null
+  const pair = Object.freeze([cycles, decay])
+  if (springCache.size >= 128) springCache.delete(springCache.keys().next().value)
+  springCache.set(value, pair)
+  return pair
+}
+
+function springProgress(t, [cycles, decay]) {
+  if (t <= 0 || t >= 1) return t
+  const omega = 2 * Math.PI * cycles
+  const residual = (x) => Math.exp(-decay * x) * (Math.cos(omega * x) + decay / omega * Math.sin(omega * x))
+  // Remove the small residual displacement and velocity at the end of the
+  // interval with a cubic correction that keeps the start at rest.
+  const velocity = Math.exp(-decay) * (omega + decay * decay / omega) * Math.sin(omega)
+  return 1 - residual(t) + residual(1) * t * t * (3 - 2 * t) + velocity * t * t * (1 - t)
+}
+
+export const isKeyframeEasing = (easing) => EASING_SET.has(easing) || !!bezierPoints(easing) || !!springSettings(easing)
+const curved = (easing) => easing !== 'linear' && easing !== 'step' && isKeyframeEasing(easing)
+
+const xy = (key) => key === 'transform.x' || key === 'transform.y'
+const lerp = (a, b, progress) => a + (b - a) * progress
+const scalarPair = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isFinite(n) && Math.abs(n) <= 1e7)
+function cubicValue(start, controls, end, t) {
+  if (!controls) return lerp(start, end, t)
+  const [a, b] = controls
+  const u = 1 - t
+  return u * u * u * start + 3 * u * t * (u * a + t * b) + t * t * t * end
+}
+function splitCubic(start, [a, b], end, t) {
+  const ab = lerp(a, b, t)
+  const x = lerp(start, a, t), y = lerp(b, end, t)
+  return [[x, lerp(x, ab, t)], [lerp(ab, y, t), y]]
+}
 
 function cubic(t, a, b) {
   const u = 1 - t
@@ -104,6 +146,22 @@ function normalizeOne(raw, propertyFallback = '') {
       throw new Error('关键帧 ' + property + '@' + frame + ' 的 easingRange 应为 0 到 1 内的递增区间')
     if (curved(easing) && (range[0] !== 0 || range[1] !== 1)) point.easingRange = [...range]
   }
+  if (raw.spatial !== undefined) {
+    if (!xy(property) || !scalarPair(raw.spatial)) throw new Error('空间曲线仅支持 X/Y 位置的两个有限控制坐标')
+    point.spatial = [...raw.spatial]
+  }
+  if (raw.orient !== undefined) {
+    if (property !== 'transform.x' || typeof raw.orient !== 'boolean') throw new Error('沿路径朝向只可设置在 X 位置关键帧上')
+    if (raw.orient) point.orient = true
+  }
+  if (raw.heading !== undefined) {
+    if (property !== 'transform.x' || !Number.isFinite(raw.heading)) throw new Error('无效的路径终点朝向')
+    point.heading = raw.heading
+  }
+  if (raw.springBasis !== undefined) {
+    if (!scalarPair(raw.springBasis) || !springSettings(easing) || !point.easingRange) throw new Error('弹性截取区间无效')
+    point.springBasis = [...raw.springBasis]
+  }
   return point
 }
 
@@ -127,6 +185,13 @@ export function normalizeKeyframes(raw, allowed) {
 // Multi-selection is a set of (property, local frame) pairs. The destination
 // is checked after lifting every selected point, so an atomic slide can land
 // on the previous position of another point in the group.
+export function linkedKeyframes(rows, group) {
+  if (!rows.some((v) => v.spatial || v.orient)) return group
+  const selected = new Set(group)
+  const times = new Set(group.filter((v) => xy(v.property)).map((v) => v.frame))
+  return rows.filter((v) => selected.has(v) || (times.has(v.frame) && xy(v.property)))
+}
+
 export function shiftKeyframes(rows, { points, deltaFrames, copy = false }, durationFrames) {
   const identity = (v) => v.property + '@' + v.frame
   if (!Array.isArray(points) || !points.length || points.length > 200) throw new Error('请指定 1 到 200 个关键帧')
@@ -138,6 +203,9 @@ export function shiftKeyframes(rows, { points, deltaFrames, copy = false }, dura
     picked.add(identity(point))
   }
   if (picked.size !== points.length) throw new Error('选中了重复的关键帧')
+  const chosen = (rows || []).filter((row) => picked.has(identity(row)))
+  if (chosen.length !== picked.size) throw new Error('关键帧已变化，请重新选择')
+  for (const row of linkedKeyframes(rows, chosen)) picked.add(identity(row))
   const moving = [], retained = []
   for (const row of rows || []) {
     if (picked.has(identity(row))) {
@@ -159,6 +227,9 @@ export function easeProgress(t, easing) {
   if (easing === 'easeIn') return t * t
   if (easing === 'easeOut') return 1 - (1 - t) * (1 - t)
   if (easing === 'easeInOut') return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+  if (easing === 'inertia') return 1 - Math.pow(1 - t, 4)
+  const spring = springSettings(easing)
+  if (spring) return springProgress(t, spring)
   const curve = bezierPoints(easing)
   return curve ? bezierProgress(t, curve) : t
 }
@@ -190,38 +261,111 @@ export function putKeyframe(keys, property, frame, value) {
     if (key.frame > frame && (!right || key.frame < right.frame)) right = key
   }
   const point = { frame, property, value, easing: left?.easing || 'linear' }
+  if (left && right && left.orient) point.orient = true
+  if (left && right && left.spatial && !springSettings(left.easing)) {
+    const t = segmentProgress((frame - left.frame) / (right.frame - left.frame), left)
+    const [before, after] = splitCubic(left.value, left.spatial, right.value, t)
+    const index = rows.indexOf(left)
+    rows[index] = left = { ...left, spatial: before }
+    point.spatial = after
+  }
   if (left && right && curved(left.easing)) {
     const [a, b] = left.easingRange || [0, 1]
     const cut = a + (b - a) * ((frame - left.frame) / (right.frame - left.frame))
     if (cut > a && cut < b) {
-      rows[rows.indexOf(left)] = { ...left, easingRange: [a, cut] }
+      const firstHalf = { ...left, easingRange: [a, cut] }
+      rows[rows.indexOf(left)] = firstHalf
       point.easingRange = [cut, b]
+      if (springSettings(left.easing)) {
+        const values = left.springBasis || [left.value, right.value]
+        firstHalf.springBasis = [...values]
+        point.springBasis = [...values]
+        if (left.spatial) point.spatial = [...left.spatial]
+      }
     }
   }
   rows.push(point)
   return rows
 }
 
-/** 取某个属性在片段局部帧上的值；没有该属性的关键帧时返回 fallback。 */
-export function keyframeValueAt(keyframes, property, frame, fallback = 0) {
-  if (!isKeyframeProperty(property)) return fallback
-  const rows = (Array.isArray(keyframes) ? keyframes : []).filter((item) => item?.property === property)
-  if (!rows.length) return fallback
-  const rowsSorted = rows.slice().sort((a, b) => Number(a.frame) - Number(b.frame))
-  const at = integer(frame, 0)
-  if (at <= Number(rowsSorted[0].frame)) return Number(rowsSorted[0].value)
-  if (at >= Number(rowsSorted[rowsSorted.length - 1].frame)) return Number(rowsSorted[rowsSorted.length - 1].value)
-  for (let index = 0; index < rowsSorted.length - 1; index += 1) {
-    const left = rowsSorted[index], right = rowsSorted[index + 1]
-    if (at === Number(left.frame)) return Number(left.value)
-    if (at < Number(right.frame)) {
-      const span = Number(right.frame) - Number(left.frame)
-      if (span <= 0) return Number(left.value)
-      const t = segmentProgress((at - Number(left.frame)) / span, left)
-      return Number(left.value) + (Number(right.value) - Number(left.value)) * t
-    }
+// Preserve a clipped spring in its original domain. Normalizing by the
+// difference of its endpoints would lose an entire bounce when they agree.
+function bounded(value, property) {
+  if (property === 'opacity') return Math.max(0, Math.min(1, value))
+  if (property === 'transform.scale') return Math.max(.01, value)
+  const limit = THREE_KEYS[property]
+  return limit ? Math.max(limit.min, Math.min(limit.max, value)) : value
+}
+function sample(left, right, t) {
+  if (left.springBasis) {
+    const [a, b] = left.easingRange
+    const [start, end] = left.springBasis
+    const at = (fraction) => bounded(cubicValue(start, left.spatial, end, easeProgress(fraction, left.easing)), left.property)
+    return bounded(at(lerp(a, b, t)) + lerp(left.value - at(a), right.value - at(b), t), left.property)
   }
-  return Number(rowsSorted[rowsSorted.length - 1].value)
+  const value = cubicValue(Number(left.value), left.spatial, Number(right.value), segmentProgress(t, left))
+  return springSettings(left.easing) ? bounded(value, left.property) : value
+}
+const channel = (keys, property) => keys.filter((key) => key?.property === property).sort((a, b) => a.frame - b.frame)
+
+// Angle follows the geometric tangent, including at rest on either end of
+// an ease. An explicit rotation channel is an additional artistic offset.
+export function pathHeading(keys, frame) {
+  if (!keys?.some((k) => k.orient || k.heading !== undefined)) return 0
+  const xs = channel(keys, 'transform.x')
+  if (!xs.length || frame < xs[0].frame) return 0
+  const index = xs.findIndex((k) => k.frame > frame)
+  if (index < 0 && xs.at(-1).heading !== undefined) return xs.at(-1).heading
+  const end = index < 0 ? xs.length - 1 : index
+  const x0 = xs[end - 1], x1 = xs[end]
+  if (!x0?.orient || x0.easing === 'step') return 0
+  const ys = channel(keys, 'transform.y')
+  const y = ys.findIndex((row) => row.frame === x0.frame)
+  const y0 = ys[y], y1 = ys[y + 1]
+  if (!y0 || y1?.frame !== x1.frame) return 0
+  const time = Math.max(0, Math.min(1, (frame - x0.frame) / (x1.frame - x0.frame)))
+  function slope(left, right) {
+    const [a, b] = left.springBasis || [left.value, right.value]
+    if (!left.spatial) return b - a
+    const [p, q] = left.spatial
+    const t = left.springBasis ? easeProgress(lerp(...left.easingRange, time), left.easing) : segmentProgress(time, left)
+    const u = 1 - t
+    return 3 * (u * u * (p - a) + 2 * u * t * (q - p) + t * t * (b - q))
+  }
+  let dx = slope(x0, x1), dy = slope(y0, y1)
+  if (Math.hypot(dx, dy) < 1e-8) {
+    // Coincident handles at a cusp have no derivative. Use the nearest
+    // forward chord, or the incoming chord at the very end.
+    const t = time < .9999 ? time + .0001 : time - .0001
+    dx = (sample(x0, x1, t) - sample(x0, x1, time)) * Math.sign(t - time)
+    dy = (sample(y0, y1, t) - sample(y0, y1, time)) * Math.sign(t - time)
+  }
+  return Math.atan2(dy, dx) * 180 / Math.PI
+}
+
+function channelValue(keyframes, property, frame, fallback) {
+  const rows = channel(keyframes, property)
+  if (!rows.length) return fallback
+  if (frame <= rows[0].frame) return Number(rows[0].value)
+  for (let i = 1; i < rows.length; i++) {
+    const left = rows[i - 1], right = rows[i]
+    if (frame === right.frame) return Number(right.value)
+    if (frame < right.frame) return sample(left, right, (frame - left.frame) / (right.frame - left.frame))
+  }
+  return Number(rows.at(-1).value)
+}
+
+export function keyframeValueAt(keyframes, property, frame, fallback = 0) {
+  if (!isKeyframeProperty(property) || !Array.isArray(keyframes) || !keyframes.length) return fallback
+  const at = integer(frame, 0)
+  const value = channelValue(keyframes, property, at, fallback)
+  return property === 'transform.rotation' ? value + pathHeading(keyframes, at) : value
+}
+
+// A spring can cross the same position more than once. Sample the
+// continuous trajectory for its overlay, including after multiple splits.
+export function positionOnCurve(keys, frame) {
+  return [channelValue(keys, 'transform.x', frame, 0), channelValue(keys, 'transform.y', frame, 0)]
 }
 
 /**
@@ -241,11 +385,15 @@ export function keyframesForRange(raw, fromFrame, durationFrames) {
     const first = rows[0].frame, last = rows.at(-1).frame
     // Outside the authored keys the evaluator already holds the nearest
     // value. Only replace points removed by a cut, respecting the 200 cap.
-    if (from > first) rows = putKeyframe(rows, property, from, keyframeValueAt(source, property, from))
-    if (to < last) rows = putKeyframe(rows, property, to, keyframeValueAt(source, property, to))
+    if (from > first) rows = putKeyframe(rows, property, from, channelValue(source, property, from, 0))
+    if (to < last) rows = putKeyframe(rows, property, to, channelValue(source, property, to, 0))
     for (const row of rows) {
       if (row.frame < from || row.frame > to) continue
-      result.push({ ...row, frame: row.frame - from })
+      const item = { ...row, frame: row.frame - from }
+      if (property === 'transform.x' && row.frame === from && from >= last && source.some((k) => k.orient || k.heading !== undefined)) {
+        item.heading = pathHeading(source, from)
+      }
+      result.push(item)
     }
   }
   return normalizeKeyframes(result)

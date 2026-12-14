@@ -1,4 +1,4 @@
-import { putKeyframe } from './keyframes.js'
+import { pathHeading, putKeyframe } from './keyframes.js'
 
 // UI playhead follows input immediately. At most one speculative seek per
 // animation tick, then one unconditional exact seek when the pointer settles.
@@ -43,7 +43,8 @@ export function transformCommand(clip, local, changes) {
   let keys = clip.keyframes || []
   const transform = { ...clip.transform }
   let animated = false
-  for (const [name, value] of Object.entries(changes)) {
+  for (const [name, input] of Object.entries(changes)) {
+    const value = name === 'rotation' ? input - pathHeading(keys, local) : input
     const property = 'transform.' + name
     const channel = keys.filter((k) => k.property === property)
     if (!channel.length) { transform[name] = value; continue }

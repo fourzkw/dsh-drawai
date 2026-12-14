@@ -67,7 +67,10 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
     } else if (d.mode === 'rotate') {
       d.changes = { rotation: Math.round(d.p.rotation + (Math.atan2(b + dy, a + dx) - Math.atan2(b, a)) * 180 / Math.PI) }
     } else d.changes = { x: snap(d.p.x + dx / scale), y: snap(d.p.y + dy / scale) }
-    preview({ id: d.hit.clip.id, changes: d.changes })
+    // Preview precisely the same channels as the eventual edit. Removing
+    // position keys for a drag would also remove tangent orientation.
+    const command = transformCommand(d.hit.clip, d.hit.state.frame, d.changes)
+    preview({ id: d.hit.clip.id, transform: command.transform, keyframes: command.keyframes || d.hit.clip.keyframes })
   }
   function end(event, apply) {
     const d = drag.current

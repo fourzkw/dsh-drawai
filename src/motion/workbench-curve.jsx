@@ -1,8 +1,8 @@
 import React from 'react'
-import { bezierPoints, easeProgress } from './keyframes.js'
+import { bezierPoints, easeProgress, springSettings } from './keyframes.js'
 
 const presets = [
-  ['linear', '线性'], ['step', '阶梯'], ['easeIn', '缓入'], ['easeOut', '缓出'], ['easeInOut', '缓入缓出'],
+  ['linear', '线性'], ['step', '阶梯'], ['easeIn', '缓入'], ['easeOut', '缓出'], ['easeInOut', '缓入缓出'], ['inertia', '惯性'], ['spring', '弹簧'],
 ]
 const styles = [
   ['快起', [.16, .78, .32, 1]],
@@ -15,11 +15,49 @@ const px = (t) => 14 + t * 200
 const py = (t) => 114 - t * 100
 
 export function EasingSelect({ label, value, disabled, change }) {
-  return <select aria-label={label} disabled={disabled} value={bezierPoints(value) ? 'custom' : value}
+  return <select aria-label={label} disabled={disabled} value={bezierPoints(value) ? 'custom' : springSettings(value) ? 'spring' : value}
     onChange={(e) => change(e.target.value === 'custom' ? encode(styles[1][1]) : e.target.value)}>
     {presets.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
     <option value="custom">贝塞尔</option>
   </select>
+}
+
+function SpringEditor({ value, disabled, change }) {
+  const [cycles, damping] = springSettings(value)
+  const [preview, set] = React.useState(null)
+  const pending = React.useRef(null)
+  const [c, d] = preview || [cycles, damping]
+  const encode = (pair) => 'spring(' + pair.join(',') + ')'
+  const curve = encode([c, d])
+  const samples = Array.from({ length: 97 }, (_, i) => easeProgress(i / 96, curve))
+  const height = Math.max(1.12, ...samples)
+  const y = (p) => 69 - 61 * p / height
+  function range(label, i, min, max, step) {
+    const pair = (raw) => i === 0 ? [Number(raw), d] : [c, Number(raw)]
+    const finish = () => {
+      if (!pending.current) return
+      const next = pending.current
+      pending.current = null
+      set(null)
+      if (next[0] !== cycles || next[1] !== damping) change(encode(next))
+    }
+    return <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, margin: '5px 0' }}>
+      <span>{label}</span>
+      <input aria-label={label} style={{ flex: 1, minWidth: 50 }} type="range" disabled={disabled} min={min} max={max}
+        step={step} value={i ? d : c} onChange={(e) => { pending.current = pair(e.target.value); set(pending.current) }} onPointerUp={finish}
+        onKeyUp={finish} onBlur={finish} onPointerCancel={() => { pending.current = null; set(null) }} />
+      <span>{i ? d : c}</span>
+    </label>
+  }
+  return <div className="wb-spring" style={{ margin: '7px 0' }}>
+    <svg viewBox="0 0 224 76" style={{ width: '100%', maxHeight: 90, background: 'var(--wb-bg-panel)', borderRadius: 6 }}>
+      <path d={'M6 ' + y(1) + 'H218'} stroke="var(--wb-muted)" fill="none" strokeDasharray="3 4" />
+      <polyline points={samples.map((v, i) => [6 + i * 212 / 96, y(v)].join(',')).join(' ')}
+        stroke="var(--wb-accent-soft)" strokeWidth="2" fill="none" />
+    </svg>
+    {range('振荡次数', 0, .5, 5, .1)}
+    {range('衰减强度', 1, 3, 16, .5)}
+  </div>
 }
 
 // A drag updates the path immediately and commits a single command on
@@ -28,6 +66,7 @@ export function CurveEditor({ value, range, disabled, change }) {
   const [preview, setPreview] = React.useState(null)
   const drag = React.useRef(null)
   const saved = bezierPoints(value)
+  if (springSettings(value)) return <SpringEditor key={value} value={value} disabled={disabled} change={change} />
   if (!saved) return null
   const points = preview || saved
   const [x1, y1, x2, y2] = points

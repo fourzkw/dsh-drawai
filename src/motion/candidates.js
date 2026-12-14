@@ -71,7 +71,7 @@ export function listCandidates(dir) {
   return load(dir).map(publicRow)
 }
 
-export const candidateActions = Object.freeze(['shift_keyframes', 'set_element_keyframes',
+export const candidateActions = Object.freeze(['shift_keyframes', 'set_motion_path', 'set_element_keyframes',
   'apply_animation_preset', 'set_keyframes', 'transform_clip', 'update_clip'])
 export function candidateOperations(operations) {
   const id = operations?.[0]?.clipId

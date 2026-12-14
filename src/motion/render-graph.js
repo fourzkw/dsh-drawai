@@ -92,7 +92,7 @@ export function evaluateFrame(graph, frame, warmModels = false) {
   const [transition] = graph.transitions(frame)
   const from = transition && clips.get(transition.fromClipId)
   const to = transition && clips.get(transition.toClipId)
-  const progress = from && to ? easeProgress((frame - transition.startFrame) / (transition.durationFrames - 1), transition.easing) : null
+  const progress = from && to ? Math.max(0, Math.min(1, easeProgress((frame - transition.startFrame) / (transition.durationFrames - 1), transition.easing))) : null
   const blending = progress > 0 && progress < 1
   const shared = blending && transition.type === 'shared_element'
   const active = new Set(graph.active(frame))

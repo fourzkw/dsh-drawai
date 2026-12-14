@@ -21,7 +21,9 @@ import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { creativeModes } from './creative-policy.js'
-import { keyframeProperties, putKeyframe, THREE_KEYS } from './keyframes.js'
+import { PathEditor } from './workbench-path.jsx'
+import { hasMotionPath, isPosition } from './spatial-path.js'
+import { keyframeProperties, pathHeading, putKeyframe, THREE_KEYS } from './keyframes.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -895,8 +897,7 @@ function App() {
     const plan = planState.plan
     if (!draftPose || !plan) return plan
     return { ...plan, shots: plan.shots.map((shot) => shot.id !== draftPose.id ? shot : {
-      ...shot, transform: { ...shot.transform, ...draftPose.changes },
-      keyframes: shot.keyframes?.filter((k) => !Object.hasOwn(draftPose.changes, k.property.replace('transform.', ''))),
+      ...shot, transform: draftPose.transform, keyframes: draftPose.keyframes,
     }) }
   }, [planState.plan, draftPose])
   const previewSegments = React.useMemo(() => !visiblePlan || draftPose || bundleStale || conflict ? [] :
@@ -1968,7 +1969,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review, .wb-candidates')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review, .wb-candidates, .wb-path')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1999,7 +2000,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review,.wb-candidates')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review,.wb-candidates,.wb-path')) return
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -2247,6 +2248,8 @@ function App() {
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
               resolution={resolution} onSeek={seek}
+              pathPreview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
+                mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase, pause: () => playerRef.current?.pause() }}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
               sources={sourceList} onReplace={replaceSelectedSource}
@@ -2551,7 +2554,7 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
-  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek }) {
+  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek, pathPreview }) {
   const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset, clip.speed)
   const sourceLimited = Number.isFinite(maxDuration)
@@ -2571,6 +2574,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   const transform = OPS.clipTransformOf(clip.transform)
   const [replaceId, setReplaceId] = React.useState('')
+  const [pathOpen, setPathOpen] = React.useState(false)
   const [selectedProperty, setKeyframeProperty] = React.useState('opacity')
   const [target, setTarget] = React.useState('')
   const targets = source?.recipeId === 'graphic' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
@@ -2645,8 +2649,15 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       return
     }
     begin()
-    const value = OPS.clipKeyframeValue({ keyframes }, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
-    setKeyframes(putKeyframe(keyframes, keyframeProperty, localFrame, value))
+    const axes = hasMotionPath(keyframes) && isPosition({ property: keyframeProperty })
+      ? ['transform.x', 'transform.y'] : [keyframeProperty]
+    let next = keyframes
+    for (const property of axes) {
+      const value = OPS.clipKeyframeValue({ keyframes }, property, localFrame, keyframeFallback(property))
+      const heading = property === 'transform.rotation' ? pathHeading(keyframes, localFrame) : 0
+      next = putKeyframe(next, property, localFrame, value - heading)
+    }
+    setKeyframes(next)
   }
   const changeKeyframeValue = (row, raw) => {
     const number = Number(raw)
@@ -2659,11 +2670,14 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   const changeKeyframeEasing = (row, easing) => {
     begin()
-    setKeyframes(keyframes.map((item) => item === row ? { ...item, easing, easingRange: undefined } : item))
+    const linked = hasMotionPath(keyframes) && isPosition(row)
+    setKeyframes(keyframes.map((item) => item === row || (linked && isPosition(item) && item.frame === row.frame)
+      ? { ...item, easing, easingRange: undefined, springBasis: undefined } : item))
   }
   const removeKeyframe = (row) => {
     begin()
-    setKeyframes(keyframes.filter((item) => !(item.property === row.property && item.frame === row.frame)))
+    const linked = hasMotionPath(keyframes) && isPosition(row)
+    setKeyframes(keyframes.filter((item) => item.frame !== row.frame || (item.property !== row.property && !(linked && isPosition(item)))))
   }
   const clearKeyframes = () => {
     begin()
@@ -2800,6 +2814,14 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
           <button type="button" className="wb-btn" disabled={locked || readOnly || localFrame < 0 || localFrame > clip.durationFrames}
             onClick={recordKeyframe}>记录</button>
         </div>
+        {pathPreview && <button type="button" className="wb-btn wb-path-toggle" style={{ marginTop: 7, width: '100%' }}
+          disabled={locked || readOnly || clip.durationFrames < 2} onClick={() => { pathPreview.pause(); setPathOpen(true) }}>
+          {hasMotionPath(keyframes) ? '编辑空间路径' : '绘制空间路径'}
+        </button>}
+        {pathOpen && pathPreview && <PathEditor key={clip.id + ':' + elementId} timeline={timeline} clip={clip} rows={keyframes}
+          elementId={elementId} disabled={locked || readOnly} preview={pathPreview} initial={localFrame}
+          offset={{ x: keyframeFallback('transform.x'), y: keyframeFallback('transform.y') }}
+          submit={(operation) => { begin(); edit(operation) }} close={() => setPathOpen(false)} />}
         {keyframes.length ? (
           <div className="wb-keyframe-list">
             <KeyframeRuler key={JSON.stringify([clip.id, elementId])} rows={keyframes} labels={keyframeLabels}

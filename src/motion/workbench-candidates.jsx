@@ -41,7 +41,7 @@ const css = `
 @media(max-width:520px){.wb-candidates section{grid-template-columns:minmax(0,1fr)}.wb-candidates .wb-stage{max-height:24vh}}
 `
 
-const actionNames = { shift_keyframes: '调整关键帧时间', apply_animation_preset: '调整动作', set_keyframes: '调整关键帧',
+const actionNames = { set_motion_path: '调整空间路径', shift_keyframes: '调整关键帧时间', apply_animation_preset: '调整动作', set_keyframes: '调整关键帧',
   transform_clip: '调整构图', update_clip: '修改片段参数', set_element_keyframes: '调整元素动画' }
 const label = (v) => v.description || v.actions?.map((key) => actionNames[key] || key).join('、') || v.clipId
 const pending = (v) => v.status === 'pending' || v.status === 'applying'
