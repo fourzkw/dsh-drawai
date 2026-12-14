@@ -147,15 +147,40 @@ try {
   await page.evaluate(() => { const s = window.test; s.runtime.render(s.inputs, 8) })
   await at(page, 8)
   console.log('PASS live mask, crop, filter and removal only change the affected layer')
-  await page.evaluate(() => {
+  const lost = await page.evaluate(async () => {
     const canvas = document.querySelector('[data-drawai-surface=webgl2]')
-    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    const gl = canvas.getContext('webgl2')
+    const ext = gl.getExtension('WEBGL_lose_context')
+    if (!ext) throw Error('需要 WebGL 上下文丢失测试扩展')
+    ext.loseContext()
+    const start = performance.now()
+    while (!window.test.backends.at(-1)?.startsWith('DOM') && performance.now() - start < 4000)
+      await new Promise(requestAnimationFrame)
+    return { lost: gl.isContextLost(), gpu: window.test.runtime.resourceStats().gpu }
   })
+  assert.equal(lost.lost, true)
+  assert.equal(lost.gpu.contexts, 0)
+  assert.equal(lost.gpu.losses, 1)
+  assert.equal(lost.gpu.pending, true)
   const fallback = await at(page, 8)
   assert.match(fallback.backend, /^DOM/)
   assert.deepEqual(fallback.surfaces, ['dom', 'remotion', 'dom'])
   await at(page, 24)
-  console.log('PASS lost GPU context keeps media, local scene time, subtitle and layer order')
+  const recovered = await page.evaluate(async () => {
+    const start = performance.now()
+    while (window.test.runtime.resourceStats().gpu.pending && performance.now() - start < 7000)
+      await new Promise(requestAnimationFrame)
+    return { gpu: window.test.runtime.resourceStats().gpu, frame: window.test.runtime.getCurrentFrame(),
+      presented: Number(document.querySelector('[data-drawai-frame]').dataset.drawaiFrame) }
+  })
+  assert.equal(recovered.gpu.recoveries, 1)
+  assert.equal(recovered.gpu.pending, false)
+  assert.equal(recovered.frame, 24)
+  assert.equal(recovered.presented, 24)
+  const restored = await at(page, 24)
+  assert.match(restored.backend, /^WebGL 2/)
+  assert.deepEqual(restored.surfaces, ['webgl2', 'remotion', 'webgl2'])
+  console.log('PASS real GPU context loss, DOM fallback, seek and GPU recovery preserve pixels, local time, captions and layer order')
   const switched = await page.evaluate(async () => {
     const s = window.test
     s.runtime.render({ ...s.inputs, backend: 'remotion' }, 24)

@@ -169,6 +169,7 @@ export function createCompositor(canvas) {
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       }
     },
+    isLost() { return gl.isContextLost() },
     idle() { release() },
     dispose() {
       release()
