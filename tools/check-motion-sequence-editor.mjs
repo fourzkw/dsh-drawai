@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands } from '../src/motion/commands.js'
 import { normalizeTimeline, timelineRevision } from '../src/motion/timeline.js'
@@ -10,6 +10,8 @@ import { openMotionPreview } from './motion-preview-test.mjs'
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'sequence-editor-'))
+const nativeOnly = process.argv.includes('--native')
+if (nativeOnly) process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(dir, 'missing-runtime')
 const main = (...clips) => ({ id: 'main', role: 'main', clips })
 const seq = (id, name, shotId) => ({
   id, name, recipeId: 'sequence', sourceDurationFrames: 48, file: '',
@@ -47,7 +49,7 @@ try {
   mkdirSync(join(dir, 'assets'))
   await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=640x360', '-frames:v', '1', 'assets/picture.png'], { cwd: dir })
   writeTimeline(dir, timeline)
-  preview = await openMotionPreview(dir, timeline, { editor: { boot: { revision: timelineRevision(timeline) }, request } })
+  preview = await openMotionPreview(dir, timeline, { editor: { boot: { revision: timelineRevision(timeline), nativeOnly }, request } })
   const { page } = preview
   const first = await page.evaluate(async () => {
     const wait = window.wait = async (predicate, message) => {
@@ -71,6 +73,8 @@ try {
     }
     await wait(() => select('.wb-stage iframe.active'), '主播放器')
     const engine = select('select[aria-label="预览引擎"]')
+    if (window.__DRAWAI_WORKBENCH__.nativeOnly && (engine.value !== 'media' ||
+      select('select[aria-label="成片导出引擎"]').value !== 'drawai')) throw Error('独立工作台未启用 DrawAI 播放和导出')
     engine.value = 'media'
     engine.dispatchEvent(new Event('change', { bubbles: true }))
     await wait(() => shown(0, '.wb-preview-col'), '混合预览')
@@ -122,6 +126,10 @@ try {
   })
   assert.deepEqual(result, { errors: [], players: 1 })
   console.log('PASS child split, global undo and redo, breadcrumb, independent parent playheads and release')
+  if (nativeOnly) {
+    assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
+    console.log('PASS prebuilt editor and standalone player without a video runtime')
+  }
 } catch (error) {
   await snapshot('failure')
   throw error

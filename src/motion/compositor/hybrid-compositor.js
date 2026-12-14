@@ -161,7 +161,9 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
     const base = count ? hasDom ? 'WebGL 2 + DOM' : 'WebGL 2' : disabled ? 'DOM · ' + disabled : 'DOM'
     const embedded = surfaces.some(({ row, element }) => row.engine === 'remotion' ||
       (row.engine === 'sequence' && element.dataset.drawaiChildBackend?.includes('Remotion')))
-    const label = embedded ? base + ' · Remotion' : base
+    const unavailable = surfaces.some(({ element }) => element.dataset?.drawaiUnavailable ||
+      element.dataset?.drawaiChildBackend?.includes('需视频运行时'))
+    const label = unavailable ? base + ' · 需视频运行时' : embedded ? base + ' · Remotion' : base
     if (lastLabel !== label) { lastLabel = label; onBackend?.(label) }
   }
 

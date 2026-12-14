@@ -96,6 +96,7 @@ export function useWorkbenchPreview(inputs, options) {
             if (!doc?.getElementById('root')) throw new Error('预览页面加载失败')
             previewWindow.remotion_staticBase = latest.current.previewMediaBase || latest.current.mediaBase
             previewWindow.__DRAWAI_WORKBENCH_PREVIEW__ = {
+              assetBase: latest.current.previewMediaBase || latest.current.mediaBase,
               connect(runtime) {
                 if (pending.current !== slot) return
                 slot.runtime = runtime

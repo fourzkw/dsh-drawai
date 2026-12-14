@@ -57,7 +57,7 @@ export async function openMotionPreview(dir, timeline, { editor } = {}) {
     finally { if (server.listening) { server.closeAllConnections(); server.close() } }
   }
   try {
-    const bundle = await ensureWorkbenchBundle({ dir, timeline })
+    const bundle = await ensureWorkbenchBundle({ dir, timeline, nativeOnly: editor?.boot?.nativeOnly })
     files.set('/', { data: readFileSync(join(bundle.dir, 'player.html')), type: 'text/html' })
     files.set('/player.html', files.get('/'))
     for (const file of readdirSync(bundle.dir).filter((n) => n.endsWith('.js'))) {
@@ -81,7 +81,10 @@ export async function openMotionPreview(dir, timeline, { editor } = {}) {
       files.set('/', { data: Buffer.from(html), type: 'text/html' })
     }
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-    browser = await videoRuntimeRequire()('@remotion/renderer').openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
+    // The test driver may come from devDependencies. The browser payload
+    // and the project under test must work with no installed video runtime.
+    const driver = editor?.boot?.nativeOnly ? await import('@remotion/renderer') : videoRuntimeRequire()('@remotion/renderer')
+    browser = await driver.openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
     const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
       onBrowserLog: null, onLog: () => {} })
     await page.setViewport({ width: editor ? 1360 : width, height: editor ? 846 : height, deviceScaleFactor: 1 })

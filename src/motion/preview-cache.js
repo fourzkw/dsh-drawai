@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { buildComposition, readTimeline } from './project.js'
 import { timelineRevision } from './timeline.js'
-import { workbenchBundleKey } from './workbench.js'
+import { nativePreviewKey, workbenchBundleKey } from './workbench.js'
+import { drawaiExportIssue } from './export/drawai.js'
+import { RENDER_DEFAULTS } from './render-settings.js'
 import { prepareMotionRuntimeSources } from '../motion-project.js'
 import { writeBundledFonts } from './fonts.js'
 import { timelineStyleFontFamilies } from './style-resolver.js'
@@ -13,15 +15,23 @@ import { cacheWindow, cacheSignature } from './cache-window.js'
 
 const running = new Set()
 
-export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame }, render) {
+export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, nativeOnly = false }, render) {
   if (running.has(dir)) throw new Error('该工程正在预渲染')
   const timeline = readTimeline(dir)
-  if (timelineRevision(timeline) !== baseRevision || workbenchBundleKey(dir, timeline) !== bundleKey)
+  const keyOf = (value) => nativeOnly ? nativePreviewKey() : workbenchBundleKey(dir, value)
+  if (timelineRevision(timeline) !== baseRevision || keyOf(timeline) !== bundleKey)
     throw new Error('工程或场景有变动，更新预览后再试')
   // Font discovery scans generated JSX too. Materialize it before hashing a fresh project.
-  prepareMotionRuntimeSources(dir)
-  writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
+  if (!nativeOnly) {
+    prepareMotionRuntimeSources(dir)
+    writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
+  }
   const plan = buildComposition(dir, timeline)
+  const renderSettings = { ...RENDER_DEFAULTS, preset: 'veryfast', crf: 18 }
+  if (nativeOnly) {
+    const issue = drawaiExportIssue(plan, renderSettings, 'cache')
+    if (issue) throw new Error('独立预渲染不可用，' + issue)
+  }
   const range = cacheWindow(plan, frame)
   const folder = previewVideoDirectory(dir)
   const stamp = assetsHash(dir)
@@ -34,11 +44,12 @@ export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame },
   const tmp = join(folder, '.' + randomUUID() + '.mp4')
   running.add(dir)
   try {
-    await render(dir, { timeline, composition: { ...plan, audio: [], subtitles: [], bundledFonts: true },
+    await render(dir, { timeline, composition: { ...plan, audio: [], subtitles: [], bundledFonts: !nativeOnly },
+      ...(nativeOnly ? { backend: 'drawai', render: renderSettings } : {}),
       operation: 'cache', frameRange: [range.start, range.end - 1], output: tmp,
       sessionBundle: join(dir, '.out', 'workbench', 'cache', 'bundle') }).promise
     const current = readTimeline(dir)
-    if (workbenchBundleKey(dir, current) !== bundleKey || timelineRevision(current) !== baseRevision ||
+    if (keyOf(current) !== bundleKey || timelineRevision(current) !== baseRevision ||
         assetsHash(dir) !== stamp) throw new Error('预渲染时工程已变动，忽略旧结果')
     if (!statSync(tmp).size) throw new Error('没有生成有效预览')
     renameSync(tmp, output)

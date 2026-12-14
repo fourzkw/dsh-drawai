@@ -6,7 +6,11 @@ import { join, resolve } from 'node:path'
 import { decodePng } from '../src/raster.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { normalizeTimeline } from '../src/motion/timeline-ops.js'
-import { writeTimeline } from '../src/motion/project.js'
+import { readTimeline, writeTimeline } from '../src/motion/project.js'
+import { timelineRevision } from '../src/motion/timeline.js'
+import { cachePreviewRange } from '../src/motion/preview-cache.js'
+import { nativePreviewKey } from '../src/motion/workbench.js'
+import { previewVideoDirectory } from '../src/motion/preview-media.js'
 import { previewProject } from '../src/motion/preview.js'
 import { renderProject, resolveExportBackend } from '../src/motion/render.js'
 
@@ -149,6 +153,18 @@ try {
   const sound = await readMovie(pilot.output, 17, 13)
   assert.ok(sound(19, 440) > .04 && sound(19, 960) > .035 && sound(28, 440) < .005 && sound(28, 960) > .035)
   console.log('PASS inclusive pilot range with project-time sound and image')
+  const qaPath = join(out, 'qa', 'report.json'), posterPath = join(out, 'poster.png')
+  const qa = readFileSync(qaPath), poster = readFileSync(posterPath)
+  const cache = { nativeOnly: true, baseRevision: timelineRevision(readTimeline(dir)), frame: 11, bundleKey: nativePreviewKey() }
+  const segment = await cachePreviewRange(dir, cache, renderProject)
+  assert.equal(segment.reused, false)
+  assert.equal((await cachePreviewRange(dir, cache, renderProject)).reused, true)
+  await assert.rejects(cachePreviewRange(dir, { ...cache, bundleKey: 'old' }, renderProject), /变动/)
+  const cached = await readMovie(join(previewVideoDirectory(dir), segment.file.split('/').at(-1)), 0, 48)
+  assert.ok(cached(6, 440) > .04 && cached(17, 960) < .005, '缓存只保留剪辑原声')
+  assert.deepEqual(readFileSync(qaPath), qa)
+  assert.deepEqual(readFileSync(posterPath), poster)
+  console.log('PASS native segment cache, reuse, stale rejection, original audio only and unchanged QA')
   const intact = readFileSync(full.output)
   const cancel = renderProject(dir, { ...request, onProgress({ phase }) { if (phase === 'rendering') cancel.cancel() } })
   await assert.rejects(cancel.promise, /取消/)

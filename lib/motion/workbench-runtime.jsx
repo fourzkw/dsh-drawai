@@ -730,12 +730,13 @@ function App() {
   const [expanded, expand] = React.useState(false)
   const [segments, setSegments] = React.useState([])
   const [caching, setCaching] = React.useState(false)
-  const [exportEngine, chooseExportEngine] = React.useState('remotion')
+  const [exportEngine, chooseExportEngine] = React.useState(BOOT.nativeOnly ? 'drawai' : 'remotion')
   const [backend, chooseBackend] = React.useState(() => {
+    if (BOOT.nativeOnly) return 'media'
     try { return window.localStorage.getItem('drawai.workbench.preview-engine') === 'media' ? 'media' : 'remotion' }
     catch { return 'remotion' }
   })
-  const [backendLabel, setBackendLabel] = React.useState('Remotion')
+  const [backendLabel, setBackendLabel] = React.useState(BOOT.nativeOnly ? 'DrawAI' : 'Remotion')
   const [draftPose, setDraftPose] = React.useState(null)
   const [playing, setPlaying] = React.useState(false)
   const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
@@ -1839,7 +1840,8 @@ function App() {
         <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
           title="DrawAI 逐帧合成多轨媒体、字幕与效果。程序化场景等暂用 Remotion，连续主轨视频可选直剪">
-          <option value="remotion">标准渲染</option><option value="drawai">DrawAI 合成</option><option value="ffmpeg">优先直剪</option>
+          <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
+          <option value="drawai">DrawAI 合成</option><option value="ffmpeg">优先直剪</option>
         </select>
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>
@@ -1880,7 +1882,7 @@ function App() {
                 chooseBackend(e.target.value)
                 try { window.localStorage.setItem('drawai.workbench.preview-engine', e.target.value) } catch { /* optional */ }
               }}>
-              <option value="remotion">兼容预览</option>
+              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '兼容预览（需运行时）' : '兼容预览'}</option>
               <option value="media">混合预览</option>
             </select>
             <span className="wb-mini" title="当前实际使用的预览引擎">{backendLabel}</span>

@@ -7242,29 +7242,35 @@ function sanitizeNewName(raw) {
       .catch((error) => ({ warnings: ['预览代理准备失败：' + (error?.message || String(error))] }))
     const jobs = motionJobs.list(dir).slice(0, 20).map((job) => workbenchJobView({ ...job, _cancel: undefined }, token))
     let editorUrl = '', editorError = '', bundleUrl = '', bundleKey = '', bundleVersion = '', bundleError = ''
-    const runtime = workbenchRuntimeState()
-    if (!runtime.ready) bundleError = '视频运行时未安装。先让 AI 调用 motion_setup {action:"prepare"}（首次约 260MB），完成后再打开工作台。'
-    else {
+    const nativeOnly = !workbenchRuntimeState().ready
+    try {
+      const editor = await ensureWorkbenchEditor({ dir })
+      editorUrl = workbenchBundleUrl(token, 'editor', editor.version)
+    } catch (error) { editorError = '工作台打包失败：' + (error.message || String(error)) }
+    if (editorUrl) {
       try {
-        const editor = await ensureWorkbenchEditor({ dir })
-        editorUrl = workbenchBundleUrl(token, 'editor', editor.version)
-      } catch (error) { editorError = '工作台打包失败：' + (error.message || String(error)) }
-      if (editorUrl) {
-        try {
+        if (!nativeOnly) {
           await ensureMotionAssets('打包预览')
           writeBundledFonts(dir, timelineStyleFontFamilies(timeline))
-          const built = await workbenchEnsureBundle({ dir, timeline })
-          bundleKey = built.key
-          bundleVersion = built.version
-          session.bundleKey = built.key
-          bundleUrl = workbenchBundleUrl(token, 'preview', bundleVersion)
-          pinWorkbenchPreview(session, clientId, bundleVersion)
-          collectWorkbenchPreviews(dir)
-        } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
-      }
+        }
+        const built = await workbenchEnsureBundle({ dir, timeline, nativeOnly })
+        bundleKey = built.key
+        bundleVersion = built.version
+        session.bundleKey = built.key
+        if (nativeOnly) session.nativePreviewKey = built.key
+        bundleUrl = workbenchBundleUrl(token, 'preview', bundleVersion)
+        pinWorkbenchPreview(session, clientId, bundleVersion)
+        collectWorkbenchPreviews(dir)
+      } catch (error) { bundleError = '预览打包失败：' + (error.message || String(error)) }
     }
     let openingMedia = { warnings: [] }
-    if (bundleUrl) {
+    let prepareProxies = !!bundleUrl && timeline.shots.length > 0
+    if (prepareProxies && nativeOnly) {
+      // A fresh installation can always display the original media. Never
+      // fetch a binary just because the user opened the timeline.
+      try { await ensureFfmpeg({ allowDownload: false }) } catch { prepareProxies = false }
+    }
+    if (prepareProxies) {
       let deadline
       try {
         openingMedia = await Promise.race([
@@ -7277,14 +7283,14 @@ function sanitizeNewName(raw) {
     const previewVideos = (view) => (view.shots || []).filter((shot) => shot.previewVideo)
       .map(({ id, file, sha256, previewVideo }) => ({ id, file, sha256, previewVideo }))
     const previewMedia = {
-      pending: !!bundleUrl,
+      pending: prepareProxies,
       warnings: openingMedia.warnings,
       videos: previewVideos(editable),
     }
     const proxyJob = {}
     session.previewMediaJob = proxyJob
     session.previewMedia = previewMedia
-    if (bundleUrl) {
+    if (prepareProxies) {
       // Job state is advisory; no draft or project revision is changed by proxy generation.
       setImmediate(() => {
         void prepareMedia({ concurrency: 1, onVideoReady(source, previewVideo) {
@@ -7318,8 +7324,9 @@ function sanitizeNewName(raw) {
       mediaBase, previewMediaBase,
       previewMedia,
       ...(previewMedia.warnings?.length ? { previewWarnings: previewMedia.warnings } : {}),
-      editorUrl, editorError, bundleUrl, bundleKey, bundleVersion, bundleError,
-      fontFaces: bundleUrl ? builtinMotionFontFaces() : availableBundledFontFaces(dir), projectTheme: readTheme(dir), jobs,
+      editorUrl, editorError, bundleUrl, bundleKey, bundleVersion, bundleError, nativeOnly,
+      fontFaces: bundleUrl && (!nativeOnly || timeline.subtitles?.length) ? builtinMotionFontFaces() : availableBundledFontFaces(dir),
+      projectTheme: readTheme(dir), jobs,
       jobsRevision: workbenchJobsRevision(dir),
       width: timeline.width, height: timeline.height, fps: timeline.fps, durationInFrames: timeline.durationInFrames,
     }
@@ -7327,6 +7334,7 @@ function sanitizeNewName(raw) {
 
   function workbenchPreviewStale(session, timeline, bundleKey = session.bundleKey) {
     if (!bundleKey) return true
+    if (bundleKey === session.nativePreviewKey) return false
     try {
       return workbenchBundleKey(session.dir, timeline) !== bundleKey
     } catch {
@@ -7395,8 +7403,10 @@ function sanitizeNewName(raw) {
     try {
       if (action === 'cache-preview') {
         if (readOnly()) throw new Error('当前画布是只读的，不能预渲染')
-        if (!workbenchRuntimeState().ready) throw new Error('请先准备视频运行环境')
-        const segment = await cachePreviewRange(session.dir, body, workbenchRenderProject)
+        const nativeOnly = !!session.nativePreviewKey && session.nativePreviewKey === body.bundleKey
+        if (nativeOnly) await assertMotionEnvironment(undefined, { need: ['ffmpeg'] })
+        else if (!workbenchRuntimeState().ready) throw new Error('请先准备视频运行环境')
+        const segment = await cachePreviewRange(session.dir, { ...body, nativeOnly }, workbenchRenderProject)
         sendJson(res, 200, { ok: true, segment })
         return
       }

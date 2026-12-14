@@ -269,10 +269,17 @@ try {
   assert.equal(firstOpened.project.nodeId, undefined, '工程身份不能再来自视频节点')
   assert.equal(firstOpened.timeline.tracks[0].clips.length, 0, '空白时间轴也能打开')
   assert.ok(existsSync(join(firstInfo.dir, 'timeline.json')))
-  assert.match(firstOpened.bundleError, /视频运行时/)
+  assert.equal(firstOpened.bundleError, '')
+  assert.equal(firstOpened.nativeOnly, true, '运行时未就绪时启用独立工作台')
+  assert.ok(firstOpened.editorUrl && firstOpened.bundleUrl, '空工程也能直接编辑和预览')
+  for (const url of [firstOpened.editorUrl, firstOpened.bundleUrl]) {
+    const standalone = await call(bundle, { method: 'GET', url })
+    assert.equal(standalone.status, 200)
+    assert.ok(standalone.text.length > 10000, '独立工作台已随插件打包')
+  }
   assert.equal(firstOpened.fontFaces.length, 0, '运行时未就绪时不下载也不登记字体')
   assert.deepEqual(firstOpened.previewMedia, { pending: false, warnings: [], videos: [] },
-    '不可播放时不启动后台代理')
+    '空工程不启动后台代理')
   const proxyState = await call(api, { body: { action: 'preview-media-status', token: firstInfo.token } })
   assert.equal(proxyState.status, 200, proxyState.payload?.error)
   assert.deepEqual(proxyState.payload.previewMedia, firstOpened.previewMedia,
@@ -587,6 +594,7 @@ try {
 
   installFakeRuntime()
   const readyOpen = await openSession(firstInfo)
+  assert.equal(readyOpen.nativeOnly, false, '安装运行时以后可继续使用兼容路径')
   assert.equal(readyOpen.editorError, '')
   assert.equal(readyOpen.bundleError, '')
   assert.match(readyOpen.editorUrl, /\/editor\/[a-f0-9]+\/bundle\.js$/)

@@ -268,7 +268,7 @@ function motionOutputs(dir = 'lib/motion') {
   return files
 }
 
-export function buildAll() {
+export async function buildAll() {
   // 使用预先压制的短片，构建时不依赖 FFmpeg，也不打包展示站的高清原片。
   mkdirSync('lib/creator-previews', { recursive: true })
   for (const file of readdirSync('src/creator-previews').filter((name) => name.endsWith('.mp4'))) {
@@ -280,6 +280,10 @@ export function buildAll() {
   cpSync('src/routing', 'lib/routing', { recursive: true })
   mkdirSync('lib/motion', { recursive: true })
   cpSync('src/motion', 'lib/motion', { recursive: true })
+  const { workbenchAssets } = await import('./build-workbench.mjs')
+  const workbench = await workbenchAssets()
+  mkdirSync('lib/workbench', { recursive: true })
+  for (const [file, source] of Object.entries(workbench)) writeFileSync(file, source, 'utf8')
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 
   const host = readFileSync('src/index.js', 'utf8')
@@ -344,6 +348,7 @@ export function buildAll() {
     'lib/mxfile.js',
     ...HOST_ONLY_MODULES.map((source) => source.replace(/^src\//, 'lib/')),
     ...motionOutputs(),
+    ...Object.keys(workbench),
   ])
 
   console.log('构建完成  host ' + digest(host) + '  client-body ' + digest(body) + '  kernel ' + digest(kernelBody()))
@@ -352,4 +357,4 @@ export function buildAll() {
 const invokedDirectly =
   process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
-if (invokedDirectly) buildAll()
+if (invokedDirectly) await buildAll()
