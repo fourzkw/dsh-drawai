@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { buildRenderGraph } from '../src/motion/render-graph.js'
 import { createEngineRegistry, createFrameSources } from '../src/motion/core/engine-registry.js'
 import { indexCaptions, pictureFrame, frameRequests, groupSurfaces } from '../src/motion/compositor/composition-planner.js'
-import { layerStyles } from '../src/motion/compositor/layer-style.js'
+import { layerStyles, mixedPalette } from '../src/motion/compositor/layer-style.js'
 import { supportsMediaPlan } from '../src/motion/media-engine.js'
 
 const video = { recipeId: 'video', startFrame: 0, durationFrames: 45, preview: true, file: 'same.mp4', trackRole: 'main' }
@@ -45,8 +45,19 @@ assert.equal(midway[1].state.sourceFrame, 8)
 assert.equal(midway[1].effect.mixBlendMode, 'plus-lighter')
 const colors = buildRenderGraph({ ...plan, transitions: [{ ...transition, type: 'color_morph' }] })
 const pair = requests(45, colors)
-assert.deepEqual(pair[0].clips.map((s) => s.id), ['a', 'b'])
-assert.deepEqual(pair.map((row) => row.engine), ['remotion', 'remotion', 'video'])
+assert.deepEqual(pair.map((row) => row.engine), ['video', 'video', 'remotion', 'video'])
+assert.deepEqual(pair[0].palette, {})
+assert.equal(pair[1].palette, pair[0].palette)
+assert.equal(pair[2].palette, undefined)
+assert.deepEqual(groups(pair).map(([kind]) => kind), ['dom', 'dom', 'dom', 'gpu'])
+const tsx = requests(45, buildRenderGraph({ ...plan, transitions: [{ ...transition, type: 'color_morph' }],
+  shots: [{ ...a, recipeId: 'scene' }, b, scene, overlay] }))
+assert.deepEqual(tsx[0].clips.map((s) => s.id), ['a', 'b'])
+assert.deepEqual(tsx.map((row) => row.engine), ['remotion', 'remotion', 'video'])
+const colorClip = (palette) => ({ resolvedStyle: { palette } })
+assert.deepEqual(mixedPalette(colorClip({ accent: '#f00', text: '#fa06', other: '#fff' }),
+  colorClip({ accent: '#0000ff', text: '#00ccff88', tag: '#000' }), .5),
+{ accent: 'rgba(128, 0, 128, 1)', text: 'rgba(128, 187, 128, 0.467)' })
 assert.deepEqual(groups(requests(49)).at(-1), ['gpu', ['clip:foreground']])
 const grouped = buildRenderGraph({ ...plan, shots: [a, overlay, { ...overlay, id: 'another' }] })
 assert.deepEqual(groups(requests(22, grouped)).at(-1), ['gpu', ['clip:foreground', 'clip:another']])

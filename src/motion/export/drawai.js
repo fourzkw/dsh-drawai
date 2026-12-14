@@ -30,7 +30,7 @@ export function drawaiExportIssue(plan, render, operation) {
       : clip.recipeId === 'image' && /\.(png|jpe?g)$/i.test(clip.file)
     if (!supported) return '片段需要兼容渲染 ' + clip.id + '（' + clip.recipeId + '）'
   }
-  const transition = plan.transitions?.find((item) => !['crossfade', 'wipe', 'shared_element'].includes(item.type))
+  const transition = plan.transitions?.find((item) => !['crossfade', 'wipe', 'shared_element', 'color_morph'].includes(item.type))
   return transition ? '转场需要兼容渲染 ' + transition.type : null
 }
 

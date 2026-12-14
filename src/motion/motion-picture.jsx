@@ -1,9 +1,9 @@
 import React from 'react'
-import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender, interpolateColors } from 'remotion'
+import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender } from 'remotion'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine, mediaFile } from './source-adapters.js'
 import { buildRenderGraph, pictureAt } from './render-graph.js'
-import { layerStyles } from './compositor/layer-style.js'
+import { layerStyles, mixedPalette } from './compositor/layer-style.js'
 import { pictureFrame } from './compositor/composition-planner.js'
 import { AnimatedElementImage, SharedElementPicture } from './structured-svg.jsx'
 
@@ -104,13 +104,6 @@ function ClipPicture({ clip, state, frame, assets, scenes, render, effect, palet
       </Freeze>
     </AbsoluteFill>
   )
-}
-
-function mixedPalette(from, to, progress) {
-  const left = from.resolvedStyle?.palette || {}
-  const right = to.resolvedStyle?.palette || {}
-  return Object.fromEntries(Object.keys(left).filter((key) => Object.hasOwn(right, key))
-    .map((key) => [key, interpolateColors(progress, [0, 1], [left[key], right[key]])]))
 }
 
 const LOW_SCENE_PREVIEW = Object.freeze({ quality: 'low', resolutionScale: 0.5, maxMultisamples: 0, waitForGpu: false })

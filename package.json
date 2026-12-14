@@ -44,6 +44,7 @@
     "test:motion-lottie": "node tools/check-motion-lottie.mjs",
     "test:motion-html": "node tools/check-motion-html.mjs",
     "test:motion-grade": "node tools/check-motion-grade.mjs",
+    "test:motion-palette": "node tools/check-motion-palette.mjs",
     "bench:motion-timeline": "node tools/check-motion-long-project.mjs --benchmark",
     "test:motion-proxies": "node tools/check-motion-proxies.mjs",
     "test:motion-drawing": "node tools/check-motion-drawing.mjs",

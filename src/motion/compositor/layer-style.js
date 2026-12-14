@@ -1,5 +1,29 @@
 import { presentation } from '../source-adapters.js'
 
+// The style resolver normalizes project, scene and clip swatches to hex.
+// Expand shorthand once per endpoint, including CSS four-digit alpha.
+function swatch(value) {
+  if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return null
+  const full = value.length <= 5 ? value.slice(1).replace(/./g, '$&$&') : value.slice(1)
+  const [r, g, b, a = 255] = full.match(/../g).map((v) => parseInt(v, 16))
+  return [r, g, b, a]
+}
+
+export function mixedPalette(from, to, progress) {
+  const left = from.resolvedStyle?.palette || {}, right = to.resolvedStyle?.palette || {}
+  const entries = []
+  for (const key of Object.keys(left)) {
+    const a = swatch(left[key]), b = swatch(right[key])
+    if (!a || !b) continue
+    const values = a.map((start, i) => {
+      const v = start + (b[i] - start) * progress
+      return i === 3 ? Math.round(v * 1000 / 255) / 1000 : Math.round(v)
+    })
+    entries.push([key, 'rgba(' + values.join(', ') + ')'])
+  }
+  return Object.fromEntries(entries)
+}
+
 function styleCss(style, background) {
   const css = {}
   for (const [key, value] of Object.entries(style?.palette || {})) {

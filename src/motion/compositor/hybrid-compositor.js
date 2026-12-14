@@ -35,7 +35,7 @@ function domLayer(element, engine) {
   if (picture !== element && !ctx) throw new Error('无法创建视频图层画布')
   outer.dataset.drawaiSurface = ['sequence', 'remotion', 'svg', 'shared-svg', 'html'].includes(engine) ? engine : 'dom'
   crop.appendChild(picture)
-  return { outer, element, update({ clip, state, effect }) {
+  return { outer, element, update({ clip, state, effect, palette }) {
     if (engine === 'shared-svg') {
       Object.assign(picture.style, fill)
       return
@@ -46,7 +46,7 @@ function domLayer(element, engine) {
       applyStyle(outer, { mixBlendMode: clip.appearance?.blendMode, ...effect })
       return
     }
-    const styles = layerStyles(clip, state, effect)
+    const styles = layerStyles(clip, state, effect, palette)
     applyStyle(outer, styles.outer)
     applyStyle(opacity, styles.opacity)
     applyStyle(transform, styles.transform)
