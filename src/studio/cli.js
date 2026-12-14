@@ -18,6 +18,7 @@ const help = [
   '  inspect --project ID [--clip ID] [--json 参数]',
   '  frame --project ID --frame 帧号 --out 文件.png',
   '  assist | propose | proposals | edit | export  --project ID --input 参数.json [--allow-propose] [--allow-edit] [--allow-export]',
+  '  export_status --project ID --allow-export --json 参数  查询原 requestId 的导出结果',
   '  connect --project ID [--clip ID] [--allow-propose] [--allow-edit] [--allow-export] [--hours 8]',
   '  connections --project ID | revoke --project ID --connection 授权ID',
   '  mcp --connection 授权ID',

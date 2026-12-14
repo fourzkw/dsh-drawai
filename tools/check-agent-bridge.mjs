@@ -137,6 +137,7 @@ async function check() {
     const list = (await server.call('tools/list')).tools.map((v) => v.name)
     assert.ok(list.includes('drawai_inspect') && list.includes('drawai_edit') && !list.includes('drawai_export'))
     const tool = (name, args) => server.call('tools/call', { name: 'drawai_' + name, arguments: args })
+    await assert.rejects(tool('export_status', { requestId: 'hidden' }), /授权/)
     await assert.rejects(tool('export', { requestId: 'export', baseRevision: revision }), /授权/)
     await assert.rejects(tool('edit', { ...move, dryRun: 'true' }), /参数/)
     assert.ok((await tool('frame', { frame: 80 })).isError)
@@ -177,7 +178,28 @@ async function check() {
       assert.equal(film.backend, 'drawai')
       assert.equal(readFileSync(film.output).toString('ascii', 4, 8), 'ftyp')
       assert.equal((await render()).jobId, film.jobId)
-      console.log('PASS CLI 授权导出、MP4 与成片去重')
+      const recorded = await command('export_status', '--project', id, '--allow-export', '--json', '{"requestId":"render"}')
+      assert.equal(recorded.status, 'done')
+      assert.equal(recorded.output, film.output)
+      const background = createConnection({ projectId: id, allowExport: true })
+      const remote = client(executable, [cli, 'mcp', '--connection', background.id])
+      try {
+        await remote.call('initialize', { protocolVersion: '2025-11-25' })
+        remote.notify('notifications/initialized')
+        const query = (name, args) => remote.call('tools/call', { name: 'drawai_' + name, arguments: args })
+        assert.ok((await query('export_status', { requestId: 'render' })).isError, '不同授权不能查看原导出')
+        const start = { requestId: 'cancel-case', baseRevision: next.revision, wait: false }
+        const begin = await query('export', start)
+        assert.ok(!begin.isError, begin.content[0].text)
+        const current = JSON.parse(begin.content[0].text)
+        assert.ok(current.canCancel && !current.output)
+        const status = JSON.parse((await query('export_status', { requestId: start.requestId })).content[0].text)
+        assert.equal(status.jobId, current.jobId)
+        const cancelled = await query('export_cancel', { requestId: start.requestId })
+        assert.equal(JSON.parse(cancelled.content[0].text).status, 'canceled')
+        assert.equal(JSON.parse((await query('export', start)).content[0].text).status, 'canceled')
+      } finally { await remote.close(); revokeConnection(background.id, id) }
+      console.log('PASS 命令行导出和重开、MCP 异步进度、授权隔离、取消和成片去重')
     }
   } finally { await server.close(); await fixture.close() }
 }
