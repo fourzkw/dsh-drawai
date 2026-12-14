@@ -2,8 +2,8 @@
 // download in this test. See docs/motion-editing-engine.md for setup.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { promises as fs, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { normalizeTimeline, workbenchPlanOf } from '../src/motion/timeline.js'
 import { writeTimeline, readTimeline } from '../src/motion/project.js'
 import { applyTimelineCommands } from '../src/motion/commands.js'
@@ -49,7 +49,28 @@ window.__timelines = { main:tl }
     shots: [{ id: 'red', file: 'red.png', recipeId: 'image', sourceDurationFrames: 24 }],
     tracks: [{ id: 'main', role: 'main', clips: [{ id: 'base', shotId: 'red', startFrame: 0, durationFrames: 24 }] }],
   }))
-  const result = await generateSource(dir, options)
+  // Reproduce a directory left locked by a renderer after it has already
+  // produced the asset. It must not turn a committed edit into a rejection.
+  const remove = fs.rm
+  const warn = console.warn
+  const cleanup = []
+  let result
+  try {
+    fs.rm = async (path, args) => {
+      if (typeof path !== 'string' || dirname(path) !== join(dir, '.out', 'generated')) return remove(path, args)
+      assert.ok(args.maxRetries > 0 && args.retryDelay > 0)
+      throw Object.assign(new Error('test directory in use'), { code: 'EBUSY' })
+    }
+    console.warn = (...args) => { if (args.at(-1) === 'EBUSY') cleanup.push(args); else warn(...args) }
+    result = await generateSource(dir, options)
+    await assert.rejects(generateSource(dir, { ...options, force: true, executable: join(dir, 'missing-cli.mjs') }),
+      (error) => error.code === 'ENOENT')
+  } finally {
+    fs.rm = remove
+    console.warn = warn
+  }
+  assert.equal(cleanup.length, 2)
+  console.log('PASS a locked render directory masks neither the original error nor a committed asset')
   assert.equal(result.reused, false)
   assert.match(result.file, /\.webm$/)
   const saved = readTimeline(dir)

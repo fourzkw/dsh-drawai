@@ -2,7 +2,7 @@
 // are ever taken from an opened timeline or a workbench HTTP request.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, existsSync, mkdtempSync, readdirSync, realpathSync, promises as fs } from 'node:fs'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -97,7 +97,12 @@ export async function generateSource(project, options) {
     })
     if (result.conflict) throw new Error('渲染期间工程有改动，请按新版本重试')
     return { id, file: result.timeline.shots.find((s) => s.id === id).file, revision: result.revision, reused: false }
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) }
+  } finally {
+    // Windows may briefly keep a renderer's working directory locked.
+    // Cleanup must not mask the real error or undo an acknowledged commit.
+    try { await fs.rm(dir, { recursive: true, force: true, maxRetries: 7, retryDelay: 150 }) }
+    catch (error) { console.warn('DrawAI 暂未清理离线渲染临时目录', dir, error.code || error.message) }
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
