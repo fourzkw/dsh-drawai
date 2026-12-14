@@ -233,7 +233,7 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
           <fieldset disabled={locked}>
             <Inspector key={active.clip.id} timeline={local} track={active.track} clip={active.clip}
               source={sources.get(active.clip.shotId)} sources={assets} readOnly={locked}
-              resolution={cutPoints} onBegin={history.snapshot} onScopedEdit={(operation) => dispatch(operation, false)}
+              resolution={cutPoints} onSeek={seek} onBegin={history.snapshot} onScopedEdit={(operation) => dispatch(operation, false)}
               onCommand={dispatch} onMessage={setMessage}
               onSplit={() => dispatch({ op: 'split_clip', clipId: active.clip.id, frame: store.getFrame() })}
               onRemove={() => dispatch({ op: 'delete_clip', clipId: active.clip.id })}

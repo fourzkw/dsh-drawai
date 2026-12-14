@@ -124,6 +124,36 @@ export function normalizeKeyframes(raw, allowed) {
   return rows
 }
 
+// Multi-selection is a set of (property, local frame) pairs. The destination
+// is checked after lifting every selected point, so an atomic slide can land
+// on the previous position of another point in the group.
+export function shiftKeyframes(rows, { points, deltaFrames, copy = false }, durationFrames) {
+  const identity = (v) => v.property + '@' + v.frame
+  if (!Array.isArray(points) || !points.length || points.length > 200) throw new Error('请指定 1 到 200 个关键帧')
+  if (!Number.isSafeInteger(deltaFrames) || !deltaFrames) throw new Error('偏移量必须是非零整数帧')
+  if (typeof copy !== 'boolean') throw new Error('copy 必须是布尔值')
+  const picked = new Set()
+  for (const point of points) {
+    if (!point || !isKeyframeProperty(point.property) || !Number.isSafeInteger(point.frame)) throw new Error('需要关键帧属性和原始帧号')
+    picked.add(identity(point))
+  }
+  if (picked.size !== points.length) throw new Error('选中了重复的关键帧')
+  const moving = [], retained = []
+  for (const row of rows || []) {
+    if (picked.has(identity(row))) {
+      const frame = row.frame + deltaFrames
+      if (frame < 0 || frame > durationFrames) throw new Error('移出片段的关键帧不能保留，请减小偏移量')
+      moving.push({ ...row, frame })
+    } else retained.push(row)
+  }
+  if (moving.length !== picked.size) throw new Error('关键帧已变化，请重新选择')
+  const fixed = copy ? rows : retained
+  const occupied = new Set(fixed.map(identity))
+  const collision = moving.find((row) => occupied.has(identity(row)))
+  if (collision) throw new Error('第 ' + collision.frame + ' 帧已有相同属性，请更改偏移量')
+  return normalizeKeyframes([...fixed, ...moving])
+}
+
 export function easeProgress(t, easing) {
   if (easing === 'step') return t < 1 ? 0 : 1
   if (easing === 'easeIn') return t * t

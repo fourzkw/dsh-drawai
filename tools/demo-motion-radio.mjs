@@ -1,6 +1,9 @@
 // A small product film built entirely from local geometry, editable
 // typography, generated vectors and original synthesized stereo sound.
-import { readFileSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { renderProject } from '../src/motion/render.js'
+import { writeTimeline } from '../src/motion/project.js'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseFragment } from 'parse5'
 import { normalizeTimeline } from '../src/motion/timeline.js'
@@ -304,4 +307,26 @@ const instruments = [
 const picture = normalizeTimeline({ ...saved, tracks: [
   ...saved.tracks, layer('product', models), layer('titles', titles), layer('instruments', instruments),
 ] })
-await renderStudy(dir, picture, commands)
+if (process.argv.includes('--shift-knob')) {
+  const revised = applyTimelineCommands(picture, [{ op: 'shift_keyframes', clipId: 'radio-1', elementId: knob,
+    points: [{ property: 'transform.rotation', frame: 57 }], deltaFrames: 12 }]).timeline
+  const expected = structuredClone(picture)
+  const edited = expected.tracks.flatMap((track) => track.clips).find((v) => v.id === 'radio-1')
+  edited.elementKeyframes[knob].find((v) => v.frame === 57).frame = 69
+  assert.deepEqual(revised, expected)
+  const samples = [47, 126, 129, 131, 137, 141, 143, 199, 260]
+  const capture = async (name, visual) => {
+    writeTimeline(dir, applyTimelineCommands(visual, commands).timeline)
+    const { frames } = await renderProject(dir, { backend: 'drawai', operation: 'still', frames: samples }).promise
+    for (const { frame, filename } of frames) copyFileSync(join(dir, '.out', 'qa', filename), join(workspace, name + '-' + frame + '.png'))
+    return frames
+  }
+  const before = await capture('before', picture)
+  const after = await capture('after', revised)
+  const diff = samples.map((frame, i) => ({ frame, before: before[i].sha256, after: after[i].sha256,
+    changed: before[i].sha256 !== after[i].sha256 }))
+  writeFileSync(join(workspace, 'knob-comparison.json'), JSON.stringify({ knob, pointer, diff }, null, 2))
+  assert.deepEqual(diff.filter((v) => v.changed).map((v) => v.frame), [129, 131, 137])
+  console.log('PASS 修改仅影响抽检中的第 129、131、137 帧，另 6 帧与原版完全一致')
+  await renderStudy(dir, revised, commands)
+} else await renderStudy(dir, picture, commands)

@@ -16,6 +16,7 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
+import { KeyframeRuler } from './workbench-keyframes.jsx'
 import { TimelineReview } from './workbench-review.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { creativeModes } from './creative-policy.js'
@@ -2185,7 +2186,7 @@ function App() {
           ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
-              resolution={resolution}
+              resolution={resolution} onSeek={seek}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
               onSplit={splitSelected} onRemove={removeSelected}
               sources={sourceList} onReplace={replaceSelectedSource}
@@ -2490,7 +2491,7 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
-  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence }) {
+  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek }) {
   const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset, clip.speed)
   const sourceLimited = Number.isFinite(maxDuration)
@@ -2741,6 +2742,10 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         </div>
         {keyframes.length ? (
           <div className="wb-keyframe-list">
+            <KeyframeRuler key={JSON.stringify([clip.id, elementId])} rows={keyframes} labels={keyframeLabels}
+              duration={clip.durationFrames} frame={localFrame} disabled={locked || readOnly}
+              move={(operation) => { begin(); edit({ op: 'shift_keyframes', clipId: clip.id, ...(elementId ? { elementId } : {}), ...operation }) }}
+              seek={(f) => onSeek?.(clip.startFrame + f)} />
             {keyframes.map((row) => (
               <React.Fragment key={row.property + '@' + row.frame}>
                 <div className="wb-keyframe-row">
@@ -3463,7 +3468,7 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
   }
   return (
     <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '') + (locked ? ' locked' : '')}
-      style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
+      data-clip-id={clip.id} style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
       onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '') + (locked ? ' · 轨道已锁定' : '')}>
       <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}{keyframeFrames.length ? ' · ◆' + keyframeFrames.length : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
