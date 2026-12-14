@@ -82,7 +82,7 @@ try {
     return readFileSync('src/creator-previews/' + name).equals(readFileSync('lib/creator-previews/' + name))
       && readFileSync('showcase/media/' + poster).equals(readFileSync('lib/creator-previews/' + poster))
   }))
-  for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches']) {
+  for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches', 'project-library', 'project-transfer']) {
     const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
     const built = readFileSync(new URL('../lib/' + name + '.js', import.meta.url), 'utf8')
     check('lib/' + name + '.js 与宿主源码一致', built.includes(source))

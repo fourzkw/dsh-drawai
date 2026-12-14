@@ -71,7 +71,9 @@ import { diffTimelines, normalizeQueryRange, queryTimeline } from './motion/oper
 import { appendTransaction, markTransactionUndone, transactionById, transactionHistoryView, undoRedoCandidates } from './motion/transaction-history.js'
 import { BUNDLE_KEY_FILE } from './motion/bundle-cache.js'
 import { ensureWorkbenchBundle, ensureWorkbenchEditor, pruneWorkbenchPreviews, workbenchBundleDir, workbenchBundleKey, workbenchPreviewStatus } from './motion/workbench.js'
-import { canvasProjectDir, ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
+import { ensureCanvasProject, withCanvasProjectLock } from './motion/canvas-project.js'
+import { createProjectLibrary } from './project-library.js'
+import { inside, checkedPath } from './project-transfer.js'
 import { importCanvasSources, importLocalVideo } from './motion/canvas-import.js'
 import {
   attachVideoPreviews,
@@ -3110,7 +3112,9 @@ async function listCanvases(root, cwd, dir) {
 }
 
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  const library = createProjectLibrary({ ctx, sessionOf, policyFor, directory: config?.projectLibrary })
+  ctx.effect(() => library.dispose)
   const documents = createDocumentCoordinator(), mediaSlots = createMediaWorkSlots(2), taskPatches = createTaskPatchJournal()
 
   // ── host 工具注册的可观测化（issue #8）────────────────────────────────────
@@ -3268,9 +3272,25 @@ export function apply(ctx) {
     }
   }
 
+  function canvasAllowed(sessionId, rootTarget, target) {
+    const path = absoluteHint(target, '')
+    if (library.owns(path)) return !!library.access(sessionId, path)
+    return ctx.fs.contains(rootTarget, target)
+  }
+
+  function saveCanvas(sessionId, target, original, text) {
+    const path = absoluteHint(target, '')
+    return library.writeCanvas(sessionId, path, original, text, () => {
+      const policy = policyFor(sessionId)
+      if (policy?.mode === 'read-only') throw new Error('当前会话为只读')
+      return policy === undefined ? ctx.fs.writeText(target, text) : ctx.fs.writeText(target, text, undefined, undefined, policy)
+    })
+  }
+
   async function resolveTarget(path, sessionId) {
     const root = workspaceRootOf(sessionId)
     const target = root === undefined ? await ctx.fs.resolve(path) : await ctx.fs.resolve(path, { cwd: root })
+    library.checkSelected(sessionId, absoluteHint(target, ''))
     // A retained legacy path continues to address its migrated document for tools
     // and queued tasks, including after a host restart. Never adopt an unrelated sibling.
     if (root !== undefined && typeof ctx.fs.stat === 'function' && /\.drawio$/i.test(String(path))) {
@@ -3303,7 +3323,9 @@ export function apply(ctx) {
     }
     const text = await ctx.fs.readText(target)
     const parsed = parseMxfile(text, { page: page })
+    const grant = library.access(sessionId, absolute, { id: parsed.projectId })
     return {
+      ...(grant ? { grant } : {}),
       target: target,
       absolute: absolute,
       doc: normalizeDoc(parsed.doc),
@@ -4296,6 +4318,7 @@ export function apply(ctx) {
           } catch (error) {
             throw new Error(where + ': 读不到 "' + imagePath + '"（' + messageOf(error) + '）')
           }
+          if (loaded.grant && !ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('素材路径超出工作区')
           const info = await ctx.fs.stat(target)
           if (info === undefined) {
             throw new Error(where + ': 工作区里没有 "' + imagePath + '"（路径相对会话工作区，或用绝对路径）')
@@ -4309,6 +4332,7 @@ export function apply(ctx) {
         readAbsolutePath: async function (filePath, where) {
           const target = await resolveTarget(filePath, sessionId)
           const abs = absoluteHint(target, filePath)
+          if (loaded.grant) workspacePath({ sessionId }, abs)
           const info = await ctx.fs.stat(target)
           if (info === undefined) throw new Error(where + ': 工作区里没有 "' + filePath + '"')
           return abs
@@ -4422,12 +4446,11 @@ export function apply(ctx) {
       // 落盘前留一份"上一版"：AI 的改动**不在客户端的撤销历史里**（服务端推新版本时
       // 客户端会清空本地历史，免得一次 Ctrl+Z 把 AI 的改动悄悄顶掉），
       // 所以这边给一个一层的回退点，界面上对应「编辑 → 撤销 AI 改动」。
-      if (loaded.exists === true && typeof loaded.text === 'string') {
-        pushRevertSnapshot(snapshotKey(sessionId, loaded.absolute), { text: loaded.text, revision: doc.revision })
-      }
       try {
-        if (policy === undefined) await ctx.fs.writeText(loaded.target, rendered.text)
-        else await ctx.fs.writeText(loaded.target, rendered.text, undefined, undefined, policy)
+        await saveCanvas(sessionId, loaded.target, loaded.text, rendered.text)
+        if (loaded.exists === true && typeof loaded.text === 'string') {
+          pushRevertSnapshot(snapshotKey(sessionId, loaded.absolute), { text: loaded.text, revision: doc.revision })
+        }
       } catch (error) {
         const scope = policy === undefined ? 'unresolved policy' : policy.mode + ' @ ' + String(policy.workspaceRoot)
         throw new Error('write "' + loaded.absolute + '" failed: ' + messageOf(error) + ' [sandbox: ' + scope + ']')
@@ -5079,7 +5102,7 @@ function sanitizeNewName(raw) {
     if (policy?.mode === 'read-only') throw new Error('当前会话为只读')
     const rendered = renderDocText(loaded.text, loaded.doc, { page: loaded.pageIndex, format: 'drawai' })
     if (contentHash(await ctx.fs.readText(loaded.target)) !== contentHash(loaded.text)) throw new Error('画布已被其他编辑器修改，请重试')
-    await ctx.fs.writeText(loaded.target, rendered.text, undefined, undefined, policy)
+    await saveCanvas(sessionId, loaded.target, loaded.text, rendered.text)
     const node = loaded.doc.nodes.find((item) => item.id === id)
     taskPatches.record(loaded.absolute, contentHash(loaded.text), rendered.revision, loaded.pageIndex, [], [], [],
       [{ id, before, after: { data: node.data, style: node.style } }])
@@ -5124,6 +5147,8 @@ function sanitizeNewName(raw) {
   async function loadTaskDocument(job) {
     let loaded = await loadDoc(job.scope.drawioAbs, job.scope.sessionId, job.scope.page)
     if (!loaded.exists) throw new Error('原画布已删除，结果已保留')
+    if (job.scope.projectId && job.scope.projectId !== loaded.projectId) throw new Error('原工程已变更，结果已保留')
+    if (job.scope.projectLink && job.scope.projectLink !== loaded.grant?.link) throw new Error('原工程关联已解除，结果已保留')
     if (job.scope.pageId) {
       const page = loaded.pageIds.indexOf(job.scope.pageId)
       if (page < 0 || loaded.pageIds.filter((id) => id === job.scope.pageId).length !== 1) throw new Error('原页面已删除或身份冲突，结果已保留')
@@ -5140,7 +5165,7 @@ function sanitizeNewName(raw) {
     if (contentHash(await ctx.fs.readText(loaded.target)) !== contentHash(loaded.text)) throw new Error('文件已被其他编辑器修改，请重试加入结果')
     const savedNode = node ? normalizeDoc(parseMxfile(rendered.text, { page: loaded.pageIndex }).doc).nodes.find((item) => item.id === node.id) : null
     if (savedNode) drawingTasks.recordCommit(job, savedNode)
-    await ctx.fs.writeText(loaded.target, rendered.text, undefined, undefined, policy)
+    await saveCanvas(job.scope.sessionId, loaded.target, loaded.text, rendered.text)
     taskPatches.record(loaded.absolute, contentHash(loaded.text), rendered.revision, loaded.pageIndex, savedNode ? [savedNode] : [], removed, removed.length && job.createdNode ? [job.createdNode] : [])
     return { nodeId: savedNode?.id, node: savedNode, page: loaded.pageIndex }
   }
@@ -5194,7 +5219,7 @@ function sanitizeNewName(raw) {
       const options = { level: 'medium', preset: 'default', colors: 12, removeBg: false, ...(body.options || {}) }
       if (!['low', 'medium', 'high'].includes(options.level) || !TRACE_PRESET_NAMES.includes(options.preset) ||
           !Number.isInteger(Number(options.colors)) || options.colors < 2 || options.colors > 24 || typeof options.removeBg !== 'boolean') throw new Error('绘制参数无效')
-      const taskScope = { ...scope, page: loaded.pageIndex, pageId: loaded.pageId, pageNames: loaded.pageNames,
+      const taskScope = { ...scope, projectId: loaded.projectId, projectLink: loaded.grant?.link, page: loaded.pageIndex, pageId: loaded.pageId, pageNames: loaded.pageNames,
         pageName: loaded.pageNames[loaded.pageIndex] }
       let input, taskSource
       if (kind === 'image') {
@@ -5207,7 +5232,7 @@ function sanitizeNewName(raw) {
         if (meta?.kind !== 'raster') throw new Error('请选择原视频来源')
         const dir = clipDirFor(scope.drawioAbs, meta.clip), original = findSourceFile(dir, readManifest(dir))
         if (!original) throw new Error('原视频文件缺失')
-        const mediaRel = relativePath(realpathSync(scope.workspaceRoot), realpathSync(dir))
+        const mediaRel = relativePath(realpathSync(loaded.grant?.root || scope.workspaceRoot), realpathSync(dir))
         if (isAbsolute(mediaRel) || mediaRel.startsWith('..')) throw new Error('视频媒体目录超出工作区')
         const file = realpathSync(original.abs), rel = relativePath(realpathSync(dir), file)
         if (isAbsolute(rel) || rel.startsWith('..')) throw new Error('原视频路径超出媒体包')
@@ -5221,7 +5246,7 @@ function sanitizeNewName(raw) {
     const current = await loadDoc(loaded.absolute, sessionId, loaded.pageIndex)
     const source = current.doc.nodes.find((node) => videoMetaFromData(node.data)?.clip === plan.clip)
     if (!source) throw new Error('抽帧来源节点已不存在')
-    const job = await enqueueDrawing({ sessionId, path: loaded.absolute, drawioAbs: loaded.absolute, workspaceRoot: workspaceRootOf(sessionId) },
+    const job = await enqueueDrawing({ sessionId, path: loaded.absolute, drawioAbs: loaded.absolute, workspaceRoot: loaded.grant?.root || workspaceRootOf(sessionId) },
       { kind: 'extract', sourceId: source.id, page: current.pageIndex, options: { ...plan, range: 'segment' } })
     const pending = extractRequests.get(sessionId)
     if (pending) pending.taskId = job.id
@@ -5297,6 +5322,8 @@ function sanitizeNewName(raw) {
       workbenchSessions.delete(token)
       throw new Error('工作台会话已过期，请从画布顶栏重新打开')
     }
+    if (session.grant) library.validate(session.grant, false, session.projectId)
+    else library.assertIndependent(session.projectId)
     session.at = Date.now()
     return session
   }
@@ -5407,11 +5434,12 @@ function sanitizeNewName(raw) {
 
   /** 一个 .drawai 文档只对应一个工程；身份取持久 project.id，不取文件名或页面。 */
   async function canvasProjectFor(sessionId, loaded, options = {}) {
-    if (!loaded?.projectId) throw new Error('画布缺少持久文档 ID；请先保存为 .drawai 再打开剪辑工作台')
-    const root = workspaceRootOf(sessionId)
-    if (!root) throw new Error('无法确定当前工作区')
-    const dir = canvasProjectDir(root, loaded.projectId)
-    const lockKey = root + '\n' + loaded.projectId
+    const project = library.location(sessionId, loaded, workspaceRootOf(sessionId))
+    const { dir, lockKey } = project
+    if (project.managed || policyFor(sessionId)?.mode === 'read-only') {
+      if (!existsSync(joinPath(dir, 'timeline.json'))) throw new Error('工程缺少 timeline.json，当前模式不能创建')
+      return { ...project, created: false }
+    }
     const ensured = await ensureCanvasProject(dir, {
       projectId: loaded.projectId,
       lockKey,
@@ -5420,7 +5448,7 @@ function sanitizeNewName(raw) {
       fps: options.fps,
       durationInFrames: options.durationInFrames,
     })
-    return { dir, projectId: loaded.projectId, root, lockKey, created: ensured.created }
+    return { ...project, created: ensured.created }
   }
 
   function workbenchJobView(job, token) {
@@ -5471,7 +5499,8 @@ function sanitizeNewName(raw) {
         sendJson(res, 403, { ok: false, error: 'video access expired' }); return
       }
       try {
-        workspacePath({ sessionId: ticket.sessionId }, ticket.source)
+        if (ticket.grant) library.validate(ticket.grant, false)
+        workspacePath(ticket, ticket.source)
         const info = await stat(ticket.source)
         if (!info.isFile() || !Number.isSafeInteger(info.size) || info.size < 1) throw new Error('video source unavailable')
         const total = info.size, range = req.headers.range
@@ -5567,6 +5596,35 @@ function sanitizeNewName(raw) {
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined
     const rawPath = typeof body.path === 'string' ? body.path : undefined
 
+    if (typeof body.action === 'string' && body.action.startsWith('project-')) {
+      if (!sessionOf(sessionId)) throw new Error('无法确定当前会话')
+      const action = body.action.slice('project-'.length)
+      if (action === 'list') {
+        sendJson(res, 200, { ok: true, ...library.show(sessionId) })
+        return
+      }
+      const ticket = body.ticket
+      library.checkTicket(sessionId, ticket, !['open', 'inventory'].includes(action))
+      let result
+      if (['open', 'unlink', 'rename'].includes(action)) {
+        result = await library.select(sessionId, ticket, body.id, action, body.title)
+      } else if (action === 'create') {
+        result = await library.publish(sessionId, ticket, { title: body.title })
+      } else if (['inventory', 'import', 'fork'].includes(action)) {
+        if (!isNativeCanvasPath(rawPath)) throw new Error('请打开原生 .drawai 画布')
+        const target = await resolveTarget(rawPath, sessionId)
+        if (!canvasAllowed(sessionId, await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('只可选择当前工作区或已授权的工程')
+        const absolute = absoluteHint(target, rawPath)
+        result = await documents.run(absolute, async () => {
+          const loaded = await loadDoc(rawPath, sessionId)
+          if (action === 'inventory') return library.inventory(sessionId, ticket, loaded)
+          return library.publish(sessionId, ticket, { title: body.title, loaded, version: body.version, fork: action === 'fork' })
+        })
+      } else throw new Error('未知工程中心操作')
+      sendJson(res, 200, { ok: true, ...result })
+      return
+    }
+
     if (body.action === 'motion-ui-pending') {
       if (!sessionOf(sessionId)) throw new Error('无法确定当前会话')
       const phase = body.phase === 'open' ? 'open' : 'workbench'
@@ -5600,7 +5658,7 @@ function sanitizeNewName(raw) {
     if (typeof body.action === 'string' && body.action.startsWith('motion-task-')) {
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(rawPath)) throw new Error('动效生成需要当前工作区的 .drawai 画布')
       const target = await resolveTarget(rawPath, sessionId), root = workspaceRootOf(sessionId)
-      if (!ctx.fs.contains(await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
+      if (!canvasAllowed(sessionId, await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
       const scope = { sessionId, drawioAbs: absoluteHint(target, rawPath), path: rawPath }
       let result
       if (body.action === 'motion-task-start') {
@@ -5619,7 +5677,7 @@ function sanitizeNewName(raw) {
         // Lock checks are also repeated at delivery, after potentially long renders.
         assertMotionEditable(loaded.doc, node.id)
         const before = { data: JSON.parse(JSON.stringify(node.data)), style: node.style }
-        Object.assign(scope, { page: loaded.pageIndex, pageId: loaded.pageId, pageNames: loaded.pageNames })
+        Object.assign(scope, { projectId: loaded.projectId, projectLink: loaded.grant?.link, page: loaded.pageIndex, pageId: loaded.pageId, pageNames: loaded.pageNames })
         const job = await motionTasks.start(scope, node.id, input, body.previews || {}, body.composition, async (job) => {
           node.data.motion.requestId = job.id
           node.data.motion.session = { sessionId, requestId: job.session.requestId, taskId: job.id }
@@ -5649,7 +5707,7 @@ function sanitizeNewName(raw) {
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(rawPath)) throw new Error('加入剪辑素材需要当前工作区的 .drawai 画布')
       if (policyFor(sessionId)?.mode === 'read-only') throw new Error('当前画布是只读的，不能加入剪辑素材')
       const target = await resolveTarget(rawPath, sessionId), root = workspaceRootOf(sessionId)
-      if (!ctx.fs.contains(await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
+      if (!canvasAllowed(sessionId, await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
       const loaded = await loadDoc(rawPath, sessionId, body.page)
       if (!loaded.exists) throw new Error('请先保存画布，再加入剪辑素材')
       if (body.projectId && body.projectId !== loaded.projectId) throw new Error('画布文档 ID 已变化，请重新打开后再加入素材')
@@ -5695,7 +5753,7 @@ function sanitizeNewName(raw) {
     if (body.action === 'workbench-session') {
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(rawPath)) throw new Error('剪辑工作台需要当前工作区的 .drawai 画布')
       const target = await resolveTarget(rawPath, sessionId)
-      if (!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
+      if (!canvasAllowed(sessionId, await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
       const loaded = await loadDoc(rawPath, sessionId, body.page)
       if (!loaded.exists) throw new Error('请先保存画布，再打开剪辑工作台')
       const drawioAbs = absoluteHint(target, rawPath)
@@ -5703,9 +5761,9 @@ function sanitizeNewName(raw) {
       const dir = project.dir
       if (!existsSync(joinPath(dir, 'timeline.json'))) throw new Error('工程里没有 timeline.json，请重新 motion_project create')
       const token = newWorkbenchToken()
-      const label = basenamePath(rawPath).replace(/\.drawai$/i, '') || '画布剪辑'
+      const label = loaded.grant?.title || basenamePath(rawPath).replace(/\.drawai$/i, '') || '画布剪辑'
       workbenchSessions.set(token, { sessionId, path: rawPath, drawioAbs, pageId: loaded.pageId || 'page-0', page: loaded.pageIndex,
-        projectId: project.projectId, dir, label, lockKey: project.lockKey, at: Date.now() })
+        projectId: project.projectId, dir, label, grant: loaded.grant, lockKey: project.lockKey, at: Date.now() })
       sendJson(res, 200, { ok: true, url: WORKBENCH_PAGE + '?token=' + token, projectId: project.projectId, dir })
       return
     }
@@ -5713,7 +5771,7 @@ function sanitizeNewName(raw) {
     if (typeof body.action === 'string' && body.action.startsWith('audio-')) {
       if(!sessionOf(sessionId)||!workspaceRootOf(sessionId)||!isNativeCanvasPath(rawPath))throw new Error('音频操作需要当前工作区画布')
       const target=await resolveTarget(rawPath,sessionId)
-      if(!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)),target))throw new Error('画布路径超出工作区')
+      if(!canvasAllowed(sessionId,await ctx.fs.resolve(workspaceRootOf(sessionId)),target))throw new Error('画布路径超出工作区')
       const scope={sessionId,drawioAbs:absoluteHint(target,rawPath),path:rawPath}
       if(body.action!=='audio-read'&&policyFor(sessionId)?.mode==='read-only')throw new Error('当前会话为只读')
       const methods={'audio-search':'search','audio-get':'get','audio-upload-start':'start','audio-upload-chunk':'chunk','audio-upload-finish':'finish','audio-upload-release':'release'}
@@ -5726,8 +5784,10 @@ function sanitizeNewName(raw) {
     if (typeof body.action === 'string' && body.action.startsWith('drawing-task-')) {
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isCanvasPath(rawPath)) throw new Error('绘制任务需要当前工作区画布')
       const target = await resolveTarget(rawPath, sessionId), root = workspaceRootOf(sessionId)
-      if (!ctx.fs.contains(await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
-      const scope = { sessionId, path: rawPath, drawioAbs: absoluteHint(target, rawPath), workspaceRoot: root }
+      if (!canvasAllowed(sessionId, await ctx.fs.resolve(root), target)) throw new Error('画布路径超出工作区')
+      const drawioAbs = absoluteHint(target, rawPath)
+      const grant = library.access(sessionId, drawioAbs, { write: body.action === 'drawing-task-start' })
+      const scope = { sessionId, path: rawPath, drawioAbs, workspaceRoot: grant?.root || root }
       let result
       if (body.action === 'drawing-task-start') result = { job: await enqueueDrawing(scope, body) }
       else if (body.action === 'drawing-task-list') result = { jobs: drawingTasks.list(scope) }
@@ -5891,7 +5951,7 @@ function sanitizeNewName(raw) {
       }
       try {
         const rootTarget = await ctx.fs.resolve(readRoot)
-        if (!ctx.fs.contains(rootTarget, readTarget)) {
+        if (!canvasAllowed(sessionId, rootTarget, readTarget)) {
           sendJson(res, 403, { ok: false, error: 'path escapes the workspace root: ' + absoluteHint(readTarget, rawPath) })
           return
         }
@@ -5972,6 +6032,7 @@ function sanitizeNewName(raw) {
           exists: true,
           path: rawPath,
           absolute: loaded.absolute,
+          ...(loaded.grant ? { globalProject: { id: loaded.projectId, title: loaded.grant.title, fork: loaded.grant.manifest.source?.kind === 'fork' } } : {}),
           ...(migratedTo ? { migratedTo } : {}),
           revision: loaded.doc.revision,
           doc: loaded.doc,
@@ -6129,8 +6190,8 @@ function sanitizeNewName(raw) {
       }
       const policy = policyFor(sessionId)
       try {
-        if (policy === undefined) await ctx.fs.writeText(revertTarget, snapshot.text)
-        else await ctx.fs.writeText(revertTarget, snapshot.text, undefined, undefined, policy)
+        if (library.owns(revertAbsolute) && contentHash(revertCurrent) !== snapshot.revision) throw new Error('revision conflict，其他窗口已修改工程，不能整页回退')
+        await saveCanvas(sessionId, revertTarget, revertCurrent, snapshot.text)
       } catch (error) {
         sendJson(res, 500, { ok: false, error: 'write failed: ' + messageOf(error) })
         return
@@ -6281,7 +6342,7 @@ function sanitizeNewName(raw) {
       }
       try {
         const rootTarget = await ctx.fs.resolve(focusRoot)
-        if (!ctx.fs.contains(rootTarget, focusTarget)) {
+        if (!canvasAllowed(sessionId, rootTarget, focusTarget)) {
           sendJson(res, 403, { ok: false, error: '目录不在工作区内：' + absoluteHint(focusTarget, raw) })
           return
         }
@@ -6340,7 +6401,7 @@ function sanitizeNewName(raw) {
       }
       try {
         const rootTarget = await ctx.fs.resolve(selRoot)
-        if (!ctx.fs.contains(rootTarget, selTarget)) {
+        if (!canvasAllowed(sessionId, rootTarget, selTarget)) {
           sendJson(res, 403, { ok: false, error: '目录不在工作区内：' + absoluteHint(selTarget, selRaw) })
           return
         }
@@ -6426,7 +6487,7 @@ function sanitizeNewName(raw) {
       }
       try {
         const rootTarget = await ctx.fs.resolve(mediaRoot)
-        if (!ctx.fs.contains(rootTarget, mediaTarget)) {
+        if (!canvasAllowed(sessionId, rootTarget, mediaTarget)) {
           sendJson(res, 403, { ok: false, error: 'path escapes the workspace root' })
           return
         }
@@ -6436,6 +6497,12 @@ function sanitizeNewName(raw) {
       }
       const drawioAbs = absoluteHint(mediaTarget, rawPath)
       const clip = sanitizeClipId(body.clip)
+      const managed = library.access(sessionId, drawioAbs)
+      if (managed) {
+        if (!['media-ffmpeg-status', 'media-manifest', 'media-frame', 'media-source-url', 'media-source-bytes',
+          'media-video-export-list', 'media-video-export-status', 'media-video-export-read'].includes(body.action)) library.validate(managed, true)
+        if (clip) checkedPath(managed.root, clipDirFor(drawioAbs, clip), true)
+      }
       try {
         if (body.action === 'media-ffmpeg-status') {
           sendJson(res, 200, { ok: true, ...ffmpegState() }); return
@@ -6760,7 +6827,7 @@ function sanitizeNewName(raw) {
             return
           }
           const srcTarget = await resolveTarget(file, sessionId)
-          const srcAbs = absoluteHint(srcTarget, file)
+          const srcAbs = workspacePath({ sessionId }, absoluteHint(srcTarget, file))
           const dir = clipDirFor(drawioAbs, clip)
           ensureClipPack(drawioAbs, clip, { kind: 'raster' })
           const imported = importSourceFile(dir, srcAbs)
@@ -6783,10 +6850,10 @@ function sanitizeNewName(raw) {
           const mime =
             ext === 'mp4' ? 'video/mp4' : ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'application/octet-stream'
           if (body.action === 'media-source-url') {
-            workspacePath({ sessionId }, source.abs)
+            workspacePath({ sessionId, drawioAbs }, source.abs)
             for (const [key, ticket] of videoReadTickets) if (Date.now() - ticket.time > 3600000) videoReadTickets.delete(key)
             const token = randomUUID() + randomUUID()
-            videoReadTickets.set(token, { sessionId, source: source.abs, mime, time: Date.now() })
+            videoReadTickets.set(token, { sessionId, drawioAbs, grant: managed, source: source.abs, mime, time: Date.now() })
             sendJson(res, 200, { ok: true, url: SAVE_PATH + '?video=' + token, mime })
           } else {
             // 兼容旧客户端；新客户端使用可分段读取的 URL，不再整片转 base64。
@@ -6819,10 +6886,10 @@ function sanitizeNewName(raw) {
             return
           }
           const zipTarget = await resolveTarget(file, sessionId)
-          const zipAbs = absoluteHint(zipTarget, file)
+          const zipAbs = workspacePath({ sessionId }, absoluteHint(zipTarget, file))
           const buf = await readFile(zipAbs)
           const stem = typeof body.stem === 'string' && body.stem.length > 0 ? body.stem : undefined
-          const destDir = dirnamePath(drawioAbs)
+          const destDir = managed ? mediaRoot : dirnamePath(drawioAbs)
           const result = unpackCanvasBundle(buf, destDir, stem)
           sendJson(res, 200, { ok: true, path: result.path })
           return
@@ -6859,7 +6926,7 @@ function sanitizeNewName(raw) {
             return
           }
           const zipTarget = await resolveTarget(file, sessionId)
-          const buf = await readFile(absoluteHint(zipTarget, file))
+          const buf = await readFile(workspacePath({ sessionId }, absoluteHint(zipTarget, file)))
           ensureClipPack(drawioAbs, clip, { kind: 'svg' })
           const manifest = unpackSvgVideoZip(buf, clipDirFor(drawioAbs, clip))
           sendJson(res, 200, { ok: true, manifest: manifest })
@@ -6872,6 +6939,7 @@ function sanitizeNewName(raw) {
             return
           }
           const fromTarget = await resolveTarget(from, sessionId)
+          if (!canvasAllowed(sessionId, await ctx.fs.resolve(mediaRoot), fromTarget)) throw new Error('画布路径超出工作区')
           const result = copyMediaBeside(absoluteHint(fromTarget, from), drawioAbs)
           sendJson(res, 200, { ok: true, copied: result.copied, from: result.from, to: result.to })
           return
@@ -6883,7 +6951,7 @@ function sanitizeNewName(raw) {
             const parsed = page === 0 ? current : await loadDoc(drawioAbs, sessionId, page)
             nodes.push(...parsed.doc.nodes)
           }
-          const leases = new Set([...drawingTasks.leases(drawioAbs, { workspaceRoot: mediaRoot }), ...videoExports.leases(drawioAbs), ...motionTasks.leases({ sessionId, drawioAbs })])
+          const leases = new Set([...drawingTasks.leases(drawioAbs, { workspaceRoot: managed?.root || mediaRoot }), ...videoExports.leases(drawioAbs), ...motionTasks.leases({ sessionId, drawioAbs })])
           for (const job of videoTraceJobs.values()) if (job.drawioAbs === drawioAbs) leases.add(job.clip)
           for (const clip of audioService.leases({drawioAbs})) leases.add(clip)
           const removed = cleanupUnreferencedClips(drawioAbs, { nodes }, leases)
@@ -7027,7 +7095,7 @@ function sanitizeNewName(raw) {
 
     try {
       const rootTarget = await ctx.fs.resolve(root)
-      if (!ctx.fs.contains(rootTarget, target)) {
+      if (!canvasAllowed(sessionId, rootTarget, target)) {
         sendJson(res, 403, { ok: false, error: 'path escapes the workspace root: ' + absolute })
         return
       }
@@ -7052,6 +7120,10 @@ function sanitizeNewName(raw) {
       return
     }
     const baseRevision = typeof body.revision === 'string' && body.revision.length > 0 ? body.revision : undefined
+    if (library.owns(absolute) && (!exists || !baseRevision)) {
+      sendJson(res, 409, { ok: false, error: '全局工程需要当前画布版本，请重新打开' })
+      return
+    }
     // createOnly（「另存为」）：目标**不该已存在**。已存在就直接拒绝，绝不静默覆盖。
     if (body.createOnly === true && exists) {
       sendJson(res, 409, { ok: false, error: 'already exists', path: absolute })
@@ -7091,8 +7163,7 @@ function sanitizeNewName(raw) {
     }
     const policy = policyFor(sessionId)
     try {
-      if (policy === undefined) await ctx.fs.writeText(target, rendered.text)
-      else await ctx.fs.writeText(target, rendered.text, undefined, undefined, policy)
+      await saveCanvas(sessionId, target, originalText, rendered.text)
     } catch (error) {
       const scope = policy === undefined ? 'unresolved policy' : policy.mode + ' @ ' + String(policy.workspaceRoot)
       sendJson(res, 500, { ok: false, error: 'write failed: ' + messageOf(error) + ' [sandbox: ' + scope + ']' })
@@ -7877,7 +7948,7 @@ function sanitizeNewName(raw) {
       const sessionId=sessionIdOf(exec),path=args.path||focusedPathFor(sessionId)
       if(!sessionOf(sessionId)||!workspaceRootOf(sessionId)||!isNativeCanvasPath(path))throw new Error('请选择当前工作区画布')
       const root=await ctx.fs.resolve(workspaceRootOf(sessionId)),target=await resolveTarget(path,sessionId)
-      if(!ctx.fs.contains(root,target))throw new Error('画布路径超出工作区')
+      if(!canvasAllowed(sessionId,root,target))throw new Error('画布路径超出工作区')
       const scope={sessionId,path,drawioAbs:absoluteHint(target,path)}
       if(!['search','inspect'].includes(args.action)&&policyFor(sessionId)?.mode==='read-only')throw new Error('当前会话为只读')
       if(args.action==='search')return {summary:'音效搜索结果',details:JSON.stringify(await audioService.search(scope,args))}
@@ -7936,7 +8007,7 @@ function sanitizeNewName(raw) {
       const sessionId = sessionIdOf(exec), path = args.path || focusedPathFor(sessionId)
       if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(path)) throw new Error('请选择当前会话工作区中的 .drawai 画布')
       const target = await resolveTarget(path, sessionId)
-      if (!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
+      if (!canvasAllowed(sessionId, await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
       const scope = { sessionId, path, drawioAbs: absoluteHint(target, path) }
       const compact = (job) => ({ ...job, composition: job.composition ? { ...job.composition,
         shots: job.composition.shots.map(({ sceneSource, sceneComponents, ...shot }) => ({ ...shot, ...(args.includeSource ? { sceneSource } : {}),
@@ -7976,12 +8047,18 @@ function sanitizeNewName(raw) {
     const path = args.path || focusedPathFor(sessionId)
     if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(path)) throw new Error('请选择当前会话工作区中的 .drawai 画布')
     const target = await resolveTarget(path, sessionId)
-    if (!ctx.fs.contains(await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
+    if (!canvasAllowed(sessionId, await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
     const loaded = await loadDoc(path, sessionId, args.page)
     return { sessionId, path, drawioAbs: absoluteHint(target, path), pageId: loaded.pageId || 'page-0', pageIndex: loaded.pageIndex }
   }
   const workspacePath = (scope, file, mustExist = true) => {
-    const root = resolvePath(workspaceRootOf(scope.sessionId)), realRoot = realpathSync(root), target = resolvePath(file)
+    const target = resolvePath(file)
+    const grant = library.access(scope.sessionId, scope.drawioAbs)
+    if (library.owns(target)) {
+      if (!grant || (!inside(grant.motion, target) && !inside(mediaRootFor(grant.canvas), target))) throw new Error('路径不属于当前获准的工程')
+      return checkedPath(grant.root, target, !mustExist)
+    }
+    const root = resolvePath(workspaceRootOf(scope.sessionId)), realRoot = realpathSync(root)
     const within = (base, value) => { const rel = relativePath(base, value); return !isAbsolute(rel) && rel !== '..' && !/^\.\.[\\/]/.test(rel) }
     if (!within(root, target)) throw new Error('路径超出工作区')
     let existing = target
@@ -7990,7 +8067,7 @@ function sanitizeNewName(raw) {
       if (parent === existing) throw new Error('无法验证路径')
       existing = parent
     }
-    if (!within(realRoot, realpathSync(existing))) throw new Error('真实路径超出工作区')
+    if (!within(realRoot, realpathSync(existing)) || library.owns(realpathSync(existing))) throw new Error('真实路径超出工作区')
     if (mustExist && !existsSync(target)) throw new Error('文件不存在：' + file)
     return target
   }
@@ -8086,7 +8163,7 @@ function sanitizeNewName(raw) {
       if (args.action === 'inspect') {
         // canvasProjectFor creates a timeline and directories. A structural
         // inspection must leave even an uninitialized workspace untouched.
-        const dir = canvasProjectDir(workspaceRootOf(scope.sessionId), loaded.projectId)
+        const { dir } = library.location(scope.sessionId, loaded, workspaceRootOf(scope.sessionId))
         const timeline = readTimeline(dir)
         const report = inspectComposition(timeline, videoRuntimeState().ready)
         return { summary: '自动模式 · 预览 ' + (report.preview.backend || '无画面') + ' · 成片 ' +
@@ -9025,7 +9102,7 @@ function sanitizeNewName(raw) {
   }
   const motionSourceFile = (args, scope, doc) => {
     if (typeof args.file === 'string' && args.file)
-      return workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dirnamePath(scope.drawioAbs), args.file))
+      return workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(library.owns(scope.drawioAbs) ? workspaceRootOf(scope.sessionId) : dirnamePath(scope.drawioAbs), args.file))
     const node = doc.nodes.find((item) => item.id === args.sourceNodeId)
     if (!node) throw new Error('请给 file（工作区里的图片路径）或 sourceNodeId（画布上的素材节点）')
     if (!node.data?.drawaiMedia || node.data.mediaKind !== 'raster') throw new Error('这个节点不是位图素材')
@@ -9225,7 +9302,7 @@ function sanitizeNewName(raw) {
         if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
         let name = ''
         if (typeof args.file === 'string' && args.file) {
-          const candidate = isAbsolute(args.file) ? args.file : joinPath(dirnamePath(scope.drawioAbs), args.file)
+          const candidate = isAbsolute(args.file) ? args.file : joinPath(library.owns(scope.drawioAbs) ? workspaceRootOf(scope.sessionId) : dirnamePath(scope.drawioAbs), args.file)
           if (existsSync(candidate)) {
             const entry = await captureAsset(dir, workspacePath(scope, candidate), { caption: args.file })
             name = entry.file
@@ -9284,7 +9361,7 @@ function sanitizeNewName(raw) {
       }
 
       let file
-      if (typeof args.file === 'string' && args.file) file = workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(dirnamePath(scope.drawioAbs), args.file))
+      if (typeof args.file === 'string' && args.file) file = workspacePath(scope, isAbsolute(args.file) ? args.file : joinPath(library.owns(scope.drawioAbs) ? workspaceRootOf(scope.sessionId) : dirnamePath(scope.drawioAbs), args.file))
       else {
         const audioNode = loaded.doc.nodes.find((item) => item.id === args.audioNodeId)
         if (!audioNode?.data?.audioClip) throw new Error('请给 file（音频文件路径），或 audioNodeId 指向一个已用 audio_asset 导入的音频节点')
