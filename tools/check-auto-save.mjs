@@ -11,7 +11,7 @@ const heightCode = source.slice(source.indexOf('  function autoHeightIfNeeded()'
 const requests = [], notes = [], errors = [], acknowledgments = []
 const refs = { docRef: { current: { nodes: [{ id: 'first' }] } }, dirtyRef: { current: true },
   revisionRef: { current: 'r0' }, saveInFlightRef: { current: null } }
-const environment = { ...refs, client: {}, hasPath: true, sessionId: 's', target: 'test.drawio', pageIndex: 0,
+const environment = { ...refs, savedCanvasRef: { current: null }, client: {}, hasPath: true, sessionId: 's', target: 'test.drawio', pageIndex: 0,
   SAVE_ENDPOINT: '/save', SAVE_HEADER: 'x-drawai-save', videoTraceRun: { pendingSave: { taskId: 'task' } },
   setSaveNote: (note) => notes.push(note), drawingQueue: { resultError: (...args) => errors.push(args) },
   canvasSessions: { acknowledge: (_, doc) => acknowledgments.push(doc) },

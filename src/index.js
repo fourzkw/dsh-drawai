@@ -6040,6 +6040,7 @@ function sanitizeNewName(raw) {
           notes: loaded.notes,
           pageCount: loaded.pageCount,
           pageIndex: loaded.pageIndex,
+          pageId: loaded.pageId,
           pageNames: loaded.pageNames,
           projectId: loaded.projectId || '',
           backgroundPatch: typeof body.revision === 'string' && body.revision !== loaded.doc.revision
@@ -7166,6 +7167,10 @@ function sanitizeNewName(raw) {
     try {
       await saveCanvas(sessionId, target, originalText, rendered.text)
     } catch (error) {
+      if (error.code === 'DRAWAI_STALE_CANVAS') {
+        sendJson(res, 409, { ok: false, error: 'revision conflict', currentRevision: contentHash(error.current) })
+        return
+      }
       const scope = policy === undefined ? 'unresolved policy' : policy.mode + ' @ ' + String(policy.workspaceRoot)
       sendJson(res, 500, { ok: false, error: 'write failed: ' + messageOf(error) + ' [sandbox: ' + scope + ']' })
       return

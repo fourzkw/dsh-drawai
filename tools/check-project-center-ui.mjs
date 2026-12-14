@@ -155,7 +155,49 @@ try {
   assert.deepEqual([...host.sessions.get('a').roots], [...host.sessions.get('b').roots])
   assert.equal(host.sessions.get('a').roots.size, 1)
   assert.equal(host.sessions.get('b').roots.size, 1)
+  // Delay B's save after a real UI edit. Another editor commits first.
+  const path = join([...host.sessions.get('a').roots][0], 'Canvas.drawai')
+  const read = async () => (await host.post('a', 'read', { path })).payload
+  await b.evaluate(async () => {
+    const real = window.fetch
+    window.fetch = async (url, init) => {
+      if (url.endsWith('/api/save') && init?.body && JSON.parse(init.body).doc) {
+        window.fetch = real
+        await new Promise((resolve) => { window.releaseSave = resolve })
+      }
+      return real(url, init)
+    }
+    await click('图层')
+    await click('＋ 新建图层')
+    await wait(() => Boolean(window.releaseSave), '图层改动没有触发自动保存')
+  })
+  const source = await read()
+  source.doc.nodes.push({ id: 'station', label: 'FM 98.6', x: 20, y: 10, w: 140, h: 36, style: '' })
+  assert.equal((await host.post('a', undefined, { path, doc: source.doc, revision: source.revision })).status, 200)
+  await b.evaluate(async () => {
+    releaseSave()
+    await click('其他窗口已保存 · 比较修改')
+    await wait(() => findEl('.dai-project-review')?.innerText.includes('FM 98.6'), '缺少另一页的修改')
+  })
+  if (process.argv.includes('--capture')) {
+    const shot = await b._client().send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join('.tmp', 'projects-compare.png'), Buffer.from(shot.value.data, 'base64'))
+  }
+  await b.evaluate(async () => {
+    await click('合并并保存')
+    await wait(() => !findEl('.dai-project-review') && document.body.innerText.includes('已保存（revision'), '合并保存失败')
+  })
+  const merged = await read()
+  assert.equal(merged.doc.layers.length, 2)
+  assert.equal(merged.doc.nodes[0].label, 'FM 98.6')
+  await b.evaluate(async () => { await click('编辑'); await click('撤销') })
+  const until = Date.now() + 5000
+  while ((await read()).doc.layers.length !== 1 && Date.now() < until) await new Promise((ok) => setTimeout(ok, 75))
+  const undone = await read()
+  assert.equal(undone.doc.layers.length, 1)
+  assert.equal(undone.doc.nodes[0].label, 'FM 98.6', '撤销合并只能撤回自己的改动')
   assert.deepEqual(await b.evaluate(() => window.errors), [])
+  console.log('PASS Chrome 两窗口并发，比较修改、合并保存、撤销不影响其他窗口的编辑')
   console.log('PASS Chrome 工程中心，真实客户端创建、重命名、跨区搜索、直接打开同一工程、切换和去重')
 } catch (error) {
   if (last) console.error(await last.evaluate(() => [window.errors, document.body.innerText.slice(-500)]).catch(() => null))

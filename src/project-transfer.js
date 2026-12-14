@@ -10,6 +10,7 @@ import { mediaRootFor, sanitizeClipId } from './media.js'
 import { blankTimeline } from './motion/canvas-project.js'
 import { validateProjectTimeline } from './motion/commands.js'
 import { readTimeline, timelineExists, writeTimeline } from './motion/timeline-store.js'
+import { emptyDocument } from './document-core.js'
 import { timelineRevision } from './motion/timeline.js'
 import { recipeOfSource } from './motion/timeline-ops.js'
 
@@ -149,7 +150,7 @@ export async function publishProject({ parent, destination, title, source, expec
     if (scan.summary.missing.length) throw new Error('请先重新连接缺失的素材，' + scan.summary.missing.slice(0, 4).join('、'))
     if (scan.summary.bytes > availableBytes(parent)) throw new Error('可用空间不足，原工程未改动')
   }
-  const text = scan ? cleanDocument(scan.text) : buildCanvas({ nodes: [], edges: [] }, { format: 'drawai' }).text
+  const text = scan ? cleanDocument(scan.text) : buildCanvas(emptyDocument(), { format: 'drawai' }).text
   const id = parseCanvas(text).projectId
   const target = destination(id)
   if (dirname(target) !== parent || existsSync(target)) throw new Error('工程已存在，请从全局工程库打开')

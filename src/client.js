@@ -7830,7 +7830,7 @@ function canvasOwnsKeyboard(event, root, active) {
   const target = event === null || event === undefined ? null : event.target
   if (isSelectableTextTarget(target) || isSelectableTextTarget(active) || hasTextSelectionInPane(root)) return false
   for (const item of [target, active]) {
-    if (item && typeof item.closest === 'function' && item.closest('.drawai-video-controls,.drawai-video-chrome,.drawai-video-preview')) return false
+    if (item && typeof item.closest === 'function' && item.closest('.drawai-video-controls,.drawai-video-chrome,.drawai-video-preview,.dai-review-mask')) return false
   }
   if (isTextEntry(target)) return false
   if (isTextEntry(active)) return false
@@ -8264,6 +8264,9 @@ function CanvasView(props) {
   // 工作副本放在 ref 里：指针事件回调是渲染期创建的闭包，读 state 会拿到旧值。
   const docRef = React.useRef(null)
   const loadedDocumentRef = React.useRef(null)
+  const savedCanvasRef = React.useRef(null)
+  const [canvasConflict, setCanvasConflict] = React.useState(false)
+  const [canvasReview, setCanvasReview] = React.useState(null)
   const revisionRef = React.useRef('')
   const dirtyRef = React.useRef(false)
   const dragRef = React.useRef(null)
@@ -10021,6 +10024,53 @@ function CanvasView(props) {
     setSaveNote('已定位到 ' + hit.id)
   }
 
+  async function reviewCanvasChanges() {
+    const saved = savedCanvasRef.current
+    if (!saved?.project || saved.path !== target) return
+    const request = { draft: docRef.current, base: saved.doc, revision: revisionRef.current }
+    setCanvasReview(request)
+    try {
+      const payload = await postCanvasAction('read', { sessionId, path: target, page: pageIndex })
+      const parsed = docFromPayload(payload)
+      if (parsed.error) throw new Error(parsed.error)
+      if (!payload.globalProject || saved.project !== payload.projectId || saved.page !== payload.pageId ||
+          pageIndex !== payload.pageIndex || !parsed.doc.revision) {
+        throw new Error('页面或工程身份已变化，已阻止合并。')
+      }
+      setCanvasReview((prev) => prev === request ? { ...request, latest: parsed.doc } : prev)
+    } catch (error) {
+      setCanvasReview((prev) => prev === request ? { ...request, error: String(error.message || error) } : prev)
+    }
+  }
+
+  function resolveCanvasChanges(review, merged) {
+    if (review.draft !== docRef.current || review.revision !== revisionRef.current || saveInFlightRef.current) {
+      setCanvasReview({ error: '比较期间本窗口又有改动，请重新比较。' })
+      return
+    }
+    const current = cloneDoc(review.latest)
+    const next = merged ? cloneDoc(merged) : current
+    updateDocumentRoutes(null, next)
+    resetHistory()
+    setSelectedIds([])
+    setEditing(null)
+    setMenu(null)
+    savedCanvasRef.current = { ...savedCanvasRef.current, doc: current }
+    revisionRef.current = current.revision
+    setCanvasConflict(false)
+    setCanvasReview(null)
+    if (merged) {
+      historyRef.current.past.push(current)
+      commitDoc(next)
+      saveNow()
+    } else {
+      dirtyRef.current = false
+      docRef.current = current
+      setDoc(current)
+      setSaveNote('已载入工程库版本')
+    }
+  }
+
   async function saveNow() {
     // Large image saves can outlive the debounce interval. Serialize writes so
     // later edits use the revision returned by the preceding save.
@@ -10072,6 +10122,7 @@ function CanvasView(props) {
       dirtyRef.current = true
       if (message === 'revision conflict') {
         reportSaveError('自动保存遇到版本冲突，本地编辑已保留')
+        if (savedCanvasRef.current?.project) setCanvasConflict(true)
         const note = '保存冲突：本地编辑已保留，请先核对其他窗口的修改'
         setSaveNote(note)
         return note
@@ -10083,6 +10134,12 @@ function CanvasView(props) {
     }
     revisionRef.current = response.revision
     if (response.backgroundPatch) mergeBackgroundHistory(response.backgroundPatch)
+    if (savedCanvasRef.current?.project) {
+      const base = response.backgroundPatch ? applyTaskPatches(cloneDoc(snapshot), response.backgroundPatch) : snapshot
+      savedCanvasRef.current = { ...savedCanvasRef.current, doc: base }
+      setCanvasConflict(false)
+      setCanvasReview(null)
+    }
     canvasSessions.acknowledge(videoTraceRun, snapshot)
     // 有边被略过就如实说（两端都没有落点的边写不进文件），别让用户以为"全保存了"。
     const dropped = Array.isArray(response.dropped) ? response.dropped : []
@@ -13143,6 +13200,9 @@ function CanvasView(props) {
     if (!hasPath) {
       docRef.current = null
       revisionRef.current = 0
+      savedCanvasRef.current = null
+      setCanvasConflict(false)
+      setCanvasReview(null)
       dirtyRef.current = false
       projectIdRef.current = ''
       setProjectId('')
@@ -13277,6 +13337,7 @@ function CanvasView(props) {
       }
       if (revisionRef.current !== requestedRevision) return
       if (loadedDocumentRef.current === videoTraceRun && parsed.doc.revision === revisionRef.current && docRef.current !== null) {
+        if (savedCanvasRef.current?.project && parsed.doc.revision === requestedRevision) savedCanvasRef.current.doc = parsed.doc
         setStatus((prev) => (prev.kind === 'ready' && prev.absolute === absolute ? prev : { kind: 'ready', path: absolute, error: '', absolute: absolute }))
         return
       }
@@ -13285,6 +13346,11 @@ function CanvasView(props) {
       loadedDocumentRef.current = videoTraceRun
       canvasSessions.restore(videoTraceRun, parsed.doc)
       revisionRef.current = parsed.doc.revision
+      savedCanvasRef.current = payload.globalProject ? {
+        doc: parsed.doc, project: payload.projectId, page: payload.pageId, path: target,
+      } : null
+      setCanvasConflict(false)
+      setCanvasReview(null)
       if (payload.backgroundPatch) mergeBackgroundHistory(payload.backgroundPatch)
       else resetHistory()
       setDoc(parsed.doc)
@@ -16020,7 +16086,7 @@ function CanvasView(props) {
   const note =
     (empty ? '还没有打开画布 —— 用「文件 → 新建画布…」或「文件 → 打开…」开始' : '') +
     (status.kind === 'ready' && doc !== null
-      ? '节点 ' + doc.nodes.length + ' · 边 ' + doc.edges.length + ' · revision ' + doc.revision + ' · 缩放 ' + zoomPercent + '%'
+      ? '节点 ' + doc.nodes.length + ' · 边 ' + doc.edges.length + ' · revision ' + revisionRef.current + ' · 缩放 ' + zoomPercent + '%'
       : empty ? '' : '数据源：' + (target.length > 0 ? target : '(未知)')) +
     (saveNote.length > 0 ? ' ｜ ' + saveNote : '') +
     (infoError.length > 0 ? ' ｜ ⚠ ' + infoError : '')
@@ -16075,6 +16141,12 @@ function CanvasView(props) {
     }),
     // 5) 剪辑页的未保存确认：必须在 iframe 之上。
     motionDiscardLayer,
+    active && canvasConflict && !canvasReview && React.createElement('button', {
+      type: 'button', className: 'drawai-btn dai-review-prompt', onClick: reviewCanvasChanges,
+    }, '其他窗口已保存 · 比较修改'),
+    active && canvasReview && React.createElement(CanvasReview, {
+      review: canvasReview, onResolve: resolveCanvasChanges, onClose: () => setCanvasReview(null), onReload: reviewCanvasChanges,
+    }),
     // 6) 工作栏的下拉与「打开/新建/另存为」面板：挂在 root 上（不在画布里），
     //    否则插进标签条之后它们的参照系会算成画布上方的负坐标，被 overflow:hidden 裁掉。
     renderDocMenu(),

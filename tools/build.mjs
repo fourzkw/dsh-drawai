@@ -137,7 +137,8 @@ function composeClientBodyRaw() {
     'const creatorPluginVersion = ' + JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) + '\n' +
     'const creatorArchive = ' + JSON.stringify(creatorArchive()).replaceAll(String.fromCharCode(96), '\\u0060') + '\n' +
     ['creator-course-data', 'creator-film-data', 'creator-examples', 'creator-learning', 'creator-lessons', 'creator-bridge', 'creator-detail', 'creator-welcome', 'creator-center', 'project-center']
-      .map((file) => readFileSync('src/' + file + '.js', 'utf8')).join('\n')
+      .map((file) => readFileSync('src/' + file + '.js', 'utf8')).join('\n') +
+    '\n' + readFileSync('src/project-reconcile.js', 'utf8').replace(/^export /gm, '')
   const player = readFileSync('src/video-player.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const sessions = readFileSync('src/canvas-sessions.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const timing = readFileSync('src/performance-metrics.js', 'utf8').replace(/^export /gm, '')

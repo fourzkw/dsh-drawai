@@ -44,3 +44,19 @@
 .dai-project-item .dai-project-row { margin-top: 8px }
 .dai-project-center [role=alert] { color: var(--dsw-alias-label-negative, #c23b43); overflow-wrap: anywhere }
 .dai-project-center [role=status] { color: var(--drawai-accent) }
+.drawai-root .dai-review-prompt {
+  position: absolute;
+  z-index: 30;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: white;
+  border-color: var(--drawai-accent);
+  background: var(--drawai-accent);
+  box-shadow: var(--drawai-elevation-3);
+}
+.dai-review-mask { position: absolute; inset: 0; z-index: 110; display: grid; place-items: center; background: rgba(0,0,0,.36) }
+.dai-project-review .dai-project-item { display: grid; gap: 5px; overflow-wrap: anywhere }
+.dai-project-review .dai-project-item .drawai-btn { white-space: normal; height: auto; text-align: left; overflow-wrap: anywhere }
+.dai-project-review [aria-pressed=true] { background: var(--drawai-accent-soft); border-color: var(--drawai-accent) }
