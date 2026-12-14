@@ -15,7 +15,8 @@ import { renderProject, resolveExportBackend } from '../src/motion/render.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { decodePng } from '../src/raster.js'
 
-for (const invalid of [{ model: 'custom.js' }, { surface: 'chrome' }, { turns: Infinity }, { tilt: 91 }, { turns: -8.2 }])
+for (const invalid of [{ model: 'custom.js' }, { surface: 'chrome' }, { turns: Infinity }, { tilt: 91 }, { turns: -8.2 },
+  { keyAngle: 721 }, { keyPower: -1 }, { ambientPower: '1' }, { reflection: 6 }, { roughnessBias: 1.1 }, { metalnessBias: -2 }])
   assert.throws(() => graphicOptions({ preset: 'three', ...invalid }))
 assert.throws(() => graphicOptions({ preset: 'title' }, { model: 'rings' }))
 const glb = importGlb(glbFixture())
@@ -56,7 +57,7 @@ for (const change of [
   (_, bytes) => bytes.writeFloatLE(NaN),
 ]) assert.throws(() => importGlb(glbFixture(change)), /GLB/)
 console.log('PASS GLB chunks, interleaved attributes, transforms, PBR materials, validation and shared instances')
-const width = 640, height = 360, fps = 24, durationInFrames = 224
+const width = 640, height = 360, fps = 24, durationInFrames = 276
 const base = normalizeTimeline({
   version: 2, width, height, fps, durationInFrames,
   shots: [{ id: 'paper', file: 'paper.png', recipeId: 'image', sourceDurationFrames: durationInFrames }],
@@ -91,7 +92,23 @@ const cameraKeys = [
   { property: 'model.yaw', frame: 16, value: 0 }, { property: 'model.yaw', frame: 20, value: 90 },
   { property: 'opacity', frame: 0, value: 1 },
 ]
+const lightKeys = [
+  ['light.keyAngle', 0, 144, 0], ['light.keyPower', 2.8, 1.4, 2.8],
+  ['light.fillPower', 2.1, .05, 2.1], ['light.rimPower', 1.8, .1, 1.8],
+  ['light.ambientPower', .38, .05, .38], ['light.reflection', 1, .04, 1],
+].flatMap(([property, ...values]) => values.map((value, i) => ({ property, frame: i * 5, value })))
+const materialKeys = [
+  ['material.metalnessBias', 0, .88, 0], ['material.roughnessBias', 0, -.5, 0],
+].flatMap(([property, ...values]) => values.map((value, i) => ({ property, frame: 10 + i * 5, value })))
 const timeline = applyTimelineCommands(base, [...operations,
+  ...['import', 'object'].flatMap((shotId, i) => {
+    const clipId = 'lighting-' + i
+    return [
+      { op: 'insert_clip', clipId, role: 'overlay', shotId, startFrame: 224 + i * 24, durationFrames: 24 },
+      { op: 'update_clip', clipId, patch: { parameters: { turns: 0 } } },
+      { op: 'set_keyframes', clipId, keyframes: [...lightKeys, ...materialKeys] },
+    ]
+  }),
   { op: 'insert_clip', clipId: 'close', role: 'overlay', shotId: 'import', startFrame: 200, durationFrames: 22, inOffset: 9 },
   { op: 'update_clip', clipId: 'close', patch: { parameters: { turns: 0, centerY: -5 } } },
   { op: 'set_keyframes', clipId: 'close', keyframes: cameraKeys },
@@ -102,11 +119,13 @@ const timeline = applyTimelineCommands(base, [...operations,
   ] },
 ]).timeline
 for (const item of [
+  { op: 'set_keyframes', clipId: 'bed', keyframes: lightKeys },
   { op: 'set_keyframes', clipId: 'bed', keyframes: cameraKeys },
+  { op: 'set_keyframes', clipId: 'close', keyframes: [{ property: 'material.roughnessBias', frame: 0, value: 2 }] },
   { op: 'set_keyframes', clipId: 'model-0', keyframes: cameraKeys },
   { op: 'set_keyframes', clipId: 'close', keyframes: [{ property: 'camera.zoom', value: 0, frame: 0 }] },
   { op: 'set_element_keyframes', clipId: 'model', elementId: 'node-1', keyframes: cameraKeys },
-]) assert.throws(() => applyTimelineCommands(timeline, [item]), /此目标不支持|镜头倍率/)
+]) assert.throws(() => applyTimelineCommands(timeline, [item]), /此目标不支持|镜头倍率|粗糙度/)
 const swap = applyTimelineCommands(timeline, [{ op: 'replace_clip_asset', clipId: 'close', shotId: 'paper' }]).timeline
 assert.deepEqual(swap.tracks.flatMap((t) => t.clips).find((c) => c.id === 'close').keyframes.map((k) => k.property), ['opacity'])
 const targets = queryTimeline(timeline, { select: 'elements', ids: ['import'] }).items
@@ -133,7 +152,8 @@ const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-three-'))
 const aroundCut = [201, 202, 203, 204, 205, 206, 207]
-const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198, 200, ...aroundCut, 208, 216, 220, 223]
+const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198, 200, ...aroundCut, 208, 216, 220,
+  224, 229, 234, 239, 244, 248, 253, 258, 263, 268, 275]
 function diff(a, b, left = 0, right = width) {
   let d = 0
   for (let y = 0; y < height; y++) for (let x = left; x < right; x++) {
@@ -203,6 +223,13 @@ try {
   assert.ok(diff(native.get(132), native.get(146)) > 1)
   assert.ok(diff(native.get(146), native.get(179)) > 1)
   assert.ok(diff(native.get(198), native.get(0)) < .01)
+  for (const start of [224, 248]) {
+    const delta = (frame) => diff(native.get(start), native.get(start + frame))
+    assert.ok(delta(5) > 1, '布光未改变画面 ' + delta(5))
+    assert.ok(delta(15) > .25, '材质未改变画面 ' + delta(15))
+    assert.ok(delta(10) < .01 && delta(20) < .01, '往返后材质应回到原始取值')
+    console.log('PASS reversible lighting and PBR controls', start, [delta(5), delta(15)].map((v) => v.toFixed(3)))
+  }
   console.log('PASS actual lit geometry, isolated simultaneous views, GLB colors, rotation, override and deterministic removal')
   for (const nativeOnly of [true, false]) {
     preview = await openMotionPreview(dir, saved, { nativeOnly })

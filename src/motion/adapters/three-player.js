@@ -7,8 +7,8 @@ import {
   CanvasTexture, EquirectangularReflectionMapping, SRGBColorSpace, ACESFilmicToneMapping,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { buildImportedModel } from './glb-model.js'
-import { clipKeyframeValue } from '../keyframes.js'
+import { buildImportedModel, surfaceBias } from './glb-model.js'
+import { clipKeyframeValue, LIGHT_FIELDS } from '../keyframes.js'
 import { pictureDensity } from '../source-adapters.js'
 
 const tau = Math.PI * 2
@@ -130,16 +130,17 @@ export function createPlayer(canvas) {
   const front = new MeshPhysicalMaterial({ clearcoat: .52, clearcoatRoughness: .2 })
   const trim = new MeshPhysicalMaterial({ roughness: .24, metalness: .28 })
   const cage = new MeshPhysicalMaterial({ wireframe: true })
-  scene.add(new AmbientLight(0xffffff, .38))
+  const ambient = new AmbientLight(0xffffff, LIGHT_FIELDS.ambientPower.initial)
+  scene.add(ambient)
   function light(color, power, x, y, z) {
     const lamp = new DirectionalLight(color, power)
     lamp.position.set(x, y, z)
     scene.add(lamp)
     return lamp
   }
-  const key = light(0xffffff, 2.8, -2.8, 4, 4)
-  light(0x809fff, 2.1, 2.6, -1, -3)
-  light(0xfff8e9, 1.8, 2, 2, -4)
+  const key = light(0xffffff, LIGHT_FIELDS.keyPower.initial, -2.8, 4, 4)
+  const fill = light(0x809fff, LIGHT_FIELDS.fillPower.initial, 2.6, -1, -3)
+  const rim = light(0xfff8e9, LIGHT_FIELDS.rimPower.initial, 2, 2, -4)
   let object, model, surface, payload, imported, playback
   let preparing, prepared, failure
   function release() {
@@ -195,13 +196,23 @@ export function createPlayer(canvas) {
       if (surface !== graphic.surface) {
         surface = graphic.surface
         imported?.surface(surface)
-        front.metalness = surface === 'metal' ? .88 : .26
-        front.roughness = surface === 'metal' ? .21 : .38
         front.wireframe = surface === 'wire'
         front.flatShading = model === 'crystal'
         front.needsUpdate = true
       }
       front.color.set(graphic.accent)
+      const readLight = (name) => at('light.' + name, graphic[name] ?? LIGHT_FIELDS[name].initial)
+      const angle = readLight('keyAngle') * Math.PI / 180
+      key.position.set(-2.8 * Math.cos(angle) + 4 * Math.sin(angle), 4, 4 * Math.cos(angle) + 2.8 * Math.sin(angle))
+      key.intensity = readLight('keyPower')
+      fill.intensity = readLight('fillPower')
+      rim.intensity = readLight('rimPower')
+      ambient.intensity = readLight('ambientPower')
+      scene.environmentIntensity = readLight('reflection')
+      const rough = at('material.roughnessBias', graphic.roughnessBias ?? 0)
+      const metal = at('material.metalnessBias', graphic.metalnessBias ?? 0)
+      if (imported && surface === 'original') imported.bias(rough, metal)
+      else surfaceBias(front, surface === 'metal' ? .21 : .38, surface === 'metal' ? .88 : .26, rough, metal)
       key.color.set(graphic.color)
       trim.color.set(graphic.color)
       cage.color.set(graphic.color)

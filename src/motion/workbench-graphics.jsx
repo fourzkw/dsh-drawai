@@ -2,7 +2,7 @@ import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
 import { typographyOptions } from './type-layout.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
-import { CAMERA_FIELDS } from './keyframes.js'
+import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
 import { importGlb, glbSummary, MAX_GLB_BYTES } from './glb.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
@@ -269,6 +269,24 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
               onChange={(event) => change(field, Number(event.target.value))} />
           </label>)}
         <div className="wb-mini">取景中心相对原画面中心偏移，向右和向下为正。可在整个片段的关键帧里记录推拉、摇移和角度。</div>
+      </details>
+      <details className="wb-field">
+        <summary>灯光与表面</summary>
+        {[...Object.entries(LIGHT_FIELDS), ...Object.entries(MATERIAL_FIELDS)].map(([field, spec]) => {
+          const value = graphic[field] ?? spec.initial
+          return <label key={field} className="wb-field">{spec.label} {value}{spec.unit}
+            <input type="range" aria-label={spec.label} min={spec.min} max={spec.max} step={spec.step}
+              value={value} disabled={disabled} onPointerDown={begin} onKeyDown={begin}
+              onChange={(event) => change(field, Number(event.target.value))} />
+          </label>
+        })}
+        <div className="wb-mini">主光环绕模型，高光色控制主光颜色。表面偏移保留各材质的原始差异。可在片段关键帧中记录变化。</div>
+        <button type="button" disabled={disabled} onClick={() => {
+          begin()
+          const parameters = { ...clip.parameters }
+          for (const field of [...Object.keys(LIGHT_FIELDS), ...Object.keys(MATERIAL_FIELDS)]) delete parameters[field]
+          update({ parameters })
+        }}>还原素材灯光与表面</button>
       </details>
     </> : <>
       {text('title', '标题')}

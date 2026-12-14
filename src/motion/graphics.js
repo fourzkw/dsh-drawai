@@ -1,6 +1,6 @@
 import { validateLottie } from './lottie.js'
 import { typographyOptions } from './type-layout.js'
-import { CAMERA_FIELDS } from './keyframes.js'
+import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
 import { glbSummary, glbElements } from './glb.js'
 import { validateWebScene, webSceneContents } from './web-scene.js'
 import { applyTweenEdits } from './web-tweens.js'
@@ -20,6 +20,7 @@ export const graphicPresets = Object.freeze({
 })
 const base = { color: '#ffffff', accent: '#68e1ce', background: 'transparent', value: 96, suffix: '%', values: [32, 45, 39, 63, 69, 92] }
 const fields = new Set(['title', 'subtitle', 'color', 'accent', 'background', 'value', 'suffix', 'values', 'form'])
+const threeNumbers = { ...CAMERA_FIELDS, ...LIGHT_FIELDS, ...MATERIAL_FIELDS }
 const threeFields = new Set(['model', 'surface', 'turns', 'tilt'])
 const bounded = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
 
@@ -91,8 +92,8 @@ export function graphicOptions(input, overrides) {
           continue
         }
       }
-      if (input.preset === 'three' && Object.hasOwn(CAMERA_FIELDS, key)) {
-        const spec = CAMERA_FIELDS[key]
+      if (input.preset === 'three' && Object.hasOwn(threeNumbers, key)) {
+        const spec = threeNumbers[key]
         if (!bounded(value) || value < spec.min || value > spec.max) throw new Error(spec.label + '应在 ' + spec.min + ' 到 ' + spec.max + ' 之间')
         continue
       }

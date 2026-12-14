@@ -440,6 +440,16 @@ try {
     await wait(() => sel(yaw).value === '55', '设置模型起始角')
     chooseKey('', '三维材质', 'metal')
     await wait(() => sel('select[aria-label="三维材质"]').value === 'metal', '设置模型材质')
+    const angle = 'input[aria-label="主光方位"]', rough = 'input[aria-label="粗糙度偏移"]'
+    sel(angle).closest('details').open = true
+    rangeInput(angle, -52)
+    await wait(() => sel(angle).value === '-52', '旋转主光源')
+    rangeInput(rough, -.23)
+    await wait(() => sel(rough).value === '-0.23', '偏移粗糙度')
+    btn('还原素材灯光与表面', 'details').click()
+    await wait(() => sel(angle).value === '0' && sel(rough).value === '0', '恢复原始布光')
+    rangeInput(angle, 42)
+    await wait(() => sel(angle).value === '42', '保存主光方位')
     const zoom = 'input[aria-label="镜头倍率"]'
     sel(zoom).closest('details').open = true
     rangeInput(zoom, 2.45)
@@ -463,7 +473,7 @@ try {
   assert.equal(asset.graphic.model, 'glb')
   assert.equal(asset.graphic.glb.data, glbFixture().toString('base64'))
   const glbClip = importedModel.tracks.flatMap((t) => t.clips).find((c) => c.shotId === asset.id)
-  assert.deepEqual(glbClip.parameters, { yaw: 55, surface: 'metal', zoom: 2.45 })
+  assert.deepEqual(glbClip.parameters, { yaw: 55, surface: 'metal', keyAngle: 42, zoom: 2.45 })
   assert.equal(glbClip.keyframes[0].property, 'camera.zoom')
   assert.equal(glbClip.keyframes[0].value, 2.45)
   assert.deepEqual(glbClip.elementKeyframes['node-2'].map((k) => k.value), [1, 1.08, 1])
