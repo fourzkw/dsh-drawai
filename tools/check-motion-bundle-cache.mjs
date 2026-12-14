@@ -1,7 +1,7 @@
 // bundle 复用判据与重建清理（issue #46）：产物半份 / key 不一致都必须重建，
 // 重建前要把上一批按构建期 id 命名的分块清掉。使用模拟的本地构建产物，不跑打包。
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
   BUNDLE_ENTRY_FILE, BUNDLE_KEY_FILE, BUNDLE_MAIN_FILE,
@@ -10,6 +10,10 @@ import {
 import { bundleKey } from '../lib/motion/render.js'
 import { canReplayStill, serveStillSnapshot } from '../lib/motion/export/still-bundle.js'
 
+for (const entry of ['motion-render-worker.js', 'motion/workbench.js']) {
+  const code = readFileSync(new URL('../lib/' + entry, import.meta.url), 'utf8')
+  assert.match(code, /await bundle\(\{[^}]*enableCaching:\s*false/, entry + ' 不应向全局 webpack 缓存追加临时工程')
+}
 mkdirSync('.tmp', { recursive: true })
 const root = mkdtempSync(resolve('.tmp/motion-bundle-cache-'))
 try {
