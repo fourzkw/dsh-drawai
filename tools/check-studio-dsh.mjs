@@ -160,15 +160,17 @@ async function session(label, { radio = false, study = false, render = false, re
         }
       }
       closeWelcome()
-      if (document.body.innerText.includes('暂无会话')) {
-        const create = [...document.querySelectorAll('button,[role=button]')].find((v) =>
-          v.getClientRects().length && !v.disabled && (v.ariaLabel === '新会话' || v.textContent.trim().startsWith('新会话')))
-        create?.click()
-        await new Promise((r) => setTimeout(r, 1500))
-        closeWelcome()
-      }
+      // A new DSH profile can display the default workspace without either
+      // an active session or the “暂无会话” placeholder. Use the actual new
+      // session action on each cold start, including after removal of Studio.
+      const create = await awaitUi(() => [...document.querySelectorAll('button,[role=button]')].find((v) =>
+        v.getClientRects().length && !v.disabled && (v.ariaLabel === '新会话' || v.textContent.trim().startsWith('新会话'))), '新会话入口')
+      create.click()
+      await new Promise((r) => setTimeout(r, 1500))
+      closeWelcome()
       if (document.body.innerText.includes('无法创建默认工作区')) throw Error('未能准备 DSH 测试工作区')
-      const entry = look('DrawAI') || [...document.querySelectorAll('span')].find((v) => v.textContent === 'DrawAI')
+      const entry = await awaitUi(() => look('DrawAI') || [...document.querySelectorAll('span')].find((v) =>
+        v.getClientRects().length && v.textContent === 'DrawAI'), '会话中的 DrawAI')
       entry.click()
       await awaitUi(() => look('我的创作'), '创作中心')
       await new Promise((r) => setTimeout(r, 500))
