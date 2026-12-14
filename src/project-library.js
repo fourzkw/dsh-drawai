@@ -3,8 +3,8 @@
 // cannot list the library or grant themselves access by guessing an ID.
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { libraryLocation } from './library-location.js'
+import { dirname, isAbsolute, join } from 'node:path'
 import { parseCanvas } from './canvas-format.js'
 import { canvasProjectDir } from './motion/canvas-project.js'
 import { rememberProjectVersion } from './project-versions.js'
@@ -36,15 +36,14 @@ function projectTitle(value) {
   return title
 }
 
-export function createProjectLibrary({ sessionOf, policyFor, directory, grantRoot, remoteOf, now = Date.now }) {
+export function createProjectLibrary({ sessionOf, policyFor, directory, userData, grantRoot, remoteOf, now = Date.now }) {
   const configured = directory || process.env.DRAWAI_PROJECT_LIBRARY
-  const home = process.env.DSH_HOME || join(homedir(), '.dsh')
-  const library = resolve(configured || join(home, 'drawai-projects'))
+  const binding = libraryLocation({ directory: configured, userData })
+  const library = binding.directory
   const projects = join(library, 'projects'), index = join(library, 'catalog')
   const grants = new Map(), tickets = new Map()
   const registration = typeof grantRoot === 'function'
-  const rootValid = (!configured || isAbsolute(configured)) && library !== dirname(library) && pathKey(library) !== pathKey(homedir())
-  const supported = rootValid && (registration || !!configured)
+  const supported = registration || !!configured
   const projectPath = (id) => join(projects, keyOf(id))
   const recordPath = (id) => join(index, keyOf(id) + '.json')
   function localScope(sessionId, write = false) {
@@ -61,6 +60,7 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, grantRoo
       !policy.additionalWritableRoots?.some((dir) => isAbsolute(dir) && inside(dir, library))) {
       throw new Error('请在宿主中授权工程库目录，或使用工作区画布')
     }
+    binding.verify()
     if (inside(library, root)) throw new Error('请在工程库以外的工作区使用工程中心')
     return { session, sessionId, root, readOnly: policy.mode === 'read-only' }
   }
@@ -188,7 +188,7 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, grantRoo
     return grant
   }
   const grantKey = (sessionId, canvas) => JSON.stringify([sessionId, pathKey(canvas)])
-  const owns = (path) => !!path && rootValid && inside(library, path)
+  const owns = (path) => !!path && (inside(library, path) || binding.sources.some((v) => inside(v.directory, path)))
   function access(sessionId, canvas, { write = false, id } = {}) {
     if (!owns(canvas)) return null
     return validate(grants.get(grantKey(sessionId, canvas)), write, id)
@@ -220,6 +220,10 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, grantRoo
   async function select(sessionId, ticket, id, action = 'open', title) {
     const scope = checkTicket(sessionId, ticket, action !== 'open')
     const existingProject = locate(id, { verifyCanvas: true })
+    if (!scope.readOnly) {
+      await binding.bind()
+      checkTicket(sessionId, ticket, true)
+    }
     if (action === 'rename') {
       return withFileLease(existingProject.root, async () => {
         checkTicket(sessionId, ticket, true)
@@ -271,6 +275,8 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, grantRoo
     const scope = checkTicket(sessionId, ticket, true)
     const source = loaded ? sourceFor(sessionId, ticket, loaded) : null
     if (source) assertIndependent(source.id)
+    await binding.bind()
+    checkTicket(sessionId, ticket, true)
     ensureDirectories()
     const verify = () => {
       checkTicket(sessionId, ticket, true)

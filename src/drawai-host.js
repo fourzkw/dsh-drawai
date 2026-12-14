@@ -3095,7 +3095,7 @@ async function listCanvases(root, cwd, dir) {
 
 export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) => definition, sourceKind = 'drawai' } = {}) {
   const library = createProjectLibrary({
-    sessionOf, policyFor, directory: config?.projectLibrary,
+    sessionOf, policyFor, directory: config?.projectLibrary, userData: config?.dataDirectory,
     remoteOf: (session) => ctx.get?.('workingDirectory')?.host?.(session),
     grantRoot: ctx.sandboxPolicy?.registerWritableRoot?.bind(ctx.sandboxPolicy),
   })
@@ -8135,7 +8135,7 @@ function sanitizeNewName(raw) {
 
   /**
    * 动效素材包（字体 + 素材库，约 145MB）不在 npm 包里：第一次用到时下载一次，
-   * 之后从 `~/.dsh/drawai-assets/` 直接读。下载失败就把「怎么自己解决」抛给用户，
+   * 之后从 `DrawAI 用户目录下的 resources/assets/` 直接读。下载失败就把「怎么自己解决」抛给用户，
    * 而不是让渲染在缺字体的地方以更难看的方式炸掉。
    */
   async function ensureMotionAssets(reason) {
@@ -8159,7 +8159,7 @@ function sanitizeNewName(raw) {
 
   /**
    * 风格参考帧（约 40MB / 149 文件）也是不在包里的可选素材：第一次读帧时下载一次，
-   * 之后从 `~/.dsh/drawai-style-reference-frames/` 直接读。已经有本地集合（含用户自己
+   * 之后从 `DrawAI 用户目录下的 resources/style-reference-frames/` 直接读。已经有本地集合（含用户自己
    * 放的、或用 DRAWAI_STYLE_REFERENCE_DIR 指定的）时完全不联网。
    */
   async function ensureMotionStyleFrames(reason) {

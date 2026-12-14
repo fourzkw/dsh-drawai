@@ -3,7 +3,7 @@
  *
  * 背景：素材约 200MB，塞进 npm tarball 会让包变成 147MB（0.4.0 实测），既不合适
  * 也不好发。改成发到 GitHub Release，插件首次用到时下载一次、逐文件校验、落到
- * 用户目录（`~/.dsh/drawai-assets/<version>/`），之后离线可用。
+ * 用户目录（`resources/assets/<version>/`），之后离线可用。
  *
  * 解析顺序（第一个命中的赢）：
  *   1. 环境变量 DRAWAI_ASSETS_DIR —— 测试与自定义安装位置
@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { resourceDirectory } from '../drawai-paths.js'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -49,7 +49,7 @@ export const DEMO_ASSETS_PAGE = `https://github.com/${ASSETS_REPO}/releases/tag/
 /**
  * 整片风格参考帧（约 40MB / 149 文件）单独一个小包：参考帧是可选素材，不该让不用它的
  * 人陪 145MB 的字体/素材库包一起下。安装位置是**集合目录本身**
- * （`~/.dsh/drawai-style-reference-frames/collection-<版本>/`），不是它上一级 ——
+ * （`resources/style-reference-frames/collection-<版本>/`），不是它上一级 ——
  * installPack 会先 rmSync 再改名，装到父目录会连用户自己放的其他集合一起删掉。
  */
 export const STYLE_FRAMES_VERSION = STYLE_FRAMES_LOCK.version
@@ -80,7 +80,7 @@ export class AssetPackError extends Error {
 export function cacheDir() {
   const custom = process.env.DRAWAI_ASSETS_DIR
   if (custom) return custom
-  return join(homedir(), '.dsh', 'drawai-assets', ASSETS_VERSION)
+  return resourceDirectory('assets', [ASSETS_VERSION], isReady)
 }
 
 function isReady(dir) {
@@ -122,7 +122,7 @@ export function assetsState() {
 export function demoCacheDir() {
   const custom = process.env.DRAWAI_DEMO_ASSETS_DIR
   if (custom) return custom
-  return join(homedir(), '.dsh', 'drawai-assets', 'demo-' + DEMO_ASSETS_VERSION)
+  return resourceDirectory('assets', ['demo-' + DEMO_ASSETS_VERSION], (dir) => existsSync(join(dir, READY_FILE)))
 }
 
 /** 已经落地的 demo 数据根目录；没有就返回 null。同步、很便宜。 */
@@ -658,7 +658,7 @@ export async function requireAssets({ onProgress } = {}) {
   }
 }
 
-/** 素材包安装的父目录：DRAWAI_STYLE_FRAMES_DIR 或 ~/.dsh/drawai-style-reference-frames。 */
+/** 素材包安装的父目录：DRAWAI_STYLE_FRAMES_DIR 或 resources/style-reference-frames。 */
 export function styleFramesParent() {
   return styleReferenceParent()
 }

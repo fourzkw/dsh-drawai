@@ -39,7 +39,7 @@ export function projectHost(base, { legacy = false, hooks = {}, entry = apply } 
     webServer: { register(route) { routes.set(route.path, route); return () => {} } },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     get(name) { if (name === 'drawai.motion-workbench') return hooks },
-  }, legacy ? {} : { projectLibrary: library })
+  }, legacy ? {} : { projectLibrary: library, dataDirectory: join(base, 'profile') })
   async function call(path, body, headers = {}) {
     const listeners = {}
     const req = { method: 'POST', url: path, headers: { host: 'localhost', 'x-drawai-save': '1', ...headers },

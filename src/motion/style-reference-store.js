@@ -1,7 +1,7 @@
 /* Local, pre-collected style references. No network, browser, or upstream demo. */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { resourceDirectory } from '../drawai-paths.js'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
@@ -36,13 +36,13 @@ export function findStyleReferenceCollection(parent) {
 }
 
 /**
- * 集合所在的父目录。默认 `~/.dsh/drawai-style-reference-frames`；DRAWAI_STYLE_FRAMES_DIR
+ * 集合所在的父目录。默认 `resources/style-reference-frames`；DRAWAI_STYLE_FRAMES_DIR
  * 可以在不碰用户目录的情况下换一个（测试、镜像、自定义安装）。
  * 注意区分：DRAWAI_STYLE_REFERENCE_DIR 指的是**集合本身**，优先级更高。
  */
 export function styleReferenceParent() {
   // 环境变量给相对路径时也归一成绝对路径：安装和读帧报出来的目录要能直接复制粘贴。
-  return resolve(process.env.DRAWAI_STYLE_FRAMES_DIR || join(homedir(), '.dsh', 'drawai-style-reference-frames'))
+  return resolve(process.env.DRAWAI_STYLE_FRAMES_DIR || resourceDirectory('style-reference-frames', [], findStyleReferenceCollection))
 }
 
 /** An explicit override names the collection itself, not its parent. */

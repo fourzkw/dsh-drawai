@@ -48,7 +48,7 @@ const HOST_ONLY_MODULES = ['src/ffmpeg-manager.js', 'src/shotcard-core.js', 'src
 HOST_ONLY_MODULES.push('src/motion-capture.js', 'src/motion-film-review.js', 'src/motion-agent-protocol.js', 'src/motion-agent-files.js', 'src/motion-vision.js', 'src/audio-media.js', 'src/audio-service.js')
 // 宿主侧导出（diagram_export）：要 node:fs 与 @resvg/resvg-js，绝不能进客户端 bundle。
 HOST_ONLY_MODULES.push('src/svg-export.js')
-HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/project-library.js', 'src/project-transfer.js', 'src/project-versions.js')
+HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/drawai-paths.js', 'src/library-location.js', 'src/project-library.js', 'src/project-transfer.js', 'src/project-versions.js')
 
 /**
  * 随宿主半边一起分发的非 JS 资源。
