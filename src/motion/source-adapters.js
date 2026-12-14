@@ -1,7 +1,7 @@
 // Sources declare what they can supply. Offline engines publish a video
 // with provenance, so opening a project never executes an external script.
 const adapters = {
-  video: { type: 'video', timed: true, bounded: true, realtime: true, preview: (s) => s.previewVideo },
+  video: { type: 'video', timed: true, bounded: true, realtime: true, preview: (s) => !s.generator?.transparent && s.previewVideo },
   image: { type: 'image', timed: false, bounded: false, realtime: true, preview: (s) => s.previewFile },
   scene: { type: 'scene', timed: true, bounded: false, realtime: false },
   sequence: { type: 'sequence', timed: true, bounded: true, realtime: false },

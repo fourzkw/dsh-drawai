@@ -15,6 +15,7 @@ function MediaClip({ clip, localFrame, fit, held, prewarm, hiddenElements }) {
     // normally at the cut, with the player's usual error reporting.
     if (prewarm && failedWarmup === file) return null
     return <OffthreadVideo src={staticFile(file)} playbackRate={clip.speed || 1} startFrom={Math.max(0, Number(clip.inOffset) || 0)} muted={held}
+      transparent={clip.generator?.transparent === true}
       onError={prewarm ? () => setFailedWarmup(file) : undefined}
       pauseWhenBuffering={clip.preview === true ? false : undefined} style={style} />
   }

@@ -1,0 +1,102 @@
+// Serve a disposable test fixture to the actual bundled workbench player.
+// The caller owns the fixture and should close the helper in a finally block.
+import { createServer } from 'node:http'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
+import { videoRuntimeRequire } from '../src/motion/video-runtime.js'
+import { ensureWorkbenchBundle } from '../src/motion/workbench.js'
+import { workbenchPlanOf } from '../src/motion/timeline-ops.js'
+
+const executable = [process.env.DRAWAI_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((x) => x && existsSync(x))
+if (!executable) throw new Error('需要本机 Chrome 或 Edge，可通过 DRAWAI_CHROME_PATH 指定')
+
+function previewServer(files) {
+  return createServer((req, res) => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    if (path === '/favicon.ico') { res.writeHead(204); res.end(); return }
+    const item = files.get(path)
+    if (!item) { res.writeHead(404); res.end(); return }
+    const { data, type } = item
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '')
+    const start = range ? +range[1] : 0, end = range?.[2] ? Math.min(+range[2], data.length - 1) : data.length - 1
+    if (start > end) { res.writeHead(416); res.end(); return }
+    res.writeHead(range ? 206 : 200, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
+      ...(range ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length } : {}) })
+    res.end(data.subarray(start, end + 1))
+  })
+}
+
+export async function openMotionPreview(dir, timeline) {
+  const assets = join(dir, 'assets')
+  const plan = workbenchPlanOf(timeline)
+  const { width, height, fps } = plan
+  const files = new Map()
+  const server = previewServer(files)
+  let browser
+  async function close() {
+    const current = browser
+    browser = null
+    try { await current?.close({ silent: true }) }
+    finally { if (server.listening) { server.closeAllConnections(); server.close() } }
+  }
+  try {
+    const bundle = await ensureWorkbenchBundle({ dir, timeline })
+    files.set('/', { data: readFileSync(join(bundle.dir, 'player.html')), type: 'text/html' })
+    for (const file of readdirSync(bundle.dir).filter((n) => n.endsWith('.js'))) {
+      files.set('/' + file, { data: readFileSync(join(bundle.dir, file)), type: 'text/javascript' })
+    }
+    const types = { '.webm': 'video/webm', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg' }
+    for (const file of readdirSync(assets)) {
+      const type = types[extname(file)]
+      if (type) files.set('/media/' + encodeURIComponent(file), { data: readFileSync(join(assets, file)), type })
+    }
+    await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+    browser = await videoRuntimeRequire()('@remotion/renderer').openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
+    const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
+      onBrowserLog: null, onLog: () => {} })
+    await page.setViewport({ width, height, deviceScaleFactor: 1 })
+    await page.goto({ url: 'http://127.0.0.1:' + server.address().port + '/', timeout: 15000 })
+    await page.evaluate(({ plan, width, height, fps }) => {
+      const state = window.test = { errors: [], backends: [], frame: 0, ready: false }
+      window.addEventListener('error', (e) => state.errors.push(e.message))
+      window.addEventListener('unhandledrejection', (e) => state.errors.push(String(e.reason)))
+      window.remotion_staticBase = '/media'
+      state.inputs = { backend: 'media', inputProps: { plan }, total: plan.durationFrames, width, height, fps, loop: false }
+      window.__DRAWAI_WORKBENCH_PREVIEW__ = {
+        connect(runtime) { state.runtime = runtime; runtime.render(state.inputs, 0) },
+        backend(value) { state.backends.push(value) },
+        frame(n) { state.frame = n },
+        playing(flag) { state.playing = flag },
+        error(e) { state.errors.push(String(e)) },
+        ready() { state.ready = true },
+      }
+      const script = document.createElement('script')
+      script.src = '/bundle.js'
+      document.body.appendChild(script)
+    }, { plan, width, height, fps })
+    return { page, close }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+export async function capturePreview(page, frame) {
+  await page.evaluate(async (target) => {
+    const s = window.test
+    const wait = async (complete) => {
+      const start = performance.now()
+      while (!complete() && !s.errors.length && performance.now() - start < 10000) await new Promise(requestAnimationFrame)
+      if (!complete() || s.errors.length) throw Error('未呈现目标帧 ' + JSON.stringify({ target, errors: s.errors, backends: s.backends }))
+    }
+    await wait(() => s.ready)
+    s.runtime.seekTo(target)
+    await wait(() => document.querySelector('[data-drawai-frame]')?.dataset.drawaiFrame === String(target))
+    await new Promise(requestAnimationFrame)
+  }, frame)
+  const image = await page._client().send('Page.captureScreenshot', { format: 'png' })
+  return Buffer.from(image.value.data, 'base64')
+}

@@ -16,6 +16,8 @@ import { RENDER_DEFAULTS } from '../src/motion/render-settings.js'
 import { prepareMotionProject } from '../src/motion-project.js'
 import { jianyingNeedsRender } from '../src/motion/jianying-export.js'
 import { generateSource } from '../src/motion/generate-source.mjs'
+import { sourceFiles, renderHyperframes } from '../src/motion/adapters/hyperframes.mjs'
+import { videoNeedsPreview } from '../src/motion/preview-media.js'
 
 const mutate = (timeline, ...commands) => applyTimelineCommands(timeline, commands).timeline
 const base = normalizeTimeline({
@@ -165,5 +167,37 @@ try {
   assert.equal(count, 1)
   await assert.rejects(generateSource(dir, { engine: 'unregistered', input: 'scene-c.tsx' }))
   await assert.rejects(generateSource(dir, { engine: 'manim', input: '../../package.json' }), /工程内/)
+  await assert.rejects(generateSource(dir, { engine: 'python', input: 'scene-c.tsx', transparent: true }), /仅用于/)
+  await assert.rejects(generateSource(dir, { engine: 'hyperframes', input: 'scene-c.tsx' }), /html/)
+  const art = join(dir, 'intro')
+  mkdirSync(art)
+  writeFileSync(join(art, 'index.html'), '<script src="./move.js?v=1"></script><div data-composition-src="sub.html"></div>')
+  writeFileSync(join(art, 'sub.html'), '<img src="icon%20blue.png"><div data-composition-src="index.html"></div>')
+  writeFileSync(join(art, 'icon blue.png'), 'icon')
+  writeFileSync(join(art, 'move.js'), 'original')
+  const hf = { engine: 'hyperframes', input: 'intro/index.html' }
+  const files = sourceFiles(dir, hf)
+  assert.deepEqual(files.map((file) => file.name), ['intro/index.html', 'intro/move.js', 'intro/sub.html', 'intro/icon blue.png'])
+  const dest = join(dir, 'snapshot')
+  let runs = 0
+  const movie = await renderHyperframes({ files, dir: dest, fps: 24, transparent: true, executable: 'test-hf',
+    execute(command, args, cwd) {
+      runs++
+      assert.equal(command, 'test-hf')
+      assert.equal(args[args.indexOf('--format') + 1], 'webm')
+      assert.equal(readFileSync(join(cwd, 'move.js'), 'utf8'), 'original')
+      assert.equal(cwd, join(dest, 'source', 'intro'))
+      writeFileSync(args[args.indexOf('--output') + 1], 'stub')
+    } })
+  assert.match(movie, /\.webm$/)
+  assert.equal(runs, 1)
+  writeFileSync(join(art, 'move.js'), 'modified')
+  assert.notEqual(sourceFiles(dir, hf)[1].hash, files[1].hash)
+  await assert.rejects(renderHyperframes({ files, dir: dest, fps: 24 }), /已更改/)
+  writeFileSync(join(art, 'sub.html'), '<script src="../../../package.json"></script>')
+  assert.throws(() => sourceFiles(dir, hf), /工程内/)
+  const transparent = { ...plan.shots[0], generator: { engine: 'hyperframes', transparent: true } }
+  assert.equal(videoNeedsPreview(transparent), false)
+  assert.equal(supportsDirectExport({ ...plan, shots: [transparent, plan.shots[1]] }, RENDER_DEFAULTS), false)
 } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 4 }) }
 console.log('Motion engine checks passed: edit, seek, graph, audio, cache, backend selection, nested scenes and persistence')

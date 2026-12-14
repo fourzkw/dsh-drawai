@@ -2,8 +2,8 @@
 // are ever taken from an opened timeline or a workbench HTTP request.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { basename, dirname, extname, join, relative, resolve, isAbsolute } from 'node:path'
+import { mkdirSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { captureAsset, makeVideoThumbnail } from './assets.js'
@@ -11,10 +11,11 @@ import { commitTimeline } from './timeline-commit.js'
 import { readTimeline } from './timeline-store.js'
 import { timelineRevision } from './timeline.js'
 import { runFfmpeg } from './ffmpeg.js'
+import { renderHyperframes, sourceFiles } from './adapters/hyperframes.mjs'
 
-function execute(command, args, cwd, signal) {
+function execute(command, args, cwd, signal, env) {
   return new Promise((resolve, reject) => {
-    const task = spawn(command, args, { cwd, shell: false, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'], signal })
+    const task = spawn(command, args, { cwd, shell: false, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'], signal, env })
     task.on('error', reject)
     task.on('close', (code) => code === 0 ? resolve() : reject(new Error(command + ' 渲染退出码 ' + code)))
   })
@@ -27,6 +28,7 @@ function findResult(folder) {
 }
 
 const renderers = {
+  hyperframes: renderHyperframes,
   async manim({ input, scene, dir, fps, width, height, executable, signal }) {
     if (!/^[A-Za-z_]\w*$/.test(scene) || extname(input) !== '.py') throw new Error('Manim 需要 .py 和 --scene 类名')
     await execute(executable || 'manim', ['render', '--format=mp4', '--media_dir', dir,
@@ -58,14 +60,12 @@ export async function generateSource(project, options) {
   const timeline = readTimeline(root)
   const { fps, width, height } = timeline
   const { engine, scene = '', signal } = options
-  if (!Object.hasOwn(renderers, engine)) throw new Error('引擎应为 blender、manim 或 python')
-  const files = [options.input, ...(options.dependency || [])].map((file) => {
-    const path = realpathSync(resolve(root, file))
-    const rel = relative(root, path)
-    if (isAbsolute(rel) || rel.startsWith('..')) throw new Error('生成源码和依赖必须位于工程内')
-    return { path, name: rel.replaceAll('\\', '/'), hash: createHash('sha256').update(readFileSync(path)).digest('hex') }
-  })
-  const generator = { engine, scene, entry: files[0].name, dependencies: files.slice(1).map((row) => row.name) }
+  if (!Object.hasOwn(renderers, engine)) throw new Error('引擎应为 hyperframes、blender、manim 或 python')
+  if (options.transparent && engine !== 'hyperframes') throw new Error('--transparent 仅用于 HyperFrames')
+  signal?.throwIfAborted()
+  const files = sourceFiles(root, options)
+  const generator = { engine, scene, entry: files[0].name, dependencies: files.slice(1).map((row) => row.name),
+    ...(options.transparent ? { transparent: true } : {}) }
   const hash = createHash('sha256').update(JSON.stringify([generator, width, height, fps, files.map((f) => f.hash)])).digest('hex')
   const id = options.id || 'generated-' + hash.slice(0, 16)
   const existing = timeline.shots.find((s) => s.id === id)
@@ -76,12 +76,17 @@ export async function generateSource(project, options) {
   mkdirSync(base, { recursive: true })
   const dir = mkdtempSync(join(base, engine + '-'))
   try {
-    const output = await renderers[engine]({ ...options, input: files[0].path, dir, width, height, fps })
+    const output = await renderers[engine]({ ...options, input: files[0].path, files, execute, dir, width, height, fps })
     signal?.throwIfAborted()
+    if (engine === 'hyperframes') {
+      const current = sourceFiles(root, options)
+      if (current.length !== files.length || files.some((file, i) => file.name !== current[i].name || file.hash !== current[i].hash))
+        throw new Error('HyperFrames 场景在渲染过程中已更改，请重试')
+    }
     const result = await commitTimeline(root, {
       baseRevision: timelineRevision(timeline),
       async mutate(current) {
-        const item = await captureAsset(root, output, { name: engine + '-' + hash.slice(0, 12) + '.mp4', source: generator.entry })
+        const item = await captureAsset(root, output, { name: engine + '-' + hash.slice(0, 12) + extname(output), source: generator.entry })
         const previewFile = await makeVideoThumbnail(root, output, engine + '-' + hash.slice(0, 12))
         const shot = { ...item, id, name: options.name || existing?.name || scene || basename(generator.entry),
           recipeId: 'video', sourceDurationFrames: Math.max(1, Math.round(item.seconds * fps)), previewFile,
@@ -98,8 +103,9 @@ export async function generateSource(project, options) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const str = { type: 'string' }
   const { values } = parseArgs({ options: { project: str, engine: str, input: str, scene: str, id: str, executable: str,
-    name: str, bpy: { type: 'boolean' }, force: { type: 'boolean' }, dependency: { type: 'string', multiple: true } } })
-  if (!values.project || !values.input) throw new Error('需要 --project 工程目录 --engine blender|manim|python --input 工程内相对路径')
+    name: str, bpy: { type: 'boolean' }, force: { type: 'boolean' }, transparent: { type: 'boolean' },
+    dependency: { type: 'string', multiple: true } } })
+  if (!values.project || !values.input) throw new Error('需要 --project 工程目录 --engine hyperframes|blender|manim|python --input 工程内相对路径')
   const abort = new AbortController()
   process.once('SIGINT', () => abort.abort())
   console.log(JSON.stringify(await generateSource(values.project, { ...values, signal: abort.signal })))

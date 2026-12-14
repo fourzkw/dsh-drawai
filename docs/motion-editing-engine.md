@@ -35,7 +35,7 @@
 
 **帧驱动场景**沿用 `scene-*.tsx`。组件可使用 `useCurrentFrame()`，并通过 `parameters` 接收每个片段独立的 JSON 参数。可以在同一套 React 场景中使用 SVG、Canvas 或 Three.js。
 
-**离线动画**先生成 MP4，再由工作台作为视频进行剪辑。Blender、Manim、Python 是可选外部环境。只在本地对可信工程显式运行命令。打开时间轴、试播和导出不会自动运行外部脚本。
+**离线动画**先生成 MP4 或透明 WebM，再由工作台作为视频进行剪辑。HyperFrames、Blender、Manim、Python 是可选外部环境。只在本地对可信工程显式运行命令。打开时间轴、试播和导出不会自动运行外部脚本。
 
 在仓库根目录执行以下任一命令。`--project` 指向已有 `timeline.json` 的视频工程目录。入口与依赖文件相对该目录解析。
 
@@ -49,6 +49,24 @@ npm run motion:generate -- --project D:\film --engine python --input scenes\plot
 - [Manim Community](https://docs.manim.community/en/stable/guides/configuration.html) 使用 `--scene` 指定场景类名。可用 `--executable` 指定 `manim` 的路径。
 - 自定义 Python 脚本接收 `--width`、`--height`、`--fps` 和 `--output`，需写出可解码的 MP4。可用它包装其他本地生成工具。
 - 用重复的 `--dependency` 列出外部资源。缓存依据入口、依赖内容、引擎、场景、分辨率和帧率判断。更新工具版本或未声明的资源后可加 `--force`。固定 `--id` 可以在重生成时沿用时间线引用。不指定时，内容变化将创建新的素材 ID。工程在生成期间被编辑会触发版本冲突保护。
+
+### 使用 HyperFrames 制作透明叠层
+
+在可信工程的 `scenes\title\index.html` 编写 HyperFrames 合成，根元素和页面都用透明背景。若依赖 GSAP，将本地脚本放在同一目录，或用 `--dependency` 补齐额外文件。建议场景与工程使用相同的宽高。以下命令在独立目录安装已验证的版本，需 Node.js 22 或更新版本、Chrome 或 Edge、FFmpeg 和 ffprobe。已有安装可直接指定入口。
+
+```powershell
+$hf = Join-Path $HOME '.drawai-hyperframes'
+npm install --prefix $hf --ignore-scripts --save-exact hyperframes@0.9.7 gsap@3.15.0
+$env:DRAWAI_HYPERFRAMES_CLI = Join-Path $hf 'node_modules/hyperframes/bin/hyperframes.mjs'
+$env:HYPERFRAMES_BROWSER_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+npm run motion:generate -- --project D:\film --engine hyperframes --input scenes/title/index.html --id title --transparent
+```
+
+回到素材库，选择 `title` 加到叠加轨。再次编辑 HTML 后，用相同的 ID 重跑生成命令即可保留时间轴的引用。未加 `--transparent` 时生成普通 MP4。透明 WebM 跳过不支持透明通道的代理和直剪，正式渲染按透明视频取帧。剪映对透明视频的支持取决于客户端。
+
+生成命令在临时目录里复制入口和工程内的本地依赖。它跟踪 HTML 的 `src`、`poster`、`data-composition-src` 与 `link href`，包含嵌套 HTML。CSS 中的 `url()`、动态导入和由 JavaScript 选择的文件需逐个加 `--dependency`，路径相对工程根目录。远程资源不会被纳入内容校验，建议使用本地资源。外部工具只接受命令行或环境变量里指定的可执行文件。生成副本不能隔离不可信代码。
+
+运行 `npm run test:motion-hyperframes` 可以实测 GSAP 动画生成、缓存命中、透明叠加和正式抽帧。测试通过上述环境变量查找工具，另装 GSAP 时可设置 `DRAWAI_GSAP_PATH` 指向 `gsap.min.js`。
 
 ## AI 排布命令
 

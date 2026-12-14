@@ -272,6 +272,7 @@ function isPlayableSource(source) {
 }
 
 function sourceTypeLabel(source) {
+  if (source?.generator?.engine === 'hyperframes') return source.generator.transparent ? 'HyperFrames · 透明' : 'HyperFrames 动画'
   if (source?.generator?.engine) return source.generator.engine + ' 动画'
   return { sequence: '子序列', scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
 }
