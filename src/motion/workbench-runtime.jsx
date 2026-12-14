@@ -449,7 +449,7 @@ html,body,#root{height:100%;margin:0}
 :root{color-scheme:dark;--wb-bg:var(--wb-host-bg,#141519);--wb-bg-elev:var(--wb-host-panel,#191a20);--wb-bg-panel:var(--wb-host-panel,#18191f);--wb-bg-control:var(--wb-host-button,#23252c);--wb-bg-control-hover:color-mix(in srgb,var(--wb-bg-control) 82%,var(--wb-text));--wb-bg-input:color-mix(in srgb,var(--wb-bg-panel) 86%,var(--wb-text) 14%);--wb-bg-stage:#0b0c0f;--wb-bg-timeline:color-mix(in srgb,var(--wb-bg) 86%,var(--wb-bg-panel) 14%);--wb-bg-track-head:var(--wb-bg-panel);--wb-bg-lane-a:#191b21;--wb-bg-lane-b:#17191e;--wb-bg-lane-main-a:#1b1d24;--wb-bg-lane-main-b:#181a20;--wb-bg-clip-a:#2b2f3a;--wb-bg-clip-b:#242833;--wb-bg-overlay-a:#1d1a25;--wb-bg-overlay-b:#191720;--wb-bg-audio-a:#20312c;--wb-bg-audio-b:#1d2926;--wb-bg-voice-a:#1d2838;--wb-bg-voice-b:#1a2331;--wb-bg-bgm-a:#271f38;--wb-bg-bgm-b:#211b2f;--wb-bg-caption-a:#3a301c;--wb-bg-caption-b:#2c2618;--wb-text:var(--wb-host-text,#e8e9ee);--wb-text-strong:#fff;--wb-muted:var(--wb-host-muted,#a4a7b2);--wb-dim:#767a86;--wb-faint:#717582;--wb-border:var(--wb-host-border,#2a2c33);--wb-border-strong:#353842;--wb-border-input:color-mix(in srgb,var(--wb-border) 73%,var(--wb-text));--wb-accent:var(--wb-host-accent,#7d6ae0);--wb-accent-soft:#a18cff;--wb-accent-bg:color-mix(in srgb,var(--wb-accent) 84%,#000);--wb-danger:#ffb4bd;--wb-warn:#ffcf7a;--wb-warn-bg:#2a2317;--wb-warn-border:#5b4826;--wb-danger-bg:#2b1a1d;--wb-danger-border:#5d2a31;--wb-toast:#2a2c35;--wb-playhead:#ff5d6c;--wb-shadow:0 10px 30px #0007}
 :root[data-drawai-theme=light]{color-scheme:light;--wb-bg:var(--wb-host-bg,#f7f8fa);--wb-bg-elev:var(--wb-host-panel,#fff);--wb-bg-panel:var(--wb-host-panel,#f2f3f5);--wb-bg-control:var(--wb-host-button,#fff);--wb-bg-control-hover:#eef1f5;--wb-bg-input:#fff;--wb-bg-stage:#e9ebef;--wb-bg-timeline:#fafbfc;--wb-bg-track-head:#f2f3f5;--wb-bg-lane-a:#fff;--wb-bg-lane-b:#f7f8fa;--wb-bg-lane-main-a:#f4f6f9;--wb-bg-lane-main-b:#eef1f5;--wb-bg-clip-a:#e8edf5;--wb-bg-clip-b:#dfe6ef;--wb-bg-overlay-a:#f2edf9;--wb-bg-overlay-b:#ebe4f5;--wb-bg-audio-a:#e6f3ee;--wb-bg-audio-b:#dcece5;--wb-bg-voice-a:#e7effb;--wb-bg-voice-b:#dce7f7;--wb-bg-bgm-a:#eee8fb;--wb-bg-bgm-b:#e6def7;--wb-bg-caption-a:#fff4dc;--wb-bg-caption-b:#f8ead0;--wb-text:var(--wb-host-text,#282c35);--wb-text-strong:#111318;--wb-muted:var(--wb-host-muted,#737a86);--wb-dim:#8a919c;--wb-faint:#9aa0aa;--wb-border:var(--wb-host-border,#e1e3e8);--wb-border-strong:#cfd4dc;--wb-border-input:#d5dae2;--wb-accent:var(--wb-host-accent,#2f6fed);--wb-accent-soft:#2f6fed;--wb-accent-bg:#2f6fed;--wb-danger:#b42318;--wb-warn:#8a5a00;--wb-warn-bg:#fff7e6;--wb-warn-border:#f0d49a;--wb-danger-bg:#fff2f0;--wb-danger-border:#f2b8b5;--wb-toast:#fff;--wb-playhead:#e5484d;--wb-shadow:0 10px 30px #1b23330f}
 body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
-.wb-root{height:100%;display:flex;flex-direction:column;background:var(--wb-bg)}
+.wb-root{height:100%;display:flex;overflow:auto;flex-direction:column;background:var(--wb-bg)}
 .wb-root:focus{outline:none}
 .wb-header{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap;min-height:46px}
 .wb-heading{display:flex;align-items:center;gap:7px;min-width:120px;max-width:min(46vw,460px);overflow:hidden}
@@ -540,9 +540,37 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-guide.y{top:50%;height:1px;left:0;right:0}
 .wb-resize{flex:none;touch-action:none;cursor:col-resize;width:5px;background:var(--wb-border)}
 .wb-resize.tracks{width:100%;height:5px;cursor:row-resize}
-.wb-resize:hover,.wb-btn[aria-pressed=true]{background:var(--wb-accent);color:white}
-.wb-root .wb-tl-scroll{height:var(--wb-tracks,auto);max-height:clamp(110px,var(--wb-tracks,46vh),58vh);min-height:min(180px,var(--wb-tracks,180px))}
-@media(min-width:981px){.wb-main .wb-library{flex-basis:min(32vw,var(--wb-library,292px))}.wb-main .wb-inspector{width:min(32vw,var(--wb-inspector,292px))}}
+.wb-resize:hover,.wb-resize:focus-visible,.wb-btn[aria-pressed=true]{background:var(--wb-accent);color:white}
+.wb-root .wb-tl-scroll{height:var(--wb-tracks,auto);max-height:clamp(100px,var(--wb-tracks,32vh),min(58vh,var(--wb-room,58vh)));min-height:min(150px,var(--wb-tracks,150px),var(--wb-room,150px))}
+.wb-preview-col{min-height:0}
+.wb-preview-col .wb-transport select.wb-btn{max-width:128px}
+.wb-root .wb-header .wb-btn,.wb-root .wb-transport .wb-btn,.wb-root .wb-tl-toolbar .wb-btn{margin:0}
+@media(max-width:1260px){
+  .wb-preview-col .wb-transport{gap:5px}
+  .wb-preview-col .wb-transport .wb-btn{padding-inline:6px}
+  .wb-preview-col .wb-res-open{max-width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wb-preview-col .wb-transport select[aria-label="预览引擎"]{max-width:95px}
+}
+@media(max-width:1490px){.wb-header .wb-meta{display:none}.wb-heading{max-width:18vw}.wb-header{gap:6px}.wb-header .wb-btn{padding-inline:8px}}
+@media(max-width:1230px){.wb-header .wb-page,.wb-header .wb-btn.icon.optional{display:none}.wb-heading{max-width:14vw;min-width:86px}.wb-header select.wb-btn{max-width:125px}}
+@media(max-width:1090px){.wb-header .wb-heading{max-width:12vw;min-width:65px}.wb-header .wb-btn{padding-inline:6px}}
+@media(max-width:980px),(max-height:650px){
+  .wb-header,.wb-tl-toolbar{gap:5px}
+  .wb-preview-col .wb-transport{gap:5px}
+  .wb-preview-col .wb-transport .wb-btn{padding-inline:6px}
+}
+@media(max-width:760px),(max-height:650px){
+  .wb-root .wb-tl-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .wb-tl-toolbar>*{flex-shrink:0}
+  .wb-tl-toolbar .wb-spacer{flex:1}
+  .wb-preview-col .wb-transport{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .wb-preview-col .wb-transport>*{flex-shrink:0}
+  .wb-preview-col .wb-transport .wb-spacer{flex:1}
+}
+@media(max-height:660px){.wb-root .wb-tl-scroll{height:min(var(--wb-tracks,26vh),var(--wb-room,58vh));min-height:100px}}
+@media(max-width:610px){.wb-header .wb-page,.wb-header .wb-heading{display:none}}
+
+@media(min-width:981px){.wb-main .wb-library{flex-basis:min(32vw,var(--wb-library,min(22.8vw,292px)))}.wb-main .wb-inspector{width:min(32vw,var(--wb-inspector,min(24vw,292px)))}}
 @media(max-width:980px){.wb-resize:not(.tracks){display:none}}
 .wb-root[data-expanded=true] .wb-preview-col{position:fixed;inset:0;z-index:80;background:var(--wb-bg)}
 .wb-stage-frames,.wb-stage-frame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
@@ -787,7 +815,8 @@ function App() {
     playheadStoreRef.current = createPlayheadStore(clamp(frameOf(RESTORED_UI?.playhead), 0, durationOf(initial) - 1))
   }
   const playheadStore = playheadStoreRef.current
-  const layout = usePaneLayout()
+  const rootRef = React.useRef(null)
+  const layout = usePaneLayout(rootRef)
   const [sourceMonitor, showSource] = React.useState(null)
   const [sequenceId, editSequence] = React.useState('')
   const [previewUrl, setPreviewUrl] = React.useState('')
@@ -850,6 +879,21 @@ function App() {
     ? true
     : RESTORED_UI?.libraryOpen === false ? false : (typeof window === 'undefined' || window.innerWidth > 980))
   const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
+  React.useEffect(() => {
+    // The desktop panes become drawers below these breakpoints. A change
+    // in host width must not put a full drawer over the current scene.
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const library = window.matchMedia('(max-width:980px)')
+    const inspector = window.matchMedia('(max-width:760px)')
+    const hideLibrary = (event) => { if (event.matches) setLibraryOpen(false) }
+    const hideInspector = (event) => { if (event.matches) setInspectorOpen(false) }
+    library.addEventListener?.('change', hideLibrary)
+    inspector.addEventListener?.('change', hideInspector)
+    return () => {
+      library.removeEventListener?.('change', hideLibrary)
+      inspector.removeEventListener?.('change', hideInspector)
+    }
+  }, [])
   const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
   const [fontFaces, setFontFaces] = React.useState(() => {
@@ -858,7 +902,6 @@ function App() {
   })
   const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
-  const rootRef = React.useRef(null)
   const conflictRef = React.useRef(conflict)
   conflictRef.current = conflict
   const previewRefreshLock = React.useRef(false)
@@ -2003,7 +2046,7 @@ function App() {
     const target = event.target
     if (target?.closest?.('.wb-seq,.wb-creative,.wb-review,.wb-candidates,.wb-path')) return
     const tag = target?.tagName?.toLowerCase()
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
+    if (target?.closest?.('[role="separator"]') || tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
     try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 老浏览器 */ }
   }, [])

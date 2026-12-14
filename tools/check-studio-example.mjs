@@ -51,6 +51,38 @@ export async function exerciseSample(url, { capture = false } = {}) {
       await new Promise((r) => setTimeout(r, 1100))
       await snap('studio-study-editor')
     }
+    if (process.argv.includes('--layout')) {
+      for (const [width, height, minStage] of [[1344, 846, 276], [1280, 720, 205], [1024, 768, 180], [820, 720, 170], [390, 780, 155]]) {
+        await page.setViewport({ width, height, deviceScaleFactor: 1 })
+        await new Promise((r) => setTimeout(r, 220))
+        const layout = await page.evaluate(async () => {
+          const doc = workbench(), w = doc.defaultView
+          const el = (selector) => doc.querySelector(selector)
+          const stage = el('.wb-stage').getBoundingClientRect()
+          if (!doc.elementFromPoint(stage.left + stage.width / 2, stage.top + stage.height / 2)?.closest('.wb-stage')) {
+            throw Error('切换宽度后画面被抽屉遮挡')
+          }
+          const ruler = el('.wb-resize.tracks')
+          const rows = el('.wb-tl-scroll')
+          const before = rows.offsetHeight
+          const key = async (key) => {
+            ruler.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+            await new Promise((r) => setTimeout(r, 100))
+          }
+          await key('ArrowDown')
+          const smaller = rows.offsetHeight
+          await key('Home')
+          return { stage: Math.round(stage.height), stageWidth: Math.round(stage.width), before, smaller,
+            reset: rows.offsetHeight, total: w.innerHeight, header: el('.wb-header').offsetHeight,
+            bottom: Math.ceil(rows.getBoundingClientRect().bottom), horizontal: el('.wb-root').scrollWidth - w.innerWidth }
+        })
+        console.log('Layout', width, height, layout)
+        assert.ok(layout.stage >= minStage, '预览过小 ' + width)
+        assert.ok(layout.smaller < layout.before && layout.before === layout.reset, '方向键调整和恢复高度')
+        assert.ok(layout.bottom <= layout.total + 1 && layout.horizontal < 2, '分栏越界 ' + width)
+        if (capture) await snap('studio-layout-' + width)
+      }
+    }
     const reused = await page.evaluate(async (id) => {
       const response = await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': id } })
       return response.json()

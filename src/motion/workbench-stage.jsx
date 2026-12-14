@@ -108,7 +108,33 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
   </div>
 }
 
-export function usePaneLayout() {
+export function usePaneLayout(rootRef) {
+  // A saved height may have been set on a larger screen. Reserve space for
+  // the actual toolbar rows and transport, then constrain the current view
+  // without rewriting that preference when the window is temporarily small.
+  React.useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    let id
+    const size = () => {
+      const main = root.querySelector('.wb-main'), rows = root.querySelector('.wb-tl-scroll')
+      if (!main || !rows || !root.clientHeight || root.dataset.expanded === 'true') return
+      const controls = [...main.querySelectorAll('.wb-preview-col > .wb-transport')].reduce((n, el) => n + el.offsetHeight + 8, 18)
+      const available = main.clientHeight + rows.offsetHeight - controls
+      const maxRows = Math.max(100, available - Math.max(133, Math.round(available * .36)))
+      root.style.setProperty('--wb-room', maxRows + 'px')
+    }
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(id)
+      id = requestAnimationFrame(size)
+    })
+    observer.observe(root)
+    for (const el of root.querySelectorAll('.wb-main,.wb-header,.wb-tl-toolbar,.wb-tl-scroll,.wb-preview-col > .wb-transport')) {
+      observer.observe(el)
+    }
+    size()
+    return () => { cancelAnimationFrame(id); observer.disconnect() }
+  }, [rootRef])
   const key = 'drawai:motion:panes:v1'
   const [layout, change] = React.useState(() => {
     try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} }
@@ -120,20 +146,36 @@ export function usePaneLayout() {
     ['library', 'inspector', 'tracks'].includes(k) && Number.isFinite(v)).map(([k, v]) => ['--wb-' + k, v + 'px']))
   function handle(id, label) {
     const vertical = id === 'tracks'
-    return <div role="separator" aria-orientation={vertical ? 'horizontal' : 'vertical'} aria-label={label}
+    const reset = () => change((prev) => ({ ...prev, [id]: undefined }))
+    const adjust = (initial, delta) => {
+      const size = Math.round(Math.max(vertical ? 100 : 225, Math.min(vertical ? innerHeight * .58 : innerWidth * .32, initial + delta)))
+      change((prev) => ({ ...prev, [id]: size }))
+    }
+    const dimension = (el) => {
+      const pane = el.parentElement.querySelector(vertical ? '.wb-tl-scroll' : '.wb-' + id)
+      return vertical ? pane?.offsetHeight : pane?.offsetWidth
+    }
+    return <div role="separator" tabIndex={0} aria-orientation={vertical ? 'horizontal' : 'vertical'} aria-label={label}
       className={'wb-resize ' + id} title={label + '，双击恢复默认'}
-      onDoubleClick={() => change((prev) => ({ ...prev, [id]: undefined }))}
+      onDoubleClick={reset}
+      onKeyDown={(event) => {
+        const delta = vertical ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowLeft: -1, ArrowRight: 1 }
+        const sign = delta[event.key]
+        if (!sign && event.key !== 'Home') return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!sign) reset()
+        else adjust(dimension(event.currentTarget), sign * (event.shiftKey ? 40 : 12) * (id === 'inspector' ? -1 : 1))
+      }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         const el = e.currentTarget
         el.setPointerCapture(e.pointerId)
-        const pane = el.parentElement.querySelector(vertical ? '.wb-tl-scroll' : '.wb-' + id)
-        if (!pane) return
-        const initial = vertical ? pane.offsetHeight : pane.offsetWidth
+        const initial = dimension(el)
+        if (!initial) return
         el.onpointermove = (ev) => {
           const delta = vertical ? e.clientY - ev.clientY : (ev.clientX - e.clientX) * (id === 'library' ? 1 : -1)
-          const size = Math.round(Math.max(vertical ? 100 : 225, Math.min(vertical ? innerHeight * 0.58 : innerWidth * 0.32, initial + delta)))
-          change((prev) => ({ ...prev, [id]: size }))
+          adjust(initial, delta)
         }
         el.onlostpointercapture = () => { el.onpointermove = null }
       }} />
