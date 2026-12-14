@@ -15,7 +15,7 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
-import { keyframeProperties, THREE_KEYS } from './keyframes.js'
+import { keyframeProperties, putKeyframe, THREE_KEYS } from './keyframes.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
@@ -2399,9 +2399,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     }
     begin()
     const value = OPS.clipKeyframeValue({ keyframes }, keyframeProperty, localFrame, keyframeFallback(keyframeProperty))
-    const rows = keyframes.filter((item) => !(item.property === keyframeProperty && item.frame === localFrame))
-    rows.push({ frame: localFrame, property: keyframeProperty, value, easing: 'linear' })
-    setKeyframes(rows)
+    setKeyframes(putKeyframe(keyframes, keyframeProperty, localFrame, value))
   }
   const changeKeyframeValue = (row, raw) => {
     const number = Number(raw)
@@ -2413,7 +2411,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
   }
   const changeKeyframeEasing = (row, easing) => {
-    setKeyframes(keyframes.map((item) => item === row ? { ...item, easing } : item))
+    setKeyframes(keyframes.map((item) => item === row ? { ...item, easing, easingRange: undefined } : item))
   }
   const removeKeyframe = (row) => {
     begin()

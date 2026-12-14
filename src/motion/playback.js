@@ -1,3 +1,5 @@
+import { putKeyframe } from './keyframes.js'
+
 // UI playhead follows input immediately. At most one speculative seek per
 // animation tick, then one unconditional exact seek when the pointer settles.
 export function createSeekScheduler({ player, display, request = requestAnimationFrame, cancel = cancelAnimationFrame }) {
@@ -38,7 +40,7 @@ export function fitViewport(width, height, projectWidth, projectHeight) {
 // Move animated channels by inserting a key at the local time, preserving
 // existing interpolation. Static channels remain static.
 export function transformCommand(clip, local, changes) {
-  const keys = [...(clip.keyframes || [])]
+  let keys = clip.keyframes || []
   const transform = { ...clip.transform }
   let animated = false
   for (const [name, value] of Object.entries(changes)) {
@@ -46,9 +48,7 @@ export function transformCommand(clip, local, changes) {
     const channel = keys.filter((k) => k.property === property)
     if (!channel.length) { transform[name] = value; continue }
     animated = true
-    const i = keys.findIndex((k) => k.frame === local && k.property === property)
-    if (i >= 0) keys[i] = { ...keys[i], value }
-    else keys.push({ property, value, frame: local, easing: channel.filter((k) => k.frame < local).at(-1)?.easing || 'linear' })
+    keys = putKeyframe(keys, property, local, value)
   }
   return { op: 'transform_clip', clipId: clip.id, transform, ...(animated ? { keyframes: keys } : {}) }
 }

@@ -34,6 +34,7 @@ export function keyframeProperties(graphic) {
 
 const PROPERTY_SET = new Set(GLB_PROPERTIES)
 const EASING_SET = new Set(KEYFRAME_EASINGS)
+const curved = (easing) => easing === 'easeIn' || easing === 'easeOut' || easing === 'easeInOut'
 
 const integer = (value, fallback = 0) => {
   const number = Number(value)
@@ -59,7 +60,15 @@ function normalizeOne(raw, propertyFallback = '') {
   if (spec && (value < spec.min || value > spec.max)) throw new Error(spec.label + '应在 ' + spec.min + ' 到 ' + spec.max + ' 之间')
   const easing = raw.easing === undefined ? 'linear' : String(raw.easing).trim()
   if (!EASING_SET.has(easing)) throw new Error('关键帧 ' + property + '@' + frame + ' 的 easing 不支持：' + easing)
-  return { frame, property, value, easing }
+  const point = { frame, property, value, easing }
+  if (raw.easingRange !== undefined) {
+    const range = raw.easingRange
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isFinite) ||
+      !(range[0] >= 0 && range[0] < range[1] && range[1] <= 1))
+      throw new Error('关键帧 ' + property + '@' + frame + ' 的 easingRange 应为 0 到 1 内的递增区间')
+    if (curved(easing) && (range[0] !== 0 || range[1] !== 1)) point.easingRange = [...range]
+  }
+  return point
 }
 
 /** 只做语法与重复项校验；调用方按片段时长决定是否再裁掉区间外的帧。 */
@@ -87,6 +96,45 @@ export function easeProgress(t, easing) {
   return t
 }
 
+// A cut keeps a subinterval of the original curve. Normalize its output
+// to the values at the two new endpoints, including after repeated edits.
+function segmentProgress(t, left) {
+  if (!left.easingRange || !curved(left.easing)) return easeProgress(t, left.easing)
+  const [a, b] = left.easingRange
+  const start = easeProgress(a, left.easing)
+  const span = easeProgress(b, left.easing) - start
+  if (span <= 0) return t
+  const fraction = (easeProgress(a + (b - a) * t, left.easing) - start) / span
+  return Math.min(1, Math.max(0, fraction))
+}
+
+// Preserve the outgoing interpolation of both halves. Used by trims,
+// splits, the keyframe inspector, and recording a transform on the canvas.
+export function putKeyframe(keys, property, frame, value) {
+  const rows = [...keys]
+  let left, right
+  for (const [i, key] of rows.entries()) {
+    if (key.property !== property) continue
+    if (key.frame === frame) {
+      rows[i] = { ...key, value }
+      return rows
+    }
+    if (key.frame < frame && (!left || key.frame > left.frame)) left = key
+    if (key.frame > frame && (!right || key.frame < right.frame)) right = key
+  }
+  const point = { frame, property, value, easing: left?.easing || 'linear' }
+  if (left && right && curved(left.easing)) {
+    const [a, b] = left.easingRange || [0, 1]
+    const cut = a + (b - a) * ((frame - left.frame) / (right.frame - left.frame))
+    if (cut > a && cut < b) {
+      rows[rows.indexOf(left)] = { ...left, easingRange: [a, cut] }
+      point.easingRange = [cut, b]
+    }
+  }
+  rows.push(point)
+  return rows
+}
+
 /** 取某个属性在片段局部帧上的值；没有该属性的关键帧时返回 fallback。 */
 export function keyframeValueAt(keyframes, property, frame, fallback = 0) {
   if (!isKeyframeProperty(property)) return fallback
@@ -102,7 +150,7 @@ export function keyframeValueAt(keyframes, property, frame, fallback = 0) {
     if (at < Number(right.frame)) {
       const span = Number(right.frame) - Number(left.frame)
       if (span <= 0) return Number(left.value)
-      const t = easeProgress((at - Number(left.frame)) / span, left.easing || 'linear')
+      const t = segmentProgress((at - Number(left.frame)) / span, left)
       return Number(left.value) + (Number(right.value) - Number(left.value)) * t
     }
   }
@@ -116,21 +164,22 @@ export function keyframeValueAt(keyframes, property, frame, fallback = 0) {
 export function keyframesForRange(raw, fromFrame, durationFrames) {
   const source = normalizeKeyframes(raw)
   if (!source.length) return []
-  const from = Math.max(0, integer(fromFrame, 0))
+  const from = integer(fromFrame, 0)
   const duration = Math.max(1, integer(durationFrames, 1))
   const to = from + duration
   const properties = [...new Set(source.map((item) => item.property))]
   const result = []
   for (const property of properties) {
-    const rows = source.filter((item) => item.property === property)
-    const hasStart = rows.some((item) => Number(item.frame) === from)
-    const hasEnd = rows.some((item) => Number(item.frame) === to)
-    if (!hasStart) result.push({ frame: 0, property, value: keyframeValueAt(source, property, from, 0), easing: 'linear' })
+    let rows = source.filter((item) => item.property === property)
+    const first = rows[0].frame, last = rows.at(-1).frame
+    // Outside the authored keys the evaluator already holds the nearest
+    // value. Only replace points removed by a cut, respecting the 200 cap.
+    if (from > first) rows = putKeyframe(rows, property, from, keyframeValueAt(source, property, from))
+    if (to < last) rows = putKeyframe(rows, property, to, keyframeValueAt(source, property, to))
     for (const row of rows) {
-      if (Number(row.frame) < from || Number(row.frame) > to) continue
-      result.push({ ...row, frame: Number(row.frame) - from })
+      if (row.frame < from || row.frame > to) continue
+      result.push({ ...row, frame: row.frame - from })
     }
-    if (!hasEnd) result.push({ frame: duration, property, value: keyframeValueAt(source, property, to, 0), easing: 'linear' })
   }
   return normalizeKeyframes(result)
 }

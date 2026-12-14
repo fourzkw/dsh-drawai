@@ -4,6 +4,9 @@
 // 重排从 0 帧连续排布、裁剪不 ripple、叠加轨独立。另一个重点是旧 timeline 只映射
 // 不改写，保存后才升级成 version 2。
 import assert from 'node:assert/strict'
+import { KEYFRAME_EASINGS, putKeyframe } from '../src/motion/keyframes.js'
+import { transformCommand } from '../src/motion/playback.js'
+import { queryTimeline } from '../src/motion/operation-loop.js'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
@@ -131,6 +134,43 @@ try {
   const sameValue = (actual, expected, label) => {
     assert.ok(Math.abs(actual - expected) < 1e-9, label + '：' + actual + ' !== ' + expected)
   }
+  check('五种插值在分割、二次裁剪、扩边和补录后逐帧保留原轨迹', () => {
+    for (const easing of KEYFRAME_EASINGS) {
+      const property = 'transform.x'
+      const input = structuredClone(animated), clip = input.tracks[0].clips[0]
+      clip.keyframes = [
+        { frame: 0, value: 0, property, easing }, { frame: 37, value: 600, property, easing },
+        { frame: 60, value: -80, property, easing },
+      ]
+      const saved = normalizeTimeline(JSON.parse(JSON.stringify(splitClipAt(input, clip.id, 16, 'after'))))
+      const narrowed = trimClipAt(trimClipAt(saved, 'after', 'left', 23), 'after', 'right', 52)
+      const wider = trimClipAt(narrowed, 'after', 'left', 19)
+      const segment = keyframesForRange(keyframesForRange(clip.keyframes, 3, 30), 6, 12)
+      const current = clipKeyframeValue(clip, property, 21)
+      const cmd = transformCommand(clip, 21, { x: current })
+      const recorded = putKeyframe(cmd.keyframes, property, 10, clipKeyframeValue(clip, property, 10))
+      const query = queryTimeline(saved, { select: 'keyframes' })
+      const head = query.items.find((k) => k.clipId === 'after' && k.localFrame === 0)
+      assert.equal(head.easing, easing)
+      if (easing.startsWith('ease')) assert.deepEqual(head.easingRange, [16 / 37, 1])
+      for (let frame = 0; frame < 60; frame++) {
+        const value = clipKeyframeValue(clip, property, frame)
+        const label = easing + '@' + frame
+        sameValue(animatedValue(saved, frame < 16 ? clip.id : 'after', property, frame), value, label)
+        sameValue(keyframeValueAt(recorded, property, frame), value, label + ' 录制')
+        if (frame >= 9 && frame < 21) sameValue(keyframeValueAt(segment, property, frame - 9), value, label + ' 二次截取')
+        if (frame >= 23 && frame < 52) {
+          sameValue(animatedValue(narrowed, 'after', property, frame), value, label + ' 左右裁')
+          sameValue(animatedValue(wider, 'after', property, frame), value, label + ' 扩边')
+        }
+      }
+      assert.equal(clip.keyframes.length, 3)
+    }
+    const dense = Array.from({ length: 200 }, (_, frame) => ({ frame: frame + 2, property: 'opacity', value: frame / 200 }))
+    assert.equal(keyframesForRange(dense, 0, 204).length, 200)
+    for (const easingRange of [[0], '0,1', [1, 0], [-1, 1], [0, 0], [0, 2], [0, NaN], ['0', 1]])
+      assert.throws(() => normalizeKeyframes([{ ...dense[0], easing: 'easeIn', easingRange }]), /easingRange/)
+  })
   check('分割会重映射关键帧且两段在切点保持原全局值', () => {
     const splitAnimated = splitClipAt(animated, 'anim-clip', 30)
     const [left, right] = splitAnimated.tracks[0].clips

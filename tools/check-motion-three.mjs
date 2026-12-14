@@ -85,7 +85,7 @@ operations.push(
   { op: 'set_element_keyframes', clipId: 'other', elementId: 'node-0',
     keyframes: [{ frame: 11, property: 'opacity', value: 1 }, { frame: 15, property: 'opacity', value: 0 }] })
 const cameraKeys = [
-  { property: 'camera.zoom', frame: 0, value: 1 }, { property: 'camera.zoom', frame: 8, value: 4 },
+  { property: 'camera.zoom', frame: 0, value: 1, easing: 'easeInOut' }, { property: 'camera.zoom', frame: 8, value: 4 },
   { property: 'camera.centerX', frame: 0, value: 0 }, { property: 'camera.centerX', frame: 8, value: 10 },
   { property: 'camera.centerX', frame: 16, value: -10 },
   { property: 'model.yaw', frame: 16, value: 0 }, { property: 'model.yaw', frame: 20, value: 90 },
@@ -95,6 +95,11 @@ const timeline = applyTimelineCommands(base, [...operations,
   { op: 'insert_clip', clipId: 'close', role: 'overlay', shotId: 'import', startFrame: 200, durationFrames: 22, inOffset: 9 },
   { op: 'update_clip', clipId: 'close', patch: { parameters: { turns: 0, centerY: -5 } } },
   { op: 'set_keyframes', clipId: 'close', keyframes: cameraKeys },
+  { op: 'set_element_keyframes', clipId: 'close', elementId: 'node-1', keyframes: [
+    { property: 'opacity', frame: 0, value: 1, easing: 'easeOut' },
+    { property: 'opacity', frame: 5, value: .25, easing: 'easeIn' },
+    { property: 'opacity', frame: 8, value: 1 },
+  ] },
 ]).timeline
 for (const item of [
   { op: 'set_keyframes', clipId: 'bed', keyframes: cameraKeys },
@@ -127,7 +132,8 @@ const { openMotionPreview, capturePreview } = await import('./motion-preview-tes
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-three-'))
-const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198, 200, 208, 216, 220, 223]
+const aroundCut = [201, 202, 203, 204, 205, 206, 207]
+const frames = [0, 6, 17, 31, 49, 65, 82, 106, 127, 132, 133, 134, 146, 179, 181, 183, 198, 200, ...aroundCut, 208, 216, 220, 223]
 function diff(a, b, left = 0, right = width) {
   let d = 0
   for (let y = 0; y < height; y++) for (let x = left; x < right; x++) {
@@ -136,8 +142,8 @@ function diff(a, b, left = 0, right = width) {
   }
   return d / ((right - left) * height * 3)
 }
-async function stills(backend) {
-  const job = renderProject(dir, { backend, operation: 'still', frames })
+async function stills(backend, targets = frames) {
+  const job = renderProject(dir, { backend, operation: 'still', frames: targets })
   assert.equal(job.backend, backend)
   const results = (await job.promise).frames
   const images = new Map()
@@ -153,8 +159,19 @@ try {
   mkdirSync(join(dir, 'assets'))
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=0x0c1528:size=640x360', '-frames:v', '1', 'assets/paper.png'], { cwd: dir })
   writeTimeline(dir, timeline)
+  const original = await stills('drawai', aroundCut)
+  const sliced = applyTimelineCommands(timeline, [
+    { op: 'split_clip', clipId: 'close', frame: 203, rightClipId: 'close-right' },
+  ]).timeline
+  writeTimeline(dir, sliced)
   const saved = readTimeline(dir)
+  const keys = queryTimeline(saved, { select: 'keyframes', limit: 100 }).items.filter((key) => key.clipId === 'close-right')
+  assert.deepEqual(keys.find((key) => key.property === 'camera.zoom' && key.localFrame === 0).easingRange, [3 / 8, 1])
+  assert.deepEqual(keys.find((key) => key.elementId === 'node-1' && key.localFrame === 0).easingRange, [3 / 5, 1])
   const native = await stills('drawai')
+  const cutError = Math.max(...aroundCut.map((frame) => diff(native.get(frame), original.get(frame))))
+  assert.ok(cutError < .05, '分割后镜头与节点的合成像素偏差 ' + cutError)
+  console.log('PASS split inside eased 3D camera and node animations, max RGB MAE', cutError.toFixed(5))
   assert.ok(!existsSync(join(dir, 'entry.gen.jsx')))
   assert.ok(diff(native.get(0), native.get(127)) < .01)
   for (const frame of frames.slice(1, -1).filter((f) => ![127, 183, 198, 220].includes(f))) assert.ok(diff(native.get(0), native.get(frame)) > 1, '三维画面缺失 ' + frame)
