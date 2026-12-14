@@ -9,7 +9,7 @@ import { timelineRevision } from '../src/motion/timeline.js'
 import { writeTimeline } from '../src/motion/project.js'
 import { canvasProjectDir } from '../src/motion/canvas-project.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
-import { movingScene } from './motion-html-fixture.mjs'
+import { movingScene, notationScene } from './motion-html-fixture.mjs'
 import { glbFixture } from './motion-glb-fixture.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-motion-edit-host-'))
@@ -416,7 +416,7 @@ try {
   console.log('PASS local Lottie import, read-only, stale revision, external asset rejection and source reuse')
   const importHtml = (file, baseRevision) => projectTool.execute({ path: 'edit.drawai', action: 'import_html',
     file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)
-  writeFileSync(join(root, 'card.html'), '\uFEFF' + movingScene)
+  writeFileSync(join(root, 'card.html'), '\uFEFF' + notationScene)
   writeFileSync(join(root, 'script.html'), movingScene + '<script>throw Error()</script>')
   writeFileSync(join(root, 'large.html'), ' '.repeat(192 * 1024 + 1))
   const beforeHtml = readFileSync(timelineFile)
@@ -444,6 +444,8 @@ try {
   assert.equal(cardSummary.graphic.preset, 'html')
   assert.equal(cardSummary.graphic.title, '第一章')
   assert.equal(cardSummary.graphic.scene, undefined)
+  assert.equal(cardSummary.graphic.tweenCount, 3)
+  assert.ok(!readFileSync(timelineFile, 'utf8').includes('gsap.min.js'))
   console.log('PASS HTML import, byte limit, rejection of scripts, read-only mode, stale revision and compact summary')
   const importModel = (file, baseRevision) => projectTool.execute({ path: 'edit.drawai', action: 'import_glb',
     file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)

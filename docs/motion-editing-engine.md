@@ -88,7 +88,26 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 {"tool":"motion_project","action":"import_html","file":"examples/motion/studio-title.html","name":"字卡"}
 ```
 
-单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。只支持文字、布局标签及本地样式，导入和播放时都检查场景树。脚本、事件处理器、外部资源、网页嵌入、网址和额外时间轴不受支持。需要 GSAP 或脚本的可信工程可以先用下文的 HyperFrames 命令离线生成透明视频。
+单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。导入和播放时都检查场景树。只接受文字与布局元素、自包含样式和下述可静态读取的时间线。不会执行项目脚本或加载外部资源。
+
+### 导入 GSAP 时间线
+
+将 [On air 片头](../examples/motion/on-air.html) 作为 HTML 动画导入。工作台将静态声明转成 6 段数值动画。可修改标题、调速、反播、剪切，也可选「关键帧目标」为表盘等元素叠加位移或旋转。预览和两种导出都按同一源帧求值。原始脚本和库引用不会写入工程。
+
+```html
+<section data-width="960" data-height="540" data-duration="3">
+  <h1 data-editable="title">On air.</h1>
+</section>
+<script type="text/plain">
+  const tl = gsap.timeline({paused:true})
+  tl.fromTo('h1',{y:120,opacity:0},{y:0,opacity:1,duration:1,ease:'power1.out'},0)
+</script>
+```
+
+- 支持一个时间线变量、一个声明块、最多 256 段。接受普通 `<script>` 或纯文本声明。可识别本地 `gsap.min.js` 引用及对应 `data-composition-id` 的 `window.__timelines` 登记，导入时不会读取所引用的文件。
+- 目标为唯一匹配的标签、`.class` 或 `#id`。使用 `fromTo` 明确给出相同的起止属性，或在零秒用 `set` 设初值再用 `to`。同一属性的动画按时间顺序排列，不能重叠。省略位置时从当前时间线末尾追加。时间以秒计，独立于元素的 CSS 延迟。
+- 可用 `x`、`y`、`rotation`、`scale`、`scaleX`、`scaleY` 和 `opacity`。位移用像素，旋转用度。支持 `duration`、`repeat`（0–100）、`yoyo` 和 `ease`。缓动支持 `none`、`linear`、`power0`、`power1` 至 `power4` 和 `sine` 的 in、out、inOut 形式。变换会占用目标的 transform，原有装饰变换可放到父层。
+- 不解析循环语句、函数、插件、动态表达式、外部依赖或自定义载入逻辑。需要这些能力的可信工程可用下文的 HyperFrames 命令离线生成透明视频。
 
 ### 给场景内的元素加关键帧
 
@@ -325,6 +344,8 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 按上文配置本地 HyperFrames 和 GSAP 后，运行 `npm run bench:motion-hyperframes`。测试在 `.tmp/drawai-compare-*` 创建两个版本的片头。它们共享 HTML 结构、版式、字体文件和运动曲线。DrawAI 使用 CSS 关键帧，HyperFrames 用 GSAP 时间线，输出均为 960 × 540、24 fps、3 秒 H.264。
 
 程序解码两份成片的每一帧并生成 `comparison.json`。其中 `markerPixelError` 是色块中心相对设计位置的绝对像素误差，`rgbMAE` 是全画面、标题区和表盘区的逐通道平均绝对误差，每通道范围为 0–255。验收要求每份成片有 72 帧，每帧定位误差小于 1 像素，全画面误差小于 4，标题和表盘各小于 7。测量包含压缩、色度采样和字体栅格化差异。该例只覆盖一组确定性排版、旋转、缩放、位移与透明度动画。
+
+加 `-- --import-gsap` 后，DrawAI 直接转换供 HyperFrames 使用的相同 6 段声明，HyperFrames 执行 GSAP，双方仍分别加载相同字体。运行 `npm run test:motion-html -- --timeline` 验证分割、嵌套、时间位置、倒序定位、双预览与两种导出。
 
 时间轴在装入或替换合成计划时建立区间索引。跳到任意帧时，只处理当前生效的片段、缓存、字幕和独立音轨。旁白避让查找包含两端的音量渐变。重叠字幕保持原有层序，重叠的缓存沿用原来先匹配的条目。导出时忽略预览缓存。
 

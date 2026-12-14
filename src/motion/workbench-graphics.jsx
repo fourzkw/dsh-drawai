@@ -161,7 +161,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
     {imported ? <>
       <div className="wb-mini" style={{ marginBottom: 8 }}>
         {graphic.scene
-          ? <>{graphic.scene.width} × {graphic.scene.height} · {graphic.scene.duration} 秒</>
+          ? <>{graphic.scene.width} × {graphic.scene.height} · {graphic.scene.duration} 秒
+            {graphic.scene.motion && <div aria-label="静态时间线">已转换 {graphic.scene.motion.length} 段动画 · {new Set(graphic.scene.motion.map((t) => t.layer)).size} 个目标</div>}</>
           : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}

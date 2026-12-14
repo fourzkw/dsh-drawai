@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join, resolve } from 'node:path'
 import { parseFragment } from 'parse5'
 import { queryTimeline } from '../src/motion/operation-loop.js'
-import { movingScene } from './motion-html-fixture.mjs'
+import { webTweenPose } from '../src/motion/web-tweens.js'
+import { movingScene, notationScene } from './motion-html-fixture.mjs'
 import { applyTimelineCommands, summarizeTimeline } from '../src/motion/commands.js'
 import { graphicOptions } from '../src/motion/graphics.js'
 import { compileWebScene, webSceneTime, validateWebScene } from '../src/motion/web-scene.js'
@@ -14,7 +15,45 @@ import { availableBundledFontFaces } from '../src/motion/fonts.js'
 import { decodePng } from '../src/raster.js'
 
 const compile = (markup) => compileWebScene(parseFragment(markup))
-const input = compile(movingScene)
+const converted = compile(notationScene)
+assert.deepEqual(converted.scene.motion.map((t) => [t.layer, t.start, t.duration]), [
+  ['product', 0, 0], ['product', 0, 1], ['product', 1, 1],
+])
+assert.ok(!/gsap|<script|__timelines/.test(JSON.stringify(converted)))
+assert.equal(webTweenPose(converted.scene.motion, 0).x, 0)
+assert.equal(webTweenPose(converted.scene.motion, 1.5).x, 288)
+const pulses = compile(movingScene + `
+  <script>
+    // Comments, absolute offsets and reverse repeats
+    let a=gsap.timeline({paused:true});
+    a.fromTo('.pip',{scale:.5,opacity:0,rotation:-180},
+      {scale:1,opacity:1,rotation:180,duration:.5,repeat:1,yoyo:true,ease:'power1.out'},.25);
+    window.__timelines = {card:a}
+  </script>`).scene.motion
+assert.equal(pulses[0].layer, 'pip')
+assert.deepEqual(webTweenPose(pulses, 0), { scaleX: .5, scaleY: .5, opacity: 0, rotation: -180 })
+assert.deepEqual(webTweenPose(pulses, .5), { scaleX: .875, scaleY: .875, opacity: .75, rotation: 90 })
+assert.deepEqual(webTweenPose(pulses, 1), webTweenPose(pulses, .5))
+assert.deepEqual(webTweenPose(pulses, 2), webTweenPose(pulses, 0))
+for (const invalid of [
+  { layer: 'unknown' }, { ease: 'random' }, { from: { x: NaN } }, { from: { x: 1, y: 2 } },
+  { start: -1 }, { repeat: -1 }, { yoyo: 'false' }, { to: { x: '3px' } }, { action: 'run' },
+]) assert.throws(() => validateWebScene({ ...converted.scene, motion: [{ ...converted.scene.motion[1], ...invalid }] }), /时间线/)
+for (const [before, after] of [
+  ['tl.set', 'tl.call'], ['tl.set', 'window.open();tl.set'], ['tl.set', 'alert(1);tl.set'],
+  ["'.box'", "'div'"], ["'.box'", "'#missing'"],
+  ['{x:0}', '{x:0,onComplete:1}'], ['{x:0}', '{x:Math.random()}'], ['{x:0}', '{y:0}'],
+  ['duration:1}', 'duration:1,repeat:-1}'], ['x:384, duration:1})', 'x:384, duration:1},.2)'],
+  ['.to(', '.to(()=>{},'], ['.to(', '.to.call('], ['x:384', 'x:2,x:384'],
+  ['<script>', '<script type="module">'], ['gsap.min.js', 'custom.js'], ['./gsap', 'https://example.invalid/gsap'],
+  ['= tl\n', '= tl\nalert(1)'], ["['card']", "['other']"], ['paused:true', 'paused:true,onUpdate:1'],
+]) {
+  const unsafe = notationScene.replace(before, after)
+  assert.notEqual(unsafe, notationScene)
+  assert.throws(() => compile(unsafe), /HTML 动画/, after)
+}
+console.log('PASS static timeline conversion, named targets, chaining, repeat and yoyo, rejects executable logic')
+const input = process.argv.includes('--timeline') ? converted : compile(movingScene)
 for (const markup of [
   '<script>alert(1)</script>', '<iframe></iframe>', '<p onclick="alert(1)"></p>', '<img src="test.png">',
   '<style>@import "remote.css"</style>', '<style>.p{background:u/**/rl(//test)}</style>',
@@ -34,6 +73,10 @@ const graphic = graphicOptions({ ...input, background: '#122035', accent: '#25d4
 const example = compile(readFileSync(new URL('../examples/motion/studio-title.html', import.meta.url), 'utf8'))
 assert.equal(example.title, '立方阵')
 assert.equal(example.scene.duration, 3)
+const onAir = compile(readFileSync(new URL('../examples/motion/on-air.html', import.meta.url), 'utf8'))
+assert.equal(onAir.title, 'On air.')
+assert.equal(onAir.scene.motion.length, 6)
+assert.equal(webTweenPose(onAir.scene.motion.filter((row) => row.layer === 'tracker'), 1.5).x, 396)
 assert.throws(() => graphicOptions(graphic, { scene: input.scene }))
 assert.throws(() => graphicOptions(graphic, { tint: true }))
 assert.equal(graphic.title, '第一章')

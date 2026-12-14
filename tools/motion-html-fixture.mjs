@@ -12,3 +12,13 @@ export const movingScene = `
     <div style="position:absolute;top:32px;right:8px" data-editable="城市">杭州</div>
     <div data-start=".25"><div class="pip" data-start=".25" data-duration=".5"></div></div>
   </section>`
+
+export const notationScene = movingScene.replace('animation:travel 2s linear both', '') + `
+  <script src="./gsap.min.js"></script>
+  <script>
+    const tl = gsap.timeline({paused:true,defaults:{ease:'none',force3D:false}})
+    tl.set('.box', {x:0}, 0).to('.box', {x:192, duration:1})
+      .fromTo('.box',{x:192},{x:384, duration:1})
+    window.__timelines = window.__timelines || {}
+    window.__timelines['card'] = tl
+  </script>`

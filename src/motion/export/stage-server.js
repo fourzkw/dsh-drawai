@@ -13,10 +13,12 @@ const modules = [
   'render-graph.js', 'core/interval-index.js', 'timeline-time.js', 'keyframes.js', 'source-adapters.js', 'compositor/captions.js',
   'compositor/composition-planner.js', 'compositor/hybrid-compositor.js', 'compositor/gpu-compositor.js',
   'compositor/layer-style.js', 'adapters/sequence.js', 'adapters/graphic.js', 'adapters/particles.js',
-  'adapters/web-scene.js', 'web-scene.js',
+  'adapters/web-scene.js', 'web-scene.js', 'web-tweens.js', 'timeline-notation.js',
   'adapters/image-sequence.js',
   'adapters/structured-svg.js', 'compositor/svg-model.js', 'transitions.js',
 ]
+export const stageFiles = modules.map((name) => [name, fileURLToPath(new URL('../' + name, import.meta.url))])
+  .concat(animationModules.map(({ file, path }) => ['adapters/' + file, path]))
 const html = '<!doctype html><meta charset="UTF-8"><style>*{box-sizing:border-box}body{margin:0;background:#000;overflow:hidden}</style>' +
   '<body><script type="module" src="./export/browser-stage.js"></script></body>'
 const mime = {
@@ -89,10 +91,7 @@ function picturePlan(plan) {
 
 export async function serveStage(dir, plan, assets) {
   const prefix = '/' + randomUUID() + '/'
-  const files = new Map(modules.map((name) => [prefix + name, {
-    path: fileURLToPath(new URL('../' + name, import.meta.url)), type: 'text/javascript',
-  }]))
-  for (const { file, path } of animationModules) files.set(prefix + 'adapters/' + file, { path, type: 'text/javascript' })
+  const files = new Map(stageFiles.map(([name, path]) => [prefix + name, { path, type: 'text/javascript' }]))
   function publish(path) {
     const type = mime[extname(path).toLowerCase()]
     if (!type) throw new Error('不能在独立合成器中加载该素材类型 ' + extname(path))

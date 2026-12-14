@@ -11,7 +11,7 @@ import { openMotionPreview } from './motion-preview-test.mjs'
 import { inspectPreviewStorage, cleanPreviewStorage } from '../src/motion/preview-storage.js'
 import { previewVideoDirectory } from '../src/motion/preview-media.js'
 import { movingBadge } from './motion-lottie-fixture.mjs'
-import { movingScene } from './motion-html-fixture.mjs'
+import { notationScene } from './motion-html-fixture.mjs'
 import { glbFixture } from './motion-glb-fixture.mjs'
 
 const tmp = resolve('.tmp')
@@ -303,6 +303,7 @@ try {
     sel(title).focus()
     rangeInput(title, '动画标题')
     await wait(() => sel(title).value === '动画标题', 'HTML 标题')
+    if (!sel('[aria-label="静态时间线"]')?.textContent.includes('已转换 3 段动画')) throw Error('时间线转换未完成')
     const price = 'input[aria-label="HTML 文字 price"]'
     if (sel(price)?.value !== '200') throw Error('未发现自定义 HTML 字段')
     sel(price).focus()
@@ -325,10 +326,12 @@ try {
     sel('.wb-save').click()
     await wait(() => sel('.wb-save')?.textContent === '已保存', '保存 HTML')
     return window.errors
-  }, movingScene)
+  }, notationScene)
   assert.deepEqual(markupErrors, [])
   const html = readTimeline(dir)
   const card = html.shots.find((s) => s.graphic?.preset === 'html')
+  assert.equal(card.graphic.scene.motion.length, 3)
+  assert.ok(!JSON.stringify(card).includes('gsap.min.js'))
   assert.equal(card.name, 'card')
   assert.equal(card.sourceDurationFrames, 48)
   assert.equal(card.graphic.title, '第一章')

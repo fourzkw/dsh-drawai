@@ -842,7 +842,8 @@ function graphicSummary(graphic) {
   }
   if (graphic.preset === 'html') {
     const { scene, ...options } = graphic
-    return { ...options, width: scene.width, height: scene.height, duration: scene.duration }
+    return { ...options, width: scene.width, height: scene.height, duration: scene.duration,
+      ...(scene.motion && { tweenCount: scene.motion.length }) }
   }
   if (graphic.preset !== 'lottie') return graphic
   const { animation, ...options } = graphic

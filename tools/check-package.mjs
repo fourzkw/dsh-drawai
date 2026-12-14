@@ -107,6 +107,9 @@ try {
   const workbench = await workbenchAssets()
   check('工作台编辑器和独立播放器与源码同步', Object.entries(workbench).every(([file, source]) =>
     existsSync(file) && readFileSync(file, 'utf8').replace(/\r\n/g, '\n') === source))
+  const { missingPlayerFiles } = await import('./check-motion-modules.mjs')
+  const missing = missingPlayerFiles()
+  check('独立合成页和兼容运行时包含所需的本地模块', !missing.length, missing.join('、') || 'ok')
 } catch (error) {
   check('可读取 lib/ 与 src/', false, error && error.message ? error.message : String(error))
 }
