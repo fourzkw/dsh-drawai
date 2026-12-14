@@ -85,7 +85,7 @@ operations.push(
   { op: 'set_element_keyframes', clipId: 'other', elementId: 'node-0',
     keyframes: [{ frame: 11, property: 'opacity', value: 1 }, { frame: 15, property: 'opacity', value: 0 }] })
 const cameraKeys = [
-  { property: 'camera.zoom', frame: 0, value: 1, easing: 'easeInOut' }, { property: 'camera.zoom', frame: 8, value: 4 },
+  { property: 'camera.zoom', frame: 0, value: 1, easing: 'cubic-bezier(.35,0,.24,1)' }, { property: 'camera.zoom', frame: 8, value: 4 },
   { property: 'camera.centerX', frame: 0, value: 0 }, { property: 'camera.centerX', frame: 8, value: 10 },
   { property: 'camera.centerX', frame: 16, value: -10 },
   { property: 'model.yaw', frame: 16, value: 0 }, { property: 'model.yaw', frame: 20, value: 90 },

@@ -34,7 +34,43 @@ export function keyframeProperties(graphic) {
 
 const PROPERTY_SET = new Set(GLB_PROPERTIES)
 const EASING_SET = new Set(KEYFRAME_EASINGS)
-const curved = (easing) => easing === 'easeIn' || easing === 'easeOut' || easing === 'easeInOut'
+const curves = new Map()
+
+// Bounded control points keep opacity, scale and camera limits intact.
+// The serialized string can be used by both CSS and the timeline.
+export function bezierPoints(easing) {
+  if (typeof easing !== 'string' || !easing.startsWith('cubic-bezier(') || !easing.endsWith(')') || easing.length > 128) return null
+  if (curves.has(easing)) return curves.get(easing)
+  const fields = easing.slice(13, -1).split(',').map((value) => value.trim())
+  if (fields.length !== 4 || !fields.every((v) => /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(v) && Number(v) <= 1)) return null
+  const points = Object.freeze(fields.map(Number))
+  if (curves.size >= 256) curves.delete(curves.keys().next().value)
+  curves.set(easing, points)
+  return points
+}
+
+export const isKeyframeEasing = (easing) => EASING_SET.has(easing) || !!bezierPoints(easing)
+const curved = (easing) => easing === 'easeIn' || easing === 'easeOut' || easing === 'easeInOut' || !!bezierPoints(easing)
+
+function cubic(t, a, b) {
+  const u = 1 - t
+  return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+}
+
+function bezierProgress(x, [x1, y1, x2, y2]) {
+  if (x <= 0 || x >= 1 || (x1 === y1 && x2 === y2)) return x
+  // The input is elapsed time, i.e. the X coordinate, not the curve
+  // parameter. Bisection also handles a zero derivative at the midpoint.
+  let a = 0, b = 1
+  for (let i = 0; i < 44; i++) {
+    const at = (a + b) / 2
+    const value = cubic(at, x1, x2)
+    if (value === x) return cubic(at, y1, y2)
+    if (value < x) a = at
+    else b = at
+  }
+  return cubic((a + b) / 2, y1, y2)
+}
 
 const integer = (value, fallback = 0) => {
   const number = Number(value)
@@ -59,7 +95,7 @@ function normalizeOne(raw, propertyFallback = '') {
   const spec = THREE_KEYS[property]
   if (spec && (value < spec.min || value > spec.max)) throw new Error(spec.label + '应在 ' + spec.min + ' 到 ' + spec.max + ' 之间')
   const easing = raw.easing === undefined ? 'linear' : String(raw.easing).trim()
-  if (!EASING_SET.has(easing)) throw new Error('关键帧 ' + property + '@' + frame + ' 的 easing 不支持：' + easing)
+  if (!isKeyframeEasing(easing)) throw new Error('关键帧 ' + property + '@' + frame + ' 的 easing 不支持：' + easing)
   const point = { frame, property, value, easing }
   if (raw.easingRange !== undefined) {
     const range = raw.easingRange
@@ -93,7 +129,8 @@ export function easeProgress(t, easing) {
   if (easing === 'easeIn') return t * t
   if (easing === 'easeOut') return 1 - (1 - t) * (1 - t)
   if (easing === 'easeInOut') return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
-  return t
+  const curve = bezierPoints(easing)
+  return curve ? bezierProgress(t, curve) : t
 }
 
 // A cut keeps a subinterval of the original curve. Normalize its output

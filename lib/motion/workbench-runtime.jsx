@@ -11,6 +11,7 @@ import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { SequenceEditor } from './workbench-sequence.jsx'
+import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
@@ -638,6 +639,20 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-keyframe-row input.value{width:100%;min-width:0;text-align:right}
 .wb-keyframe-row select{height:25px;padding:0 3px}
 .wb-keyframe-row .wb-btn{width:26px;padding:0;justify-content:center;height:25px}
+.wb-bezier{border-radius:9px;border:1px solid var(--wb-border);background:var(--wb-bg);padding:7px;display:grid;gap:5px;min-width:0}
+.wb-bezier svg{width:100%;height:auto;display:block;touch-action:none;user-select:none}
+.wb-bezier svg:focus-visible{outline:1px solid var(--wb-accent-soft)}
+.wb-bezier [data-handle]{cursor:grab}
+.wb-bezier [data-handle]:active{cursor:grabbing}
+.wb-bezier [data-handle]:hover circle:last-child{fill:var(--wb-accent)}
+.wb-bezier:has(input:disabled) svg{pointer-events:none;opacity:.65}
+.wb-curve-styles,.wb-curve-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.wb-curve-styles .wb-btn{height:24px;font-size:11px;justify-content:center;padding:0 3px}
+.wb-curve-styles [aria-pressed=true]{border-color:var(--wb-accent);color:var(--wb-text);background:color-mix(in srgb,var(--wb-accent) 26%,var(--wb-bg))}
+.wb-curve-values{grid-template-columns:repeat(4,minmax(0,1fr))}
+.wb-bezier .wb-curve-values label{display:grid;gap:3px;font-size:10px;color:var(--wb-muted);text-align:center;min-width:0;font-variant-numeric:tabular-nums}
+.wb-curve-values input[type=number]{width:100%;height:24px;padding:0 2px;font-size:11px;text-align:center;appearance:textfield;min-width:0}
+.wb-curve-values input::-webkit-inner-spin-button,.wb-curve-values input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .wb-clip.bound{border-left-color:#e0a94b}
 .wb-clip.audio{border-left-color:#28b487;background:linear-gradient(180deg,var(--wb-bg-audio-a),var(--wb-bg-audio-b));cursor:grab}
 .wb-clip.audio.voice{border-left-color:#3f8cff;background:linear-gradient(180deg,var(--wb-bg-voice-a),var(--wb-bg-voice-b))}
@@ -1052,10 +1067,17 @@ function App() {
   const restoreHistory = React.useCallback((next) => {
     commandJournalRef.current.length = 0
     fullSaveRequiredRef.current = true
+    // Keep the current property editor mounted when only the values changed.
+    // Replaced or removed sources must not inherit the old element target.
+    const clipOf = (project) => project.tracks.flatMap((t) => t.clips).find((c) => c.id === selected?.id)
+    const current = selected?.kind === 'clip' && clipOf(timelineRef.current)
+    const retain = current && clipOf(next)?.shotId === current.shotId
     apply(next)
-    setSelected(null)
-    setSelectedClipIds([])
-  }, [apply])
+    if (!retain) {
+      setSelected(null)
+      setSelectedClipIds([])
+    }
+  }, [apply, selected])
 
   const undo = React.useCallback(() => {
     if (!past.length) return
@@ -2275,10 +2297,9 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
           onChange={(event) => update({ durationFrames: event.target.value })} />
       </label>
       <label className="wb-field"><span>缓动</span>
-        <select value={draft.easing} disabled={disabled} onChange={(event) => update({ easing: event.target.value })}>
-          {OPS.KEYFRAME_EASINGS.map((easing) => <option key={easing} value={easing}>{easing}</option>)}
-        </select>
+        <EasingSelect label="转场缓动" value={draft.easing} disabled={disabled} change={(easing) => update({ easing })} />
       </label>
+      <CurveEditor value={draft.easing} disabled={disabled} change={(easing) => update({ easing })} />
       {draft.type === 'wipe' ? <label className="wb-field"><span>揭示方向</span>
         <select value={draft.direction} disabled={disabled} onChange={(event) => update({ direction: event.target.value })}>
           {WIPE_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{DIRECTION_LABELS[direction]}</option>)}
@@ -2413,6 +2434,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
   }
   const changeKeyframeEasing = (row, easing) => {
+    begin()
     setKeyframes(keyframes.map((item) => item === row ? { ...item, easing, easingRange: undefined } : item))
   }
   const removeKeyframe = (row) => {
@@ -2557,24 +2579,22 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         {keyframes.length ? (
           <div className="wb-keyframe-list">
             {keyframes.map((row) => (
-              <div className="wb-keyframe-row" key={row.property + '@' + row.frame}>
-                <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
-                <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.min}
-                  max={row.property === 'opacity' ? 1 : THREE_KEYS[row.property]?.max}
-                  step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.step ?? 1}
-                  value={row.value} disabled={locked || readOnly} onFocus={begin}
-                  onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
-                <select value={row.easing || 'linear'} disabled={locked || readOnly} onFocus={begin}
-                  onChange={(event) => changeKeyframeEasing(row, event.target.value)} aria-label="关键帧缓动">
-                  <option value="linear">线性</option>
-                  <option value="step">阶梯</option>
-                  <option value="easeIn">缓入</option>
-                  <option value="easeOut">缓出</option>
-                  <option value="easeInOut">缓入缓出</option>
-                </select>
-                <button type="button" className="wb-btn danger" disabled={locked || readOnly}
-                  onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
-              </div>
+              <React.Fragment key={row.property + '@' + row.frame}>
+                <div className="wb-keyframe-row">
+                  <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
+                  <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.min}
+                    max={row.property === 'opacity' ? 1 : THREE_KEYS[row.property]?.max}
+                    step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.step ?? 1}
+                    value={row.value} disabled={locked || readOnly} onFocus={begin}
+                    onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
+                  <EasingSelect label="关键帧缓动" value={row.easing || 'linear'} disabled={locked || readOnly}
+                    change={(easing) => changeKeyframeEasing(row, easing)} />
+                  <button type="button" className="wb-btn danger" disabled={locked || readOnly}
+                    onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
+                </div>
+                <CurveEditor value={row.easing} range={row.easingRange} disabled={locked || readOnly}
+                  change={(easing) => changeKeyframeEasing(row, easing)} />
+              </React.Fragment>
             ))}
             <button type="button" className="wb-btn" disabled={locked || readOnly} onClick={clearKeyframes}>
               {elementId ? '清除此元素的关键帧' : '清除全部关键帧'}</button>

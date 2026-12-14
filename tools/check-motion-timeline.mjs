@@ -4,7 +4,7 @@
 // 重排从 0 帧连续排布、裁剪不 ripple、叠加轨独立。另一个重点是旧 timeline 只映射
 // 不改写，保存后才升级成 version 2。
 import assert from 'node:assert/strict'
-import { KEYFRAME_EASINGS, putKeyframe } from '../src/motion/keyframes.js'
+import { KEYFRAME_EASINGS, bezierPoints, easeProgress, putKeyframe } from '../src/motion/keyframes.js'
 import { transformCommand } from '../src/motion/playback.js'
 import { queryTimeline } from '../src/motion/operation-loop.js'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -134,8 +134,21 @@ try {
   const sameValue = (actual, expected, label) => {
     assert.ok(Math.abs(actual - expected) < 1e-9, label + '：' + actual + ' !== ' + expected)
   }
-  check('五种插值在分割、二次裁剪、扩边和补录后逐帧保留原轨迹', () => {
-    for (const easing of KEYFRAME_EASINGS) {
+  check('三次贝塞尔按曲线横坐标求时间，支持平坦斜率和带空格的小数', () => {
+    const easing = 'cubic-bezier(.4, 0, .2, 1)'
+    assert.deepEqual(bezierPoints(easing), [.4, 0, .2, 1])
+    // Independent parametrization at u=.5 gives x=.35 and y=.5.
+    sameValue(easeProgress(.35, easing), .5, '反解横坐标')
+    sameValue(easeProgress(.5, 'cubic-bezier(1,0,0,1)'), .5, '中点斜率为零')
+    sameValue(easeProgress(.2265625, 'cubic-bezier(0.25,1,0.75,0)'), .4375, '交错控制点')
+    for (const invalid of ['0, 0, 1', '1.3, 0, 0, 1', '1, NaN, 0, 1', '0, -1, 1, 1', '0, 0, ,1', '0,0,1,1)url(x']) {
+      const value = 'cubic-bezier(' + invalid + ')'
+      assert.equal(bezierPoints(value), null)
+      assert.throws(() => normalizeKeyframes([{ frame: 0, property: 'opacity', value: .5, easing: value }]), /easing/)
+    }
+  })
+  check('常用插值与贝塞尔曲线在分割、二次裁剪、扩边和补录后逐帧保留原轨迹', () => {
+    for (const easing of [...KEYFRAME_EASINGS, 'cubic-bezier(0.17, 0.64, 0.24, 1)', 'cubic-bezier(1,0,0,1)']) {
       const property = 'transform.x'
       const input = structuredClone(animated), clip = input.tracks[0].clips[0]
       clip.keyframes = [
@@ -152,7 +165,7 @@ try {
       const query = queryTimeline(saved, { select: 'keyframes' })
       const head = query.items.find((k) => k.clipId === 'after' && k.localFrame === 0)
       assert.equal(head.easing, easing)
-      if (easing.startsWith('ease')) assert.deepEqual(head.easingRange, [16 / 37, 1])
+      if (easing.startsWith('ease') || bezierPoints(easing)) assert.deepEqual(head.easingRange, [16 / 37, 1])
       for (let frame = 0; frame < 60; frame++) {
         const value = clipKeyframeValue(clip, property, frame)
         const label = easing + '@' + frame

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands } from '../src/motion/commands.js'
+import { bezierPoints, easeProgress } from '../src/motion/keyframes.js'
 import { normalizeTimeline, timelineRevision } from '../src/motion/timeline.js'
 import { writeTimeline, readTimeline } from '../src/motion/project.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
@@ -447,6 +448,65 @@ try {
   assert.deepEqual(glbClip.elementKeyframes['node-2'].map((k) => k.value), [1, 1.08, 1])
   console.log('PASS local GLB model selection, geometry summary, node animation, material, yaw and self-contained save')
   await snapshot('glb')
+  const handles = await page.evaluate(async () => {
+    const { sel, btn, wait, chooseKey, rangeInput } = window
+    chooseKey('', '关键帧缓动', 'custom')
+    await wait(() => sel('.wb-bezier'), '展开贝塞尔曲线')
+    btn('快起', '.wb-bezier').click()
+    const field = (id) => 'input[aria-label="贝塞尔 ' + id + '"]'
+    await wait(() => sel(field('X1'))?.value === '0.16', '应用快起曲线')
+    rangeInput(field('X2'), .78)
+    await wait(() => sel(field('X2')).value === '0.78', '修改贝塞尔终点')
+    sel('.wb-bezier').scrollIntoView({ block: 'center', behavior: 'instant' })
+    const svg = sel('.wb-bezier svg')
+    const project = (x, y) => {
+      const point = new DOMPoint(14 + x * 200, 114 - y * 100).matrixTransform(svg.getScreenCTM())
+      return { x: point.x, y: point.y }
+    }
+    return [project(.16, .78), project(.19, .68), project(.23, .71)]
+  })
+  const pointer = async (type, position) => {
+    await page._client().send('Input.dispatchMouseEvent', {
+      type, ...position, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+    })
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+  }
+  await pointer('mousePressed', handles[0])
+  await pointer('mouseMoved', handles[1])
+  await pointer('mouseMoved', handles[2])
+  await pointer('mouseReleased', handles[2])
+  const curve = await page.evaluate(async () => {
+    const { sel, btn, wait } = window
+    const points = () => [...document.querySelectorAll('.wb-bezier input')].map((el) => el.valueAsNumber)
+    await wait(() => Math.abs(points()[0] - .23) < .012 && Math.abs(points()[1] - .71) < .012, '拖动曲线')
+    const after = points()
+    btn('撤销', '.wb-tl-toolbar').click()
+    await wait(() => points()[0] === .16 && points()[1] === .78 && points()[2] === .78, '一步撤销拖动')
+    btn('重做', '.wb-tl-toolbar').click()
+    await wait(() => String(points()) === String(after), '还原曲线')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存贝塞尔曲线')
+    return after
+  })
+  const curveClip = readTimeline(dir).tracks.flatMap((t) => t.clips).find((c) => c.id === glbClip.id)
+  const easing = curveClip.elementKeyframes['node-2'][0].easing
+  assert.deepEqual(bezierPoints(easing), curve)
+  assert.deepEqual(curveClip.keyframes, glbClip.keyframes)
+  const progress = await page.evaluate((easing) => {
+    const effect = new KeyframeEffect(document.createElement('div'), [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 1000, easing, fill: 'both' })
+    const animation = new Animation(effect)
+    animation.pause()
+    const samples = [.05, .1, .28, .5, .8, .99].map((t) => {
+      animation.currentTime = t * 1000
+      return [t, effect.getComputedTiming().progress]
+    })
+    animation.cancel()
+    return samples
+  }, easing)
+  for (const [t, expected] of progress) assert.ok(Math.abs(easeProgress(t, easing) - expected) < .0001, 'CSS curve @' + t)
+  await snapshot('curve')
+  console.log('PASS Bézier graph, numeric controls, drag, single undo/redo, project save and browser timing', easing)
   await page.evaluate(async () => {
     const menu = window.sel('select[aria-label="成片导出引擎"]')
     menu.value = 'drawai-2x'
