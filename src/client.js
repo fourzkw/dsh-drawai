@@ -16570,7 +16570,7 @@ function createCanvasEditor(ctx) {
     if (styleEl.parentNode !== null) styleEl.parentNode.removeChild(styleEl)
   })
 
-  return { CanvasBody, projectRequest }
+  return { CanvasBody, projectRequest, AgentConnections }
 }
 
 function apply(ctx) {

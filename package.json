@@ -14,6 +14,9 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "studio": "node lib/studio/launch.js",
+    "agent": "node lib/studio/cli.js",
+    "test:agent": "node tools/check-agent-bridge.mjs",
+    "test:agent:codex": "node tools/check-codex-mcp.mjs",
     "test:studio": "node tools/check-local-studio.mjs --render",
     "motion:generate": "node lib/motion/generate-source.mjs",
     "test:style-reference": "node tools/check-style-reference-store.mjs && node tools/check-style-reference-media.mjs && node tools/check-style-reference-host.mjs",

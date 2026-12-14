@@ -159,7 +159,7 @@ function start(plugin, info) {
     connect(open) { bridge.open = open; return () => { bridge.open = null } },
     active(project) { bridge.onActive?.(project) },
   }
-  const { CanvasBody, projectRequest } = plugin.createCanvasEditor({
+  const { CanvasBody, projectRequest, AgentConnections } = plugin.createCanvasEditor({
     studio: bridge, remote: {}, get() {},
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     interval(fn, ms) { const id = setInterval(fn, ms); return () => clearInterval(id) },
@@ -169,6 +169,7 @@ function start(plugin, info) {
   function App() {
     const [active, setActive] = useState(null)
     const [home, setHome] = useState(true)
+    const [connections, connect] = useState(false)
     const [settings, setSettings] = useState(false)
     const [error, setError] = useState('')
     const lastProject = useRef(null)
@@ -203,6 +204,7 @@ function start(plugin, info) {
         {active && <button className="ds-tab" aria-pressed={!home} onClick={() => setHome(false)}>
           <Icon name="pen" size={15}/><span>{active.title || '编辑器'}</span></button>}
         <div className="ds-end"/>
+        {!info.readOnly && !home && active?.id && <button className="ds-tab" onClick={() => connect(true)}>连接 Agent</button>}
         {info.readOnly && <small>只读</small>}
         <button title="本机设置" aria-label="本机设置" onClick={() => setSettings(true)}><Icon name="controls"/></button>
         <button title="全屏" aria-label="全屏" onClick={() => {
@@ -215,6 +217,9 @@ function start(plugin, info) {
         <CanvasBody sessionId={info.sessionId}/>
       </div>
       {home && <Library info={info} request={request} open={open} active={active}/>}
+      {connections && active?.id && <Dialog title="连接 Agent" dismiss={() => connect(false)}>
+        <AgentConnections key={active.id} sessionId={info.sessionId} project={active}/>
+      </Dialog>}
       {settings && <Controls info={info} dismiss={() => setSettings(false)}/>}
     </>
   }

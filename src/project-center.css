@@ -60,3 +60,19 @@
 .dai-project-review .dai-project-item { display: grid; gap: 5px; overflow-wrap: anywhere }
 .dai-project-review .dai-project-item .drawai-btn { white-space: normal; height: auto; text-align: left; overflow-wrap: anywhere }
 .dai-project-review [aria-pressed=true] { background: var(--drawai-accent-soft); border-color: var(--drawai-accent) }
+
+.dai-connections { display:grid; min-height:0; gap:12px; overflow:auto; padding:3px; max-height:68vh; text-align:left; white-space:normal; color:inherit; font-size:13px }
+.dai-connections p { font-size:12px; margin:4px 0; line-height:1.65; opacity:.85; overflow-wrap:anywhere }
+.dai-connections p[role=alert] { color:var(--drawai-danger,#cc5643) }
+.dai-connect-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); gap:10px; min-width:0 }
+.dai-connect-fields label { display:grid; gap:4px; min-width:0; font-size:12px }
+.dai-connections input:not([type=checkbox]),.dai-connections select,.dai-connections textarea { padding:7px 8px; border:1px solid #82869a68; color:inherit; background:transparent; font:inherit; border-radius:7px; min-width:0; width:100%; box-sizing:border-box }
+.dai-connections select option { color:CanvasText; background:Canvas }
+.dai-connections textarea { font:12px/1.55 Consolas,monospace; resize:vertical; margin:8px 0 }
+.dai-connect-item,.dai-connect-config,.dai-connections>div { min-width:0; overflow-wrap:anywhere }
+.dai-connect-item { border-top:1px solid #8889a738; padding-top:10px }
+.dai-connect-fields p,.dai-connect-fields button,.dai-connect-fields .dai-allow-export { grid-column:1/-1 }
+.dai-connect-fields .dai-allow-export { display:flex; align-items:center; gap:6px }
+.ds-dialog .dai-connections .drawai-btn { border:1px solid #dedfed; margin-right:3px }
+.ds-dialog .dai-connections .dai-project-primary { background:#634ee2; color:white; border-color:transparent }
+.ds-dialog .dai-connections input[type=checkbox] { margin:0; width:auto; accent-color:#634ee2 }

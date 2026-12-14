@@ -11,6 +11,82 @@ async function projectRequest(sessionId, action, args = {}) {
   return payload
 }
 
+// Both entry points show the same user-directed permission screen.
+function AgentConnections({ sessionId, project, onBack }) {
+  const h = React.createElement
+  const [data, setData] = React.useState(null)
+  const [clipId, setClip] = React.useState('')
+  const [hours, setHours] = React.useState(8)
+  const [level, setLevel] = React.useState('view')
+  const [allowExport, setExport] = React.useState(false)
+  const [label, setLabel] = React.useState('Codex')
+  const [selected, select] = React.useState('')
+  const [error, setError] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [copied, setCopied] = React.useState(false)
+  const input = React.useRef(null)
+  const working = React.useRef(false)
+  async function send(verb, fields = {}) {
+    if (working.current) return
+    working.current = true
+    setBusy(true)
+    setError('')
+    setCopied(false)
+    try {
+      const info = await projectRequest(sessionId, 'list')
+      if (!info.enabled || info.readOnly) throw Error(info.reason || '需要可编辑的本机工程')
+      const result = await projectRequest(sessionId, 'connections', {
+        ticket: info.ticket, path: project.path, id: project.id, verb, ...fields,
+      })
+      setData(result)
+      select(result.created || '')
+    } catch (e) { setError(e.message) }
+    finally { working.current = false; setBusy(false) }
+  }
+  React.useEffect(() => { send('list') }, [])
+  async function copy() {
+    input.current?.select()
+    try {
+      await navigator.clipboard.writeText(input.current.value)
+      setCopied(true)
+    } catch { setError('配置已选中，可以按 Ctrl+C 复制') }
+  }
+  const grant = data?.connections.find((v) => v.id === selected)
+  const button = (name, onClick, primary = false) => h('button', { type: 'button', onClick, disabled: busy,
+    className: 'drawai-btn' + (primary ? ' dai-project-primary' : '') }, name)
+  const choices = (title, value, items, onChange) => h('label', null, title,
+    h('select', { 'aria-label': title, value, disabled: busy, onChange: (e) => onChange(e.target.value) },
+      items.map(([id, name]) => h('option', { value: id, key: id }, name))))
+  const capability = (v) => [v.clipId || '整条时间线', v.edit ? '可直接编辑' : '只读', v.allowExport ? '可导出' : '',
+    new Date(v.expires).toLocaleString('zh-CN', { hour12: false }) + ' 到期'].filter(Boolean).join(' · ')
+  return h('section', { className: 'dai-connections', 'aria-label': 'Agent 授权' },
+    h('div', null, onBack && button('返回', onBack), ' ', h('strong', null, project.title + ' · Agent 连接')),
+    error && h('p', { role: 'alert' }, error),
+    !data && busy && '正在读取授权…',
+    !data && !busy && button('重新读取', () => send('list')),
+    data && !grant && h('div', { className: 'dai-connect-fields' },
+      h('label', null, '连接名称', h('input', { 'aria-label': '连接名称', maxLength: 40, value: label,
+        onChange: (e) => setLabel(e.target.value) })),
+      choices('有效期', hours, [[1, '1 小时'], [8, '8 小时'], [24, '1 天'], [168, '7 天'], [720, '30 天']], (v) => setHours(Number(v))),
+      choices('访问范围', clipId, [['', '整条时间线'], ...data.clips.map((v) => [v.id, v.name + ' · ' + v.id])],
+        (v) => { setClip(v); if (v) setExport(false) }),
+      choices('编辑权限', level, [['view', '只读和取帧'], ['edit', '可直接修改']], setLevel),
+      !clipId && h('label', { className: 'dai-allow-export' },
+        h('input', { type: 'checkbox', checked: allowExport, onChange: (e) => setExport(e.target.checked) }), '允许原生导出 MP4'),
+      h('p', null, clipId ? '只提供此片段的数据和对应时段的合成画面。画面可能包含同时显示的其他图层。' :
+        '可读取当前工程的时间线和合成画面。其他工程与模型密钥不在授权范围。'),
+      button('生成连接配置', () => send('create', { clipId, hours, edit: level === 'edit', allowExport, label }), true)),
+    grant && h('div', { className: 'dai-connect-config' },
+      h('strong', null, grant.label), h('p', null, capability(grant)),
+      h('p', null, '将下方内容加入本机 Codex 的 config.toml 后重新加载。其他 MCP 客户端可使用同一命令和参数。请勿公开配置。'),
+      h('textarea', { 'aria-label': 'Codex MCP 配置', ref: input, readOnly: true, value: grant.config, rows: 8 }),
+      h('div', null, button(copied ? '已复制' : '复制配置', copy, true), ' ', button('返回连接列表', () => { select(''); setCopied(false) }))),
+    data && !grant && h('strong', null, '有效连接 · ' + data.connections.length),
+    data && !grant && data.connections.map((v) => h('div', { className: 'dai-connect-item', key: v.id },
+      h('strong', null, v.label), h('p', null, capability(v)),
+      button('查看配置', () => select(v.id)), ' ', button('撤回授权', () => send('revoke', { connection: v.id })))))
+}
+
 function ProjectCenter(props) {
   const h = React.createElement
   const { sessionId, current, path, onOpen, onClose, onLocal, onRefresh, beforeTransfer } = props
@@ -138,6 +214,9 @@ function ProjectCenter(props) {
   }
 
   function renderForm() {
+    if (form.action === 'connections') return h(AgentConnections, {
+      sessionId, project: { ...current, path }, onBack: () => change(null),
+    })
     if (form.action === 'history') return renderHistory()
     const info = form.info
     const disabled = !title.trim() || (info && (info.missing.length > 0 || info.available < info.bytes))
@@ -165,6 +244,7 @@ function ProjectCenter(props) {
       row(button('新建工程', () => startCreate(catalog.projects), { primary: true, disabled: catalog.readOnly }),
         !current && path && /\.drawai$/i.test(path) && button('迁入当前画布', () => inspect(catalog.ticket), { disabled: catalog.readOnly }),
         current && path && button('版本历史', history),
+        current && path && !catalog.readOnly && button('连接 Agent', () => change({ action: 'connections' })),
         button('刷新', () => perform('正在刷新…', refresh))),
       h('input', { type: 'search', ref: input, className: 'drawai-panel-input', placeholder: '搜索工程名称', value: query,
         'aria-label': '搜索工程', onChange: (event) => setQuery(event.target.value) }),
