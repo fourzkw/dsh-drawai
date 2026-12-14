@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { commitTimeline } from './timeline-commit.js'
+import { newCreativePolicy } from './creative-policy.js'
 import { normalizeTimeline } from './timeline.js'
 import { withCanvasProjectLock } from './project-lock.js'
 
@@ -28,7 +29,7 @@ export function blankTimeline(options = {}) {
   const fps = Math.max(1, Math.round(Number(options.fps) || 30))
   const durationInFrames = Math.max(1, Math.round(Number(options.durationInFrames) || fps * 5))
   return normalizeTimeline({
-    version: 2, width, height, fps, durationInFrames,
+    version: 2, width, height, fps, durationInFrames, creative: newCreativePolicy(),
     shots: [],
     tracks: [
       { id: 'main', name: '主镜头', kind: 'video', role: 'main', clips: [] },

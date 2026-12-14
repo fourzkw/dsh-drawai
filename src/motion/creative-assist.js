@@ -1,0 +1,91 @@
+// An explicit planning request produces normal, editable commands. No file
+// writes, network calls or forced style selection. The user may use just one
+// of the layers, alter the operations, preview them as a candidate, or ignore it.
+import { applyTimelineCommands } from './commands.js'
+import { decisionHash, guardCreativeCommit, inspectCreativeDelivery } from './creative-guard.js'
+import { clipInterval, overlaps } from './creative-policy.js'
+import { VIDEO_MIN_DURATION } from './timeline-ops.js'
+
+function luminance(hex) {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+  return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2]
+}
+function colors(timeline, input, overlay) {
+  const pick = (...values) => values.find((s) => typeof s === 'string' && /^#[a-f0-9]{6}$/i.test(s))
+  const palette = timeline.theme || timeline.style?.palette || {}
+  const bg = overlay ? '#101727' : pick(input.background, palette.page, palette.paper, '#122237')
+  const light = luminance(bg)
+  const contrast = (v) => (Math.max(light, luminance(v)) + .05) / (Math.min(light, luminance(v)) + .05)
+  const ink = pick(input.color, palette.text, palette.ink, '#fffefa')
+  const primary = pick(input.accent, palette.accent, '#ffb268')
+  const color = contrast(ink) >= 4.5 ? ink : light < .18 ? '#ffffff' : '#000000'
+  const accent = contrast(primary) >= 3 ? primary : color
+  return { background: overlay ? 'transparent' : bg, color, accent }
+}
+
+export function assistTimeline(dir, timeline, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('assist 需要标题或镜头列表')
+  const scenes = input.sections ?? [input]
+  if (!Array.isArray(scenes) || !scenes.length || scenes.length > 24) throw new Error('每次辅助编排支持 1 至 24 段')
+  const operations = [], ranges = [], notes = []
+  const main = timeline.tracks.find((v) => v.role === 'main')
+  const taken = new Set([...timeline.shots.map((s) => s.id), ...timeline.tracks.flatMap((t) => t.clips.map((v) => v.id))])
+  let cursor = input.startFrame ?? 0
+  for (const [i, part] of scenes.entries()) {
+    const cue = part.cueId && timeline.audio?.find((v) => v.id === part.cueId)
+    if (part.cueId && !cue) throw new Error('找不到对齐音频 ' + part.cueId)
+    const asset = part.assetId && timeline.shots.find((s) => s.id === part.assetId)
+    if (part.assetId && (!asset || !['video', 'image', 'scene', 'graphic', 'sequence'].includes(asset.recipeId))) {
+      throw new Error('请先登记可播放素材 ' + part.assetId)
+    }
+    const title = String(part.title ?? '').trim(), subtitle = String(part.subtitle ?? '').trim()
+    if ((!title && !asset) || (!title && subtitle)) throw new Error('第 ' + (i + 1) + ' 段缺少标题或素材')
+    const startFrame = part.startFrame ?? cue?.from ?? cursor
+    const durationFrames = part.durationFrames ?? cue?.durationInFrames ??
+      Math.min(Math.round(timeline.fps * 3), ...(['video', 'sequence'].includes(asset?.recipeId) ? [asset.sourceDurationFrames] : []))
+    if (!Number.isInteger(startFrame) || startFrame < 0 || !Number.isInteger(durationFrames) || durationFrames < VIDEO_MIN_DURATION) {
+      throw new Error('第 ' + (i + 1) + ' 段需要有效的整数起点与时长')
+    }
+    if (['video', 'sequence'].includes(asset?.recipeId) && asset.sourceDurationFrames < durationFrames) {
+      throw new Error('素材 ' + asset.id + ' 短于目标区间。请缩短该段或调整素材，不自动更换。')
+    }
+    const endFrame = startFrame + durationFrames, range = { startFrame, endFrame }
+    if (ranges.some((r) => overlaps(r, range))) throw new Error('辅助镜头区间重叠，请核对排期或音频')
+    if (i && startFrame < cursor) throw new Error('请按播放顺序提供镜头')
+    const mainGap = main.clips.some((c) => c.startFrame >= endFrame)
+    const overlay = timeline.tracks.some((t) => t.clips.some((c) => overlaps(clipInterval(c), range)))
+    if (asset && overlay && !part.allowOverlay) throw new Error('已有画面，请明确设置 allowOverlay 或选择空闲区间')
+    let prefix = 'assist-' + decisionHash([part, startFrame, durationFrames, i]).slice(0, 10)
+    while (['-art', '-text', '-label'].some((s) => taken.has(prefix + s))) prefix += 'x'
+    const add = (shotId, suffix, layer) => {
+      const clipId = prefix + suffix
+      taken.add(clipId)
+      operations.push({ op: !layer && mainGap ? 'overwrite_clip' : 'insert_clip', role: layer ? 'overlay' : 'main', clipId, shotId, startFrame, durationFrames,
+        newTrackId: prefix + suffix + '-track' })
+      return clipId
+    }
+    const artId = asset ? add(asset.id, '-art', overlay) : null
+    if (artId && ['image', 'graphic'].includes(asset.recipeId) && part.pushIn !== false) {
+      operations.push({ op: 'set_keyframes', clipId: artId, keyframes: [
+        { frame: 0, property: 'transform.scale', value: 1, easing: 'easeInOut' },
+        { frame: durationFrames - 1, property: 'transform.scale', value: 1.045, easing: 'linear' },
+      ] })
+    }
+    if (title) {
+      const layer = !!asset || overlay
+      const graphic = { preset: layer ? 'lowerThird' : 'title', title, subtitle, fit: true, ...colors(timeline, part, layer) }
+      operations.push({ op: 'create_graphic', sourceId: prefix + '-text', name: title.slice(0, 40), durationFrames, graphic })
+      add(prefix + '-text', '-label', layer)
+      if (durationFrames < timeline.fps * Math.min(5, (title.length + subtitle.length) / 8)) {
+        notes.push({ index: i, message: '文字较多，请预览阅读时间。排期保持不变。' })
+      }
+    }
+    cursor = endFrame
+    ranges.push({ ...range, cueId: cue?.id, assetId: asset?.id, title, samples: [startFrame, Math.floor((startFrame + endFrame) / 2), endFrame - 1] })
+  }
+  const tested = applyTimelineCommands(timeline, operations)
+  guardCreativeCommit(dir, timeline, tested.timeline, false)
+  return { operations, ranges, notes, warnings: tested.warnings, issues: inspectCreativeDelivery(dir, tested.timeline),
+    next: '这些操作已经过结构校验，尚未写入。可按需编辑、预览为候选或用 motion_edit apply 提交。' }
+}

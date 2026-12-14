@@ -47,6 +47,8 @@ import { shotCardCatalog, enforceMotionCards, motionCardContract, mgStyleCatalog
 import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from './shotcard-core.js'
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
+import { assistTimeline } from './motion/creative-assist.js'
+import { assertCreativeDelivery, creativeOverview, reviseCreative } from './motion/creative-guard.js'
 import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
@@ -2535,26 +2537,23 @@ DrawAI 是同一个 DSH 插件里的两个页面：**画布**负责原生绘图�
 
 ## 一画布一工程
 
-- 工程身份只取画布文档持久 ID。画布切页、改名、在同一工作区内移动、关闭后重新打开，都会回到原工程；同时打开两个页面或连续点击入口也只对应一个工程。
+- 全局工程在本机所有工作区共用 ID、主文档和剪辑目录。使用用户当前打开的工程。工作区提供可导入的文件，切换工作区或翻页后继续编辑同一个工程。旧的工作区画布可由用户在工程中心迁入。
 - 顶栏「剪辑工作台」是统一入口，空白画布也能进入。第一次进入会创建该文档的工程，之后复用。
 - 从工作台返回画布时恢复原页、视口和选区。剪辑草稿、播放头和剪辑撤销历史留在工作台，不随画布翻页或导出消失。
 - 不按节点定位工程。旧视频节点工程由用户后续统一迁移；本期按新建画布和新建剪辑工程制作。
 
 ## 制作流程
 
-执行者就是你自己。**问清目标、收集真素材、选卡和风格、预览、导出验收**这几步不能跳。
+从用户目标和素材出发，独立设计画面和节奏。先保护指定的内容，按风险选择验证方式，交付前复核实际画面与声音。
 
 **环境准备** 先用 motion_setup {action:"status"} 只读检查。DrawAI 独立合成需要本机 Chrome 或 Edge、FFmpeg 和工程使用的字体。TSX 和兼容渲染另需视频运行时。缺少必要组件时用 motion_setup {action:"prepare"} 安装，首次完整安装约 260MB 运行时和 110MB FFmpeg。
 motion_preview / motion_render / motion_qa / motion_export 有意**不在自己的调用里静默下载**：环境没就绪时它们直接报错并指回 motion_setup，
 免得一次工具调用卡在 100MB 级下载上既看不到进度、也无法中断。装过一次之后就不再需要这一步。
 
-0. 先问人，再动手 — **没问过风格就开工是最贵的错**。用 ask_user_question 一次问齐这四件事（不要每步都打断）：
-   - 风格与气质：暗底开发感 / 明亮克制 / 高饱和冲击 / 复古纸质 / 电影感黑金……有没有参考片、参考站；
-   - 主题与受众：给谁看（开发者、客户、投资人），最想让人记住的一件事是什么；
-   - 规格：时长、画幅（16:9 横屏 / 9:16 竖屏）、要不要旁白与字幕、要不要真声音乐；
-   - 品牌资产从哪来：官方 logo/字标、图标、产品界面截图 —— 用户直接给文件，还是授权你去官方站取。
-   能推断的先推断，写成默认项一起问（"我按 16:9 / 30s / 不要旁白来做，除非你说别的"）。用户回"你定"就自己定，然后明确说你定了什么。**风格没定之前不要 create 工程**；答案要落进 BRIEF.md 与分镜表。
-   问完不要直接开工：先给 **2–3 个风格方向**（每个 6 行以内：一句话概念 / 参考质感 / 运镜语汇 / 适合什么内容 / 不适合什么），让他选一个。给"暗底开发感 / 明亮克制"这种空词没有用，要给看得见的画面。
+0. 理解创作目标。已有简报足够就直接试制最需要验证的一小段，包含一个关键动作、上下文和必要的声音。允许合理默认值。仅当缺少关键信息且选择影响交付时再问。方向尚未决定时可以提供差异清楚的视觉方案。
+   - 先读 motion_project {action:"creative"}。新工程默认自动。可传 clipId 和 capabilities {vision,code,tools,failedPilots,pilot,budget} 取得本次建议。只填写确实可用的能力。遇到局部失败先修复该段，别推翻已经认可的其他镜头。
+   - 记录 direction 和 avoid，允许逐片段调整。自由创作可自选构图、材质、分镜、时长分配与代码实现。组件辅助可以组合现成能力和自定义层。稳定制作可以用 motion_edit {action:"assist",assist:{title,subtitle}} 取得可编辑起点，再按内容调整。自由模式不得自动改用模板。
+   - 仅根据用户明确指定的原件、可核对文字、真实三维、分层、时长或音轨写 requirements。用户认可并要求固定的镜头、字幕和音轨可以锁定。更新用 motion_project {action:"creative",baseRevision,creative:{...}}。不要绕过锁定。原件、文字和三维检查仅覆盖可验证的结构，必须核对最终画面。
 
 1. 素材与品牌（先收集，再动笔）— 片子里会出现的一切"真东西"都先收齐，不许凭印象画：
    - **要整个站点就用 gather**：motion_assets {action:"gather", url, brand, pages, limit, dryRun} 扫首页 + 导航里挑出的内页（默认 4 页），把 favicon、og:image、主视觉、产品截图、内联字标一次收齐，跨页聚合**实测配色**（hex + 出现次数）与字体，再补三条品牌 logo 兜底（Simple Icons 矢量 / Clearbit 512 / 高清 favicon），并给每页一张 2 倍视口截图。先 dryRun:true 看清单，再正式收（默认 12 张）。品牌名与域名都写不准时，只给 brand 也能先拿到 logo。
@@ -2566,16 +2565,14 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
    收完先把返回的 colors 与 fonts 对进 theme.ts：**页面实测值**比凭感觉调色更像；fontSources 里 googleFonts 为 true 的可以照 cssUrl 去取真字体，其余退回系统字（在 BRIEF.md 里写明"字体非官方"）。素材不止图片：图标、纹理、产品界面、波形、色板都算，缺哪类就补哪一个 url。
    规矩：不改比例、不改描边、不重上色（官方允许的黑白版除外）；字标的大小写、字重、字距按官方来。
 
-2. 选参考卡和整片风格（设计，不写代码）— 先用 shotcraft_search 按关键词/分类找准确的卡名与样式；**对选中的卡再用 cardId+styleKey 搜一次**，把它的配方（recipe：参数表、动效核心、已知坑）和 demo 源码读回来。用 diagram_apply addNode {shape:"shotcard",cardId,styleKey,x,y} 把卡摆在画布上即可，**不要连线，也不要连视频节点**。卡的数量和摆放只用于整理参考。
-   如果这条片子要的是**整片视觉语言**（扁平矢量、线条、等轴、拼贴、包豪斯、像素、HUD…），先用 mg_style {action:"list"} 挑一种，{action:"read", slug} 读它的施工包（判据/色板/节奏/移植 brief），再 diagram_apply addNode {shape:"mgstyle", slug} 把风格卡摆在画布上。风格管整片（色板、字体、节奏、动效语法），镜头卡管单镜运动方式；一条片子只用一种整片风格。
-   **引擎是硬约束**：read 返回里的 engines 就是上游真用的引擎（three / webgl2 / webgl / canvas2d / dom），engineFiles 是证据文件。上游用 three.js 或 WebGL2 的，移植必须真的跑同一套引擎——three 或 @remotion/three 在 canvas 上渲染，或原生 WebGL2 + GLSL；**不许用 CSS 3D、div 层叠、Canvas2D 渐变模糊「简化」替代**。STYLE.md 的「引擎契约」写了上游证据与逐引擎做法；motion_render 启动前会扫工程源码，重引擎缺失直接拒绝渲染。
-   **动效是风格的重要组成**：read 返回的 motion 概括转场、冲击、相机、模糊、颗粒和二次运动。可用 mg_style {action:"frames", slug} 读取已准备的本地参考帧辅助理解；没有参考帧时根据施工包继续并说明，不运行上游演示截帧。根据创作主题独立设计画面，不照搬参考作品内容。
+2. 参考可选。可直接设计原创场景，也可按需用 shotcraft_search 查询动作和节奏，用 mg_style {action:"search",query} 查配色与材质，再对选中的条目读配方或本地参考帧。镜头卡、风格卡和上游示例只提供局部思路，均可跳过。允许同片使用多种表现方式。
+   STYLE.md 保存风格说明，工程的创作设置优先。整片偏好 reference=guide 时，不要求沿用参考引擎。reference=strict 时保留旧工程的引擎与字体检查。如用户要求可编辑的三维相机，应提供真正可调整的三维场景，不能用平面图位移代交。
 3. 建/打开工程 — 顶栏「剪辑工作台」与 AI 共用统一入口；空白画布也能进入。第一次打开创建该文档的工程，之后打开同一工程。AI 可用 motion_project {action:"create", spec:{width,height,fps,duration}, prompt, style} 初始化或更新规格、主题和整片风格；不会清空已有时间轴，也不会重建节点工程。首次 create 建立工程时总会请求打开对应画布并进入工作台，不要为了少弹一次界面传 reveal:false，也不要把 show 拖到整片做完之后；后续 theme/import 或更新已有工程时，reveal:false 才会关闭自动打开。motion_project {action:"show"} 可显式打开或聚焦，{action:"open"} 只读查看当前工程。
    需要把分镜表、风格笔记或旁白整理成画布上的文字块时，可选用 motion_spec；它只是可选的画布文字规划，不是建工程前置条件，也不影响“一画布一工程”。
 4. 从画布加入剪辑素材 — 工作台素材区可直接点「从画布添加」多选当前页元素；画布选区工具栏的「加入剪辑素材」使用同一文档工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；音频节点按节点设置和播放头直接加入对应音轨；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后画面素材出现在工作台「剪辑素材」区；已打开的工作台会轮询工程 revision，自动同步 AI 改动。无本地草稿时自动载入新时间轴；有草稿时只合并新素材/音频，结构冲突留在横幅里由用户选择载入磁盘或覆盖保存。
    普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
 5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨，或用素材卡的「覆盖」只替换播放头之后的目标区间、不移动后续片段。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转、适配和关键帧。拖动片段、裁剪、移动/裁剪音频会在片段、音频、字幕边界和播放头附近吸附，底层仍保存整数帧。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。片段可按住 Ctrl/⌘/Shift 多选后编组；点任一成员会选中整组，分割继承分组，纯叠加轨分组可整体平移，含主轨片段的分组可整组删除但不能自由平移。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。AI 修改时间线统一走 motion_edit：先 {action:"get"} 拿 revision 和 clipId，再用 {action:"apply",baseRevision,operations:[...]} 提交一批 L1 命令；需要先看结果就传 dryRun:true。不要手改 timeline.json，也不要把一次制作拆成几百次单操作——一次事务里最多 200 个操作，任一项失败整批不写盘。
-6. 特殊素材 — 镜头卡导入后可在素材区查看预览、卡片 ID、样式 ID、配方和示例，并设为某个主轨片段的动效参考；它只提供参考，不决定顺序和段长。风格卡导入后可「设为整片风格」，沿用色板、字体、风格说明和渲染引擎检查，选择保存在工程设置里，重开工作台仍可见。
+6. 特殊素材。镜头卡可设为主轨片段的动效参考。风格卡的「设为整片风格」会保存色板、字体和说明。优先读取本工程的创作设置，参考资料中的示例约定只在用户明确要求时采用。
    新写的动画逐镜保存为工程根目录的 scene-<名称>.tsx（默认导出组件），共享逻辑放 components/。用 motion_project {action:"register_scene",file:"scene-intro.tsx",name:"开场",durationFrames:120} 登记，拿返回的 sourceId 作为 motion_edit insert_clip 的 shotId 上轨。更新同一文件后重新登记，源 ID 和已有剪辑点会保留。
    真实素材待补时，用 add_placeholder 保留 startFrame 到 endFrame 的区间，记录 name、script、notes、aspectRatio、framing、annotations。标记只出现在工作台时间轴。fill_placeholder 用素材 ID（shotId）填入空档，太短的素材只覆盖可用帧，余量继续等待；用 motion_edit query placeholders 查进度。
    局部风格用 motion_edit 的 set_scene_style 或 set_clip_style。场景组件从 style prop 读取色板、字体与配方。相邻主轨片段可用 add_transition 添加叠化、遮罩、颜色插值或共享 SVG 元素转场，改完检查切点前后帧。
@@ -2587,7 +2584,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
 
 需要**真实界面操作素材**时，先加载独立技能 drawai-screen-capture。它负责 Windows 下的截图标定、脚本输入和 FFmpeg 录制；录好的 MP4 再按普通视频素材接入本流程。它是上游素材能力，不替代 motion_*，也不是通用 UI 自动化。
 
-**最常翻车的六件事**：① 没问风格就开工，整片气质跑偏，返工最贵；② 拿系统字体假装品牌字标（用户一眼看出不是官方 logo）；③ 只有一张静帧就说"定调好了"，没出样片或实际预览就让人看整片；④ 修改画布原件后误以为已经上轨的素材会自动变化——普通媒体是快照，必须重新导入并主动替换片段；⑤ 重引擎风格（three / WebGL2）用 CSS 或 Canvas2D 简化替代——静帧能骗、一动就露，render 会直接拦；⑥ 只做"形"不做"动"——形变过圆、转场靠淡入淡出、落地不压不抖、颗粒像噪点；应依据风格说明与本片需求检查运动。
+验收时区分技术问题和审美判断。缺失素材、无效时间线、解码错误及用户的硬性要求需要处理。刻意留白、暗场、静止和特殊构图结合意图判断。预览看动作与切点，核对声音和输出文件，未检查的部分如实标明。
 
 素材工作流：用户提供的素材和品牌资源优先；需要纸纹、颗粒、胶带、敲击或乐器单音时，先用 motion_assets {action:"list"} 看当前画布工程素材，再用 {action:"library",query:"纸张"} 或 query:"钢琴" / "颗粒" 按需查插件素材库；选中后调用 {action:"use",assetId:"返回条目的 id"} 导入，只能用返回的 file。普通图片/视频要进入时间轴时优先走「加入剪辑素材」或 motion_project import；为自定义动画场景准备的素材可用 staticFile(file)，声音用 motion_audio {action:"add",file,role:"sfx",at:秒} 上时间轴。VCSL 乐器采样是短单音，不是完整背景音乐；检查电平并在时间轴预览中试听。现有素材不合适时再找其他来源。素材来源和许可见返回信息，不要将未逐项列明的许可描述为已确认。
 插件素材随安装包提供，路径由 motion_assets 管理；上游路径只是素材 id，不是工作区中的磁盘路径。不要猜测插件或上游目录、从其他工程复制同名文件，也不要手写 assets/manifest.json。使用 library 返回的 id 调 use，由工具校验原文件并登记哈希和许可；导入失败时报告具体错误，排查插件安装或环境，不要静默绕过。
@@ -2595,7 +2592,7 @@ motion_preview / motion_render / motion_qa / motion_export 有意**不在自己�
 
 音频素材：audio_asset search/get/import 添加音效、音乐或旁白节点；motion_audio add 也接受 file（本地 mp3/wav/m4a）或画布上的音频节点。生成音乐、TTS 与文本生成音效服务尚未接入。
 镜头卡是设计参考，**不进成片画面**，也不需要连线或连视频节点。导入工程后，在素材区把它设为某个主轨片段的动效参考；画布上的数量和位置仅用于整理。镜头的实际顺序、裁入、时长和叠放由时间轴决定。
-**引擎保真**：选了带引擎的风格，顺序是 读 engines/engineFiles → 用 mg_style action:"source" 读上游那套引擎的实现文件 → 在 scene-*.tsx 里真跑这套引擎（three/@remotion/three、原生 WebGL2+GLSL、或该风格本来就用的 Canvas2D/DOM）→ motion_preview 看帧 → 再出样片。brief 是移植说明，不是换实现的许可；确实要换，先在 STYLE.md 写「偏离：引擎 X 改为 Y，因为 Z」，render 会带 warning 通过。用 CSS/div/静态图冒充实 3D 或 shader，等于把这个风格的判据扔掉。
+自定义场景可使用局部时间、统一时钟和可编辑参数。保留源文件与素材。需要反复验证的试验放在独立的素材文件中，不直接覆盖用户已确认的场景源码。
 **画布布局与连线**：先用 diagram_read 查看已有节点、画布尺寸和连线，保留用户已有的位置；按阅读方向分组，同类节点对齐、留出节点和文字间距，并为连线预留清晰通道。视频规格、视频/样片与镜头卡可分区，空间不足时选择另一侧或下方的空位。工作流用圆角折线，**不要使用自动避障**：AI 先确定节点实际 x/y/w/h，再选择合适的 exit/entry，根据画布坐标亲自规划水平/垂直通道和中间折点，以 addEdge {line:"rounded", points:[{x,y},...]} 写入；折点不包含端点。节点或参考的实际位置尚未确定时，先完成布局、diagram_read 读回坐标，再用 setEdge {id,points:[...]} 写入折点。必要时扩大间距，主动检查折线不穿节点或文字、不产生多余折返、交叉或重叠；对齐而不需要转弯时 points 可为空。使用 layout:"none" 保留已规划几何；用户要求自动布局时可先布局再重新规划连线。调整已有自动线时先 setStyle {avoid:false}，再 setEdge 指定折点；保留其他用户明确自定义的线型和未要求修改的手工路径。
 **折点与端点分开**：exit/entry 决定节点连接侧，插件会补端点及引出段；points 只填确实需要的中间转折，绝不放源/目标连接点或重复折点。例：A=(60,60,240,140) 右侧中点为 (300,130)，B=(400,40,480,270) 左侧中点为 (400,175)；从 A 右侧到 B 左侧可用 exit:"e",entry:"w",points:[{x:340,y:175}]，不要再加 {x:400,y:175}。若起终点沿进出方向对齐且通道畅通，使用 points:[]。连线后先读回坐标和折点，具备图像通道时用 diagram_read {render:true} 查看实际画布；出现折返、穿线或覆盖文字时用 setEdge 修正，再复查。预览不可用时如实说明未做视觉校验。
 参考素材：通过「加入剪辑素材」或 motion_project import 登记后，静态选区得到独立透明快照，图片/视频得到独立媒体文件与稳定素材 ID；这些都是工程资产，不依赖画布节点继续存在。工程规格（宽高/fps/duration）通过 motion_project create 的 spec 显式设置；用户指定时长必须显式传 duration（支持 9.3 等小数秒），不能只写在 prompt 里。
@@ -4018,7 +4015,7 @@ export function apply(ctx, config = {}) {
       '**一次改一组**就写 ids:[...]（setStyle/setLabel/move/remove 都收，move 的批量只收 dx/dy 相对位移）—— 用户说"把这几个换成绿色"时不要逐个发 op。' +
       '**引用刚建的那个**用 as:"名字"：{op:"addNode", label:"开始", as:"start"} 之后同一个 ops 数组里 from/to/id 可以直接写 "start"，不必猜自动分配的 n7。' +
       '镜头参考节点：先用 shotcraft_search 搜索，再 addNode {shape:"shotcard",cardId:"准确卡名",styleKey:"准确样式key",x,y,as:"ref"}；不需要连线，选中后从画布「加入剪辑素材」导入当前文档工程，再在工作台设为某个主轨片段的动效参考。' +
-   '整片风格节点：先用 mg_style {action:"list"} 选好风格，再 addNode {shape:"mgstyle",slug:"09-bauhaus",x,y,as:"style"}；不需要连线，导入工程后在工作台点「设为整片风格」，色板、字体、施工说明和引擎检查都会写入工程。' +
+   '整片风格节点可选。使用 addNode {shape:"mgstyle",slug:"09-bauhaus",x,y,as:"style"}，不需要连线。可以在工作台设为整片风格，镜头也能另选参考。' +
       '**画图形（图标/logo/示意图）用 svg**：addNode {shape:"svg", svg:"<svg viewBox=…>…</svg>", w, h} 让节点的内容就是那段 SVG 标记' +
       '（不带字时可以不给 label）；setStyle {id, svg:"<svg…>"} 换图、{id, svg:null} 清掉回到矩形。' +
       '标记**必须带 viewBox**（否则放大缩小时图形不跟着变）、默认拉伸铺满节点框（要等比就用 keys:{imageAspect:1}）。' +
@@ -5631,7 +5628,13 @@ function sanitizeNewName(raw) {
           }
           const { lockKey } = library.location(sessionId, loaded, workspaceRootOf(sessionId), true)
           const result = await commitTimeline(project.motion, { lockKey, baseRevision: body.baseRevision,
-            requireBase: true, timeline: restored.value, beforeWrite: restored.verify })
+            requireBase: true, beforeWrite: restored.verify, mutate(current) {
+              // A history restore cannot undo a later user approval.
+              const value = restored.value
+              if (current.creative) value.creative = current.creative
+              else delete value.creative
+              return value
+            } })
           if (result.conflict) throw new Error('时间线已变化，请重新查看版本历史')
           return { revision: result.revision }
         })
@@ -7621,6 +7624,23 @@ function sanitizeNewName(raw) {
         })
         return
       }
+      if (action === 'creative') {
+        let timeline
+        if (Object.hasOwn(body, 'patch')) {
+          if (readOnly()) throw new Error('当前画布是只读的，不能修改创作设置')
+          const committed = await commitTimeline(session.dir, {
+            lockKey: session.lockKey || session.dir, baseRevision: body.baseRevision, requireBase: true, creativeChange: true,
+            mutate: (current) => reviseCreative(session.dir, current, body.patch, { desktop: true }),
+          })
+          if (committed.conflict) {
+            sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已变化，创作设置没有覆盖其他窗口的修改' })
+            return
+          }
+          timeline = committed.timeline
+        } else timeline = readTimeline(session.dir)
+        sendJson(res, 200, { ok: true, revision: timelineRevision(timeline), ...creativeOverview(session.dir, timeline) })
+        return
+      }
       if (action === 'save') {
         if (readOnly()) throw new Error('当前画布是只读的，不能保存')
         if (Object.prototype.hasOwnProperty.call(body, 'operations')) {
@@ -7718,6 +7738,7 @@ function sanitizeNewName(raw) {
         }
         const running = motionJobs.list(session.dir).find((job) => ['queued', 'running'].includes(job.status))
         if (running) throw new Error('这个工程已有渲染任务在跑：' + running.id)
+        assertCreativeDelivery(session.dir, timeline)
         const render = exportScale(body.scale)
         const { backend, warning } = await prepareExportBackend(timeline, { operation: 'full', backend: body.backend, render })
         const styleGate = assertTimelineStyleQuality(session.dir, timeline)
@@ -7899,7 +7920,7 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'mg_style',
-    description: 'DrawAI 内置的 15 种整片 MG 动效风格（mg-styles 库）：扁平矢量 / 线条动画 / 等轴 2.5D / 逐帧手绘 / 拼贴 / 液态 / 形变 / 包豪斯 / 80s 复古 / 玻璃拟态 / 综艺花字 / 粗描边贴纸科普 / 像素 / 赛博 HUD / 水墨写意。这是「整片风格」，与 shotcraft_search 的「单镜动效卡」互补。action:"list" 列出全部；"search" 按关键词检索；"read" 读施工包（判据、色板、字体、节奏、效果配方、引擎契约）；"source" 读上游成片源码；"frames" 读本地参考帧；"install" 预下载或安装参考帧。选中后用 diagram_apply 把 shape:"mgstyle" 卡摆到画布上，不需要连线；通过「加入剪辑素材」导入当前画布工程，再在工作台点「设为整片风格」，色板、字体、说明和引擎检查会写入工程设置。',
+    description: '可选的动效参考库。list/search 按需检索，read 查看配色、字体、节奏、动作和示例实现，source 读参考源码，frames 读本地参考帧，install 安装参考帧。可取局部灵感，也可设为整片风格。具体要求以当前工程的创作设置为准。',
     parameters: { action: { type: 'string', enum: ['list', 'search', 'read', 'source', 'frames', 'install'], required: true },
       slug: { type: 'string', description: '风格 slug，如 09-bauhaus' },
       query: { type: 'string', description: 'search：关键词（中英文风格名、用途、视觉特征）' },
@@ -7924,7 +7945,7 @@ function sanitizeNewName(raw) {
         return { summary: action === 'list' ? '共 ' + matches.length + ' 种整片风格（' + mgStyleCatalog.commit.slice(0, 8) + '）'
             : '找到 ' + matches.length + ' 种风格',
           details: JSON.stringify({ total: matches.length, commit: mgStyleCatalog.commit, license: mgStyleCatalog.license,
-            hint: '选一个 slug 用 action:"read" 读施工包；再 diagram_apply 加 shape:"mgstyle" 卡，选中后从画布「加入剪辑素材」，工作台里设为整片风格。一条片子只能选一种整片风格。',
+            hint: '按需用 action:"read" 查看感兴趣的参考。可自由设计，或在工作台把风格卡设为整片参考，镜头与片段可另选风格。',
             styles: matches.slice(0, limit) }) }
       }
       if (action === 'install') {
@@ -7962,7 +7983,7 @@ function sanitizeNewName(raw) {
             sources: mgStyleSources(kit.slug).map((doc) => ({ path: doc.path, chars: doc.chars })),
             frames: { action: 'frames', slug: kit.slug, install: { action: 'install' }, ready: styleFramesSummary().ready,
               hint: '按需读取本地参考帧；没有素材包时 action:"frames" 会自动下载一次（约 40MB），也可以先跑 action:"install"。缺失时按施工包继续' },
-            hint: '要更细的实现细节用 action:"source" files:["…"] 读上游正文；brief 已经提炼过，先信 brief。引擎按 engines 里的来：three/webgl2 不许用 CSS 或 Canvas2D 简化替代，渲染前会扫工程源码拦截。需要时可用 action:"frames" 读取本地参考帧，缺失时依据施工包继续；不运行上游演示截帧。',
+            hint: '下面的配方、示例提示和引擎均来自参考作品。以当前工程 creative.policy 为准。guide 允许自由实现，strict 沿用原检查。可用 action:"source" 和 action:"frames" 查询细节。',
             brief: kit.brief, prompt: kit.promptSource, preservation: kit.preservation }) }
       }
       if (action === 'source') {
@@ -8162,9 +8183,9 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_video 导入工作区视频。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_video 导入工作区视频。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'inspect', 'show', 'theme', 'import', 'register_scene', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'inspect', 'creative', 'show', 'theme', 'import', 'register_scene', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
@@ -8191,6 +8212,11 @@ function sanitizeNewName(raw) {
         },
         description: '直接给一套色 {page,text,muted,accent,surface,field,border}（#RRGGBB，优先于 theme；也认 paper/card/ink 这些别名）。',
       },
+      creative: { type: 'object', additionalProperties: true,
+        description: 'creative 或 create 可传。mode 为 auto/free/assisted/stable，direction、avoid 为自由文本。clips 为 [{clipId,mode,direction}]。仅按用户明确要求写 requirements {durationFrames,texts:[完整文案],audioRoles:[voice或bgm或sfx],assetIds:[已登记原件ID],threeD,minLayers}，lock:[{kind:clip或audio或subtitle,id}]。clip 锁保护整个区间含音画和相关转场。解除锁定仅在工作台。' },
+      capabilities: { type: 'object', additionalProperties: true,
+        description: '仅用于本次建议 {vision,code,tools,budget:compact或balanced或open,pilot:passed或failed,failedPilots}。不持久保存，不按模型名称分级。' },
+      clipId: { type: 'string', description: 'creative 可指定一个剪辑片段，返回其独立建议' },
       style: { type: 'string', description: '整片风格 slug（mg_style list 里的 slug，如 09-bauhaus）。写进工程设置、STYLE.md 和主题，供预览与导出复用。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
@@ -8200,6 +8226,25 @@ function sanitizeNewName(raw) {
       const readOnly = () => policyFor(scope.sessionId)?.mode === 'read-only'
       const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
       if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
+      if (args.action === 'creative') {
+        const { dir, lockKey } = library.location(scope.sessionId, loaded, workspaceRootOf(scope.sessionId), args.creative !== undefined)
+        let timeline
+        if (args.creative !== undefined) {
+          if (readOnly()) throw new Error('当前会话为只读')
+          const committed = await commitTimeline(dir, {
+            lockKey, baseRevision: args.baseRevision, requireBase: true, creativeChange: true,
+            mutate(current) {
+              if (args.clipId && !current.tracks.some((t) => t.clips.some((c) => c.id === args.clipId))) throw new Error('镜头不存在')
+              return reviseCreative(dir, current, jsonValue(args.creative))
+            },
+          })
+          if (committed.conflict) throw new Error('revision conflict，请先重新读取创作设置')
+          timeline = committed.timeline
+        } else timeline = readTimeline(dir)
+        const info = creativeOverview(dir, timeline, jsonObject(args.capabilities), args.clipId)
+        return { summary: '创作建议 · ' + info.suggestion.label + ' · ' + info.issues.length + ' 项交付要求待核对',
+          details: JSON.stringify({ projectId: loaded.projectId, revision: timelineRevision(timeline), ...info }) }
+      }
       if (args.action === 'inspect') {
         // canvasProjectFor creates a timeline and directories. A structural
         // inspection must leave even an uninitialized workspace untouched.
@@ -8208,7 +8253,8 @@ function sanitizeNewName(raw) {
         const report = inspectComposition(timeline, videoRuntimeState().ready)
         return { summary: '自动模式 · 预览 ' + (report.preview.backend || '无画面') + ' · 成片 ' +
           (report.film.backend || '无画面') + ' · ' + report.samples.length + ' 个候选帧',
-          details: JSON.stringify({ projectId: loaded.projectId, revision: timelineRevision(timeline), ...report }) }
+          details: JSON.stringify({ projectId: loaded.projectId, revision: timelineRevision(timeline), ...report,
+            creative: creativeOverview(dir, timeline, jsonObject(args.capabilities), args.clipId) }) }
       }
       const project = await canvasProjectFor(scope.sessionId, loaded)
       const dir = project.dir
@@ -8231,6 +8277,7 @@ function sanitizeNewName(raw) {
           if (typeof args.baseRevision === 'string' && args.baseRevision && args.baseRevision !== timelineRevision(current)) {
             throw new Error('revision conflict：工程已被修改，请重新 motion_project {action:"open"} 后再换主题')
           }
+          if (current.creative?.locks?.some((v) => v.kind === 'clip')) throw new Error('已有锁定的画面段，请先在工作台核对整片主题')
           return writeTheme(dir, resolved)
         })
         const command = revealCommand('motion_project:theme')
@@ -8242,6 +8289,7 @@ function sanitizeNewName(raw) {
         const timeline = readTimeline(dir)
         const latest = latestDoneFilm(dir)
         return { summary: '剪辑工程 ' + dir, details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir),
+          creative: creativeOverview(dir, timeline, jsonObject(args.capabilities)), revision: timelineRevision(timeline),
           theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null }) }
       }
 
@@ -8397,11 +8445,13 @@ function sanitizeNewName(raw) {
       const committed = await commitTimeline(dir, {
         lockKey: project.lockKey,
         baseRevision: typeof args.baseRevision === 'string' && args.baseRevision ? args.baseRevision : observedRevision,
+        creativeChange: args.creative !== undefined,
         mutate(current) {
           let next = current
           if (Object.keys(specArg).length) next = updateProjectSpec(next, specArg)
           if (style) next = withTimelineStyle(next, style)
           if (resolvedTheme) next = { ...next, theme: resolvedTheme }
+          if (args.creative !== undefined) next = reviseCreative(dir, next, jsonValue(args.creative))
           return next
         },
         afterCommit() {
@@ -8422,7 +8472,8 @@ function sanitizeNewName(raw) {
       return { summary: '剪辑工程已就绪：' + basenamePath(dir) + '（' + timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0) + ' 个片段 / ' + (timeline.durationInFrames / timeline.fps).toFixed(2) + ' 秒）' +
           (command ? '；已请求打开画布与剪辑工作台' : ''),
         details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir), theme: readTheme(dir),
-          style: timeline.style || null, uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
+          style: timeline.style || null, revision: timelineRevision(timeline),
+          creative: creativeOverview(dir, timeline, jsonObject(args.capabilities)), uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
     },
   })))
 
@@ -8430,11 +8481,13 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取、查询和编辑当前画布对应剪辑工程。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、apply_animation_preset。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画接受已登记的 SVG 元素、HTML 的 data-layer 或 data-editable、GLB 模型的 node-序号节点。GLB 位移沿节点局部轴，旋转绕局部 Z 轴。用 query 的 elements 查看元素 ID。keyframes 使用片段局部帧，支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation。三维片段另支持 camera.zoom、camera.centerX、camera.centerY、model.tilt，GLB 还可用 model.yaw、model.roll（角度 ±1440，与 turns 叠加）。缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
+    description: '读取、查询和编辑当前画布对应剪辑工程。assist 提供可选的自动断行、画幅适配和音轨对齐命令。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、apply_animation_preset。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画接受已登记的 SVG 元素、HTML 的 data-layer 或 data-editable、GLB 模型的 node-序号节点。GLB 位移沿节点局部轴，旋转绕局部 Z 轴。用 query 的 elements 查看元素 ID。keyframes 使用片段局部帧，支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation。三维片段另支持 camera.zoom、camera.centerX、camera.centerY、model.tilt，GLB 还可用 model.yaw、model.roll（角度 ±1440，与 turns 叠加）。缓动为 linear/step/easeIn/easeOut/easeInOut。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
     parameters: {
-      action: { type: 'string', enum: ['get', 'query', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
+      action: { type: 'string', enum: ['get', 'query', 'assist', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
+      assist: { type: 'object', additionalProperties: true,
+        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {sections:[...]}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
       baseRevision: { type: 'string', description: 'apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       query: {
         type: 'object',
@@ -8473,9 +8526,14 @@ function sanitizeNewName(raw) {
       const action = String(args.action || '')
       const timeline = readTimeline(dir)
       const revision = timelineRevision(timeline)
+      if (action === 'assist') {
+        const result = assistTimeline(dir, timeline, jsonValue(args.assist))
+        return { summary: '辅助编排 ' + result.ranges.length + ' 段 · 尚未写入',
+          details: JSON.stringify({ revision, projectId, ...result }) }
+      }
       if (action === 'get') {
         const view = summarizeTimeline(timeline)
-        const details = { dir, projectId, revision, ...view }
+        const details = { dir, projectId, revision, ...view, creative: creativeOverview(dir, timeline) }
         if (args.includeTimeline === true) details.timeline = commandTimelineData(timeline)
         return {
           summary: '时间线 ' + view.trackCount + ' 轨 / ' + view.clipCount + ' 片段 / ' + view.durationSeconds.toFixed(2) + ' 秒 · revision ' + revision,
@@ -8786,6 +8844,7 @@ function sanitizeNewName(raw) {
   }
 
   async function startJianyingJob(dir, projectId, timeline, options = {}) {
+    assertCreativeDelivery(dir, timeline)
     const layers = jianyingNeedsRender(timeline)
     await assertMotionEnvironment(options.exec, { need: layers ? ['runtime', 'ffmpeg'] : ['ffmpeg'] })
     if (layers) {
@@ -8912,7 +8971,7 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_render',
-    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。安装了标准运行时就沿用标准渲染，否则自动选择。可显式指定引擎。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
+    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。完整成片会检查指定交付项，缺少时仍可单独试制。安装了标准运行时就沿用标准渲染，否则自动选择。可显式指定引擎。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
     parameters: {
       action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
@@ -8959,6 +9018,7 @@ function sanitizeNewName(raw) {
       const kind = operation === 'still' ? 'still' : ranged ? 'pilot' : 'film'
       const outputName = kind === 'still' ? 'still.mp4' : kind === 'pilot' ? 'pilot.mp4' : 'film.mp4'
       const timeline = readTimeline(dir)
+      if (kind === 'film') assertCreativeDelivery(dir, timeline)
       const render = exportScale(args.scale)
       const { backend, warning } = await prepareExportBackend(timeline, { operation, backend: args.backend, render, frameRange: ranged ? renderRange : undefined }, exec)
       const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)

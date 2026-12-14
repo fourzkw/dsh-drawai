@@ -102,6 +102,7 @@ export function graphicOptions(input, overrides) {
         if (key === 'tilt' && (!bounded(value) || Math.abs(value) > 90)) throw new Error('俯仰角应在 -90 到 90 度之间')
         continue
       }
+      if (key === 'fit' && ['title', 'lowerThird'].includes(input.preset) && typeof value === 'boolean') continue
       if (!fields.has(key)) throw new Error('未知动态图形参数 ' + key)
       if (['title', 'subtitle', 'suffix'].includes(key)) {
         if (typeof value !== 'string' || value.length > (key === 'suffix' ? 12 : 200)) throw new Error('动态图形文字无效或过长 ' + key)

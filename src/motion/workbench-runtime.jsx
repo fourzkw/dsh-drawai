@@ -16,6 +16,8 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
+import { CreativeDialog } from './workbench-creative.jsx'
+import { creativeModes } from './creative-policy.js'
 import { keyframeProperties, putKeyframe, THREE_KEYS } from './keyframes.js'
 
 const BOOT = window.__DRAWAI_WORKBENCH__ || {}
@@ -810,6 +812,7 @@ function App() {
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
   const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
   const [conflict, setConflict] = React.useState(null)
+  const [creativeOpen, setCreativeOpen] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const [previewReady, setPreviewReady] = React.useState(false)
   const [bundleStale, setBundleStale] = React.useState(false)
@@ -1252,6 +1255,33 @@ function App() {
       return null
     } finally { setSaving(false) }
   }, [saving])
+
+  const saveCreative = React.useCallback(async (patch) => {
+    if (readOnly || saving) throw new Error('当前工程不可写或正在保存')
+    if (dirtyRef.current && !(await save())) throw new Error('请先处理时间轴上的保存问题')
+    const result = await request('creative', { patch, baseRevision: revisionRef.current })
+    if (result.conflict) {
+      setConflict({ revision: result.revision, error: result.error })
+      throw new Error(result.error)
+    }
+    const creative = result.policy
+    const updated = { ...timelineRef.current, creative }
+    timelineRef.current = updated
+    LIVE_TIMELINE = updated
+    baseTimelineRef.current = clone(updated)
+    revisionRef.current = result.revision
+    setRevision(result.revision)
+    setTimeline(updated)
+    // Undo must never restore a previous set of approvals.
+    if (patch.lock.length || patch.unlock.length) {
+      setPast([]); setFuture([])
+    } else {
+      setPast((list) => list.map((entry) => ({ ...entry, creative })))
+      setFuture((list) => list.map((entry) => ({ ...entry, creative })))
+    }
+    setCreativeOpen(false)
+    setMessage(result.issues.length ? '创作设置已保存 · ' + result.issues.length + ' 项交付要求待核对' : '创作设置已保存')
+  }, [readOnly, saving, save])
 
   const reload = React.useCallback(async () => {
     try {
@@ -1767,7 +1797,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1798,7 +1828,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq')) return
+    if (target?.closest?.('.wb-seq,.wb-creative')) return
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -1907,6 +1937,10 @@ function App() {
           setInspectorOpen(true)
           if (window.innerWidth <= 980) setLibraryOpen(false)
         }}>工程规格</button>
+        <button type="button" className="wb-btn wb-creative-toggle" aria-label="创作设置" disabled={saving}
+          title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
+          创作 · {creativeModes[timeline.creative?.mode] || '自动选择'}
+        </button>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
           title="展开或收起剪辑素材" onClick={() => {
@@ -1934,6 +1968,8 @@ function App() {
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>
 
+      {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}
+        readOnly={readOnly} revision={revision} request={request} onSave={saveCreative} onClose={() => setCreativeOpen(false)} />}
       {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
       {conflict ? (
         <div className="wb-banner">

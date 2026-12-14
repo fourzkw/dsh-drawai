@@ -9,6 +9,7 @@ import { isAbsolute, join } from 'node:path'
 import { clipEnd, normalizeTimeline, recipeOfSource, sourceDurationOf } from './timeline.js'
 import { validateProjectTimeline } from './commands.js'
 import { parseProjectJson } from './json.js'
+import { inspectCreativeDelivery } from './creative-guard.js'
 import { inspectTimelineStyleQuality } from './style-engine.js'
 import { transitionRowsOf } from './transitions.js'
 import { inspectElementLayout } from './overlap.js'
@@ -577,6 +578,7 @@ export function auditTimelineQuality(input, options = {}) {
   for (const item of validation.warnings) issues.push(locateValidationIssue(timeline, item, 'warning'))
   addAssetIssues(issues, timeline, options.projectDir || '')
   addReferenceIssues(issues, timeline)
+  if (options.projectDir) issues.push(...inspectCreativeDelivery(options.projectDir, timeline))
   // 元素重叠是确定性的几何判定，不依赖成片：没有帧检报告时同样能抓出"字压字"。
   const layout = inspectElementLayout(timeline)
   issues.push(...layout.issues)
