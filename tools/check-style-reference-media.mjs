@@ -32,7 +32,9 @@ try {
     copyFileSync(fileURLToPath(new URL('../src/motion/' + file, import.meta.url)), join(motion, file))
   }
   copyFileSync(fileURLToPath(new URL('../src/motion/mgstyles/catalog.json', import.meta.url)), join(motion, 'mgstyles', 'catalog.json'))
-  copyFileSync(fileURLToPath(new URL('../src/ffmpeg-manager.js', import.meta.url)), join(isolated, 'ffmpeg-manager.js'))
+  for (const file of ['drawai-paths.js', 'ffmpeg-manager.js']) {
+    copyFileSync(fileURLToPath(new URL('../src/' + file, import.meta.url)), join(isolated, file))
+  }
   const { listMediaLibrary, importMediaLibrary } = await import(pathToFileURL(join(motion, 'media-catalog.js')).href)
   const bySlug = listMediaLibrary({ query: '06-collage', category: 'style-reference' })
   assert.equal(bySlug.length, 1, '插件素材包缺失时也能按风格查询参考帧')
