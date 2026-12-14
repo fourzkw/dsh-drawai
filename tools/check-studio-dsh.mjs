@@ -18,7 +18,7 @@ import { isolatedEnv, runIsolated, temporaryWindows, windowsKit } from './check-
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  cli: string, plugin: string, desktop: string, render: flag, capture: flag, 'desktop-first': flag, offline: flag,
+  cli: string, plugin: string, desktop: string, codex: string, render: flag, capture: flag, 'desktop-first': flag, offline: flag,
 } })
 assert.ok(values.cli && values.plugin, '请提供 --cli <dsh.cmd> 和 --plugin <dsh-drawai.tgz>')
 const app = resolve(dirname(values.cli), '../../../..')
@@ -251,7 +251,9 @@ try {
       installDesktop()
       assert.equal((await desktop.cli('projects')).projects.length, values.offline ? 2 : 1)
       assert.equal((await desktop.cli('example')).created, !values.offline)
-      const revision = await desktop.edit()
+      const revision = values.codex
+        ? await (await import('./check-studio-handoff.mjs')).handoff(kit, clean, desktop, resolve(values.codex))
+        : await desktop.edit()
       await rm(kit, { recursive: true, force: true, maxRetries: 6 })
       assert.ok(!fs.existsSync(kit))
       await session('plugin-after-uninstall', { radio: true, render: values.render, revision })

@@ -58,7 +58,7 @@ export function windowsKit(path, env) {
       { cwd: path })).capabilities.nativeExport, true)
     console.log('PASS 清单', manifest.files.length, '个文件，实际 EXE、CMD、随附 Node / FFmpeg / 素材，未安装 DSH 或兼容引擎')
   }
-  async function openSample() {
+  async function openSample({ review = false } = {}) {
     const server = spawn(runtime, [file('launch.js'), '--no-open', '--native'], {
       cwd: env.TEMP, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     const done = once(server, 'exit')
@@ -76,7 +76,7 @@ export function windowsKit(path, env) {
         server.once('error', reject)
         server.once('exit', () => { clearTimeout(timer); reject(Error('本机服务提前退出 ' + error)) })
       })
-      await exerciseSample(url, { capture: process.argv.includes('--capture') })
+      await exerciseSample(url, { capture: process.argv.includes('--capture'), review })
     } finally {
       if (server.exitCode == null) server.kill()
       await done

@@ -10,7 +10,7 @@ import { startStudio } from '../lib/studio/server.js'
 import { radioId, openRadio } from '../lib/studio/study.js'
 import { createLocalEditor } from '../lib/studio/local.js'
 
-export async function exerciseSample(url, { capture = false } = {}) {
+export async function exerciseSample(url, { capture = false, review = false } = {}) {
   const browser = await openBrowser('chrome', headlessBrowserOptions(browserExecutable(), { logLevel: 'error' }))
   const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
     onBrowserLog: null, onLog: () => {} })
@@ -22,7 +22,7 @@ export async function exerciseSample(url, { capture = false } = {}) {
     await page.setViewport({ width: 1344, height: 846, deviceScaleFactor: 1 })
     assert.equal((await fetch(new URL('/studio/radio.png', url))).status, 403)
     await page.goto({ url, timeout: 15000 })
-    await page.evaluate(async () => {
+    await page.evaluate(async (review) => {
       window.waitFor = async (fn, label, ms = 20000) => {
         const now = performance.now()
         do {
@@ -35,19 +35,56 @@ export async function exerciseSample(url, { capture = false } = {}) {
       }
       window.hasButton = (name) => [...document.querySelectorAll('button')].find((b) =>
         !b.disabled && b.getClientRects().length && (b.textContent.trim() === name || b.ariaLabel === name))
-      await waitFor(() => document.querySelector('.ds-study img')?.naturalWidth === 1280, '示例封面')
+      if (review) await waitFor(() => hasButton('打开 拾音 · 便携收音机'), '已有的拾音工程')
+      else await waitFor(() => document.querySelector('.ds-study img')?.naturalWidth === 1280, '示例封面')
       if ((await fetch('/studio/example', { method: 'POST' })).status !== 403) throw Error('缺少导入意图')
-    })
-    if (capture) await snap('studio-study')
-    await page.evaluate(async () => {
-      hasButton('添加并打开《拾音》').click()
+    }, review)
+    if (capture && !review) await snap('studio-study')
+    await page.evaluate(async (review) => {
+      hasButton(review ? '打开 拾音 · 便携收音机' : '添加并打开《拾音》').click()
       const button = await waitFor(() => document.querySelector('.drawai-workbench-entry:not([disabled])'), '打开真实示例')
       button.click()
       window.workbench = () => document.querySelector('iframe[title="DrawAI 剪辑工作台"]')?.contentDocument
       await waitFor(() => workbench()?.querySelectorAll('.wb-clip').length >= 8, '真实时间线')
       await waitFor(() => workbench().querySelector('.wb-stage iframe.active'), '原生预览')
-    })
-    if (capture) {
+    }, review)
+    if (review) {
+      await page.evaluate(async () => {
+        const doc = workbench()
+        const el = (selector) => doc.querySelector(selector)
+        const button = (name) => [...doc.querySelectorAll('.wb-candidates button')].find((b) =>
+          !b.disabled && b.textContent.trim() === name)
+        await waitFor(() => el('.wb-candidate-toggle .wb-compare-tag')?.textContent === '1', '收到第二镜候选')
+        el('.wb-candidate-toggle').click()
+        await waitFor(() => button('采用候选') && doc.querySelectorAll('.wb-candidates iframe.active').length === 2, '两份预览')
+        button('循环对比').click()
+        const slider = el('[aria-label="对比播放头"]')
+        const initial = Number(slider.value)
+        await waitFor(() => Math.abs(Number(slider.value) - initial) > 5, '同步播放')
+        button('暂停对比').click()
+        const w = doc.defaultView
+        Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(slider, '131')
+        slider.dispatchEvent(new w.Event('input', { bubbles: true }))
+        await waitFor(() => slider.value === '131', '对比定位')
+        await new Promise((r) => setTimeout(r, 900))
+      })
+      if (capture) await snap('studio-handoff')
+      await page.evaluate(async () => {
+        const doc = workbench()
+        const el = (selector) => doc.querySelector(selector)
+        const ready = () => !el('.wb-save.dirty') && !el('.wb-candidates')
+        const button = [...doc.querySelectorAll('.wb-candidates button')].find((b) => b.textContent.trim() === '采用候选')
+        button.click()
+        await waitFor(ready, '采用候选')
+        el('button[aria-label="撤销"]').click()
+        await waitFor(() => el('.wb-save.dirty'), '撤销候选')
+        el('button[aria-label="重做"]').click()
+        await new Promise((r) => setTimeout(r, 240))
+        if (el('.wb-save.dirty')) el('.wb-save').click()
+        await waitFor(ready, '保存重做')
+      })
+    }
+    if (capture && !review) {
       await new Promise((r) => setTimeout(r, 1100))
       await snap('studio-study-editor')
     }
@@ -88,7 +125,7 @@ export async function exerciseSample(url, { capture = false } = {}) {
       return response.json()
     }, radioId)
     assert.deepEqual(reused, { id: radioId, created: false })
-    console.log('PASS 已登录窗口打开真实封面、导入示例、挂载预览和时间线，重复操作保留原件')
+    console.log('PASS 已登录窗口打开示例，挂载预览和时间线，重复操作保留原件')
   } catch (error) {
     await snap('studio-study-failure').catch(() => {})
     throw error
