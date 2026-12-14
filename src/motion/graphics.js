@@ -7,9 +7,11 @@ export const graphicPresets = Object.freeze({
   bars: { label: '柱状图', title: '每月趋势', subtitle: '1 月,2 月,3 月,4 月,5 月,6 月' },
   orbit: { label: '环形动效', title: 'DrawAI', subtitle: '' },
   particles: { label: '粒子曲面', title: '', subtitle: '' },
+  three: { label: 'Three.js 三维模型', title: '', subtitle: '' },
 })
 const base = { color: '#ffffff', accent: '#68e1ce', background: 'transparent', value: 96, suffix: '%', values: [32, 45, 39, 63, 69, 92] }
 const fields = new Set(['title', 'subtitle', 'color', 'accent', 'background', 'value', 'suffix', 'values', 'form'])
+const threeFields = new Set(['model', 'surface', 'turns', 'tilt'])
 const bounded = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9
 
 export function graphicOptions(input, overrides) {
@@ -17,11 +19,19 @@ export function graphicOptions(input, overrides) {
   const preset = graphicPresets[input.preset]
   const defaults = { ...base, values: [...base.values], title: preset.title, subtitle: preset.subtitle }
   if (input.preset === 'particles') defaults.form = 'cycle'
+  if (input.preset === 'three') Object.assign(defaults, { model: 'knot', surface: 'satin', turns: 1, tilt: 22 })
   for (const config of [input, overrides]) {
     if (config == null) continue
     if (typeof config !== 'object' || Array.isArray(config)) throw new Error('动态图形参数必须是对象')
     for (const [key, value] of Object.entries(config)) {
       if (key === 'preset' && config === input) continue
+      if (input.preset === 'three' && threeFields.has(key)) {
+        if (key === 'model' && !['cube', 'rings', 'knot', 'crystal'].includes(value)) throw new Error('三维模型类型无效')
+        if (key === 'surface' && !['satin', 'metal', 'wire'].includes(value)) throw new Error('三维材质无效')
+        if (key === 'turns' && (!bounded(value) || Math.abs(value) > 8)) throw new Error('旋转圈数应在 -8 到 8 之间')
+        if (key === 'tilt' && (!bounded(value) || Math.abs(value) > 90)) throw new Error('俯仰角应在 -90 到 90 度之间')
+        continue
+      }
       if (!fields.has(key)) throw new Error('未知动态图形参数 ' + key)
       if (['title', 'subtitle', 'suffix'].includes(key)) {
         if (typeof value !== 'string' || value.length > (key === 'suffix' ? 12 : 200)) throw new Error('动态图形文字无效或过长 ' + key)

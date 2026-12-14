@@ -166,20 +166,53 @@ export function paintGraphic(canvas, clip, frame, { width, height, fps, previewQ
   ctx.restore()
 }
 
+const players = {
+  graphic: { output: 'canvas', load: async () => {
+    await loadGraphicFonts()
+    return (element) => ({ paint: (clip, frame, plan) => paintGraphic(element, clip, frame, plan) })
+  } },
+  three: { output: 'canvas', load: async () => (await import('./three-player.js')).createPlayer },
+}
+
+// All entry points, including thumbnails and the compatibility renderer,
+// share these factories. Pending imports cannot resurrect a discarded clip.
+export function mountGraphic(element, engine) {
+  let player, closed = false
+  const ready = players[engine].load().then((factory) => {
+    if (!closed) player = factory(element)
+  })
+  return {
+    ready,
+    paint(clip, frame, plan) {
+      if (!player || closed) return null
+      player.paint(clip, frame, plan)
+      return element
+    },
+    dispose() {
+      if (closed) return
+      closed = true
+      player?.dispose?.()
+      player = null
+    },
+  }
+}
+
 export function registerGraphicSource(registry) {
-  registry.register('graphic', {
-    output: 'canvas',
+  for (const [engine, { output }] of Object.entries(players)) registry.register(engine, {
+    output,
     create(_row, { fail }) {
-      const canvas = document.createElement('canvas')
-      let ready = false
-      loadGraphicFonts().then(() => { ready = true }, fail)
+      const element = document.createElement(output === 'canvas' ? 'canvas' : 'div')
+      const instance = mountGraphic(element, engine)
+      instance.ready.catch(fail)
       return {
         renderFrame({ clip, state }, { plan }) {
-          if (!ready) return null
-          paintGraphic(canvas, clip, state.sourceFrame, plan)
-          return canvas
+          return instance.paint(clip, state.sourceFrame, plan)
         },
-        dispose() { canvas.remove(); canvas.width = canvas.height = 0 },
+        dispose() {
+          instance.dispose()
+          element.remove()
+          if (output === 'canvas') element.width = element.height = 0
+        },
       }
     },
   })

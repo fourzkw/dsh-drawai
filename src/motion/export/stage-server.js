@@ -4,6 +4,7 @@ import { createReadStream, realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allPlanClips, pictureNeedsFonts } from '../sequences.js'
+import { animationModules } from '../animation-bundles.js'
 
 // The page can only see this fixed, shipped module graph and files referenced
 // by the current render. Neither filesystem paths nor user scripts are routes.
@@ -88,6 +89,7 @@ export async function serveStage(dir, plan, assets) {
   const files = new Map(modules.map((name) => [prefix + name, {
     path: fileURLToPath(new URL('../' + name, import.meta.url)), type: 'text/javascript',
   }]))
+  for (const { file, path } of animationModules) files.set(prefix + 'adapters/' + file, { path, type: 'text/javascript' })
   function publish(path) {
     const type = mime[extname(path).toLowerCase()]
     if (!type) throw new Error('不能在独立合成器中加载该素材类型 ' + extname(path))

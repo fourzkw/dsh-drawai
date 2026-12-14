@@ -1,21 +1,27 @@
 import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
-import { loadGraphicFonts, paintGraphic } from './adapters/graphic.js'
+import { mountGraphic } from './adapters/graphic.js'
+import { graphicEngine } from './source-adapters.js'
 
 export function GraphicThumbnail({ source, fps }) {
   const canvas = React.useRef(null)
   const { graphic, sourceDurationFrames } = source
+  const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
     const node = canvas.current
     let cancelled = false
-    const draw = () => {
-      if (!cancelled) paintGraphic(node, { graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68),
-        { width: 320, height: 200, fps })
-    }
-    loadGraphicFonts().then(draw, draw)
-    return () => { cancelled = true }
+    const image = mountGraphic(node, graphicEngine(graphic))
+    image.ready.then(() => {
+      if (cancelled) return
+      image.paint({ graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68), { width: 320, height: 200, fps })
+      setFailed(false)
+    }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => image.dispose())
+    return () => { cancelled = true; image.dispose() }
   }, [fps, graphic, sourceDurationFrames])
-  return <canvas ref={canvas} aria-hidden style={{ display: 'block', width: '100%', height: '100%', background: '#0e1731' }} />
+  return <>
+    <canvas ref={canvas} aria-hidden style={{ display: 'block', width: '100%', height: '100%', background: '#0e1731' }} />
+    {failed && <span className="placeholder">缩略图不可用</span>}
+  </>
 }
 
 export function GraphicPicker({ disabled, onSelect }) {
@@ -83,8 +89,32 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         <option value="torus">圆环</option>
       </select>
     </label>}
-    {text('title', '标题')}
-    {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
+    {graphic.preset === 'three' ? <>
+      <label className="wb-field">三维模型
+        <select aria-label="三维模型" value={graphic.model} disabled={disabled}
+          onChange={(event) => { begin(); change('model', event.target.value) }}>
+          <option value="knot">环面结</option><option value="rings">同心环</option>
+          <option value="cube">魔方</option><option value="crystal">晶体</option>
+        </select>
+      </label>
+      <label className="wb-field">材质
+        <select aria-label="三维材质" value={graphic.surface} disabled={disabled}
+          onChange={(event) => { begin(); change('surface', event.target.value) }}>
+          <option value="satin">缎面</option><option value="metal">金属</option><option value="wire">线框</option>
+        </select>
+      </label>
+      <label className="wb-field">旋转 {graphic.turns} 圈
+        <input type="range" aria-label="旋转圈数" min="-8" max="8" step=".25" value={graphic.turns} disabled={disabled}
+          onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('turns', Number(event.target.value))} />
+      </label>
+      <label className="wb-field">俯仰角 {graphic.tilt}°
+        <input type="range" aria-label="俯仰角" min="-90" max="90" value={graphic.tilt} disabled={disabled}
+          onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('tilt', Number(event.target.value))} />
+      </label>
+    </> : <>
+      {text('title', '标题')}
+      {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
+    </>}
     {graphic.preset === 'bars' && <GraphicValues values={graphic.values} disabled={disabled}
       onCommit={(values) => { begin(); change('values', values) }} />}
     {graphic.preset === 'counter' && <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 8 }}>
@@ -96,7 +126,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       {text('suffix', '单位')}
     </div>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + (transparent ? 2 : 3) + ', 1fr)', gap: 8 }}>
-      {color('color', graphic.preset === 'particles' ? '高光色' : '文字颜色')}
+      {color('color', ['particles', 'three'].includes(graphic.preset) ? '高光色' : '文字颜色')}
       {color('accent', '强调色')}
       {!transparent && color('background', '背景色')}
     </div>

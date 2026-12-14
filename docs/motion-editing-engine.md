@@ -31,6 +31,20 @@
 
 粒子曲面使用同一网格上的 3,840 个点，在三维空间中变形、旋转，再按深度投影。`form` 可选自动变形 `cycle`、球面 `sphere`、波浪 `wave` 或圆环 `torus`。源时长决定一轮变化的周期。文字留空时整幅画面留给粒子，可在上方另加标题或图形。
 
+### 编辑 Three.js 模型
+
+从「＋ 动效」选择「Three.js 三维模型」。属性面板可以替换模型、选择缎面、金属或线框材质，调整主色、高光、俯仰角和转速。负圈数反向旋转，零圈固定姿态。每个片段使用素材时长计算一轮运动，裁入、分割和嵌套时保留原有进度。
+
+```json
+[
+  {"op":"create_graphic","sourceId":"demo3d","durationFrames":120,
+   "graphic":{"preset":"three","model":"rings","surface":"metal","accent":"#58dfdd","turns":-1,"tilt":20}},
+  {"op":"insert_clip","shotId":"demo3d","role":"overlay","startFrame":0}
+]
+```
+
+模型 `model` 支持环面结 `knot`、同心环 `rings`、魔方 `cube` 和晶体 `crystal`。材质 `surface` 支持 `satin`、`metal`、`wire`。`turns` 范围为 −8 到 8，`tilt` 范围为 −90° 到 90°。渲染需要 WebGL 2，编辑器、播放器与导出页按需读取插件内的 Three.js 模块。每页三维实例共用绘制上下文，实例分别持有自己的场景和透明画面。此入口处理内置模型。
+
 ## 预览与导出
 
 | 入口 | 执行方式 | 使用范围 |
@@ -163,7 +177,8 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-sequences` 对同一子序列同时使用两种裁入点，检查两层嵌套的局部帧、原声起止、重叠音量、工作台预览和 DrawAI 导出的对应像素。
 - `npm run test:motion-sequence-editor` 在真实浏览器中操作工作台，检查同名片段隔离、局部关键帧、命令保存与磁盘读回、分割、撤销重做、分层返回和播放器释放。
 - `npm run test:motion-standalone` 将视频运行时指向空目录，检查预编译工作台、独立预览、缓存复用和成片。浏览器测试驱动使用仓库的开发依赖。
-- `npm run test:motion-graphics` 为六类动态图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
+- `npm run test:motion-graphics` 为六类 Canvas 2D 图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
+- `npm run test:motion-three` 验证三维模型的独立播放、倒序跳帧、同源实例和按需加载，比较九个位置的实际导出像素。
 - `npm run test:motion-drawing` 直接调用画布 SVG 导出器，检查节点动画、共享元素转场、叠放顺序、首次缓存、倒序跳帧和正式渲染。独立合成按黑底比较，兼容 PNG 单独检查透明通道。
 - `npm run test:motion-proxies` 测试独立播放器，追加 `-- --bundle` 测试带 Remotion 运行时的混合预览。四条代理轨道使用不同 URL 和裁入点。测试检查像素、快速切换、内存预算、播放恢复和解码降级。记录 20 个新位置和 20 次回看，从发出跳帧请求计到所有图层完成合成提交，不包括显示器刷新。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。

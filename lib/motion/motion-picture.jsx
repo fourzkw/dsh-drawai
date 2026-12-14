@@ -1,7 +1,7 @@
 import React from 'react'
 import { AbsoluteFill, Sequence, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useRemotionEnvironment, useVideoConfig, delayRender, continueRender, cancelRender, interpolateColors } from 'remotion'
-import { loadGraphicFonts, paintGraphic } from './adapters/graphic.js'
-import { mediaFile } from './source-adapters.js'
+import { mountGraphic } from './adapters/graphic.js'
+import { graphicEngine, mediaFile } from './source-adapters.js'
 import { buildRenderGraph, pictureAt } from './render-graph.js'
 import { layerStyles } from './compositor/layer-style.js'
 import { pictureFrame } from './compositor/composition-planner.js'
@@ -9,15 +9,22 @@ import { AnimatedElementImage, SharedElementPicture } from './structured-svg.jsx
 
 function GraphicPicture({ clip, frame, previewQuality }) {
   const canvas = React.useRef(null)
+  const player = React.useRef(null)
+  const engine = graphicEngine(clip.graphic)
   const { width, height, fps } = useVideoConfig()
   const { isRendering } = useRemotionEnvironment()
   React.useLayoutEffect(() => {
-    const handle = isRendering ? delayRender('等待动态图形字体') : null
+    const instance = player.current = mountGraphic(canvas.current, engine)
+    return () => instance.dispose()
+  }, [engine])
+  React.useLayoutEffect(() => {
+    const instance = player.current
+    const handle = isRendering ? delayRender('等待动态图形') : null
     let active = true
     const release = () => { if (handle != null) continueRender(handle) }
-    loadGraphicFonts().then(() => {
+    instance.ready.then(() => {
       if (!active) return
-      paintGraphic(canvas.current, clip, frame, { width, height, fps, previewQuality })
+      instance.paint(clip, frame, { width, height, fps, previewQuality })
       active = false
       release()
     }).catch((error) => {

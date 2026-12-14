@@ -3,6 +3,7 @@
 import { build } from 'esbuild'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { animationModules } from '../src/motion/animation-bundles.js'
 
 export async function workbenchAssets() {
   const folder = resolve('src/motion')
@@ -15,12 +16,28 @@ export async function workbenchAssets() {
   const mediaVersion = JSON.parse(readFileSync('node_modules/mediabunny/package.json', 'utf8')).version
   const mediaLicense = readFileSync('node_modules/mediabunny/LICENSE', 'utf8').replace(/\r\n/g, '\n').trim()
   const files = {}
+  // Small projects only load the media player. Keep heavier animation
+  // engines in separately cacheable, local modules for all three outputs.
+  for (const { file, dependency } of animationModules) {
+    const root = resolve('node_modules', dependency)
+    const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
+    const notice = readFileSync(resolve(root, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim()
+    const built = await build({
+      entryPoints: [resolve(folder, 'adapters', file)], bundle: true, write: false,
+      platform: 'browser', format: 'esm', target: 'chrome110', minify: true,
+      supported: { 'template-literal': false }, legalComments: 'inline', charset: 'utf8',
+      define: { 'process.env.NODE_ENV': '"production"' },
+    })
+    files['lib/workbench/' + file] = '/*! ' + dependency + ' ' + version + '\n' + notice + '\n*/\n' + built.outputFiles[0].text
+  }
   for (const [name, contents] of Object.entries(entries)) {
     const result = await build({
       stdin: { contents, resolveDir: folder, sourcefile: name + '.js' },
       plugins: [{
         name: 'drawai-catalog',
         setup(api) {
+          api.onResolve({ filter: /-player\.js$/ }, ({ path }) =>
+            animationModules.some((entry) => './' + entry.file === path) ? { path, external: true } : null)
           api.onLoad({ filter: /[/\\]style-catalog\.js$/ }, () => ({
             contents: "export {default as mgStyleCatalog} from './mgstyles/catalog.json'",
             resolveDir: folder, loader: 'js',

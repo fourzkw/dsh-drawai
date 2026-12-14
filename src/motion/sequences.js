@@ -72,7 +72,9 @@ export function validateSequences(timeline, normalizeTrack, normalizeTransitions
 
 export function pictureNeedsFonts(plan) {
   if (plan.subtitles?.length) return true
-  for (const clip of allPlanClips(plan)) if (clip.recipeId === 'graphic' || structuredDrawing(clip)) return true
+  for (const clip of allPlanClips(plan)) {
+    if (structuredDrawing(clip) || (clip.recipeId === 'graphic' && clip.graphic?.preset !== 'three')) return true
+  }
   return false
 }
 

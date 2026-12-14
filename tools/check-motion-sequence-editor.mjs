@@ -182,6 +182,37 @@ try {
     assert.deepEqual([...image.data.slice(offset, offset + 3)], sample.color, theme + ' 预览留白颜色')
   }
   console.log('PASS wide preview margins match the dark and light workbench themes')
+  const models = await page.evaluate(async () => {
+    const { sel, wait, rangeInput } = window
+    document.documentElement.dataset.drawaiTheme = 'dark'
+    const picker = sel('select[aria-label="添加动态图形"]')
+    const choose = (field, value) => {
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    choose(picker, 'three')
+    await wait(() => sel('select[aria-label="三维模型"]'), '三维属性')
+    choose(sel('select[aria-label="三维模型"]'), 'rings')
+    await wait(() => sel('select[aria-label="三维模型"]').value === 'rings', '模型替换')
+    rangeInput('input[aria-label="俯仰角"]', -32)
+    await wait(() => sel('input[aria-label="俯仰角"]').value === '-32' &&
+      document.body.innerText.includes('Three.js'), '设置俯仰角')
+    const thumbnail = () => [...document.querySelectorAll('.wb-source')].find((card) =>
+      card.textContent.includes('Three.js'))?.querySelector('canvas')
+    await wait(() => thumbnail()?.width === 320, '三维素材缩略图')
+    const pixels = thumbnail().getContext('2d').getImageData(0, 0, 320, 200).data
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '三维模型保存')
+    return { errors: window.errors, painted: pixels.some((value) => value > 0) }
+  })
+  assert.deepEqual(models, { errors: [], painted: true })
+  const modelTimeline = readTimeline(dir)
+  const model = modelTimeline.shots.find((s) => s.graphic?.preset === 'three')
+  const instance = modelTimeline.tracks.flatMap((track) => track.clips).find((clip) => clip.shotId === model.id)
+  assert.equal(instance.parameters.model, 'rings')
+  assert.equal(instance.parameters.tilt, -32)
+  await snapshot('three')
+  console.log('PASS Three.js thumbnail, inspector changes and persistence')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

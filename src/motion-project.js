@@ -1,4 +1,5 @@
 import { allPlanClips } from './motion/sequences.js'
+import { animationModules } from './motion/animation-bundles.js'
 import { existsSync, mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,7 @@ export const motionRuntimeFiles = [
     'compositor/hybrid-compositor.js', 'compositor/captions.js',
   ].map((name) => [name, name]),
 ].map(([generated, source]) => [generated, fileURLToPath(new URL('./motion/' + source, import.meta.url))])
+  .concat(animationModules.map(({ file, path }) => ['adapters/' + file, path]))
 const GENERATED_HEADER = '// 由 dsh-drawai 生成，请勿手改；插件更新后会按源文件重新生成。\n'
 
 // 只在内容变化时写盘：保持 mtime 稳定，bundle 缓存才不会每次重建。

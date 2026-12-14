@@ -33,7 +33,8 @@ for (let i = 0; i <= 100; i++) {
   assert.ok(blend.every((v) => v >= 0 && v <= 1))
   assert.ok(Math.abs(blend.reduce((a, b) => a + b, 0) - 1) < 1e-8)
 }
-const sources = Object.keys(graphicPresets).filter((id) => id !== 'particles')
+const sources = ['title', 'lowerThird', 'counter', 'bars', 'orbit']
+for (const preset of sources) assert.ok(graphicPresets[preset])
 const operations = sources.flatMap((preset, i) => [
   { op: 'create_graphic', sourceId: preset, durationFrames: 48, graphic: {
     preset, accent: '#61f2bc', background: '#121933', ...(preset === 'title' ? { title: '从图到影', subtitle: 'DrawAI Motion' } : {}),
