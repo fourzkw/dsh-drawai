@@ -1,0 +1,96 @@
+// Open the packaged sample using only the public studio entry points.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { openBrowser } from '@remotion/renderer'
+import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
+import { browserExecutable } from '../src/motion/capture.js'
+import { startStudio } from '../lib/studio/server.js'
+import { radioId, openRadio } from '../lib/studio/study.js'
+import { createLocalEditor } from '../lib/studio/local.js'
+
+export async function exerciseSample(url, { capture = false } = {}) {
+  const browser = await openBrowser('chrome', headlessBrowserOptions(browserExecutable(), { logLevel: 'error' }))
+  const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
+    onBrowserLog: null, onLog: () => {} })
+  async function snap(name) {
+    const result = await page._client().send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(resolve('.tmp', name + '.png'), Buffer.from(result.value.data, 'base64'))
+  }
+  try {
+    await page.setViewport({ width: 1344, height: 846, deviceScaleFactor: 1 })
+    assert.equal((await fetch(new URL('/studio/radio.png', url))).status, 403)
+    await page.goto({ url, timeout: 15000 })
+    await page.evaluate(async () => {
+      window.waitFor = async (fn, label, ms = 20000) => {
+        const now = performance.now()
+        do {
+          const value = fn()
+          if (value) return value
+          if (document.querySelector('p[role="alert"]')) break
+          await new Promise((resolve) => setTimeout(resolve, 75))
+        } while (performance.now() - now < ms)
+        throw Error(label + ' ' + document.body.innerText.slice(-280))
+      }
+      window.hasButton = (name) => [...document.querySelectorAll('button')].find((b) =>
+        !b.disabled && b.getClientRects().length && (b.textContent.trim() === name || b.ariaLabel === name))
+      await waitFor(() => document.querySelector('.ds-study img')?.naturalWidth === 1280, '示例封面')
+      if ((await fetch('/studio/example', { method: 'POST' })).status !== 403) throw Error('缺少导入意图')
+    })
+    if (capture) await snap('studio-study')
+    await page.evaluate(async () => {
+      hasButton('添加并打开《拾音》').click()
+      const button = await waitFor(() => document.querySelector('.drawai-workbench-entry:not([disabled])'), '打开真实示例')
+      button.click()
+      window.workbench = () => document.querySelector('iframe[title="DrawAI 剪辑工作台"]')?.contentDocument
+      await waitFor(() => workbench()?.querySelectorAll('.wb-clip').length >= 8, '真实时间线')
+      await waitFor(() => workbench().querySelector('.wb-stage iframe.active'), '原生预览')
+    })
+    if (capture) {
+      await new Promise((r) => setTimeout(r, 1100))
+      await snap('studio-study-editor')
+    }
+    const reused = await page.evaluate(async (id) => {
+      const response = await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': id } })
+      return response.json()
+    }, radioId)
+    assert.deepEqual(reused, { id: radioId, created: false })
+    console.log('PASS 已登录窗口打开真实封面、导入示例、挂载预览和时间线，重复操作保留原件')
+  } catch (error) {
+    await snap('studio-study-failure').catch(() => {})
+    throw error
+  } finally { await browser.close({ silent: true }) }
+}
+
+async function run() {
+  const arg = process.argv.indexOf('--sample')
+  assert.ok(arg > 0, '请运行 node tools/demo-motion-radio.mjs --studio 并传入 --sample <Workspace>')
+  const studyRoot = resolve(process.argv[arg + 1])
+  assert.ok(existsSync(join(studyRoot, 'Motion.drawai')))
+  mkdirSync('.tmp', { recursive: true })
+  const root = mkdtempSync(resolve('.tmp', 'study-check-'))
+  process.env.DRAWAI_HOME = join(root, 'DrawAI')
+  delete process.env.DRAWAI_PROJECT_LIBRARY
+  delete process.env.DSH_HOME
+  const studio = await startStudio({ studyRoot, native: true })
+  const host = createLocalEditor()
+  try {
+    await assert.rejects(openRadio({ root: studyRoot, readOnly: true }), /只读/)
+    await exerciseSample(studio.url, { capture: process.argv.includes('--capture') })
+    const { projects, ticket } = await host.post('project-list')
+    assert.equal(projects.length, 1)
+    assert.equal(projects[0].id, radioId)
+    await host.post('project-rename', { id: radioId, ticket, title: '我调过的收音机' })
+    const item = await openRadio({ root: studyRoot })
+    assert.equal(item.created, false)
+    assert.equal((await host.open(item.id)).title, '我调过的收音机')
+    console.log('PASS 重新打开示例不覆盖已改动的工程')
+  } finally {
+    host.close()
+    await studio.close()
+    rmSync(root, { recursive: true, force: true, maxRetries: 4 })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await run()

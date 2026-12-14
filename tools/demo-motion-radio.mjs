@@ -24,6 +24,7 @@ const chapters = [
 ]
 const { workspace, dir, assets, shots, drawing } = await createStudy(chapters, {
   prefix: 'drawai-radio-',
+  ...(process.argv.includes('--studio') && { sampleId: (await import('../src/studio/study.js')).radioId }),
   hint: '选中调频镜头，切换「关键帧目标」查看调谐指针和旋钮，或在三维取景里调整倍率与中心。',
 })
 const glb = radioModel()
@@ -307,7 +308,12 @@ const instruments = [
 const picture = normalizeTimeline({ ...saved, tracks: [
   ...saved.tracks, layer('product', models), layer('titles', titles), layer('instruments', instruments),
 ] })
-if (process.argv.includes('--shift-knob')) {
+if (process.argv.includes('--studio')) {
+  writeTimeline(dir, applyTimelineCommands(picture, commands).timeline)
+  const view = await renderProject(dir, { backend: 'drawai', operation: 'still', frames: [32] }).promise
+  copyFileSync(join(dir, '.out', 'qa', view.frames[0].filename), join(workspace, 'poster.png'))
+  console.log('Study', JSON.stringify({ workspace, dir }))
+} else if (process.argv.includes('--shift-knob')) {
   const revised = applyTimelineCommands(picture, [{ op: 'shift_keyframes', clipId: 'radio-1', elementId: knob,
     points: [{ property: 'transform.rotation', frame: 57 }], deltaFrames: 12 }]).timeline
   const expected = structuredClone(picture)

@@ -21,7 +21,7 @@ export const zoom = (pairs) => key('transform.scale', pairs)
 export const layer = (id, clips) => ({ id, role: id === 'main' ? 'main' : 'overlay', clips })
 export const clip = (id, shotId, startFrame, durationFrames, extra) => ({ id, shotId, startFrame, durationFrames, ...extra })
 
-export async function createStudy(chapters, { prefix, hint }) {
+export async function createStudy(chapters, { prefix, hint, sampleId }) {
   const tmp = resolve('.tmp')
   mkdirSync(tmp, { recursive: true })
   const workspace = mkdtempSync(join(tmp, prefix))
@@ -50,8 +50,10 @@ export async function createStudy(chapters, { prefix, hint }) {
   }
   nodes.push(node('hint', hint, 84, 398, 1040, 42, labelStyle(16, muted)))
   const canvas = buildCanvas({ nodes, edges: [], layers: [{ id: '1', name: '分镜' }] }, { format: 'drawai', name: '动效分镜' })
-  const projectId = JSON.parse(canvas.text).id
-  writeFileSync(join(workspace, 'Motion.drawai'), canvas.text)
+  const project = JSON.parse(canvas.text)
+  if (sampleId) project.id = sampleId
+  const projectId = project.id
+  writeFileSync(join(workspace, 'Motion.drawai'), sampleId ? JSON.stringify(project, null, 2) : canvas.text)
   const dir = canvasProjectDir(workspace, projectId)
   await ensureCanvasProject(dir, { projectId, width, height, fps, durationInFrames: duration })
   const assets = join(dir, 'assets')

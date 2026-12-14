@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { openRadio } from './study.js'
 import { createLocalEditor } from './local.js'
 import { connectAgent } from './agent.js'
 import { serveMcp } from './mcp.js'
@@ -10,6 +11,7 @@ import { chooseLibrary, inspectLibraries } from '../library-location.js'
 
 const help = [
   'DrawAI 本机命令行',
+  '  example  将随附的《拾音》加入工程库，已存在时保留原件',
   '  projects | create --title 名称 | library | library-use --directory 目录 [--previous-id 旧库ID]',
   '  inspect --project ID [--clip ID] [--json 参数]',
   '  frame --project ID --frame 帧号 --out 文件.png',
@@ -48,6 +50,7 @@ export async function runCli(argv) {
   const [action] = positionals
   if (!action || v.help || action === 'help') { console.log(help); return }
   if (positionals.length !== 1) throw Error('命令后请使用命名参数')
+  if (action === 'example') return openRadio()
   if (action === 'library') return inspectLibraries()
   if (action === 'library-use') return chooseLibrary(v.directory, { previousId: v['previous-id'] })
   if (action === 'projects' || action === 'create') {

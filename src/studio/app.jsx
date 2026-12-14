@@ -88,6 +88,13 @@ function Library({ info, request, open, active }) {
     try {
       const scope = await request('list')
       if (!scope.enabled) throw new Error(scope.reason)
+      if (action === 'example') {
+        const response = await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': info.sampleId } })
+        const value = await response.json()
+        if (!response.ok) throw new Error(value.error)
+        id = value.id
+        action = 'open'
+      }
       const item = await request(action, { id, ticket: scope.ticket, ...(action !== 'open' && { title: name.trim() }) })
       if (action === 'rename') {
         if (active?.id === id) open({ ...active, title: name.trim() }, true)
@@ -106,6 +113,7 @@ function Library({ info, request, open, active }) {
   }
   const disabled = busy || !data?.enabled || !!data?.readOnly
   const all = data?.projects || []
+  const offerStudy = info.sampleId && !info.readOnly && !all.some((item) => item.id === info.sampleId)
   const list = all.filter((v) => v.title.toLowerCase().includes(query.trim().toLowerCase()))
   const when = (v) => v && !isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('zh-CN',
     { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '尚未打开'
@@ -120,10 +128,21 @@ function Library({ info, request, open, active }) {
         </div>
       </div>
       <div className="ds-count"><span>最近打开 <b>{list.length}</b></span>
-        <button disabled={busy} onClick={refresh} aria-label="刷新工程列表" title="刷新工程列表"><Icon name="refresh" size={16}/></button></div>
+        <div className="ds-actions">
+          {offerStudy && !!all.length && <button disabled={disabled} onClick={() => act('example')}>添加示例《拾音》</button>}
+          <button disabled={busy} onClick={refresh} aria-label="刷新工程列表" title="刷新工程列表"><Icon name="refresh" size={16}/></button>
+        </div></div>
       {error && !form && <p role="alert">{error}</p>}
       {!data && !error && <p>正在读取工程库…</p>}
-      {data?.enabled && !all.length && <div className="ds-first">
+      {data?.enabled && !all.length && offerStudy && <div className="ds-first ds-study">
+        <div><span className="ds-eyebrow">示例工程　 /　12 秒　·　24 fps</span>
+          <h2>拾音 · 便携收音机</h2>
+          <p>在剪辑工作台试着调整主光方位，或让旋钮与调频声同时停下。</p>
+          <button disabled={disabled} onClick={() => act('example')}>添加并打开《拾音》 <Icon name="arrow"/></button>
+        </div>
+        <img className="ds-poster" src="/studio/radio.png" alt="拾音原片画面"/>
+      </div>}
+      {data?.enabled && !all.length && !offerStudy && <div className="ds-first">
         <div><h2>开始第一份作品</h2>
           <p>在画布上组织想法和素材，进入剪辑工作台，把它们做成一段视频。</p>
           <button disabled={disabled} onClick={create}>创建空白画布 <Icon name="arrow" /></button>
@@ -133,7 +152,8 @@ function Library({ info, request, open, active }) {
       <div className="ds-grid">{list.map((item) => <article key={item.id} className={active?.id === item.id ? 'ds-current' : ''}>
         <button className="ds-card" aria-label={'打开 ' + item.title} disabled={busy || item.offline}
           onClick={() => act('open', item.id)}>
-          <Poster seed={Array.from(item.id).reduce((acc, v) => acc + v.charCodeAt(0), 0)} />
+          {info.sampleId === item.id ? <img className="ds-poster" src="/studio/radio.png" alt="示例原片"/> :
+            <Poster seed={Array.from(item.id).reduce((acc, v) => acc + v.charCodeAt(0), 0)} />}
           <span><strong>{item.title}</strong><small>{item.offline ? '工程离线' :
             (active?.id === item.id ? '正在编辑  ·  ' : '') + when(item.lastOpened)}</small></span>
         </button>
