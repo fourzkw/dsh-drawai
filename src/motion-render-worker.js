@@ -6,22 +6,23 @@ import { prepareMotionProject } from './motion-project.js'
 import { runFfmpeg } from './motion/ffmpeg.js'
 import { BUNDLE_KEY_FILE, bundleCacheIsReusable, resetBundleDirectory } from './motion/bundle-cache.js'
 import { headlessBrowserOptions } from './motion/headless-browser.js'
+import { canReplayStill, serveStillSnapshot } from './motion/export/still-bundle.js'
 
 let cancelled = false, running = false
 const runtimeAbort = new AbortController()
 let cancel = () => {}
-// A successful receipt also means Chromium has released this render's
+// A terminal receipt also means Chromium has released this render's
 // temporary files. This matters on Windows when the next job cleans up.
 let completion
 const send = (message) => {
-  if (message.type === 'done') completion = message
+  if (message.type === 'done' || message.type === 'error') completion = message
   else if (process.connected) process.send(message)
 }
 process.on('message', async (request) => {
   if (request.type === 'cancel') { cancelled = true; runtimeAbort.abort(new Error('已取消动效生成')); cancel(); return }
   if (running) return
   running = true
-  let browser
+  let browser, snapshot
   const outDir = request.bundleDir || join(dirname(request.output), 'bundle')
   const cacheFile = join(outDir, BUNDLE_KEY_FILE)
   try {
@@ -115,7 +116,30 @@ process.on('message', async (request) => {
     send({ type: 'progress', phase: 'browser', progress: .1, message: '浏览器 ' + (browserVersion || '版本未知')
       + (browserExecutable ? ' · ' + browserExecutable : ' · 内置 chrome-headless-shell（没找到本机 Chrome / Edge）') })
     const inputProps = { plan: request.composition, assets: request.assets }
-    const composition = await selectComposition({ serveUrl, id: 'DrawAiMotion', inputProps, puppeteerInstance: browser, browserExecutable })
+    const replayable = canReplayStill(request)
+    async function withBundle(render) {
+      let truncated = false
+      const onBrowserLog = ({ text }) => {
+        if (text?.includes('net::ERR_CONTENT_LENGTH_MISMATCH')) truncated = true
+      }
+      try {
+        return await render({ serveUrl: snapshot?.url || serveUrl, onBrowserLog })
+      } catch (error) {
+        if (cancelled || !truncated || !replayable || snapshot) throw error
+        send({ type: 'progress', phase: 'reviewing', progress: .1, message: '本地资源传输中断，正在使用完整文件重试截帧' })
+        try {
+          snapshot = await serveStillSnapshot(outDir)
+          if (cancelled) throw new Error('已取消动效生成')
+          return await render({ serveUrl: snapshot.url })
+        } catch (retryError) {
+          if (cancelled) throw retryError
+          throw new Error('本地截帧资源传输不完整（ERR_CONTENT_LENGTH_MISMATCH），重试失败：' + retryError.message + '。首次错误：' + error.message)
+        }
+      }
+    }
+    const composition = await withBundle((options) => selectComposition({
+      ...options, id: 'DrawAiMotion', inputProps, puppeteerInstance: browser, browserExecutable,
+    }))
     if(request.operation==='compile'){send({type:'done',compiled:true,browser:browserInfo});return}
     send({ type: 'progress', phase: 'reviewing', progress: .1 })
     const qaDirectory = request.qaDirectory || join(dirname(request.output), 'qa'); mkdirSync(qaDirectory, { recursive: true })
@@ -128,7 +152,10 @@ process.on('message', async (request) => {
       for(const frame of request.frames){
         if(!Number.isInteger(frame)||frame<0||frame>=composition.durationInFrames)throw new Error('截图帧超出成片')
         const filename='agent-frame-'+frame+'.png'
-        await renderStill({serveUrl,composition,inputProps,output:join(qaDirectory,filename),frame,puppeteerInstance:browser,browserExecutable,cancelSignal,logLevel:'error'})
+        await withBundle((options) => renderStill({
+          ...options, composition, inputProps, output: join(qaDirectory, filename), frame,
+          puppeteerInstance: browser, browserExecutable, cancelSignal, logLevel: 'error',
+        }))
         frames.push({frame,filename,sha256:createHash('sha256').update(readFileSync(join(qaDirectory,filename))).digest('hex')})
       }
       send({type:'done',frames,browser:browserInfo});return
@@ -227,9 +254,13 @@ process.on('message', async (request) => {
     send({ type: 'done', qa, browser: browserInfo })
   } catch (error) { send({ type: 'error', error: error.message || String(error) }); process.exitCode = 1 }
   finally {
+    snapshot?.close()
     await browser?.close({ silent: true }).catch(() => {})
     const cleanup = relative(resolve(dirname(request.output)), resolve(outDir))
-    if (request.keepBundle !== true && cleanup === 'bundle' && !isAbsolute(cleanup)) rmSync(outDir, { recursive: true, force: true })
+    if (request.keepBundle !== true && cleanup === 'bundle' && !isAbsolute(cleanup)) {
+      try { rmSync(outDir, { recursive: true, force: true, maxRetries: 3 }) }
+      catch (error) { console.warn('清理临时渲染文件失败', error.message) }
+    }
     if (completion && process.connected) process.send(completion)
     if (process.connected) process.disconnect()
   }
