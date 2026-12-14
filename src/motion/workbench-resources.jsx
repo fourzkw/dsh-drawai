@@ -39,7 +39,7 @@ function LiveResources({ playerRef, profile, choose, playing }) {
     return () => clearInterval(interval)
   }, [playerRef, profile])
   if (!stats) return <p>选择混合预览并加载画面后，可查看缓存和纹理用量。</p>
-  const { memory, proxy, audio, gpu } = stats
+  const { memory, proxy, audio, gpu, transport } = stats
   const switchTo = (value) => {
     choose(value)
     announce('')
@@ -56,6 +56,11 @@ function LiveResources({ playerRef, profile, choose, playing }) {
         disabled={playing} aria-pressed={profile === value} onClick={() => switchTo(value)}>{name}</button>)}
     </div>
     <p>{playing ? '暂停后可调整资源预算。' : '设置保存在本机，只影响混合预览。切换时会重建预览缓存。'}</p>
+    {transport && (playing || transport.audioHolds > 0) && <p>
+      {transport.holding ? '正在等待音频设备恢复' : transport.clock === 'audio' ? '音频时钟' :
+        transport.clock === 'wall' ? '系统时钟' : '播放头已暂停'}
+      {transport.audioHolds > 0 && ' · 本次预览等待音频 ' + transport.audioHolds + ' 次'}
+    </p>}
     <Usage label="共享内存缓存" bytes={memory.bytes} limit={memory.limit}>
       <span>代理帧 {display(proxy?.bytes)}</span>
       <span>音频 {display(audio.bytes)}</span>

@@ -27,12 +27,14 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
     invalidate() { last = -1; scheduler.schedule() },
   })
   let last = -1, generation = -1, disposed = false
+  let holding = false, audioHolds = 0
   let plan, graph, assets, captionsAt, ready = false, waiting = null
 
   function fail(error) {
     if (!disposed) fallback(error)
   }
   function stopSources() {
+    holding = false
     mixer.pause()
     sources.pause()
   }
@@ -72,6 +74,21 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
         waiting = null
       }
       const position = clock.position()
+      if (clock.waitingForAudio()) {
+        if (!holding) {
+          holding = true
+          audioHolds++
+          mixer.holdStreams()
+          sources.pause()
+          // Reacquire the exact source frames when the device advances.
+          // A device interruption is independent of the decode timeout.
+          last = -1
+          waiting = null
+        }
+        scheduler.schedule()
+        return
+      }
+      holding = false
       if (playing || reset) mixer.sync(frame, reset, position, playing)
       if (frame !== last) {
         const exact = last === -1 && waiting === null
@@ -119,7 +136,8 @@ export function createMediaPlayer({ root, host, urlOf, fallback, registry, capti
     },
     isPlaying: () => clock.snapshot().playing, getCurrentFrame: () => clock.snapshot().frame, seekTo,
     proxyStats: () => resources.proxy?.stats() ?? null,
-    resourceStats: () => ({ ...resources.stats(), gpu: compositor.stats() }),
+    resourceStats: () => ({ ...resources.stats(), gpu: compositor.stats(),
+      transport: { clock: clock.snapshot().source, holding, audioHolds } }),
     clearIdleCache() { compositor.clearIdle(); return resources.clearIdle() },
     alignFrame(at) { if (at !== clock.snapshot().frame) seekTo(at) },
     play() {

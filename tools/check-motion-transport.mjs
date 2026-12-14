@@ -51,6 +51,26 @@ assert.equal(clock.sample().frame, 100)
 clock.configure({ fps: 24, durationFrames: 24 }, false)
 assert.equal(clock.snapshot().frame, 23)
 clock.pause()
+clock.configure(plan, false, 15)
+audio = 7
+clock.play()
+wall += .045
+clock.sample()
+assert.equal(clock.waitingForAudio(), false, '短时间音频量化间隔不能暂停媒体')
+wall += 14
+assert.equal(clock.sample().frame, 15)
+assert.equal(clock.waitingForAudio(), true)
+audio += 1 / 30
+wall += .02
+assert.equal(clock.sample().frame, 16)
+assert.equal(clock.waitingForAudio(), false, '恢复时不追赶停顿期间的墙钟')
+wall += .1
+clock.sample()
+assert.equal(clock.waitingForAudio(), true)
+clock.seek(60)
+assert.equal(clock.waitingForAudio(), false)
+clock.pause()
+console.log('PASS stalled audio device, preserved project frame, resume and seek reset')
 clock.configure({ fps: 30, durationFrames: 3_000_000 }, true, 0)
 audio = 0
 clock.play()

@@ -240,5 +240,54 @@ async function runShort(fps, frames) {
     })
     assert.deepEqual(replay, { afterSeek: false, afterPause: false, resumed: true, errors: [] })
     console.log('PASS actual pulse timing, cancellation on seek and pause, replay and four live decoders')
+    const interruption = await preview.page.evaluate(async ({ offsets, fps }) => {
+      const probe = window.probe, player = window.test.runtime, context = probe.contexts[0]
+      const stage = document.querySelector('[data-drawai-frame]')
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+      const next = () => new Promise(requestAnimationFrame)
+      const current = () => player.getCurrentFrame()
+      const videos = () => probe.videos.filter((v) => /layer\d+/.test(v.currentSrc))
+      const start = performance.now()
+      const until = async (ready) => {
+        while (!ready()) {
+          if (performance.now() - start > 6500) throw Error('等待实播恢复超时 ' + JSON.stringify(window.test.errors))
+          await next()
+        }
+      }
+      player.seekTo(0)
+      player.play()
+      await until(() => current() >= 5 && videos().filter((v) => !v.paused).length === 4)
+      // Reproduce a device which reports "running" while its sample clock
+      // is stationary. Suspend actual output so no scheduled PCM is lost.
+      Object.defineProperty(context, 'state', { configurable: true, value: 'running' })
+      try {
+        await context.suspend()
+        await until(() => player.resourceStats().transport.holding)
+        const stoppedAt = current(), submitted = stage.dataset.drawaiFrame
+        const positions = videos().map((v) => v.currentTime)
+        await wait(1300)
+        const still = current() === stoppedAt && player.isPlaying() && stage.dataset.drawaiFrame === submitted &&
+          videos().every((v, i) => v.paused && Math.abs(v.currentTime - positions[i]) < .001)
+        await context.resume()
+        delete context.state
+        let signal = false
+        await until(() => {
+          probe.meter.getFloatTimeDomainData(probe.data)
+          if (probe.data.some((v) => Math.abs(v) > .015)) signal = true
+          return current() >= stoppedAt + fps && videos().filter((v) => !v.paused && !v.seeking).length === 4
+        })
+        const frames = videos().map((v) => Math.abs(v.currentTime * fps - offsets[+(/layer(\d+)/.exec(v.currentSrc)[1])] - current()))
+        const { holding, audioHolds } = player.resourceStats().transport
+        player.pause()
+        return { still, signal, holding, audioHolds, frames, errors: window.test.errors }
+      } finally {
+        delete context.state
+        await context.resume()
+      }
+    }, { offsets, fps })
+    assert.deepEqual(interruption.errors, [])
+    assert.ok(interruption.still && interruption.signal && !interruption.holding && interruption.audioHolds > 0, JSON.stringify(interruption))
+    assert.ok(interruption.frames.length === 4 && Math.max(...interruption.frames) <= 3, JSON.stringify(interruption))
+    console.log('PASS stationary audio clock for 1.3s freezes all four media, preserves the next pulse and relocks', JSON.stringify(interruption))
   }
 }

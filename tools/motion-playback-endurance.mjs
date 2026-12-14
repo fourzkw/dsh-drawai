@@ -71,6 +71,28 @@ function begin({ fps, seconds, offsets }) {
   const global = metrics()
   let period = metrics(), base, last = -1, counter = 0, lag = 0, inactive = 0
   let minute = 1, next = Math.min(60, seconds), previous = 0
+  let lastTick = start, lastClock, lastAdvance = start
+  const timings = () => ({ longestTickMs: 0, stationaryAudioMs: 0, maxTickLagMs: 0, pausedContextTicks: 0 })
+  let intervals = timings()
+  const runIntervals = timings()
+  function recordTiming(context) {
+    const now = performance.now(), gap = now - lastTick, value = context?.currentTime
+    const running = context?.state === 'running'
+    const lag = running && lastClock != null ? gap - (value - lastClock) * 1000 : 0
+    if (!running || value !== lastClock) lastAdvance = now
+    for (const stats of [intervals, runIntervals]) {
+      stats.longestTickMs = Math.max(stats.longestTickMs, gap)
+      stats.maxTickLagMs = Math.max(stats.maxTickLagMs, lag)
+      stats.stationaryAudioMs = Math.max(stats.stationaryAudioMs, now - lastAdvance)
+      if (!running) stats.pausedContextTicks++
+    }
+    lastTick = now
+    lastClock = running ? value : null
+  }
+  function timingReport(stats) {
+    return { ...Object.fromEntries(Object.entries(stats).map(([name, value]) => [name, round(value)])),
+      holdsSinceStart: player.resourceStats?.()?.transport?.audioHolds }
+  }
   const layers = new Set()
   function add(kind, value) {
     period[kind].add(value)
@@ -92,6 +114,7 @@ function begin({ fps, seconds, offsets }) {
       }
       lag = Math.max(lag, current - submitted)
       const context = p.contexts[0]
+      recordTiming(context)
       if (context?.state === 'running') {
         base ??= context.currentTime - current / fps
         add('audio', Math.abs(current - (context.currentTime - base) * fps))
@@ -114,7 +137,8 @@ function begin({ fps, seconds, offsets }) {
       const done = !player.isPlaying() && last === total - 1
       if (done || (next < seconds && submitted >= next * fps - 1)) {
         state.rows.push({ minute: minute++, toSeconds: next, elapsed: round(elapsed()),
-          observed: counter - previous, submitted, pulses: pulses.length, ...report(period) })
+          observed: counter - previous, submitted, pulses: pulses.length, timing: timingReport(intervals), ...report(period) })
+        intervals = timings()
         previous = counter
         period = metrics()
         next = Math.min(seconds, next + 60)
@@ -128,6 +152,7 @@ function begin({ fps, seconds, offsets }) {
         state.summary = {
           elapsed: round(elapsed()), frames: total, observed: counter, observedFps: round(counter / elapsed()),
           skipped: total - counter, maxStaleFrames: lag,
+          timing: timingReport(runIntervals),
           notAllActiveTicks: inactive, layers: layers.size, ...report(global),
           expectedPulses: seconds, pulses: pulses.length, pulseDrift: drift.get(), onset: onset.get(),
           backends: [...new Set(s.backends)],
