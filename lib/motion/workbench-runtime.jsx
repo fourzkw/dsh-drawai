@@ -16,6 +16,7 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
+import { TimelineReview } from './workbench-review.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { creativeModes } from './creative-policy.js'
 import { keyframeProperties, putKeyframe, THREE_KEYS } from './keyframes.js'
@@ -24,8 +25,8 @@ const BOOT = window.__DRAWAI_WORKBENCH__ || {}
 const API = '/drawai/workbench/api'
 const HEADER_W = 152
 const MIN_DURATION = 2
-const UI_STATE_KEY = 'drawai-workbench-ui:' + String(BOOT.project?.projectId || BOOT.token || 'default')
-const UI_STATE_MAX_AGE = 2 * 60 * 1000
+const UI_STATE_KEY = BOOT.project?.draftScope && !BOOT.project.readOnly ? 'drawai-workbench-draft:' + BOOT.project.draftScope : ''
+const UI_STATE_MAX_AGE = 2 * 60 * 60 * 1000
 let activeBundleKey = ''
 let activeBundleVersion = ''
 
@@ -194,12 +195,15 @@ function compactCommandJournal(operations) {
 }
 
 function takeRestoredUiState() {
+  if (!UI_STATE_KEY) return null
   try {
     const raw = window.sessionStorage.getItem(UI_STATE_KEY)
     if (!raw) return null
     window.sessionStorage.removeItem(UI_STATE_KEY)
     const state = JSON.parse(raw)
-    if (!state || state.version !== 1 || !state.timeline || !state.at || Date.now() - state.at > UI_STATE_MAX_AGE) return null
+    if (state?.version !== 2 || !state.dirty || !state.at || !state.revision || Date.now() - state.at > UI_STATE_MAX_AGE) return null
+    state.timeline = OPS.normalizeTimeline(state.timeline)
+    state.base = OPS.normalizeTimeline(state.base)
     return state
   } catch {
     return null
@@ -742,7 +746,7 @@ function openingProxyReady(plan, failedSrc, mediaBase) {
 }
 
 function App() {
-  const initial = RESTORED_UI?.timeline ? mergeProjectSources(RESTORED_UI.timeline, BOOT.timeline) : BOOT.timeline
+  const initial = RESTORED_UI?.timeline || BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
   const timelineRef = React.useRef(timeline)
   timelineRef.current = timeline
@@ -751,14 +755,12 @@ function App() {
   // 旧版恢复的草稿没有命令日志，需整份保存。
   const fullSaveRequiredRef = React.useRef(RESTORED_UI?.dirty === true)
   LIVE_COMMAND_JOURNAL = commandJournalRef.current
-  const [past, setPast] = React.useState(() => Array.isArray(RESTORED_UI?.past)
-    ? RESTORED_UI.past.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
-  const [future, setFuture] = React.useState(() => Array.isArray(RESTORED_UI?.future)
-    ? RESTORED_UI.future.map((item) => mergeProjectSources(item, BOOT.timeline)) : [])
+  const [past, setPast] = React.useState([])
+  const [future, setFuture] = React.useState([])
   const [dirty, setDirty] = React.useState(RESTORED_UI?.dirty === true)
   const dirtyRef = React.useRef(false)
   dirtyRef.current = dirty
-  const [revision, setRevision] = React.useState(BOOT.revision)
+  const [revision, setRevision] = React.useState(RESTORED_UI?.revision || BOOT.revision)
   const revisionRef = React.useRef(BOOT.revision)
   revisionRef.current = revision
   /**
@@ -766,7 +768,7 @@ function App() {
    * sources 回执先和它比较：只有 shots 变了才推进 baseRevision，
    * 绝不能因为画布导入把另一个窗口的轨道修改一起覆盖掉。
    */
-  const baseTimelineRef = React.useRef(clone(BOOT.timeline))
+  const baseTimelineRef = React.useRef(RESTORED_UI?.base || BOOT.timeline)
   const [bindings, setBindings] = React.useState(BOOT.bindings || {})
   const [selected, setSelected] = React.useState(RESTORED_UI?.selected || null)
   const [selectedClipIds, setSelectedClipIds] = React.useState(() => {
@@ -811,8 +813,11 @@ function App() {
   }, [])
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
   const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
-  const [conflict, setConflict] = React.useState(null)
+  const [conflict, setConflict] = React.useState(() => RESTORED_UI && RESTORED_UI.revision !== BOOT.revision
+    ? { revision: BOOT.revision, error: '已恢复未保存草稿，原工程已有新版本，请比较后保存' } : null)
   const [creativeOpen, setCreativeOpen] = React.useState(false)
+  const [review, setReview] = React.useState(null)
+  const writePending = React.useRef(false)
   const [saving, setSaving] = React.useState(false)
   const [previewReady, setPreviewReady] = React.useState(false)
   const [bundleStale, setBundleStale] = React.useState(false)
@@ -1007,6 +1012,35 @@ function App() {
     postToParent({ type: 'drawai-workbench-exported', jobId: renderJob.id, projectId: BOOT.project?.projectId || '' })
   }, [renderJob?.id, renderJob?.status, renderJob?.kind, renderJob?.outputUrl])
 
+  const draftWarning = React.useRef(false)
+  const closeConfirmed = React.useRef(false)
+  React.useEffect(() => {
+    if (!UI_STATE_KEY) return
+    if (!dirty) {
+      try { window.sessionStorage.removeItem(UI_STATE_KEY) } catch { /* unavailable */ }
+      return
+    }
+    // Keep the base together with the draft. A restored edit may be several
+    // versions behind and must go through exactly the same comparison path.
+    const persist = () => {
+      if (!dirtyRef.current || closeConfirmed.current) return
+      try {
+        const snapshot = JSON.stringify({ version: 2, dirty: true, at: Date.now(), timeline: timelineRef.current,
+          base: baseTimelineRef.current, revision: revisionRef.current, playhead: playheadStore.getFrame(),
+          selected, selectedClipIds, loop, ppf, libraryOpen, inspectorOpen })
+        if (snapshot.length > 2 * 1024 * 1024) throw new Error('draft too large')
+        window.sessionStorage.setItem(UI_STATE_KEY, snapshot)
+        draftWarning.current = false
+      } catch {
+        if (!draftWarning.current) setMessage('此标签页无法缓存完整草稿，关闭前请保存')
+        draftWarning.current = true
+      }
+    }
+    const timer = window.setTimeout(persist, 550)
+    window.addEventListener('pagehide', persist)
+    return () => { clearTimeout(timer); window.removeEventListener('pagehide', persist) }
+  }, [dirty, timeline, revision, playheadStore, selected, selectedClipIds, loop, ppf, libraryOpen, inspectorOpen])
+
   React.useEffect(() => {
     if (!dirty) return
     const warn = (event) => {
@@ -1064,6 +1098,7 @@ function App() {
     setTimeline(next)
     timelineRef.current = next
     LIVE_TIMELINE = next
+    dirtyRef.current = true
     setDirty(true)
   }, [])
 
@@ -1223,84 +1258,143 @@ function App() {
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, fps, playheadStore, snapshot, total])
 
-  const save = React.useCallback(async (force = false) => {
-    if (saving) return false
+  const save = React.useCallback(async () => {
+    if (readOnly || writePending.current || conflictRef.current) return false
+    writePending.current = true
     setSaving(true)
+    const submitted = timelineRef.current
+    const baseRevision = revisionRef.current
     try {
       const operations = compactCommandJournal(commandJournalRef.current)
-      const useOperations = !force && !fullSaveRequiredRef.current && operations.length > 0 && operations.length <= 200
+      const useOperations = !fullSaveRequiredRef.current && operations.length > 0 && operations.length <= 200
       const result = await request('save', useOperations
-        ? { operations, baseRevision: revisionRef.current }
-        : { timeline: timelineRef.current, baseRevision: revisionRef.current, force })
+        ? { operations, baseRevision }
+        : { timeline: submitted, baseRevision })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已被其他编辑修改' })
         return null
       }
+      if (baseRevision !== revisionRef.current) {
+        setConflict({ revision: result.revision, error: '保存期间版本已变化，请比较修改' })
+        return null
+      }
+      const saved = result.timeline || submitted
       setRevision(result.revision)
       revisionRef.current = result.revision
       if (result.bindings) setBindings(result.bindings)
-      setTimeline(result.timeline || timelineRef.current)
-      timelineRef.current = result.timeline || timelineRef.current
-      baseTimelineRef.current = clone(result.timeline || timelineRef.current)
-      LIVE_TIMELINE = timelineRef.current
-      setDirty(false)
-      setConflict(null)
+      baseTimelineRef.current = clone(saved)
       setBundleStale(result.bundleStale === true)
       commandJournalRef.current.length = 0
+      // Every edit replaces the timeline object. A save may return after a
+      // drag, undo or keystroke: acknowledge only the submitted snapshot.
+      if (timelineRef.current !== submitted) {
+        fullSaveRequiredRef.current = true
+        setMessage('已保存先前的修改，最新编辑仍在草稿中')
+        return null
+      }
+      setTimeline(saved)
+      timelineRef.current = saved
+      LIVE_TIMELINE = saved
+      dirtyRef.current = false
+      setDirty(false)
+      setConflict(null)
       fullSaveRequiredRef.current = false
       setMessage(useOperations ? '已保存 ' + result.applied + ' 个变更' : '已保存')
       return { revision: result.revision }
     } catch (error) {
       setMessage('保存失败：' + error.message)
       return null
-    } finally { setSaving(false) }
-  }, [saving])
+    } finally { writePending.current = false; setSaving(false) }
+  }, [readOnly])
 
   const saveCreative = React.useCallback(async (patch) => {
-    if (readOnly || saving) throw new Error('当前工程不可写或正在保存')
-    if (dirtyRef.current && !(await save())) throw new Error('请先处理时间轴上的保存问题')
-    const result = await request('creative', { patch, baseRevision: revisionRef.current })
-    if (result.conflict) {
-      setConflict({ revision: result.revision, error: result.error })
-      throw new Error(result.error)
-    }
-    const creative = result.policy
-    const updated = { ...timelineRef.current, creative }
-    timelineRef.current = updated
-    LIVE_TIMELINE = updated
-    baseTimelineRef.current = clone(updated)
-    revisionRef.current = result.revision
-    setRevision(result.revision)
-    setTimeline(updated)
-    // Undo must never restore a previous set of approvals.
-    if (patch.lock.length || patch.unlock.length) {
-      setPast([]); setFuture([])
-    } else {
-      setPast((list) => list.map((entry) => ({ ...entry, creative })))
-      setFuture((list) => list.map((entry) => ({ ...entry, creative })))
-    }
-    setCreativeOpen(false)
-    setMessage(result.issues.length ? '创作设置已保存 · ' + result.issues.length + ' 项交付要求待核对' : '创作设置已保存')
-  }, [readOnly, saving, save])
-
-  const reload = React.useCallback(async () => {
+    if (readOnly || writePending.current) throw new Error('当前工程不可写或正在保存')
+    if (conflictRef.current) throw new Error('请先比较时间线修改')
+    const submitted = timelineRef.current
+    const baseRevision = revisionRef.current
+    writePending.current = true
+    setSaving(true)
     try {
-      const result = await request('reload')
-      setTimeline(result.timeline)
-      timelineRef.current = result.timeline
-      LIVE_TIMELINE = result.timeline
+      const result = await request('creative', { patch, baseRevision, ...(dirtyRef.current ? { timeline: submitted } : {}) })
+      if (result.conflict || revisionRef.current !== baseRevision) {
+        setConflict({ revision: result.revision, error: result.error })
+        throw new Error(result.error || '工程已变化，请比较修改')
+      }
+      const creative = result.policy
+      const saved = result.timeline || { ...submitted, creative }
+      const newer = timelineRef.current !== submitted
+      const updated = newer ? { ...timelineRef.current, creative } : saved
+      timelineRef.current = updated
+      LIVE_TIMELINE = updated
+      baseTimelineRef.current = clone(saved)
+      revisionRef.current = result.revision
+      setRevision(result.revision)
+      setTimeline(updated)
+      if (result.bindings) setBindings(result.bindings)
+      commandJournalRef.current.length = 0
+      fullSaveRequiredRef.current = newer
+      dirtyRef.current = newer
+      setDirty(newer)
+      // Undo must never restore a previous set of approvals.
+      if (patch.lock.length || patch.unlock.length) {
+        setPast([]); setFuture([])
+      } else {
+        setPast((list) => list.map((entry) => ({ ...entry, creative })))
+        setFuture((list) => list.map((entry) => ({ ...entry, creative })))
+      }
+      setCreativeOpen(false)
+      setMessage(result.issues.length ? '创作设置已保存 · ' + result.issues.length + ' 项交付要求待核对' : '创作设置已保存')
+    } finally { writePending.current = false; setSaving(false) }
+  }, [readOnly])
+
+  const showReview = React.useCallback(async () => {
+    if (writePending.current) return
+    playerRef.current?.pause()
+    try {
+      const disk = await request('reload')
+      if (writePending.current) return
+      setReview({ base: baseTimelineRef.current, draft: timelineRef.current, disk })
+    } catch (err) { setMessage('读取最新版本失败：' + err.message) }
+  }, [])
+
+  const confirmReview = React.useCallback(async (detail, merged) => {
+    if (writePending.current || (readOnly && merged)) throw new Error('正在保存或当前工程只读')
+    if (detail.draft !== timelineRef.current || detail.base !== baseTimelineRef.current) throw new Error('本地编辑有变化，请返回草稿后重新比较')
+    writePending.current = true
+    setSaving(true)
+    try {
+      const result = merged ? await request('save', { baseRevision: detail.disk.revision, timeline: merged }) : await request('reload')
+      if (result.conflict || (!merged && detail.disk.revision !== result.revision)) {
+        const disk = await request('reload')
+        const notice = '比较期间工程又有修改，已保留草稿，请按最新版本重新选择'
+        setConflict({ revision: disk.revision, error: notice })
+        setReview({ ...detail, disk, notice })
+        return
+      }
+      if (detail.draft !== timelineRef.current) {
+        setConflict({ revision: result.revision, error: '本地编辑又有变化，请重新比较' })
+        setReview(null)
+        return
+      }
+      const next = result.timeline
+      setTimeline(next)
+      timelineRef.current = next
+      LIVE_TIMELINE = next
       setRevision(result.revision)
       revisionRef.current = result.revision
       setBindings(result.bindings || {})
-      baseTimelineRef.current = clone(result.timeline)
-      if (Array.isArray(result.sources)) setSourceList(result.sources)
-      setPast([]); setFuture([]); setDirty(false); setConflict(null); setSelected(null); setSelectedClipIds([])
+      baseTimelineRef.current = clone(next)
+      setSourceList(sourceEntriesOf(next, result.sources || detail.disk.sources))
+      setPast(merged && result.revision !== detail.disk.revision ? [clone(detail.disk.timeline)] : [])
+      setFuture([]); setDirty(false); setConflict(null); setReview(null)
+      dirtyRef.current = false
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
       setBundleStale(result.bundleStale === true)
-      setMessage('已载入磁盘版本与最新素材')
-    } catch (error) { setMessage(error.message) }
-  }, [])
+      playheadStore.setFrame(clamp(playheadStore.getFrame(), 0, Math.max(0, durationOf(next) - 1)), { immediate: true })
+      setMessage(merged ? '已保存比较结果，撤销会保留其他窗口的修改' : '已载入最新版本')
+    } finally { writePending.current = false; setSaving(false) }
+  }, [readOnly, playheadStore])
 
   const autoRefreshRef = React.useRef(null)
   const activatePreview = React.useCallback(async (bundle) => {
@@ -1382,7 +1476,7 @@ function App() {
         jobsRevisionRef.current = result.jobsRevision
         void remoteSyncRef.current.jobs?.({ silent: true })
       }
-      if (result.revision && result.revision !== revisionRef.current && !remoteSyncBusy.current && !conflictRef.current) {
+      if (result.revision && result.revision !== revisionRef.current && !remoteSyncBusy.current && !conflictRef.current && !writePending.current) {
         remoteSyncBusy.current = true
         try {
           if (dirtyRef.current) await remoteSyncRef.current.sources?.({ automatic: true })
@@ -1431,7 +1525,7 @@ function App() {
     try {
       let baseRevision = revisionRef.current
       if (dirty || conflict) {
-        const saved = await save(false)
+        const saved = await save()
         if (!saved) return
         baseRevision = saved.revision
       }
@@ -1476,6 +1570,21 @@ function App() {
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, playheadStore, snapshot])
 
+  // A remote mutation can finish while a user is still editing in another
+  // inspector. Never replace that draft with the server's older response.
+  const changeProject = React.useCallback(async (action, args) => {
+    if (writePending.current || conflictRef.current) throw new Error('请先处理正在保存或冲突的修改')
+    const submitted = timelineRef.current
+    writePending.current = true
+    setSaving(true)
+    try {
+      const result = await request(action, args)
+      if (submitted !== timelineRef.current || args.baseRevision !== revisionRef.current)
+        return { conflict: true, revision: result.revision, error: '操作期间还有新编辑，请比较修改' }
+      return result
+    } finally { writePending.current = false; setSaving(false) }
+  }, [])
+
   const setSourceAsStyle = React.useCallback(async (source) => {
     if (styleBusy || readOnly) return
     setStyleBusy(true)
@@ -1483,10 +1592,10 @@ function App() {
       // 风格是工程级保存动作。先把本地轨道草稿落盘，否则服务端按磁盘时间轴
       // 回传结果时会把未保存的轨道、播放头和撤销栈一起冲掉。
       if (dirty || conflict) {
-        const saved = await save(false)
+        const saved = await save()
         if (!saved) return
       }
-      const result = await request('style', { sourceId: source.id, baseRevision: revisionRef.current })
+      const result = await changeProject('style', { sourceId: source.id, baseRevision: revisionRef.current })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
         setMessage(result.error || '工程已被其他窗口修改，请先重新载入')
@@ -1511,7 +1620,7 @@ function App() {
       setMessage('已把「' + sourceLabel(source) + '」设为整片风格')
     } catch (error) { setMessage('设置整片风格失败：' + error.message) }
     finally { setStyleBusy(false) }
-  }, [conflict, dirty, readOnly, save, styleBusy])
+  }, [conflict, dirty, readOnly, save, styleBusy, changeProject])
 
   /**
    * 画布刚加入素材时只合并来源清单，不重读整条时间轴：
@@ -1520,7 +1629,10 @@ function App() {
   const refreshSources = React.useCallback(async (options = {}) => {
     const automatic = options && options.automatic === true
     try {
+      if (writePending.current || conflictRef.current) return false
+      const before = revisionRef.current
       const result = await request('sources')
+      if (writePending.current || conflictRef.current || revisionRef.current !== before) return false
       if (Array.isArray(result.sources)) setSourceList(result.sources)
       setBundleStale(result.bundleStale === true)
       const diskTimeline = result.timeline
@@ -1635,10 +1747,10 @@ function App() {
     try {
       // 删除是工程级写盘动作；先把当前轨道草稿保存，避免服务端按旧时间轴检查引用。
       if (dirty || conflict) {
-        const saved = await save(false)
+        const saved = await save()
         if (!saved) return false
       }
-      const result = await request('remove-source', {
+      const result = await changeProject('remove-source', {
         sourceId: source.id,
         baseRevision: revisionRef.current,
       })
@@ -1671,7 +1783,7 @@ function App() {
     } finally {
       setSourceDeleting('')
     }
-  }, [conflict, dirty, readOnly, save, sourceDeleting, sourceList])
+  }, [conflict, dirty, readOnly, save, sourceDeleting, sourceList, changeProject])
 
   const refreshJobs = React.useCallback(async (options = {}) => {
     try {
@@ -1687,7 +1799,11 @@ function App() {
       if (dirtyRef.current) {
         return await refreshSources({ automatic: true }) === true
       }
+      if (writePending.current || conflictRef.current) return false
+      const before = revisionRef.current
       const result = await request('reload')
+      if (writePending.current || revisionRef.current !== before || conflictRef.current) return false
+      if (dirtyRef.current) return refreshSources({ automatic: true })
       if (!result.timeline || typeof result.timeline !== 'object') throw new Error('磁盘工程没有有效时间轴')
       const next = result.timeline
       setTimeline(next)
@@ -1734,6 +1850,8 @@ function App() {
 
   const close = React.useCallback(() => {
     if (dirty && !window.confirm('时间轴还有未保存的修改，确定关闭工作台？')) return
+    closeConfirmed.current = true
+    try { if (UI_STATE_KEY) window.sessionStorage.removeItem(UI_STATE_KEY) } catch { /* unavailable */ }
     if (!postToParent({ type: 'drawai-workbench-close' })) window.close()
   }, [dirty])
 
@@ -1742,7 +1860,7 @@ function App() {
       if (event.origin !== window.location.origin || event.source !== window.parent) return
       const type = event.data?.type
       if (type === 'drawai-workbench-request-close') close()
-      else if (type === 'drawai-workbench-reload') reload()
+      else if (type === 'drawai-workbench-reload') void remoteSyncRef.current.reload?.()
       else if (type === 'drawai-workbench-sources') refreshSources()
       else if (type === 'drawai-workbench-canvas-nodes') {
         const nodes = Array.isArray(event.data?.nodes) ? event.data.nodes : []
@@ -1793,11 +1911,11 @@ function App() {
     window.__DRAWAI_WORKBENCH_RUNTIME_READY__ = true
     postToParent({ type: 'drawai-workbench-ready', projectId: BOOT.project?.projectId || '' })
     return () => window.removeEventListener('message', onMessage)
-  }, [checkPreviewFreshness, close, refreshSources, reload])
+  }, [checkPreviewFreshness, close, refreshSources])
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -1828,7 +1946,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review')) return
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -1950,7 +2068,7 @@ function App() {
           }}>素材</button>
         <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
         <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
-        <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => save()} disabled={readOnly || saving || !dirty}
+        <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => conflict ? showReview() : save()} disabled={readOnly || saving || !dirty}
           title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
         <button type="button" className="wb-btn inspector-toggle" onClick={() => {
           const next = !inspectorOpen
@@ -1971,13 +2089,12 @@ function App() {
       {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}
         readOnly={readOnly} revision={revision} request={request} onSave={saveCreative} onClose={() => setCreativeOpen(false)} />}
       {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
-      {conflict ? (
-        <div className="wb-banner">
-          <span>工程在另一个窗口被修改（磁盘版本 {conflict.revision}）。当前草稿仍保留。</span>
-          <button className="wb-btn" onClick={reload}>载入磁盘版本</button>
-          <button className="wb-btn" onClick={() => save(true)}>覆盖保存</button>
-        </div>
-      ) : null}
+      {conflict && <div className="wb-banner wb-draft-conflict">
+        <span>{conflict.error || '另一窗口已保存新版本，当前草稿已保留'}</span>
+        <button className="wb-btn" disabled={saving} onClick={showReview}>比较修改</button>
+      </div>}
+      {review && <TimelineReview key={review.disk.revision} review={review} readOnly={readOnly}
+        onCancel={() => setReview(null)} onConfirm={confirmReview} />}
       {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
       <div className="wb-main">
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}

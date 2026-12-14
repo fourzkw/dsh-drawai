@@ -48,7 +48,7 @@ import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from 
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
 import { assistTimeline } from './motion/creative-assist.js'
-import { assertCreativeDelivery, creativeOverview, reviseCreative } from './motion/creative-guard.js'
+import { assertCreativeDelivery, creativeOverview, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
 import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
@@ -79,7 +79,7 @@ import { createProjectLibrary } from './project-library.js'
 import { inside, checkedPath } from './project-transfer.js'
 import { importCanvasSources, importLocalVideo } from './motion/canvas-import.js'
 import {
-  attachVideoPreviews,
+  attachVideoPreviews, detachVideoPreviews,
   PREVIEW_VIDEO_PREFIX,
   prepareWorkbenchPreviewMedia,
   previewImageVariant,
@@ -7449,6 +7449,7 @@ function sanitizeNewName(raw) {
     return {
       ok: true, token,
       project: { dir, name: session.label, projectId: session.projectId, page: session.page + 1, canvas: session.path,
+        draftScope: createHash('sha256').update(JSON.stringify([session.sessionId, session.projectId, dir])).digest('hex'),
         readOnly: policyFor(session.sessionId)?.mode === 'read-only' },
       timeline: editable, revision, bindings, sources,
       mediaBase, previewMediaBase,
@@ -7630,7 +7631,13 @@ function sanitizeNewName(raw) {
           if (readOnly()) throw new Error('当前画布是只读的，不能修改创作设置')
           const committed = await commitTimeline(session.dir, {
             lockKey: session.lockKey || session.dir, baseRevision: body.baseRevision, requireBase: true, creativeChange: true,
-            mutate: (current) => reviseCreative(session.dir, current, body.patch, { desktop: true }),
+            mutate: (current) => {
+              if (!Object.hasOwn(body, 'timeline')) return reviseCreative(session.dir, current, body.patch, { desktop: true })
+              const draft = normalizeTimeline(body.timeline)
+              detachVideoPreviews(draft)
+              guardCreativeCommit(session.dir, current, draft, false)
+              return reviseCreative(session.dir, draft, body.patch, { desktop: true })
+            },
           })
           if (committed.conflict) {
             sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已变化，创作设置没有覆盖其他窗口的修改' })
@@ -7638,7 +7645,10 @@ function sanitizeNewName(raw) {
           }
           timeline = committed.timeline
         } else timeline = readTimeline(session.dir)
-        sendJson(res, 200, { ok: true, revision: timelineRevision(timeline), ...creativeOverview(session.dir, timeline) })
+        sendJson(res, 200, { ok: true, revision: timelineRevision(timeline), ...creativeOverview(session.dir, timeline),
+          ...(Object.hasOwn(body, 'timeline') && Object.hasOwn(body, 'patch') ? {
+            timeline: workbenchTimelineView(session.dir, timeline), bindings: workbenchBindingsOf(timeline),
+          } : {}) })
         return
       }
       if (action === 'save') {
@@ -7673,7 +7683,10 @@ function sanitizeNewName(raw) {
         const committed = await commitTimeline(session.dir, {
           lockKey: session.lockKey || session.dir,
           baseRevision: body.baseRevision,
-          force: body.force === true,
+          // Managed projects have no blind override. Even the final review
+          // requires a matching revision under the project write lock.
+          requireBase: !!session.grant,
+          force: !session.grant && body.force === true,
           timeline: body.timeline,
         })
         if (committed.conflict) { sendJson(res, 200, { ok: false, conflict: true, revision: committed.revision, error: '工程已被其他窗口或 AI 修改，当前草稿保留' }); return }

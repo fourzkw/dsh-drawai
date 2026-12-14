@@ -40,7 +40,7 @@ export async function motionProjectBrowser(title = '拾音') {
     async function open(intercept) {
       const { timeline, revision } = await call('reload')
       const preview = await openMotionPreview(info.dir, timeline, { editor: {
-        boot: { revision, token, nativeOnly: true, project: { name: title, projectId: project.id, readOnly: mode === 'read-only' } },
+        boot: { revision, token, nativeOnly: true, project: { name: title, projectId: project.id, draftScope: id + '-' + project.id, readOnly: mode === 'read-only' } },
         request: async (body) => {
           const send = async () => {
             const reply = (await request(body.action, body)).payload
