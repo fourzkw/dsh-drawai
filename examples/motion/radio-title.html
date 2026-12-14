@@ -1,0 +1,38 @@
+<meta charset="utf-8">
+<style>
+  .air {
+    position:relative;width:1280px;height:720px;overflow:hidden;
+    font-family:"Noto Sans SC",sans-serif;color:var(--ink,#083f3d);
+  }
+  .copy {position:absolute;left:86px;top:220px}
+  .tag {
+    margin:0 0 23px 5px;color:var(--accent,#cd3e13);display:flex;align-items:center;
+    gap:12px;font-size:18px;line-height:26px;font-weight:700;letter-spacing:4px;
+    animation:appear .54s cubic-bezier(.2,.8,.12,1) both;
+  }
+  .tag::before {content:"";display:block;width:39px;height:3px;background:currentColor}
+  .crop {overflow:hidden;padding:0 32px 12px 0}
+  .name {
+    margin:0 0 0 -6px;font-size:154px;line-height:1.15;font-weight:700;
+    letter-spacing:-6px;white-space:nowrap;animation:lift .72s cubic-bezier(.22,.84,.14,1) both;
+  }
+  .details {
+    margin:18px 0 0 6px;font-size:25px;line-height:1.5;letter-spacing:1px;
+    animation:appear .62s .32s ease-out both;
+  }
+  @keyframes lift {
+    from {transform:translateY(110%) rotate(4deg)}
+    to {transform:translateY(0) rotate(0)}
+  }
+  @keyframes appear {
+    from {opacity:0;transform:translateX(-22px)}
+    to {opacity:1;transform:translateX(0)}
+  }
+</style>
+<section class="air" data-composition-id="air" data-width="1280" data-height="720" data-duration="3">
+  <div class="copy" data-layer="copy" data-label="整组文案">
+    <p class="tag" data-editable="series" data-label="系列">PORTABLE RADIO</p>
+    <div class="crop"><h1 class="name" data-editable="title" data-label="品名">拾音</h1></div>
+    <p class="details" data-editable="subtitle" data-label="副标题">把电台带到窗边。</p>
+  </div>
+</section>

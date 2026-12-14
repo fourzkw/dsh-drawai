@@ -1,4 +1,4 @@
-// Shared project, score and checks for the two original twelve-second films.
+// Shared project, score and checks for the original twelve-second films.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -67,37 +67,40 @@ export async function createStudy(chapters, { prefix, hint }) {
   return { workspace, dir, assets, shots, drawing }
 }
 
+export function writePcm(assets, name, length, synth) {
+  const rate = 48000
+  const clamp = (v) => Math.max(-1, Math.min(1, v))
+  const samples = Math.round(rate * length)
+  const data = Buffer.alloc(44 + 4 * samples)
+  data.write('RIFF', 0)
+  data.writeUInt32LE(data.length - 8, 4)
+  data.write('WAVEfmt ', 8)
+  data.writeUInt32LE(16, 16)
+  data.writeUInt16LE(1, 20)
+  data.writeUInt16LE(2, 22)
+  data.writeUInt32LE(rate, 24)
+  data.writeUInt32LE(rate * 4, 28)
+  data.writeUInt16LE(4, 32)
+  data.writeUInt16LE(16, 34)
+  data.write('data', 36)
+  data.writeUInt32LE(samples * 4, 40)
+  for (let i = 0; i < samples; i++) {
+    const t = i / rate
+    const ramp = Math.min(1, t * 100, (length - t) * 40)
+    for (let channel = 0; channel < 2; channel++) {
+      data.writeInt16LE(Math.round(32767 * clamp(ramp * synth(t, channel))), 44 + i * 4 + 2 * channel)
+    }
+  }
+  writeFileSync(join(assets, name), data)
+  return data
+}
+
 function score(assets) {
   // Original instrumental cue. Four chords, soft attacks and a sparse melody.
   // Write PCM locally so the fixture needs neither external media nor network.
-  const rate = 48000, seconds = duration / fps
+  const seconds = duration / fps
   const tau = 2 * Math.PI
   const hz = (note) => 440 * 2 ** ((note - 69) / 12)
-  const clamp = (v) => Math.max(-1, Math.min(1, v))
-  function sound(name, length, synth) {
-    const samples = Math.round(rate * length)
-    const data = Buffer.alloc(44 + 4 * samples)
-    data.write('RIFF', 0)
-    data.writeUInt32LE(data.length - 8, 4)
-    data.write('WAVEfmt ', 8)
-    data.writeUInt32LE(16, 16)
-    data.writeUInt16LE(1, 20)
-    data.writeUInt16LE(2, 22)
-    data.writeUInt32LE(rate, 24)
-    data.writeUInt32LE(rate * 4, 28)
-    data.writeUInt16LE(4, 32)
-    data.writeUInt16LE(16, 34)
-    data.write('data', 36)
-    data.writeUInt32LE(samples * 4, 40)
-    for (let i = 0; i < samples; i++) {
-      const t = i / rate
-      const ramp = Math.min(1, t * 100, (length - t) * 40)
-      for (let channel = 0; channel < 2; channel++) {
-        data.writeInt16LE(Math.round(32767 * clamp(ramp * synth(t, channel))), 44 + i * 4 + 2 * channel)
-      }
-    }
-    writeFileSync(join(assets, name), data)
-  }
   const chords = [
     [38, 50, 57, 61, 64, 66], [33, 49, 57, 59, 61, 64],
     [35, 50, 54, 57, 61, 66], [38, 50, 57, 61, 64, 69],
@@ -107,7 +110,7 @@ function score(assets) {
     [71, 78, 81, 78, 73], [74, 81, 85, 86],
   ]
   const starts = [0, .375, 1.125, 1.875, 2.25]
-  sound('study.wav', seconds, (t, side) => {
+  writePcm(assets, 'study.wav', seconds, (t, side) => {
     let signal = 0
     for (let part = 0; part < 4; part++) {
       const time = t - 3 * part
@@ -134,7 +137,7 @@ function score(assets) {
     }
     return signal * Math.min(1, (seconds - t) * 1.35)
   })
-  sound('arc.wav', .75, (time, side) => {
+  writePcm(assets, 'arc.wav', .75, (time, side) => {
     const duration = time / .75
     const f = 190 + 90 * side
     const phase = tau * (f * time + 280 * time ** 3)
@@ -142,12 +145,15 @@ function score(assets) {
   })
 }
 
-export async function renderStudy(dir, picture, stillsOnly = process.argv.includes('--stills')) {
-  score(join(dir, 'assets'))
-  const commands = [{ op: 'add_audio', cueId: 'music', file: 'study.wav', role: 'bgm', from: 0,
+function studyMusic(assets) {
+  score(assets)
+  return [{ op: 'add_audio', cueId: 'music', file: 'study.wav', role: 'bgm', from: 0,
     durationInFrames: duration, gainDb: -2, fadeIn: 1, fadeOut: 9 },
     ...[1, 2, 3].map((n) => ({ op: 'add_audio', cueId: 'tone-' + n, file: 'arc.wav', role: 'sfx',
     from: beat * n - 10, durationInFrames: 18, gainDb: -12, fadeIn: 1, fadeOut: 1 }))]
+}
+
+export async function renderStudy(dir, picture, commands = studyMusic(join(dir, 'assets'))) {
   const timeline = applyTimelineCommands(picture, commands).timeline
   writeTimeline(dir, timeline)
 
@@ -157,7 +163,7 @@ export async function renderStudy(dir, picture, stillsOnly = process.argv.includ
   const check = await preview.promise
   assert.equal(new Set(check.frames.map((frame) => frame.sha256)).size, frames.length)
   console.log('Stills', join(dir, '.out', 'qa'), check.frames.map((frame) => frame.compositor).join(', '))
-  if (!stillsOnly) {
+  if (!process.argv.includes('--stills')) {
     const film = renderProject(dir, { backend: 'drawai', operation: 'full', render: { crf: 14, preset: 'medium' } })
     assert.equal(film.backend, 'drawai')
     const result = await film.promise

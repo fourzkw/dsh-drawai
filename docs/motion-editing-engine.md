@@ -272,6 +272,19 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 
 ## 用同一份工程试做成片
 
+### 收音机产品样片
+
+在仓库根目录执行 `npm run demo:motion-radio`，或加 `-- --stills` 只渲染九张图。程序在 `.tmp/drawai-radio-*` 生成 12 秒产品片、`Motion.drawai`、`.drawai-motion`、`radio.glb`、三份 HTML、SVG 和本地合成的音乐音效。将该文件夹用作工作区，打开画布进入剪辑工作台。独立导出使用支持 WebGL 2 的 Chrome 或 Edge、FFmpeg 及 DrawAI 字体资源。
+
+| 工程帧 | 观察内容 | 怎么改 |
+|---|---|---|
+| 0–71 | 开场产品和标题 | 在 HTML 片段里编辑品名、系列和副标题 |
+| 72–143 | 表盘特写 | 在三维片段的关键帧目标中选择调谐指针 `node-99` 或调频旋钮 `node-138` |
+| 144–215 | 扬声器和 29 个频带 | 单独调整频谱图层的位置、颜色、倍速或透明度 |
+| 216–287 | 拉回全景和尾标 | 选择整个三维片段修改取景中心、倍率和朝向 |
+
+生成脚本从指针曲线计算读数，从音乐采样提取频谱，随后将二者存为按工程时间播放的 HTML 动画。在工作台替换音乐或修改指针后，需要另行更新频谱和读数。特写中机身延伸至画面边缘，自动帧检会提示复核安全区。
+
 ### 三维与 HTML 合成样片
 
 在仓库根目录执行 `npm run demo:motion-studio` 会生成另一份 12 秒、1280 × 720、24 fps 的工程。需要支持 WebGL 2 的浏览器、FFmpeg 及字体素材包。追加 `-- --stills` 可以只生成九个检查帧。工作区位于 `.tmp/drawai-studio-*`，以它为根打开 `Motion.drawai`，进入剪辑工作台并选择「混合预览」。
