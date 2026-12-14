@@ -47,6 +47,8 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 4. 可以让 Agent 执行下列任务。先读取当前版本和旋钮元素 ID。仅把第二镜中调频旋钮第 57 帧的旋转点延后 12 帧。提交候选，比较第 131 帧的两份画面。不要直接改动原稿。
 5. 工作台点“候选”，逐帧或循环比较，再选择采用或拒绝。采用前重新核对原工程。可保留不相干的片尾编辑，同一区间或依赖变动会要求重新检查。采用可以撤销。连接列表可随时撤回授权。
 
+可选的 [DrawAI Studio 技能](../skills/drawai-studio/SKILL.md) 说明了局部帧号、整片帧号、候选审核、试制和按版本交付。若要在 Codex 中启用，将 `drawai-studio` 目录放到本人的 `CODEX_HOME/skills` 下，保留目录内的 `SKILL.md` 和 `agents/openai.yaml`。重载后可用 `$drawai-studio` 指定这项技能。技能只提供操作说明，工程授权仍由上面的连接决定。运行 `npm.cmd run test:agent:codex` 会在临时用户目录里检查技能发现并实际调用授权工具。
+
 本机测试通过真正的 [Codex app-server](https://developers.openai.com/codex/app-server/) 调用 MCP，使用独立的临时客户端配置，没有发送付费模型请求。MCP 的授权限制针对 DrawAI 工具，不会收回宿主或操作系统另行授予的文件访问权限。
 
 ### 创作和交付

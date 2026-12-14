@@ -1,0 +1,3 @@
+interface:
+  display_name: "DrawAI Studio"
+  short_description: "在授权的 DrawAI 工程里取帧、试排动画、提交镜头候选或输出成片"

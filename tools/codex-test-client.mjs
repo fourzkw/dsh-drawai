@@ -38,6 +38,7 @@ export async function testCodex({ home, config, command, env, workspace, server 
     assert.ok(!match.toolsError, match.toolsError)
     console.log('PASS Codex 服务发现', Object.keys(match.tools || {}).join(' '))
     const tool = (tool, args) => proc.call('mcpServer/tool/call', { threadId, server, tool: 'drawai_' + tool, arguments: args })
-    return await test(tool, match)
+    const listSkills = () => proc.call('skills/list', { cwds: [workspace], forceReload: true })
+    return await test(tool, match, listSkills)
   } finally { await proc.close() }
 }

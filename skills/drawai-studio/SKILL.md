@@ -1,0 +1,28 @@
+---
+name: drawai-studio
+description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面、核对合成帧、调整动画、提交镜头候选或导出 MP4。适用于用户希望在 DrawAI Studio 或 DSH 内继续编辑的作品。
+---
+
+# 在 DrawAI 工程中创作
+
+使用当前工程对应的本地 MCP 服务。权限和可用工具随连接变化。缺少连接时，引导用户在 DrawAI 里打开对应工程，点“连接 Agent”生成所需范围的配置。不要索取完整配置、连接 ID 或模型密钥。连接过期或被撤销时停止操作，保留已有成果。不要绕过连接直接修改工程文件。
+
+## 找准镜头
+
+- 调用 `drawai_inspect` 核对 `projectId`、`title`、`grant`、`revision`、`fps`、`allowedOperations` 和 `creative`。大工程沿 `nextOffset` 翻页。看具体镜头时传 `clipId` 获取关键帧、元素 ID 与该镜头的创作偏好。剪辑用片段 ID，素材用来源 ID，动画元素用返回的真实 ID。
+- `drawai_frame` 用从零开始的整片绝对帧号。片段范围包含 `startFrame`，不包含 `startFrame + durationFrames`。片段内的关键帧从局部 0 开始。取帧时传 `baseRevision` 固定比较版本。合成图中可能同时出现其他图层。
+- 尊重用户锁定项、交付要求与明确选择的创作方式。创意参考允许多种表现。自动模式可在 `capabilities` 里如实提供看图、代码、工具与本次试制反馈，按 `creative.preference` 选择制作方法。不要编造试制成功或仅按模型名称分级。
+
+## 制作与核对
+
+- 单镜头提案使用 `drawai_propose`。操作只针对同一片段。取返回的 `candidate.id`，用 `drawai_frame` 在候选范围内对同一帧分别取原稿和带 `candidateId` 的合成图。检查动作附近与衔接处。通过 `drawai_proposals` 查询状态，让用户在工作台“候选”里比较与采用。提案本身没有改动原稿。
+- 例如用户要求旋钮晚 12 帧停下。先核实是哪个元素、属性和结束点，再构造 `{"op":"shift_keyframes","clipId":"片段ID","elementId":"元素ID","points":[{"frame":57,"property":"transform.rotation"}],"deltaFrames":12}`。示例中的 57 是局部帧号，结果 69 必须在实际片段内。检查目标位置已有关键帧的情况。
+- 整片连接可先用 `drawai_materials` 读取已登记素材、声音时间点、交付要求和缺项。`drawai_assist` 可用标题、`assetId`、`cueId` 试排并返回可编辑的 `operations`。核对时间范围、文字可读性和音效衔接。试排结果尚未保存。
+- 整片编辑支持 `drawai_preview`。自定义画面可用 `create_web_scene` 描述 HTML、CSS 与可转换的 GSAP 声明，入口元素的 `data-duration` 以秒计。按内容决定布局、节奏、材质和运镜。保留可编辑元素。只处理受支持的声明，遇到不支持的效果先尝试局部调整。用户明确要求的表现无法保留时说明差异。
+- 用户要求直接编辑且授权允许时，用 `drawai_edit`。复杂改动先做 `dryRun: true` 或试制，正式保存后按返回版本复查。报告已保存、候选待审、仅试制中的实际状态和仍存在的缺项。无法看图时明确说明实际核对了哪些数据。
+
+## 写入与交付
+
+提交时使用最新的 `baseRevision`，每次新操作给一个唯一 `requestId`，限 1 至 96 位英文字母、数字、短横线或下划线。响应丢失时用相同参数和请求号重试同一操作。冲突后重新检查对象、锁和变化范围，不要直接换版本号覆盖。不同意图、试运行与正式写入分别编号。
+
+用户要求出片且整片连接允许导出时，用 `drawai_export`。长任务可传 `wait: false`，保持连接，用原请求号调用 `drawai_export_status` 跟进。取消时用发起任务的连接调用 `drawai_export_cancel`。仅在状态为 `done` 且版本符合请求时交付成片位置。遇到必须使用兼容引擎的内容，说明需在编辑器确认的步骤。

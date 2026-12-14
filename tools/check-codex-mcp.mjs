@@ -1,8 +1,9 @@
 // Local Codex client integration. Never read/write a user's Codex config,
 // launch a model turn, or pass account credentials to the temporary client.
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { cpSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { agentFixture } from './check-agent-bridge.mjs'
 import { testCodex } from './codex-test-client.mjs'
@@ -13,6 +14,8 @@ const { grant, root, move, revision, restricted, id } = test
 const home = process.env.CODEX_HOME
 const workspace = join(root, 'scratch')
 mkdirSync(workspace)
+const skill = 'drawai-studio'
+cpSync(fileURLToPath(new URL('../skills/' + skill, import.meta.url)), join(home, 'skills', skill), { recursive: true })
 // CODEX_HOME isolates every Codex setting. Keep Windows' actual OS profile
 // directories consistent for Chrome, which owns its own temporary profile.
 const env = { ...process.env, ...(process.platform === 'win32' ? {} : { HOME: home }) }
@@ -35,7 +38,13 @@ if (electron !== -1) {
   console.log('PASS Electron 宿主生成本机连接配置')
 }
 try {
-  await testCodex({ home, config, env, workspace, server, command: process.env.DRAWAI_CODEX_PATH || 'codex' }, async (tool) => {
+  await testCodex({ home, config, env, workspace, server, command: process.env.DRAWAI_CODEX_PATH || 'codex' }, async (tool, match, listSkills) => {
+    const { data } = await listSkills()
+    const found = data.flatMap((row) => row.skills).find((item) => item.name === skill)
+    assert.ok(found?.enabled && found.description && found.interface?.displayName, 'Codex 未找到临时用户技能')
+    assert.equal(realpathSync(found.path), realpathSync(join(home, 'skills', skill, 'SKILL.md')))
+    assert.ok(match.tools.drawai_inspect && match.tools.drawai_propose)
+    console.log('PASS Codex 临时配置发现 DrawAI Studio 技能与工程工具')
     const inspect = await tool('inspect', {})
     assert.ok(!inspect.isError, inspect.content?.[0]?.text)
     assert.equal(JSON.parse(inspect.content[0].text).revision, revision)
