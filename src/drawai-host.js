@@ -5605,6 +5605,8 @@ function sanitizeNewName(raw) {
       let result
       if (['open', 'rename'].includes(action)) {
         result = await library.select(sessionId, ticket, body.id, action, body.title)
+      } else if (action === 'example') {
+        result = await library.example(sessionId, ticket, body.id)
       } else if (action === 'create') {
         result = await library.publish(sessionId, ticket, { title: body.title })
       } else if (action === 'connections') {

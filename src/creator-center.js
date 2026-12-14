@@ -119,7 +119,7 @@ function CreatorCenter(props) {
 
 // Single-use UI tickets never enter browser history. An old lesson record
 // reopens its global identity through this session before touching the file.
-async function openCreatorRecord(sessionId, item, record) {
+async function openCreatorRecord(sessionId, item, record, sampleId) {
   if (record && !record.projectId) {
     const result = await postCanvasAction('read', { sessionId, path: record.path, statOnly: true })
     if (!result.exists) throw new Error('没有找到这份工作区画布，请检查文件是否已改名或移走。')
@@ -127,6 +127,10 @@ async function openCreatorRecord(sessionId, item, record) {
   }
   const library = await projectRequest(sessionId, 'list')
   if (library.enabled) {
+    if (sampleId) {
+      const project = await projectRequest(sessionId, 'example', { ticket: library.ticket, id: sampleId })
+      return { path: project.path, projectId: project.id, project, step: 0 }
+    }
     const base = item ? '练习-' + item.title : '未命名工程'
     let title = base
     for (let i = 2; library.projects.some((v) => v.title === title); i++) title = base + ' ' + i
@@ -134,7 +138,7 @@ async function openCreatorRecord(sessionId, item, record) {
       await projectRequest(sessionId, 'create', { ticket: library.ticket, title })
     return { ...(record || { lessonId: item?.id, step: 0 }), path: project.path, projectId: project.id, project }
   }
-  if (record || !library.workspaceOnly) throw new Error(library.reason || '工程库不可用')
+  if (sampleId || record || !library.workspaceOnly) throw new Error(library.reason || '工程库不可用')
   const name = (item ? '练习-' + item.title : '未命名画布') + '-' + Date.now().toString(36) + '.drawai'
   const result = await postCanvasAction('create', { sessionId, name })
   return { path: result.path, lessonId: item?.id, step: 0 }
@@ -198,7 +202,7 @@ function CreatorPage({ sessionId }) {
     }
     setBusy(true); setWarning('')
     try {
-      record = await openCreatorRecord(sessionId, item, record)
+      record = await openCreatorRecord(sessionId, item, record, options?.sampleId)
       if (!alive.current) return
       if (record.lessonId && options) {
         record = { ...record, ...options }
@@ -259,6 +263,10 @@ function CreatorPage({ sessionId }) {
             h('label', { className: 'dc-search' }, creatorIcon('search', 16),
               h('input', { value: filter, type: 'search', placeholder: '搜索工程名称', 'aria-label': '搜索全局工程',
                 onChange: (e) => setFilter(e.target.value) }))),
+          library.sampleId && !filter && h('button', { className: 'dc-row', disabled: busy,
+            'aria-label': '打开示例《拾音》', onClick: () => launch(null, null, { sampleId: library.sampleId }) },
+            creatorIcon('play', 21), h('div', null, h('strong', null, '示例工程 · 拾音'),
+              h('span', null, '12 秒 · 三维收音机、关键帧和声音均可编辑。首次打开时添加到工程库。')), creatorIcon('next')),
           projects.length ? projects.map((project) => {
             const record = recent.find((v) => v.projectId === project.id)
             return h('button', { key: project.id, className: 'dc-row', disabled: busy || project.offline,

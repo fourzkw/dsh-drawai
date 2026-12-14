@@ -67,13 +67,14 @@ async function stagePlugin() {
   assert.equal(fs.existsSync(join(plugin, 'lib', 'motion', 'fonts')), !!values.offline)
   assert.equal(fs.existsSync(join(plugin, 'runtime', 'ffmpeg.exe')), !!values.offline)
   assert.ok(!fs.existsSync(join(plugin, 'runtime', 'node.exe')))
+  assert.equal(fs.existsSync(join(plugin, 'examples', 'radio', 'Motion.drawai')), !!values.offline)
   console.log('PASS', values.offline ? '空缓存安装离线插件' : '安装标准轻量插件', '无工作区源码、无开发工具')
 }
 function installDesktop() {
   const { stage } = JSON.parse(fs.readFileSync(join(resolve(values.desktop), 'result.json')))
   fs.cpSync(stage, kit, { recursive: true, errorOnExist: true, force: false, filter: () => true })
 }
-async function session(label, { radio = false, render = false, revision } = {}) {
+async function session(label, { radio = false, study = false, render = false, revision } = {}) {
   const cwd = join(workspaceUser, label)
   for (const path of [env.LOCALAPPDATA, env.APPDATA]) await mkdir(path, { recursive: true })
   await mkdir(cwd, { recursive: true })
@@ -124,7 +125,7 @@ async function session(label, { radio = false, render = false, revision } = {}) 
     })
     assert.deepEqual(report, [21, 0, 0])
     console.log('PASS', label, '真实 DSH 注册 21 个工具')
-    await page.evaluate(async (radio) => {
+    await page.evaluate(async ({ radio, study }) => {
       for (let i = 0; i < 30 && !look('继续') && !document.body.innerText.includes('新会话'); i++) {
         await new Promise((r) => setTimeout(r, 100))
       }
@@ -155,7 +156,8 @@ async function session(label, { radio = false, render = false, revision } = {}) 
       look('我的创作').click()
       await awaitUi(() => [...document.querySelectorAll('.dc-heading h2')].some((v) => v.innerText.includes('全局工程')), '全局库')
       const projects = () => [...document.querySelectorAll('button[aria-label^="打开全局工程"]')]
-      const ready = await awaitUi(() => radio ? projects().find((v) => v.ariaLabel.includes('拾音')) :
+      if (radio && !study && look('打开示例《拾音》')) throw Error('已有工程不应重复添加示例')
+      const ready = await awaitUi(() => study ? look('打开示例《拾音》') : radio ? projects().find((v) => v.ariaLabel.includes('拾音')) :
         (projects()[0] || look('新建画布')), '工程卡片')
       ready.click()
       const work = await awaitUi(() => document.querySelector('.drawai-workbench-entry:not([disabled])'), '画布授权')
@@ -168,7 +170,7 @@ async function session(label, { radio = false, render = false, revision } = {}) 
         await awaitUi(() => wb()?.querySelectorAll('.wb-clip').length >= 8, '拾音时间线')
         await awaitUi(() => wb()?.querySelector('.wb-stage iframe.active'), '独立环境预览', 30000)
       }
-    }, radio)
+    }, { radio, study })
     console.log('PASS 全局画布与内嵌剪辑工作台', radio ? '《拾音》' : '空白工程')
     await wait(900)
     if (values.capture) await capture('dsh-' + label)
@@ -240,10 +242,15 @@ try {
   } else {
     await stagePlugin()
     await session('plugin-only')
+    if (values.offline) {
+      await session('plugin-study', { radio: true, study: true })
+      assert.ok(!fs.existsSync(kit))
+      console.log('PASS 仅插件即可首次导入并预览可编辑的《拾音》')
+    }
     if (values.desktop) {
       installDesktop()
-      assert.equal((await desktop.cli('projects')).projects.length, 1)
-      await desktop.cli('example')
+      assert.equal((await desktop.cli('projects')).projects.length, values.offline ? 2 : 1)
+      assert.equal((await desktop.cli('example')).created, !values.offline)
       const revision = await desktop.edit()
       await rm(kit, { recursive: true, force: true, maxRetries: 6 })
       assert.ok(!fs.existsSync(kit))

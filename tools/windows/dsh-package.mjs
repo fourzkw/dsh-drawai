@@ -13,7 +13,7 @@ export function buildDshKit({ stage, dest, revision }) {
   const standalone = JSON.parse(readFileSync(join(app, 'package.json')))
   if (standalone.revision !== revision || standalone.version !== pkg.version)
     throw Error('插件与桌面程序的构建版本不同')
-  for (const folder of ['lib', 'licenses', 'node_modules']) {
+  for (const folder of ['lib', 'licenses', 'node_modules', 'examples']) {
     cpSync(join(app, folder), join(dir, folder), { recursive: true, errorOnExist: true, force: false, filter: () => true })
   }
   mkdirSync(join(dir, 'runtime'))
@@ -23,7 +23,7 @@ export function buildDshKit({ stage, dest, revision }) {
   for (const name of ['lib/index.js', 'cordis.patch.yml', 'LICENSE']) copyFileSync(name, join(dir, name))
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     ...pkg, private: true, version: pkg.version + '-local.win' + revision, os: ['win32'], cpu: ['x64'],
-    files: ['lib', 'runtime', 'licenses', 'cordis.patch.yml'], scripts: undefined, devDependencies: undefined,
+    files: ['lib', 'runtime', 'licenses', 'examples', 'cordis.patch.yml'], scripts: undefined, devDependencies: undefined,
     bundledDependencies: Object.keys(pkg.dependencies),
   }, null, 2))
   const npm = resolve('node_modules/npm/bin/npm-cli.js')
