@@ -1786,13 +1786,13 @@ function App() {
   }, [seek])
   const styleResolver = React.useMemo(() => resolveTimelineStyles(timeline, projectTheme), [timeline, projectTheme])
   const editNative = React.useCallback((operation) => run((current) => runCommand(current, operation)), [run])
-  const addGraphic = React.useCallback((preset) => {
+  const addGraphic = React.useCallback((preset, animation, name) => {
     if (readOnly || !preset) return
     playerRef.current?.pause()
     showSource(null)
     run((current) => {
       const sourceId = OPS.newClipId('graphic')
-      const create = { op: 'create_graphic', sourceId, graphic: { preset } }
+      const create = { op: 'create_graphic', sourceId, ...(name && { name }), graphic: { preset, ...(animation && { animation }) } }
       const insert = commandWithStableIds(current, { op: 'insert_clip', shotId: sourceId,
         role: 'overlay', startFrame: playheadStore.getFrame() })
       const next = COMMANDS.applyTimelineCommands(current, [create, insert]).timeline
@@ -2954,7 +2954,7 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
             clipIds: [...selectedClipIds], name: '子序列 ' + (timeline.shots.filter((s) => s.recipeId === 'sequence').length + 1) })}
           title="将选中的画面片段存入素材库，可重复上轨">存为子序列</button>
         <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
-        <GraphicPicker disabled={readOnly} onSelect={props.onGraphic} />
+        <GraphicPicker disabled={readOnly} onSelect={props.onGraphic} message={message} />
         <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
         <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
         <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>

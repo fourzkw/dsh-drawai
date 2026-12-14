@@ -2,6 +2,7 @@ import React from 'react'
 import { graphicOptions, graphicPresets } from './graphics.js'
 import { mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
+import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
 
 export function GraphicThumbnail({ source, fps }) {
   const canvas = React.useRef(null)
@@ -24,12 +25,33 @@ export function GraphicThumbnail({ source, fps }) {
   </>
 }
 
-export function GraphicPicker({ disabled, onSelect }) {
-  return <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
-    value="" disabled={disabled} onChange={(event) => onSelect(event.target.value)}>
-    <option value="" disabled>＋ 动效</option>
-    {Object.entries(graphicPresets).map(([value, preset]) => <option key={value} value={value}>{preset.label}</option>)}
-  </select>
+export function GraphicPicker({ disabled, onSelect, message }) {
+  const input = React.useRef(null)
+  async function importLottie(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || disabled) return
+    try {
+      if (file.size > MAX_LOTTIE_BYTES) throw new Error('Lottie JSON 不能超过 512 KiB')
+      const data = validateLottie(JSON.parse((await file.text()).replace(/^\uFEFF/, '')))
+      onSelect('lottie', data, file.name.replace(/\.json$/i, '').slice(0, 100))
+    } catch (error) {
+      message(error instanceof SyntaxError ? '无法读取 Lottie，请选择 JSON 动画文件。' : error.message)
+    }
+  }
+  return <>
+    <input type="file" ref={input} accept=".json,application/json" aria-label="导入 Lottie JSON" hidden
+      disabled={disabled} onChange={importLottie} />
+    <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
+      value="" disabled={disabled} onChange={(event) => {
+        if (event.target.value === 'lottie') input.current.click()
+        else onSelect(event.target.value)
+      }}>
+      <option value="" disabled>＋ 动效</option>
+      {Object.entries(graphicPresets).map(([value, preset]) =>
+        <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON…' : preset.label}</option>)}
+    </select>
+  </>
 }
 
 // Keep an unfinished list (e.g. a trailing comma) out of the timeline and
@@ -89,7 +111,21 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
         <option value="torus">圆环</option>
       </select>
     </label>}
-    {graphic.preset === 'three' ? <>
+    {graphic.preset === 'lottie' ? <>
+      <div className="wb-mini" style={{ marginBottom: 8 }}>
+        {graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层
+      </div>
+      <label className="wb-field">动画速度 {graphic.rate}×
+        <input type="range" aria-label="Lottie 倍速" min="0.1" max="8" step="0.1" value={graphic.rate} disabled={disabled}
+          onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('rate', Number(event.target.value))} />
+      </label>
+      {[['loop', '循环播放'], ['reverse', '反向播放'], ['tint', '统一着色']].map(([field, label]) =>
+        <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+          <input type="checkbox" aria-label={'Lottie ' + label} checked={graphic[field]} disabled={disabled}
+            onChange={(event) => { begin(); change(field, event.target.checked) }} />
+          {label}
+        </label>)}
+    </> : graphic.preset === 'three' ? <>
       <label className="wb-field">三维模型
         <select aria-label="三维模型" value={graphic.model} disabled={disabled}
           onChange={(event) => { begin(); change('model', event.target.value) }}>
@@ -126,8 +162,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       {text('suffix', '单位')}
     </div>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + (transparent ? 2 : 3) + ', 1fr)', gap: 8 }}>
-      {color('color', ['particles', 'three'].includes(graphic.preset) ? '高光色' : '文字颜色')}
-      {color('accent', '强调色')}
+      {graphic.preset !== 'lottie' && color('color', ['particles', 'three'].includes(graphic.preset) ? '高光色' : '文字颜色')}
+      {(graphic.preset !== 'lottie' || graphic.tint) && color('accent', '强调色')}
       {!transparent && color('background', '背景色')}
     </div>
     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

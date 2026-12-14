@@ -18,10 +18,10 @@ export async function workbenchAssets() {
   const files = {}
   // Small projects only load the media player. Keep heavier animation
   // engines in separately cacheable, local modules for all three outputs.
-  for (const { file, dependency } of animationModules) {
+  for (const { file, dependency, license: licenseName = 'LICENSE' } of animationModules) {
     const root = resolve('node_modules', dependency)
     const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
-    const notice = readFileSync(resolve(root, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim()
+    const notice = readFileSync(resolve(root, licenseName), 'utf8').replace(/\r\n/g, '\n').trim()
     const built = await build({
       entryPoints: [resolve(folder, 'adapters', file)], bundle: true, write: false,
       platform: 'browser', format: 'esm', target: 'chrome110', minify: true,

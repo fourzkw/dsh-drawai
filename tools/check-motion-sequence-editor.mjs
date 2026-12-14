@@ -7,6 +7,7 @@ import { writeTimeline, readTimeline } from '../src/motion/project.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { decodePng } from '../src/raster.js'
 import { openMotionPreview } from './motion-preview-test.mjs'
+import { movingBadge } from './motion-lottie-fixture.mjs'
 
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
@@ -213,6 +214,30 @@ try {
   assert.equal(instance.parameters.tilt, -32)
   await snapshot('three')
   console.log('PASS Three.js thumbnail, inspector changes and persistence')
+  const vector = await page.evaluate(async (data) => {
+    const { sel, wait, rangeInput } = window
+    const input = sel('input[aria-label="导入 Lottie JSON"]')
+    const files = new DataTransfer()
+    files.items.add(new File([JSON.stringify(data)], 'badge.json', { type: 'application/json' }))
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await wait(() => sel('input[aria-label="Lottie 倍速"]'), '导入本地 Lottie')
+    rangeInput('input[aria-label="Lottie 倍速"]', 1.6)
+    await wait(() => sel('input[aria-label="Lottie 倍速"]').value === '1.6', 'Lottie 倍速')
+    sel('input[aria-label="Lottie 反向播放"]').click()
+    await wait(() => sel('input[aria-label="Lottie 反向播放"]').checked, 'Lottie 反向播放')
+    sel('.wb-save').click()
+    await wait(() => sel('.wb-save')?.textContent === '已保存', '保存 Lottie')
+    return window.errors
+  }, movingBadge())
+  assert.deepEqual(vector, [])
+  const lottie = readTimeline(dir)
+  const badge = lottie.shots.find((s) => s.graphic?.preset === 'lottie')
+  assert.equal(badge.name, 'badge')
+  assert.equal(badge.sourceDurationFrames, 48)
+  assert.deepEqual(lottie.tracks.flatMap((track) => track.clips).find((c) => c.shotId === badge.id).parameters,
+    { rate: 1.6, reverse: true })
+  console.log('PASS local Lottie file selection, speed, reverse and save')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

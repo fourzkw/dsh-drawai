@@ -45,6 +45,18 @@
 
 模型 `model` 支持环面结 `knot`、同心环 `rings`、魔方 `cube` 和晶体 `crystal`。材质 `surface` 支持 `satin`、`metal`、`wire`。`turns` 范围为 −8 到 8，`tilt` 范围为 −90° 到 90°。渲染需要 WebGL 2，编辑器、播放器与导出页按需读取插件内的 Three.js 模块。每页三维实例共用绘制上下文，实例分别持有自己的场景和透明画面。此入口处理内置模型。
 
+### 导入 Lottie 矢量动画
+
+把播放头移到目标位置，在「＋ 动效」选择「导入 Lottie JSON…」。导入后会创建本地素材并上轨。原始矢量数据保存在工程内，移动原文件不会影响剪辑。属性区可设置循环、反向、倍速、透明背景和统一着色。每个引用的设置独立。导入与插入可以一次撤销。
+
+AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区内的 JSON。将返回的 `sourceId` 用作 `insert_clip` 的 `shotId`。也可以用 `create_graphic` 的 `graphic.preset = "lottie"` 和 `graphic.animation` 传入动画对象。
+
+```json
+{"tool":"motion_project","action":"import_lottie","file":"assets/badge.json","name":"开场徽标"}
+```
+
+支持不超过 512 KiB 的自包含二维矢量 JSON，可含形状、纯色、空对象和内嵌预合成。请先将文字转为路径，移除表达式、重复器、外链、图像和音频。使用轻量版 [lottie-web](https://github.com/airbnb/lottie-web) 画到透明画布，按原始帧率和工程播放头定位。`loop` 默认开启，`reverse` 和 `tint` 默认关闭。`rate` 为 0.1 到 8，统一着色使用 `accent`。改变速度保留当前片段的长度。
+
 ## 预览与导出
 
 | 入口 | 执行方式 | 使用范围 |
@@ -179,6 +191,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 - `npm run test:motion-standalone` 将视频运行时指向空目录，检查预编译工作台、独立预览、缓存复用和成片。浏览器测试驱动使用仓库的开发依赖。
 - `npm run test:motion-graphics` 为六类 Canvas 2D 图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
 - `npm run test:motion-three` 验证三维模型的独立播放、倒序跳帧、同源实例和按需加载，比较九个位置的实际导出像素。
+- `npm run test:motion-lottie` 对照源帧率不同、非零起始帧的矢量动画，检查切点、循环、反向播放和透明实例。
 - `npm run test:motion-drawing` 直接调用画布 SVG 导出器，检查节点动画、共享元素转场、叠放顺序、首次缓存、倒序跳帧和正式渲染。独立合成按黑底比较，兼容 PNG 单独检查透明通道。
 - `npm run test:motion-proxies` 测试独立播放器，追加 `-- --bundle` 测试带 Remotion 运行时的混合预览。四条代理轨道使用不同 URL 和裁入点。测试检查像素、快速切换、内存预算、播放恢复和解码降级。记录 20 个新位置和 20 次回看，从发出跳帧请求计到所有图层完成合成提交，不包括显示器刷新。
 - [preview-cache.js](../src/motion/preview-cache.js) 校验工程版本、场景与素材，渲染完成后复查并发布缓存。[render.js](../src/motion/render.js) 决定成片后端。普通剪辑通过运行时参数更新。场景显式导入 `timeline.json` 时，Webpack 会将它作为编译依赖。

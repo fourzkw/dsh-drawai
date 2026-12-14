@@ -8,6 +8,7 @@ import { buildCanvas } from '../src/canvas-format.js'
 import { timelineRevision } from '../src/motion/timeline.js'
 import { writeTimeline } from '../src/motion/project.js'
 import { canvasProjectDir } from '../src/motion/canvas-project.js'
+import { movingBadge } from './motion-lottie-fixture.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-motion-edit-host-'))
 const assetRoot = join(root, 'runtime-assets')
@@ -381,6 +382,31 @@ try {
     operations: [{ op: 'update_placeholder', placeholderId: 'montage', patch: { endFrame: 6901 } }],
   }), /范围必须位于片长内/)
 
+  const importLottie = (file, baseRevision) => projectTool.execute({ path: 'edit.drawai', action: 'import_lottie',
+    file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)
+  writeFileSync(join(root, 'badge.json'), '\uFEFF' + JSON.stringify(movingBadge()))
+  writeFileSync(join(root, 'invalid.json'), JSON.stringify({ ...movingBadge(), assets: [{ p: 'external.png' }] }))
+  const beforeLottie = readFileSync(timelineFile)
+  await assert.rejects(importLottie('invalid.json'), /外部文件/)
+  await assert.rejects(importLottie('badge.json', 'stale'), /revision conflict/)
+  await assert.rejects(importLottie('../outside.json'), /工作区/)
+  readOnly = true
+  await assert.rejects(importLottie('badge.json'), /只读/)
+  readOnly = false
+  assert.ok(readFileSync(timelineFile).equals(beforeLottie))
+  const imported = detailsOf(await importLottie('badge.json', fill.revision))
+  assert.equal(imported.fps, 30)
+  assert.equal(imported.name, 'badge')
+  const lottie = detailsOf(await edit({ action: 'get' })).sources.find((s) => s.id === imported.sourceId)
+  assert.equal(lottie.graphic.preset, 'lottie')
+  assert.equal(lottie.graphic.animation, undefined)
+  await edit({ action: 'apply', baseRevision: imported.revision, operations: [{
+    op: 'insert_clip', clipId: 'new-lottie', shotId: imported.sourceId, role: 'overlay', startFrame: 23,
+  }] })
+  const published = (await call(apiRoute, { body: { action: 'reload', token } })).payload.timeline
+  assert.equal(published.shots.find((s) => s.id === lottie.id).graphic.animation.layers.length, 1)
+  assert.ok(published.tracks.some((t) => t.clips.some((clip) => clip.id === 'new-lottie')))
+  console.log('PASS local Lottie import, read-only, stale revision, external asset rejection and source reuse')
   console.log('Motion edit host checks passed: light reads, atomic batch writes, revision conflicts, dry runs, read-only guards, and workbench reload')
 } finally {
   rmSync(root, { recursive: true, force: true })

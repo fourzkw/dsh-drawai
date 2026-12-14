@@ -172,6 +172,7 @@ const players = {
     return (element) => ({ paint: (clip, frame, plan) => paintGraphic(element, clip, frame, plan) })
   } },
   three: { output: 'canvas', load: async () => (await import('./three-player.js')).createPlayer },
+  lottie: { output: 'canvas', load: async () => (await import('./lottie-player.js')).createPlayer },
 }
 
 // All entry points, including thumbnails and the compatibility renderer,

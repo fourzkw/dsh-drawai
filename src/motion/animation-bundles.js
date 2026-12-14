@@ -4,4 +4,5 @@ import { fileURLToPath } from 'node:url'
 // project JSON. The project chooses a preset and supplies validated data.
 export const animationModules = [
   { file: 'three-player.js', dependency: 'three' },
+  { file: 'lottie-player.js', dependency: 'lottie-web', license: 'LICENSE.md' },
 ].map((entry) => ({ ...entry, path: fileURLToPath(new URL('../../lib/workbench/' + entry.file, import.meta.url)) }))
