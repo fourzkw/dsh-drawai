@@ -117,6 +117,29 @@ function CreatorCenter(props) {
   return React.createElement(CreatorPage, { key: sessionId || 'none', sessionId })
 }
 
+// Single-use UI tickets never enter browser history. An old lesson record
+// reopens its global identity through this session before touching the file.
+async function openCreatorRecord(sessionId, item, record) {
+  if (record && !record.projectId) {
+    const result = await postCanvasAction('read', { sessionId, path: record.path, statOnly: true })
+    if (!result.exists) throw new Error('没有找到这份工作区画布，请检查文件是否已改名或移走。')
+    return record
+  }
+  const library = await projectRequest(sessionId, 'list')
+  if (library.enabled) {
+    const base = item ? '练习-' + item.title : '未命名工程'
+    let title = base
+    for (let i = 2; library.projects.some((v) => v.title === title); i++) title = base + ' ' + i
+    const project = record ? await projectRequest(sessionId, 'open', { ticket: library.ticket, id: record.projectId }) :
+      await projectRequest(sessionId, 'create', { ticket: library.ticket, title })
+    return { ...(record || { lessonId: item?.id, step: 0 }), path: project.path, projectId: project.id, project }
+  }
+  if (record || !library.workspaceOnly) throw new Error(library.reason || '工程库不可用')
+  const name = (item ? '练习-' + item.title : '未命名画布') + '-' + Date.now().toString(36) + '.drawai'
+  const result = await postCanvasAction('create', { sessionId, name })
+  return { path: result.path, lessonId: item?.id, step: 0 }
+}
+
 function CreatorPage({ sessionId }) {
   const h = React.createElement
   const [tab, setTab] = React.useState(0)
@@ -126,6 +149,22 @@ function CreatorPage({ sessionId }) {
   const [busy, setBusy] = React.useState(false)
   const [warning, setWarning] = React.useState(creatorNotice)
   const [recent, setRecent] = React.useState(() => creatorHistory(sessionId))
+  const [library, setLibrary] = React.useState(null)
+  const [filter, setFilter] = React.useState('')
+  React.useEffect(() => {
+    if (!sessionId) return
+    let mounted = true
+    function reload() {
+      projectRequest(sessionId, 'list').then((result) => {
+        if (mounted) setLibrary(result)
+      }).catch((e) => { if (mounted) setLibrary({ enabled: false, reason: e.message }) })
+    }
+    reload()
+    window.addEventListener('focus', reload)
+    return () => { mounted = false; window.removeEventListener('focus', reload) }
+  }, [sessionId, tab])
+  const previous = recent.filter((v) => !v.projectId)
+  const projects = (library?.projects || []).filter((v) => v.title.toLowerCase().includes(filter.toLowerCase().trim()))
   const page = React.useRef(null)
   const welcome = useCreatorWelcome(page, !detail && !busy)
   const alive = React.useRef(true)
@@ -159,23 +198,16 @@ function CreatorPage({ sessionId }) {
     }
     setBusy(true); setWarning('')
     try {
-      if (!record) {
-        const name = (item ? '练习-' + item.title : '未命名画布') + '-' + Date.now().toString(36) + '.drawai'
-        const result = await postCanvasAction('create', { sessionId, name })
-        record = { path: result.path, lessonId: item?.id, step: 0 }
-      } else {
-        const result = await postCanvasAction('read', { sessionId, path: record.path, statOnly: true })
-        if (!result.exists) { report('没有找到这份画布，它可能已改名或移走。可以从课程详情另建练习。'); return }
-      }
+      record = await openCreatorRecord(sessionId, item, record)
       if (!alive.current) return
       if (record.lessonId && options) {
         record = { ...record, ...options }
       }
-      creatorRemember(sessionId, record.path, record.lessonId, record.step, options)
+      creatorRemember(sessionId, record.path, record.lessonId, record.step, options, record.projectId)
       setRecent(creatorHistory(sessionId))
       revealCreatorCanvas(client, sessionId, record, report)
     } catch (error) {
-      report((record ? '未能打开画布，请检查文件是否仍在当前工作区。' : '创建失败，请确认当前会话已关联工作区。') + ' ' + error.message)
+      report((record ? '未能打开画布。' : '创建失败。') + error.message)
     }
   }
   const resume = (record, options) => launch(null, record, options)
@@ -204,7 +236,8 @@ function CreatorPage({ sessionId }) {
         h('div', { className: 'dc-tools' },
           h('button', { type: 'button', className: 'dc-announcements', title: '欢迎与公告', 'aria-label': '欢迎与公告',
             disabled: busy, onClick: welcome.show }, creatorIcon('announce', 17), h('span', null, '公告')),
-          h('button', { className: 'dc-primary dc-new', disabled: busy, onClick: () => launch(null) }, creatorIcon('plus'), '新建画布'))),
+          h('button', { className: 'dc-primary dc-new', disabled: busy || !!library?.readOnly, onClick: () => launch(null) },
+            creatorIcon('plus'), library?.workspaceOnly ? '新建工作区画布' : '新建画布'))),
       warning && !detail && h('div', { className: 'dc-warning', role: 'alert' }, warning),
       tab === 0 && h(React.Fragment, null,
         h(CreatorHero, { show, start: launch, busy, obscured: !!detail || welcome.visible }), section('快速入门', 1), courses,
@@ -218,14 +251,29 @@ function CreatorPage({ sessionId }) {
             placeholder: '搜索作品或风格', 'aria-label': '搜索作品或风格', onChange: (e) => setQuery(e.target.value) }))),
         matches.length ? gallery(matches) : h('p', { className: 'dc-empty' }, '没有找到匹配的作品，试试「水墨」或「像素」。')),
       tab === 3 && h(React.Fragment, null,
-        section('最近打开'), recent.length ? recent.map((record) => {
+        library?.reason && h('p', { className: 'dc-warning' }, library.reason),
+        library?.enabled && h(React.Fragment, null,
+          h('div', { className: 'dc-heading' }, h('h2', null, '全局工程 · ' + projects.length),
+            h('label', { className: 'dc-search' }, creatorIcon('search', 16),
+              h('input', { value: filter, type: 'search', placeholder: '搜索工程名称', 'aria-label': '搜索全局工程',
+                onChange: (e) => setFilter(e.target.value) }))),
+          projects.length ? projects.map((project) => {
+            const record = recent.find((v) => v.projectId === project.id)
+            return h('button', { key: project.id, className: 'dc-row', disabled: busy || project.offline,
+              'aria-label': '打开全局工程 ' + project.title, onClick: () => resume(record || { projectId: project.id }) },
+              creatorIcon('file', 21), h('div', null, h('strong', null, project.title),
+                h('span', null, project.offline ? '工程离线' : (project.lastOpened || '').slice(0, 10) +
+                  (record?.lessonId ? ' · 继续练习' : ''))), creatorIcon('next'))
+          }) : h('p', { className: 'dc-empty' }, filter ? '没有匹配的工程。' : '在这里新建画布后，所有本机工作区都可以直接打开。')),
+        (!library?.enabled || previous.length > 0) && section('工作区文件'),
+        previous.length ? previous.map((record) => {
           const lesson = creatorExercise(record.lessonId)
           return h('button', { key: record.path, className: 'dc-row', title: record.path, disabled: busy, onClick: () => resume(record) },
             creatorIcon('file', 21), h('div', null, h('strong', null, tabLabelOf(record.path)),
               h('span', null, lesson ? record.step >= lesson.steps.length ? '已完成练习' :
                 '继续练习 · ' + (record.step + 1) + ' / ' + lesson.steps.length + '　' + lesson.steps[record.step]?.title : '当前会话')),
             creatorIcon('next'))
-        }) : h('p', { className: 'dc-empty' }, sessionId ? '当前会话还没有打开过画布。' : '从左侧工作区打开会话后，在这里继续练习。'),
+        }) : !library?.enabled && h('p', { className: 'dc-empty' }, sessionId ? '当前会话还没有打开过画布。' : '从左侧工作区打开会话后，在这里继续练习。'),
         section('收藏的作品', 2), saved.length ? gallery(saved) : h('p', { className: 'dc-empty' }, '在作品封面点亮星标，就能在这里找到它。')),
       welcome.visible && h(CreatorWelcome, { dismiss: welcome.dismiss, onLearn: learn }),
       detail && h(CreatorDetail, { key: detail.id, item: detail, sessionId, busy, warning, start: launch, resume,

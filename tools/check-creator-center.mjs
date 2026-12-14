@@ -279,6 +279,41 @@ for (const { slug, title, w, h, fps, duration } of films) {
   assert.deepEqual(creatorHistory('migrate')[0], { path, lessonId, step: 1 })
 }
 
+
+// Existing workspaces can show the same catalog. A lesson must reacquire
+// permission by ID instead of reading an absolute path from another session.
+{
+  const { projectHost } = await import('./project-test-host.mjs')
+  const { mkdtempSync, rmSync, readdirSync, mkdirSync } = await import('node:fs')
+  const { resolve } = await import('node:path')
+  mkdirSync('.tmp', { recursive: true })
+  const base = mkdtempSync(resolve('.tmp', 'creator-library-'))
+  const fixture = projectHost(base)
+  const one = fixture.connect('first'), two = fixture.connect('second')
+  const fetch = async (url, { body }) => {
+    assert.equal(url, '/drawai/api/save')
+    const { sessionId, action, ...fields } = JSON.parse(body)
+    const result = await fixture.post(sessionId, action, fields)
+    return { ok: result.status === 200, json: async () => result.payload }
+  }
+  try {
+    const run = new Function('exports', 'require', 'document', 'localStorage', 'fetch',
+      composeClientBody() + '\nreturn openCreatorRecord')({}, () => React, document, localStorage, fetch)
+    const started = await run('first', { id: 'motion', title: '拾音' })
+    assert.equal(started.project.title, '练习-拾音')
+    creatorRemember('first', started.path, 'motion', 2, undefined, started.projectId)
+    const progress = creatorHistory('first')[0]
+    assert.equal(progress.projectId, started.projectId)
+    const reopened = await run('second', null, { ...progress, path: 'ignored.drawai' })
+    assert.equal(reopened.project.id, started.project.id)
+    assert.equal(reopened.path, started.path)
+    assert.deepEqual(readdirSync(one.header.cwd), [])
+    assert.deepEqual(readdirSync(two.header.cwd), [])
+    assert.equal((await run('second', { id: 'motion', title: '拾音' })).project.title, '练习-拾音 2')
+    console.log('PASS 真实客户端创作中心与插件工程库往返，跨工作区练习无副本')
+  } finally { fixture.dispose(); rmSync(base, { recursive: true, force: true, maxRetries: 6 }) }
+}
+
 // 先发起练习，后挂载右栏。中间挂载其他会话，不得代领或丢失原练习。
 const record = { path: '开业.drawai', lessonId: 'coffee', step: 0 }
 const workspace = client.canvasSessions.workspace('a')

@@ -28,11 +28,12 @@ function creatorHistory(sessionId) {
   }) : []
 }
 
-function creatorRemember(sessionId, path, lessonId, step, options) {
+function creatorRemember(sessionId, path, lessonId, step, options, projectId) {
   if (!sessionId || !path || !/\.drawai$/i.test(path)) return
   const recent = creatorHistory(sessionId)
   const previous = recent.find((item) => item.path === path)
   const record = { ...previous, path }
+  if (projectId) record.projectId = projectId
   if (lessonId) Object.assign(record, { lessonId, step })
   if (options && creatorLessons.some((item) => item.id === lessonId)) {
     record.level = options.level
@@ -72,7 +73,7 @@ function receiveCreatorOpen(workspace, open) {
   if (workspace.creatorPending) {
     const pending = workspace.creatorPending
     workspace.creatorPending = null
-    open(pending.path, pending.coach)
+    open(pending.path, pending.coach, pending.project)
   }
   return () => { if (workspace.creatorReceiver === open) workspace.creatorReceiver = null }
 }
@@ -93,8 +94,8 @@ function revealCreatorCanvas(ctx, sessionId, record, onFailure) {
       sidebar.openTab(KIND, { revealIfOpened: true })
       const workspace = canvasSessions.workspace(sessionId)
       const coach = record.lessonId ? { ...record, key: Date.now() } : null
-      if (workspace.creatorReceiver) workspace.creatorReceiver(record.path, coach)
-      else workspace.creatorPending = { path: record.path, coach }
+      if (workspace.creatorReceiver) workspace.creatorReceiver(record.path, coach, record.project)
+      else workspace.creatorPending = { path: record.path, coach, project: record.project }
     } catch (error) {
       if (/no session surface is mounted/.test(error.message) && ++attempts < 80) ctx.timeout(reveal, 50)
       else onFailure(error.message)

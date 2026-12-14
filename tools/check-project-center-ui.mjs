@@ -30,7 +30,7 @@ function bootstrap() {
   window.__ModuleLoader__ = { load({ factory }) {
     const plugin = factory((name) => { if (name === 'react') return window.React; throw Error(name) })
     let Body
-    plugin.apply({
+    plugin.apply(new Proxy({
       effect(fn) { return fn() },
       slots: { inject(name, fn) { return fn() }, register({ name }, component) {
         if (name === 'sidebar.right.pane.tab') Body = component
@@ -39,7 +39,10 @@ function bootstrap() {
       sidebarRightTabs: { register() { return () => {} } }, sidebarRight: {}, remote: {},
       get() {}, interval(fn, ms) { const token = setInterval(fn, ms); return () => clearInterval(token) },
       timeout(fn, ms) { const token = setTimeout(fn, ms); return () => clearTimeout(token) },
-    })
+    }, { get(target, key) {
+      if (key === 'studio') throw Error('cannot get property "studio" without inject')
+      return target[key]
+    } }))
     window.createRoot(document.querySelector('#app')).render(window.React.createElement(Body, { sessionId: location.search.slice(1) }))
   } }
 }

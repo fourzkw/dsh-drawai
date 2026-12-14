@@ -160,11 +160,11 @@ function start(plugin, info) {
     active(project) { bridge.onActive?.(project) },
   }
   const { CanvasBody, projectRequest, AgentConnections } = plugin.createCanvasEditor({
-    studio: bridge, remote: {}, get() {},
+    remote: {}, get() {},
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     interval(fn, ms) { const id = setInterval(fn, ms); return () => clearInterval(id) },
     timeout(fn, ms) { const id = setTimeout(fn, ms); return () => clearTimeout(id) },
-  })
+  }, bridge)
   const request = (action, fields) => projectRequest(info.sessionId, action, fields)
   function App() {
     const [active, setActive] = useState(null)
