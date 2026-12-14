@@ -1,0 +1,47 @@
+.drawai-root .dai-project-center {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  gap: 12px;
+  left: 8px;
+  top: 40px;
+  width: min(392px, calc(100% - 16px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: var(--drawai-radius-lg);
+  border-color: var(--drawai-border);
+  color: var(--drawai-text);
+  background: var(--drawai-surface);
+  line-height: 1.5;
+  font-size: var(--drawai-text-md);
+  box-shadow: var(--drawai-elevation-3);
+}
+.dai-project-heading, .dai-project-item-top, .dai-project-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.dai-project-heading { font-size: var(--drawai-text-lg) }
+.dai-project-heading > button { border-color: transparent }
+.dai-project-row { flex-wrap: wrap; justify-content: flex-start }
+.dai-project-row label { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: var(--drawai-text-sm) }
+.dai-project-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto }
+.dai-project-body > :not(.dai-project-list) { flex: none }
+.dai-project-body .drawai-panel-input { width: 100%; margin: 0; height: var(--drawai-field-height); border-radius: var(--drawai-radius-md) }
+.dai-project-center .drawai-btn { padding: var(--drawai-field-padding); min-height: var(--drawai-field-height) }
+.dai-project-center .drawai-btn.dai-project-primary { background: var(--drawai-accent); color: white; border-color: var(--drawai-accent) }
+.dai-project-center .drawai-btn.dai-project-primary:hover { filter: brightness(1.08) }
+.dai-project-center .drawai-btn:disabled { opacity: var(--drawai-disabled-opacity); cursor: default }
+.dai-project-center :focus-visible { outline: 2px solid var(--drawai-accent); outline-offset: -2px }
+.dai-project-note { margin: 0; color: var(--drawai-text-muted); font-size: var(--drawai-text-sm); overflow-wrap: anywhere }
+.dai-project-stats { padding: 10px; background: var(--drawai-hover); border-radius: var(--drawai-radius-md) }
+.dai-project-list { overflow-y: auto; min-height: 96px; max-height: 44vh; overscroll-behavior: contain }
+.dai-project-item { padding: 10px 8px; border-top: 1px solid var(--drawai-border) }
+.dai-project-item[aria-current=true] { background: var(--drawai-accent-soft); border-radius: var(--drawai-radius-md) }
+.dai-project-item-top > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dai-project-item-top > span { flex: none }
+.dai-project-item .dai-project-row { margin-top: 8px }
+.dai-project-center [role=alert] { color: var(--dsw-alias-label-negative, #c23b43); overflow-wrap: anywhere }
+.dai-project-center [role=status] { color: var(--drawai-accent) }
