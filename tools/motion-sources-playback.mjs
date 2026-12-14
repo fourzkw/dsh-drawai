@@ -232,7 +232,7 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
   }
   assert.equal(end.videos, 0)
   assert.equal(end.gl, 0)
-  assert.equal(end.peakVideos, dual ? 3 : 2)
+  assert.equal(end.peakVideos, dual ? 4 : 2)
   assert.ok(end.peakGl >= 2 && end.peakGl <= 3)
   assert.equal(end.created, count * (dual ? 2 : 1), 'each decoder should be reused across its prewarmed cut')
   if (dual) {

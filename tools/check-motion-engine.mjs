@@ -91,6 +91,23 @@ assert.equal(evaluateFrame(graph, 60).layers[0].state.transform.x, 60)
 assert.equal(evaluateFrame(graph, 60).layers[1].prewarmFrame, 90)
 assert.equal(evaluateFrame(graph, 90).layers[0].clip.id, 'pair-1')
 assert.equal(supportsDirectExport(workbenchPlanOf(moved), RENDER_DEFAULTS), false)
+// Extra decoder is reserved for a simultaneous cut in a playing preview.
+const simultaneous = (active, later = 0) => ({ fps: 30, transitions: [], shots: [
+  ...Array.from({ length: active }, (_, i) => ({ id: 'playing-' + i, startFrame: 0, durationFrames: 90 })),
+  { id: 'primary', startFrame: 90, durationFrames: 90 },
+  { id: 'secondary', startFrame: 90 + later, durationFrames: 90, trackRole: 'overlay' },
+  { id: 'third', startFrame: 90 + later, durationFrames: 90, trackRole: 'overlay' },
+].map((row) => ({ ...row, preview: true, recipeId: 'video' })) })
+const primed = (plan, { preview = true, playing = true, frame = 80 } = {}) =>
+  evaluateFrame(buildRenderGraph(plan, preview), frame, playing).layers
+    .filter((v) => v.prewarmFrame != null).map((row) => row.clip.id)
+assert.deepEqual(primed(simultaneous(2)), ['primary', 'secondary'])
+assert.deepEqual(primed(simultaneous(3)), ['primary'])
+assert.deepEqual(primed(simultaneous(2, 2)), ['primary'])
+assert.deepEqual(primed(simultaneous(2), { playing: false }), ['primary'])
+assert.deepEqual(primed(simultaneous(2), { preview: false }), [])
+assert.deepEqual(primed(simultaneous(2), { frame: 90 }), [])
+assert.deepEqual(primed(simultaneous(2), { frame: 59 }), [])
 const cue = { from: 10, gainDb: 0, duck: true, fadeIn: 2, durationInFrames: 100 }
 const windows = duckWindows([{ role: 'voice', from: 40, durationInFrames: 5 }])
 assert.equal(cueGain(cue, 1, windows), .5)

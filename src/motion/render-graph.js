@@ -41,7 +41,8 @@ export function transitionEffect(transition, incoming, progress) {
   return { clipPath: 'inset(' + insets.map((v) => v ? v * 100 + '%' : 0).join(' ') + ')' }
 }
 
-// One video decoder and, during playback, one independent 3D snapshot.
+// Paused previews warm one video. During playback allow one additional
+// decoder for simultaneous cuts, plus a separate 3D snapshot.
 // A transition can expose the incoming clip before its nominal cut.
 function previewSchedule(plan) {
   const incoming = new Map((plan.transitions || []).map((row) =>
@@ -55,7 +56,12 @@ function previewSchedule(plan) {
     schedule?.push({ clip, first: incoming.get(clip.id) ?? clip.startFrame })
   }
   const byTime = (a, b) => a.first - b.first || Number(a.clip.trackRole === 'overlay') - Number(b.clip.trackRole === 'overlay')
-  return { upcoming: upcoming.sort(byTime), models: models.sort(byTime) }
+  upcoming.sort(byTime)
+  for (let i = 1; i < upcoming.length; i++) {
+    const previous = upcoming[i - 1]
+    if (previous.first === upcoming[i].first) previous.companion = upcoming[i].clip
+  }
+  return { upcoming, models: models.sort(byTime) }
 }
 
 function pictureIntervals(rows) {
@@ -85,10 +91,10 @@ function nextWithin(upcoming, frame, ahead) {
   return next && next.first - frame <= ahead ? next : null
 }
 
-export function evaluateFrame(graph, frame, warmModels = false) {
+export function evaluateFrame(graph, frame, playingPreview = false) {
   const { upcoming, plan, clips, order } = graph
   const prewarm = nextWithin(upcoming, frame, plan.fps)
-  const model = warmModels && nextWithin(graph.models, frame, plan.fps)
+  const model = playingPreview && nextWithin(graph.models, frame, plan.fps)
   const [transition] = graph.transitions(frame)
   const from = transition && clips.get(transition.fromClipId)
   const to = transition && clips.get(transition.toClipId)
@@ -97,13 +103,24 @@ export function evaluateFrame(graph, frame, warmModels = false) {
   const shared = blending && transition.type === 'shared_element'
   const active = new Set(graph.active(frame))
   if (from && to) { active.add(from); active.add(to) }
+  // Both video tracks must have their first frame ready at the same
+  // instant. Never spend this extra slot on another, later cut.
+  let companion = null
+  if (playingPreview && prewarm?.companion) {
+    let videos = 0
+    for (const clip of active) if (clip.recipeId === 'video') videos++
+    if (videos <= 2) {
+      companion = prewarm.companion
+      active.add(companion)
+    }
+  }
   if (prewarm) active.add(prewarm.clip)
   if (model) active.add(model.clip)
   const layers = []
   for (const clip of [...active].sort((a, b) => order.get(a) - order.get(b))) {
     const incoming = clip === to
     const part = progress !== null && (incoming || clip === from)
-    const prewarmFrame = prewarm?.clip === clip ? prewarm.first : model?.clip === clip ? model.first : null
+    const prewarmFrame = (prewarm?.clip === clip || companion === clip) ? prewarm.first : model?.clip === clip ? model.first : null
     if (prewarmFrame === null && part && (incoming ? progress === 0 : progress === 1)) continue
     layers.push({
       clip, state: pictureAt(clip, prewarmFrame ?? frame), part, prewarmFrame,
