@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 import { openBrowser } from '@remotion/renderer'
 import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
 import { browserExecutable } from '../src/motion/capture.js'
+import { fingerprint } from '../lib/project-transfer.js'
 import { radioId } from '../lib/studio/study.js'
 import { isolatedEnv, runIsolated, temporaryWindows, windowsKit } from './check-studio-windows.mjs'
 
@@ -72,7 +73,7 @@ function installDesktop() {
   const { stage } = JSON.parse(fs.readFileSync(join(resolve(values.desktop), 'result.json')))
   fs.cpSync(stage, kit, { recursive: true, errorOnExist: true, force: false, filter: () => true })
 }
-async function session(label, { radio = false, render = false } = {}) {
+async function session(label, { radio = false, render = false, revision } = {}) {
   const cwd = join(workspaceUser, label)
   for (const path of [env.LOCALAPPDATA, env.APPDATA]) await mkdir(path, { recursive: true })
   await mkdir(cwd, { recursive: true })
@@ -184,15 +185,19 @@ async function session(label, { radio = false, render = false } = {}) {
         }
         exportFilm.click()
       })
+      // Chrome creates and removes directories throughout capture. Never
+      // enumerate a running browser profile to locate an export receipt.
+      const history = join(data, 'library', 'projects', fingerprint(radioId), 'motion', '.out', 'jobs.json')
       for (let i = 0; i < 420; i++) {
         await wait(750)
-        const files = fs.readdirSync(join(data, 'library', 'projects'), { recursive: true })
-        const history = files.find((f) => f.endsWith('jobs.json'))
-        if (history) {
-          const jobs = JSON.parse(fs.readFileSync(join(data, 'library', 'projects', history)))
+        if (fs.existsSync(history)) {
+          const jobs = JSON.parse(fs.readFileSync(history, 'utf8'))
           const job = jobs.findLast((v) => v.kind === 'film')
           if (job?.status === 'failed') throw Error(job.error || job.message)
           if (job?.status === 'done') {
+            assert.equal(job.timelineRevision, revision)
+            assert.equal(job.backend, 'drawai')
+            assert.ok(!job.mixError)
             assert.ok(job.output && fs.statSync(job.output).size > 120000)
             const decoder = values.offline ? join(plugin, 'runtime', 'ffmpeg.exe') : env.DRAWAI_FFMPEG_PATH || 'ffmpeg.exe'
             const decoded = await runIsolated(decoder, ['-v', 'error', '-i', job.output, '-map', '0:v', '-map', '0:a',
@@ -223,12 +228,13 @@ try {
   if (values['desktop-first']) {
     installDesktop()
     await desktop.cli('example')
-    await desktop.edit()
+    const revision = await desktop.edit()
     await stagePlugin()
     await session('plugin-with-studio', { radio: true })
     await rm(modules, { recursive: true, force: true, maxRetries: 5 })
     assert.ok(!fs.existsSync(plugin))
     const current = await desktop.cli('inspect', '--project', radioId)
+    assert.equal(current.revision, revision)
     if (values.render) await desktop.render(current.revision)
     console.log('PASS 独立版先安装，移除插件后可独立重开原件')
   } else {
@@ -238,10 +244,10 @@ try {
       installDesktop()
       assert.equal((await desktop.cli('projects')).projects.length, 1)
       await desktop.cli('example')
-      await desktop.edit()
+      const revision = await desktop.edit()
       await rm(kit, { recursive: true, force: true, maxRetries: 6 })
       assert.ok(!fs.existsSync(kit))
-      await session('plugin-after-uninstall', { radio: true, render: values.render })
+      await session('plugin-after-uninstall', { radio: true, render: values.render, revision })
       console.log('PASS 插件先安装，移除独立版后重启 DSH 并打开同一原件')
     }
   }
