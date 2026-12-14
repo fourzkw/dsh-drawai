@@ -26,7 +26,6 @@
 .dai-project-heading { font-size: var(--drawai-text-lg) }
 .dai-project-heading > button { border-color: transparent }
 .dai-project-row { flex-wrap: wrap; justify-content: flex-start }
-.dai-project-row label { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: var(--drawai-text-sm) }
 .dai-project-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto }
 .dai-project-body > :not(.dai-project-list) { flex: none }
 .dai-project-body .drawai-panel-input { width: 100%; margin: 0; height: var(--drawai-field-height); border-radius: var(--drawai-radius-md) }

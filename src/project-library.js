@@ -44,7 +44,6 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
   const registration = typeof ctx.sandboxPolicy?.registerWritableRoot === 'function'
   const rootValid = (!configured || isAbsolute(configured)) && library !== dirname(library) && pathKey(library) !== pathKey(homedir())
   const supported = rootValid && (registration || !!configured)
-  const workspaceId = (root) => keyOf(pathKey(root))
   const projectPath = (id) => join(projects, keyOf(id))
   const recordPath = (id) => join(index, keyOf(id) + '.json')
   function localScope(sessionId, write = false) {
@@ -62,7 +61,7 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
       throw new Error('请在宿主中授权工程库目录，或使用工作区画布')
     }
     if (inside(library, root)) throw new Error('请在工程库以外的工作区使用工程中心')
-    return { session, sessionId, root, workspace: workspaceId(root), readOnly: policy.mode === 'read-only' }
+    return { session, sessionId, root, readOnly: policy.mode === 'read-only' }
   }
 
   function ensureDirectories() {
@@ -72,14 +71,14 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     }
   }
 
-  // Records are hints for recent projects, workspace links and offline entries.
+  // Records are hints for recent projects and offline entries.
   // They never supply arbitrary filesystem paths or authorize another session.
   function record(id) {
     const file = checkedPath(library, recordPath(id), true)
-    if (!existsSync(file)) return { id, links: {} }
+    if (!existsSync(file)) return { id }
     const data = readJson(file)
-    if (data.id !== id || !data.links || Array.isArray(data.links) || typeof data.links !== 'object') throw new Error('工程索引异常')
-    return data
+    if (data.id !== id) throw new Error('工程索引异常')
+    return { id, title: data.title, lastOpened: data.lastOpened }
   }
 
   function locate(id, { verifyCanvas = false } = {}) {
@@ -102,7 +101,7 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     return { id, title: projectTitle(manifest.title), root, canvas, motion, manifest, managed: true }
   }
 
-  function entries(scope) {
+  function entries() {
     const result = []
     const ids = new Set()
     for (const folder of [index, projects]) {
@@ -120,8 +119,7 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
       let data = {}, info
       try { data = record(id); info = locate(id) } catch {}
       result.push({ id, title: info?.title || data.title || '离线工程', offline: !info,
-        linked: !!data.links?.[scope.workspace], lastOpened: data.lastOpened || info?.manifest.createdAt || '',
-        kind: info?.manifest.source?.kind || data.kind || 'original' })
+        lastOpened: data.lastOpened || info?.manifest.createdAt || '' })
     }
     return result.sort((a, b) => b.lastOpened.localeCompare(a.lastOpened))
   }
@@ -132,8 +130,7 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
   }
   function sweep() {
     for (const grant of grants.values()) {
-      if (grant.expires <= now() || sessionOf(grant.sessionId) !== grant.session ||
-          pathKey(policyFor(grant.sessionId)?.workspaceRoot || '.') !== pathKey(grant.workspaceRoot)) close(grant)
+      if (grant.expires <= now() || sessionOf(grant.sessionId) !== grant.session) close(grant)
     }
     for (const [key, ticket] of tickets) if (ticket.expires <= now() || sessionOf(key) !== ticket.session) tickets.delete(key)
   }
@@ -149,17 +146,17 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     let scope
     try { scope = localScope(sessionId) }
     catch (error) { return { enabled: false, reason: error.message, projects: [] } }
-    const ticket = { session: scope.session, workspace: scope.workspace, value: randomUUID(), expires: now() + 15 * 60 * 1000 }
+    const ticket = { session: scope.session, value: randomUUID(), expires: now() + 15 * 60 * 1000 }
     // Multiple windows sharing a session can use the same short-lived UI ticket.
     const previous = tickets.get(sessionId)
-    if (previous?.session === scope.session && previous.workspace === scope.workspace) ticket.value = previous.value
+    if (previous?.session === scope.session) ticket.value = previous.value
     tickets.set(sessionId, ticket)
-    return { enabled: true, ticket: ticket.value, readOnly: scope.readOnly, projects: entries(scope) }
+    return { enabled: true, ticket: ticket.value, readOnly: scope.readOnly, projects: entries() }
   }
   function checkTicket(sessionId, token, write = false) {
     const scope = localScope(sessionId, write)
     const issued = tickets.get(sessionId)
-    if (!issued || issued.session !== scope.session || issued.workspace !== scope.workspace ||
+    if (!issued || issued.session !== scope.session ||
         issued.value !== token || issued.expires <= now()) throw accessDenied()
     return scope
   }
@@ -167,8 +164,7 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     if (!grant) throw accessDenied()
     try {
       const scope = localScope(grant.sessionId)
-      if (grants.get(grant.key) !== grant || scope.session !== grant.session || grant.workspace !== scope.workspace ||
-          grant.expires <= now() || record(grant.id).links[scope.workspace] !== grant.link ||
+      if (grants.get(grant.key) !== grant || scope.session !== grant.session || grant.expires <= now() ||
           (grant.write && scope.readOnly)) throw accessDenied()
       if (grant.write && registration) {
         const policy = policyFor(grant.sessionId)
@@ -181,6 +177,10 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     if (write && !grant.write) throw new Error('当前工程为只读，请重新打开')
     if (expectedId && expectedId !== grant.id) throw new Error('工程身份已变化，请重新打开')
     const latest = locate(grant.id)
+    if (grant.manifest.createdAt !== latest.manifest.createdAt) {
+      close(grant)
+      throw new Error('工程已从其他版本恢复，请重新打开')
+    }
     grant.title = latest.title
     grant.manifest = latest.manifest
     grant.expires = now() + ttl
@@ -196,10 +196,11 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     if (!owns(path)) return
     access(sessionId, path)
   }
+  function registered(id) {
+    return Boolean(supported && id && (existsSync(recordPath(id)) || existsSync(projectPath(id))))
+  }
   function assertIndependent(id) {
-    if (supported && id && (existsSync(recordPath(id)) || existsSync(projectPath(id)))) {
-      throw new Error('此 ID 已登记为全局工程。请在工程中心打开原件，或将这份画布创建为独立副本')
-    }
+    if (registered(id)) throw new Error('此画布已在全局工程库中，请打开工程继续编辑')
   }
   function location(sessionId, loaded, workspaceRoot, write = false) {
     if (!loaded?.projectId) throw new Error('画布缺少持久文档 ID，请先保存为 .drawai 再打开剪辑工作台')
@@ -216,47 +217,36 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
 
   async function select(sessionId, ticket, id, action = 'open', title) {
     const scope = checkTicket(sessionId, ticket, action !== 'open')
-    // Unlink works while the volume is offline. The receipt is separate from
-    // the project, so loss of a volume cannot grant access to a different one.
-    if (action !== 'unlink') locate(id, { verifyCanvas: true })
-    if (!scope.readOnly) ensureDirectories()
-    const run = async () => {
-      checkTicket(sessionId, ticket, action !== 'open')
-      const data = record(id)
-      if (action === 'unlink') {
-        if (!data.links[scope.workspace]) throw new Error('当前工作区尚未关联这个工程')
-        delete data.links[scope.workspace]
-        atomicJson(recordPath(id), data)
-        for (const grant of grants.values()) if (grant.id === id && grant.workspace === scope.workspace) close(grant)
-        return { id, unlinked: true }
-      }
-      const project = locate(id, { verifyCanvas: true })
-      if (action === 'rename') {
+    const existingProject = locate(id, { verifyCanvas: true })
+    if (action === 'rename') {
+      return withFileLease(existingProject.root, async () => {
+        checkTicket(sessionId, ticket, true)
+        const project = locate(id, { verifyCanvas: true })
         project.manifest.title = projectTitle(title)
         atomicJson(join(project.root, 'project.json'), project.manifest)
-        atomicJson(recordPath(id), { ...data, title: project.manifest.title })
+        ensureDirectories()
+        atomicJson(recordPath(id), { ...record(id), title: project.manifest.title })
         return { id, title: project.manifest.title }
-      }
-      const key = grantKey(sessionId, project.canvas)
-      const existing = grants.get(key)
-      if (existing && (existing.session !== scope.session || existing.workspace !== scope.workspace ||
-          existing.write === scope.readOnly || existing.link !== data.links[scope.workspace])) close(existing)
-      if (!scope.readOnly) {
-        data.links[scope.workspace] ||= randomUUID()
-        atomicJson(recordPath(id), { ...data, title: project.title, kind: project.manifest.source?.kind, lastOpened: new Date(now()).toISOString() })
-      }
-      if (!grants.has(key)) {
-        const release = !scope.readOnly && registration ? ctx.sandboxPolicy.registerWritableRoot(scope.session, project.root) : null
-        grants.set(key, { ...project, key, sessionId, session: scope.session, workspace: scope.workspace,
-          workspaceRoot: scope.root, link: data.links[scope.workspace], write: !scope.readOnly, dispose: release, expires: now() + ttl })
-      }
-      validate(grants.get(key), false, id)
-      return { id, title: project.title, path: project.canvas, fork: project.manifest.source?.kind === 'fork', readOnly: scope.readOnly }
+      })
     }
-    if (scope.readOnly) return run()
-    // Keep link mutation serialized even if one workspace goes offline.
-    const change = () => withFileLease(index, run)
-    return existsSync(projectPath(id)) ? withFileLease(checkedPath(library, projectPath(id)), change) : change()
+    if (action !== 'open') throw new Error('未知工程操作')
+    // The project belongs to the user. A workspace never owns it and is never
+    // written to the catalog. Opening issues a runtime grant to this session.
+    const project = existingProject
+    const key = grantKey(sessionId, project.canvas)
+    const existing = grants.get(key)
+    if (existing && (existing.session !== scope.session || existing.write === scope.readOnly ||
+        existing.expires <= now() || existing.manifest.createdAt !== project.manifest.createdAt)) close(existing)
+    if (!grants.has(key)) {
+      const release = !scope.readOnly && registration ? ctx.sandboxPolicy.registerWritableRoot(scope.session, project.root) : null
+      grants.set(key, { ...project, key, sessionId, session: scope.session, write: !scope.readOnly, dispose: release, expires: now() + ttl })
+    }
+    validate(grants.get(key), false, id)
+    if (!scope.readOnly) {
+      ensureDirectories()
+      atomicJson(recordPath(id), { id, title: project.title, lastOpened: new Date(now()).toISOString() })
+    }
+    return { id, title: project.title, path: project.canvas, readOnly: scope.readOnly }
   }
 
   function sourceFor(sessionId, ticket, loaded) {
@@ -272,22 +262,20 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
   function inventory(sessionId, ticket, loaded) {
     const source = sourceFor(sessionId, ticket, loaded)
     const { summary } = inspectTransfer(source)
-    return { ...summary, managed: !!source.managed, registered: existsSync(projectPath(source.id)) || existsSync(recordPath(source.id)),
+    return { ...summary, managed: !!source.managed, registered: registered(source.id),
       available: availableBytes(library) }
   }
-  async function publish(sessionId, ticket, { title, loaded, fork = false, version, signal }) {
+  async function publish(sessionId, ticket, { title, loaded, version, signal }) {
     const scope = checkTicket(sessionId, ticket, true)
     const source = loaded ? sourceFor(sessionId, ticket, loaded) : null
-    if (source && !fork) assertIndependent(source.id)
+    if (source) assertIndependent(source.id)
     ensureDirectories()
     const verify = () => {
       checkTicket(sessionId, ticket, true)
-      if (source?.managed) validate(source, false)
-      if (source && !fork) assertIndependent(source.id)
+      if (source) assertIndependent(source.id)
     }
-    const task = () => publishProject({ parent: projects, destination: projectPath, title: projectTitle(title),
-      source, fork, signal, expectedVersion: version, verify, beforePublish: (entry) => assertIndependent(entry.id) })
-    const manifest = source?.managed ? await withFileLease(source.root, task, { signal }) : await task()
+    const manifest = await publishProject({ parent: projects, destination: projectPath, title: projectTitle(title),
+      source, signal, expectedVersion: version, verify, beforePublish: (entry) => assertIndependent(entry.id) })
     return select(scope.sessionId, ticket, manifest.id)
   }
 
@@ -304,6 +292,6 @@ export function createProjectLibrary({ ctx, sessionOf, policyFor, directory, now
     })
   }
 
-  return { show, checkTicket, select, inventory, publish, access, owns, checkSelected, assertIndependent,
+  return { show, checkTicket, select, inventory, publish, access, owns, checkSelected, registered, assertIndependent,
     location, writeCanvas, dispose, sweep, validate }
 }

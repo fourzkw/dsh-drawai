@@ -57,7 +57,7 @@ if (role === 'crash') {
     writeFileSync(join(motion, 'scene-intro.tsx'), 'export default () => null')
     const source = { canvas, id, motion, root }
     const target = join(root, 'copy')
-    const setup = { parent: root, title: '测试', destination: () => target, source, fork: true,
+    const setup = { parent: root, title: '测试', destination: () => target, source,
       expectedVersion: inspectTransfer(source).summary.version }
     const controller = new AbortController()
     let count = 0

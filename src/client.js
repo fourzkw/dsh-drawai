@@ -10072,7 +10072,7 @@ function CanvasView(props) {
       dirtyRef.current = true
       if (message === 'revision conflict') {
         reportSaveError('自动保存遇到版本冲突，本地编辑已保留')
-        const note = '保存冲突：本地编辑已保留，请先另存副本或处理外部修改'
+        const note = '保存冲突：本地编辑已保留，请先核对其他窗口的修改'
         setSaveNote(note)
         return note
       }
@@ -13191,6 +13191,10 @@ function CanvasView(props) {
       }
       const parsed = docFromPayload(payload)
       if (payload.globalProject) props.onProjectMeta?.(payload.globalProject)
+      if (payload.inLibrary && !dirtyRef.current && !saveInFlightRef.current) {
+        setStatus({ kind: 'managed', path: target, absolute: parsed.absolute || target, error: '', id: payload.projectId })
+        return
+      }
       const absolute = parsed.absolute !== undefined && parsed.absolute.length > 0 ? parsed.absolute : target
       // AI 的两件事顺路带回来（在 revision 去重之前处理 —— 它们和文件变没变无关）：
       //   highlight —— AI 用 `{op:'highlight', ids}` 请求"你来看这几个"，取到就选中；
@@ -15018,10 +15022,10 @@ function CanvasView(props) {
   /** 新建 / 打开 的弹出面板。复用 drawai-menu 的样式，位置固定在画布左上角下面。 */
   function renderDocMenu() {
     if (docMenu === null) return null
-    if (['projects', 'newProject', 'forkProject'].includes(docMenu)) {
+    if (['projects', 'newProject'].includes(docMenu)) {
       return React.createElement(ProjectCenter, {
         sessionId, path: target, current: props.project,
-        initial: docMenu === 'newProject' ? 'create' : docMenu === 'forkProject' ? 'fork' : 'list',
+        initial: docMenu === 'newProject' ? 'create' : 'list',
         onClose: () => setDocMenu(null),
         onLocal: openNewCanvasPanel,
         onRefresh: props.onProjectsRefresh,
@@ -15030,17 +15034,7 @@ function CanvasView(props) {
           onOpenTab(project.path, undefined, undefined, undefined, project)
           if (target === project.path) setNonce((value) => value + 1)
         },
-        onUnlink: (id) => {
-          if (id !== props.project?.id) return false
-          setDocMenu(null)
-          props.onDetachProject?.()
-          return true
-        },
-        beforeTransfer: async (id) => {
-          if (id && id !== props.project?.id) {
-            if (props.openProjectIds?.includes(id)) throw new Error('请先切换到要解除关联的工程，检查未保存的草稿')
-            return
-          }
+        beforeTransfer: async () => {
           if (motionWorkbenchDirtyRef.current) throw new Error('请先保存剪辑工作台的草稿')
           const error = await saveNow()
           if (error || dirtyRef.current || saveInFlightRef.current) throw new Error(error || '画布正在保存，请稍后重试')
@@ -15694,15 +15688,14 @@ function CanvasView(props) {
         label: '文件',
         title: '新建 / 打开 / 保存',
         items: [
-          item('工程中心…', () => setDocMenu('projects'), { group: 'open', hint: '跨工作区打开、迁入和复制工程' }),
           item('新建画布…', () => setDocMenu('newProject'), { group: 'open' }),
-          item('打开…', openFilePicker, { group: 'open' }),
+          item('打开…', () => setDocMenu('projects'), { group: 'open', hint: '从全局工程库选择' }),
+          item('打开工作区文件…', openFilePicker, { group: 'open', hint: '已有的 .drawai / .drawio' }),
           item(hasPath ? '保存' : '另存为…', () => (hasPath ? saveNow() : openSaveAsPanel()), {
             group: 'save',
             disabled: empty || (hasPath && !canSave),
           }),
-          ...(hasPath ? [item('创建工程副本…', () => setDocMenu('forkProject'), { group: 'save', hint: '包括时间线、素材和源码' }),
-            item('另存为…', openSaveAsPanel, { group: 'save', disabled: empty, hint: '仅将画布与媒体另存到工作区' })] : []),
+          ...(hasPath && !props.project ? [item('另存为…', openSaveAsPanel, { group: 'save', disabled: empty, hint: '仅将画布与媒体另存到工作区' })] : []),
           ...(hasPath
             ? [
                 item('导出画布包…', async () => {
@@ -15778,7 +15771,7 @@ function CanvasView(props) {
     'div',
     { className: 'drawai-head' },
     React.createElement('span', { className: 'drawai-path', title: status.path },
-      props.project ? (props.project.fork ? '独立副本 · ' : '全局工程 · ') + props.project.title : status.path),
+      props.project ? '全局工程 · ' + props.project.title : status.path),
     pageCount > 1
       ? React.createElement(
           'div',
@@ -15831,7 +15824,18 @@ function CanvasView(props) {
 
 
   let body
-  if (status.kind === 'error') {
+  if (status.kind === 'managed') {
+    body = React.createElement('div', { className: 'drawai-empty' },
+      React.createElement('div', { className: 'drawai-empty-title' }, '这份画布已在全局工程库中'),
+      React.createElement('div', { className: 'drawai-empty-hint' }, '工作区文件已保留，最新画布与剪辑时间线请从工程库打开。'),
+      React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: async () => {
+        try {
+          const catalog = await projectRequest(sessionId, 'list')
+          const project = await projectRequest(sessionId, 'open', { ticket: catalog.ticket, id: status.id })
+          onOpenTab(project.path, undefined, undefined, undefined, project)
+        } catch (error) { setSaveNote(error.message) }
+      } }, '打开全局工程'))
+  } else if (status.kind === 'error') {
     body = React.createElement('div', { className: 'drawai-err' }, status.error)
   } else if (empty) {
     // 空舞台：一张画布都没打开。这里**不画任何画布**，只给出两条出路 ——
@@ -15842,7 +15846,7 @@ function CanvasView(props) {
       React.createElement('div', { className: 'drawai-empty-title' }, '还没有打开画布'),
       React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => setDocMenu('projects') }, '打开工程中心'),
       React.createElement('div', { className: 'drawai-empty-hint' }, '用工作栏的「文件 → 新建画布…」创建一个新画布'),
-      React.createElement('div', { className: 'drawai-empty-hint' }, '或用「文件 → 打开…」选择 .drawai / .drawio；旧画布自动迁移并保留原稿'),
+      React.createElement('div', { className: 'drawai-empty-hint' }, '「文件 → 打开工作区文件…」可选择已有的 .drawai 或 .drawio'),
     )
   } else if (doc === null) {
     body = React.createElement('div', { className: 'drawai-note' }, '读取中…')
@@ -16227,7 +16231,7 @@ function CanvasTabs(props) {
       if (Number.isInteger(page) && page >= 0) updated = { ...updated, pageRequest: { page } }
       if (motionCommand) updated = { ...updated, motionCommand }
       if (coach) updated = { ...updated, coach }
-      if (project) updated = { ...updated, project: { id: project.id, title: project.title, fork: project.fork } }
+      if (project) updated = { ...updated, project: { id: project.id, title: project.title } }
       return updated
     }))
     setActiveKey(next.active)
@@ -16344,7 +16348,7 @@ function CanvasTabs(props) {
             React.createElement(
               'span',
               { key: t.key, className: 'drawai-tab' + (t.key === activeKey ? ' on' : '') },
-              React.createElement('button', { className: 'drawai-tab-name', title: String(t.path), onClick: () => setActiveKey(t.key) }, t.project ? (t.project.fork ? '副本 · ' : '') + t.project.title : tabLabelOf(t.path)),
+              React.createElement('button', { className: 'drawai-tab-name', title: String(t.path), onClick: () => setActiveKey(t.key) }, t.project?.title || tabLabelOf(t.path)),
               tabs.length > 1 ? React.createElement('button', { className: 'drawai-tab-x', title: '关闭这个标签', onClick: () => closeTab(t.key) }, '×') : null,
             ),
           ),
@@ -16395,7 +16399,6 @@ function CanvasTabs(props) {
               hostTabId: props.hostTabId,
               path: t.path,
               project: t.project,
-              openProjectIds: tabs.map((tab) => tab.project?.id).filter(Boolean),
               onProjectMeta: (project) => {
                 const current = workspace.tabs.find((tab) => tab.key === t.key)
                 if (!current || current.path !== t.path || (current.project?.id === project.id && current.project.title === project.title)) return
@@ -16405,7 +16408,6 @@ function CanvasTabs(props) {
                 const match = tab.project && items.find((item) => item.id === tab.project.id)
                 return match ? { ...tab, project: { ...tab.project, title: match.title } } : tab
               })),
-              onDetachProject: () => closeTab(t.key),
               onWelcome: welcome.show,
               coach: t.coach,
               onCloseCoach: () => setTabs((list) => list.map((item) => item.key === t.key ? { ...item, coach: null } : item)),
