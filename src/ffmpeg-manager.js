@@ -6,7 +6,7 @@
  * 而不是先看到「未找到 FFmpeg」再自己去装。查找顺序固定：
  *
  *   1. DRAWAI_FFMPEG_PATH（显式指定；无效就直接报错，不回退，免得用户以为设置生效了）
- *   2. 系统 PATH
+ *   2. 独立版随附的 runtime/ffmpeg.exe，再查找系统 PATH
  *   3. 开发工作区的 _local/bin（只有源码 checkout 里才有）
  *   4. 已验证的独立缓存 DrawAI 用户目录下的 resources/ffmpeg/<platform>-<arch>/
  *   5. 按平台下载 FFmpeg 官方页面列出的预编译构建，校验后放进缓存
@@ -195,11 +195,13 @@ export function ffmpegState() {
   return { ...state, progress: state.progress ? { ...state.progress } : null }
 }
 
-/** 没有异步准备过时的同步近似值：env → PATH → 开发目录 → 缓存 → 'ffmpeg'。 */
+/** 没有异步准备过时的同步近似值：env → 随附程序 → PATH → 开发目录 → 缓存 → 'ffmpeg'。 */
 export function ffmpegPathSync() {
   if (state.path) return state.path
   const explicit = explicitBinaryPath()
   if (explicit) return explicit
+  const bundled = bundledFfmpeg()
+  if (bundled) return bundled
   const onPath = findOnPathSync()
   if (onPath) return onPath
   const development = developmentBinaryPath()
@@ -344,6 +346,12 @@ async function resolveFfmpeg({ platform, arch, cacheDir, signal, onProgress, reg
     return ready(explicit, 'environment', inspection.version)
   }
 
+  const bundled = bundledFfmpeg(platform, arch)
+  if (bundled) {
+    const inspection = await inspectBinary(bundled, { probe, readFeatures, smoke, signal })
+    if (inspection.ok) return ready(bundled, 'bundled', inspection.version)
+    rejected.push(bundled + '：' + (inspection.missing.join('、') || inspection.reason))
+  }
   for (const candidate of findOnPath(platform)) {
     const inspection = await inspectBinary(candidate, { probe, readFeatures, smoke, signal })
     if (inspection.ok) return ready(candidate, 'path', inspection.version)
@@ -440,6 +448,12 @@ function setState(patch) {
 function explicitBinaryPath() {
   const configured = (process.env.DRAWAI_FFMPEG_PATH || '').trim()
   return configured ? resolve(configured) : null
+}
+
+function bundledFfmpeg(platform = process.platform, arch = process.arch) {
+  if (platform !== 'win32' || arch !== 'x64') return null
+  const file = fileURLToPath(new URL('../runtime/ffmpeg.exe', import.meta.url))
+  return existsSync(file) ? file : null
 }
 
 function findOnPathSync(platform = process.platform) {

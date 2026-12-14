@@ -57,6 +57,7 @@ body{margin:0}#studio{height:100dvh;display:flex;flex-direction:column;overflow:
 .ds-dialog label,.ds-dialog dt,.ds-dialog p{color:var(--ds-mute);font-size:13px}
 .ds-dialog dl>div{margin:16px 0}
 .ds-dialog dd{margin:3px 0;color:#30314c;overflow-wrap:anywhere}
+.ds-dialog dl{max-height:min(54vh,465px);overflow:auto;overflow-wrap:anywhere}
 .ds-dialog input{margin-top:7px;width:100%;font:inherit;font-size:15px;border:1px solid #d0d1df;padding:10px 12px;border-radius:9px;color:inherit;outline:0}
 .ds-warning,.ds-library [role=alert]{color:#9f322f;background:#f8e8e7;padding:10px 15px;border-radius:8px;overflow-wrap:anywhere}
 @media(max-width:720px){.ds-first{grid-template-columns:1fr}.ds-first .ds-poster{grid-row:1;height:155px}.ds-bar{padding:0 9px;gap:2px}.ds-bar .ds-name{padding:0 6px 0 0;margin-right:2px;font-size:16px}.ds-tab{padding:5px}.ds-tab svg{display:none}.ds-heading{margin-bottom:16px}.ds-actions{width:100%}.ds-search{flex:1}.ds-search input{flex:1;min-width:0}.ds-shelf{padding:26px 18px}.ds-heading h1{margin-bottom:5px}}

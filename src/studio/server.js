@@ -3,6 +3,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { studioHealth } from './health.js'
 import { openRadio, radioStudy } from './study.js'
 import { createLocalEditor } from './local.js'
 import { dataHome } from '../drawai-paths.js'
@@ -91,6 +92,9 @@ export async function startStudio({ port = 0, projectId, idleTimeout = 0, ...opt
       if (!sample || local.readOnly || req.headers['x-drawai-study'] !== sample.id) return deny()
       const result = await openRadio({ root: options.studyRoot, projectLibrary: options.projectLibrary })
       return send(res, 200, result)
+    }
+    if (post && path === '/studio/health' && req.headers['x-drawai-diagnostics'] === '1') {
+      return send(res, 200, await studioHealth({ projectLibrary: options.projectLibrary, allowProbe: !local.readOnly }))
     }
     if (post && path === '/studio/heartbeat') return send(res, 200, { ok: true })
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) return deny()

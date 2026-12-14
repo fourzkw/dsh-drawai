@@ -47,10 +47,28 @@ function Dialog({ title, dismiss, children }) {
 }
 
 function Controls({ info, dismiss }) {
+  const [state, setState] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const pending = new AbortController()
+    fetch('/studio/health', { method: 'POST', headers: { 'x-drawai-diagnostics': '1' }, signal: pending.signal })
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error)
+        if (!pending.signal.aborted) setState(result)
+      }).catch((e) => { if (!pending.signal.aborted) setError(e.message) })
+    return () => pending.abort()
+  }, [])
   const data = [['工程库', info.library || info.libraryError], ['本地文件目录', info.workspace], ['用户数据', info.home],
-    ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '按需准备，基础剪辑和原生导出可用']]
+    ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
+    ...(state ? [['预览浏览器', state.browser.path || state.browser.reason],
+      ['字体和内置素材', state.assets.ready ? (state.assets.source === 'bundled' ? '程序自带' : '本机缓存') : '需要时联网准备'],
+      ['视频导出', state.ffmpeg.ready ? (state.ffmpeg.source === 'bundled' ? '程序自带 FFmpeg' : state.ffmpeg.path)
+        : state.ffmpeg.reason || (info.readOnly ? '只读模式跳过检查' : '待准备')]] : [])]
   return <Dialog title="本机设置" dismiss={dismiss}>
     <dl>{data.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    {error && <p role="alert">{error}</p>}
+    {!state && !error && <p role="status">正在检查本机可用资源…</p>}
     <p>工程库与 DSH 插件共享。画布、时间线和历史记录保存在同一目录。工作区文件菜单只访问本地文件目录。</p>
     <footer><button className="ds-main" onClick={dismiss}>完成</button></footer>
   </Dialog>
