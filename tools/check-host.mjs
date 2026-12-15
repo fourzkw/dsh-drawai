@@ -1368,6 +1368,37 @@ console.log('\nAI 侧 P0：用户选区、结构化 id、批量 ids、expectRevi
   ok(typeof noExpect.revision === 'string' && noExpect.revision.length > 0, '不传 expectRevision 时不做检查（老调用不受影响）')
 }
 
+console.log('\nAI 排版预演与可见内容检查')
+{
+  const path = 'check-layout.drawio', key = WORKSPACE + '\\' + path
+  const edit = [
+    { op: 'addNode', id: 'primary', label: '审批', x: 0, y: 0, w: 160, h: 64 },
+    { op: 'addNode', id: 'other', label: '复核', x: 12, y: 12, w: 160, h: 64 },
+  ]
+  const preview = await apply(edit, { path, layout: 'none', dryRun: true })
+  ok(!store.has(key) && preview.dryRun && preview.nodeCount === 2, '新建预演只生成内存草稿')
+  ok(preview.layoutCheck?.measurement === 'estimated' && preview.layoutCheck.issues.some(i => i.ids.length === 2), '宿主预演报告估算的重叠项')
+  ok(applyTool.output.render({}, preview)[0].text.includes('未写入'), '回执清楚区分预演与写入')
+  const actual = await apply(edit, { path, layout: 'none' })
+  ok(JSON.stringify(actual.layoutCheck) === JSON.stringify(preview.layoutCheck), '正式写入的检查与预演一致')
+  const before = await readTool.execute({ path, checkLayout: true }, exec)
+  const original = store.get(key)
+  const one = await readTool.execute({ path, ids: ['primary'], checkLayout: true }, exec)
+  ok(one.layoutCheck?.checkedNodes === 1 && one.layoutCheck?.issues.length === 0, '只检查所请求的节点')
+  const change = [{ op: 'move', id: 'other', x: 370, y: 20 }]
+  const testMove = await apply(change, { path, dryRun: true, layout: 'none', expectRevision: before.revision })
+  const after = await readTool.execute({ path }, exec)
+  ok(testMove.layoutCheck.issues.length === 0, '预演移开图形后不再提示碰撞')
+  ok(testMove.revision === before.revision && after.revision === before.revision && before.revertSteps === after.revertSteps && original === store.get(key), '原始字节、版本和撤回历史保持不变')
+  for (const op of [{ op: 'export', format: 'svg' }, { op: 'highlight', ids: ['primary'] }, { op: 'traceImage' }, { op: 'addNode', shape: 'video' }]) {
+    let rejected = false
+    try { await apply([...change, op], { path, dryRun: true }) } catch (error) { rejected = /排版预演/.test(error.message) }
+    ok(rejected && original === store.get(key), '预演提前拒绝带副作用的混合操作 ' + op.op)
+  }
+  const accepted = await apply(change, { path, checkLayout: true, expectRevision: before.revision, layout: 'none' })
+  ok(accepted.revision !== before.revision && accepted.layoutCheck.issues.length === 0, '沿用原指纹正式提交并重新计算检查项')
+}
+
 console.log('\nAI 侧 P1：setEdge 重接（不丢折点/标签）、setLabelPos（线上文字的位置）')
 {
   store.clear()

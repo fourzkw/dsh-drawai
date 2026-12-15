@@ -651,6 +651,11 @@ const CSS = [
   '.drawai-zoom-menu{width:224px;padding:6px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}.drawai-zoom-menu button{width:100%;justify-content:space-between;padding:0 8px;gap:8px}.drawai-zoom-menu small{display:block;overflow:hidden;text-overflow:ellipsis;font:inherit}.drawai-zoom-menu kbd,.drawai-zoom-menu p{color:var(--dsw-alias-label-secondary,#788296);font:inherit;font-size:var(--drawai-text-xs)}.drawai-zoom-menu p{padding:6px 8px 4px;margin:4px 0 0;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}',
   '.drawai-map{display:block;overflow:hidden;touch-action:none;cursor:grab}.drawai-map:active{cursor:grabbing}.drawai-map path,.drawai-map rect{pointer-events:none;vector-effect:non-scaling-stroke}',
   '.drawai-arrange{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}.drawai-arrange .drawai-popover-title{grid-column:span 6;margin-bottom:4px}.drawai-arrange .drawai-btn{grid-column:span 2;min-height:30px}.drawai-arrange .drawai-btn:nth-last-child(-n+2){grid-column:span 3}',
+  '.drawai-layout-review{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;z-index:5;color:var(--dsw-alias-label-primary,#283246);background:var(--dsw-alias-bg-overlay,#fff);border:1px solid var(--dsw-alias-border-l2,#e1e5eb);border-radius:var(--drawai-radius-lg);box-shadow:var(--drawai-elevation-2);padding:12px;gap:8px;cursor:default;font-size:var(--drawai-text-sm)}',
+  '.drawai-review-header,.drawai-review-row{display:flex;align-items:center;justify-content:space-between;gap:6px}.drawai-review-header{font-size:var(--drawai-text-md)}.drawai-review-header strong{font-weight:600}.drawai-layout-review button{font:inherit;cursor:pointer;color:inherit;border:0;border-radius:var(--drawai-radius-md);background:transparent;text-align:left}.drawai-review-header button{display:flex;align-items:center;justify-content:center;width:26px;height:26px}',
+  '.drawai-review-info,.drawai-review-row small{color:var(--dsw-alias-label-secondary,#687689);font-size:var(--drawai-text-xs);line-height:1.5}.drawai-review-clear{padding:16px 0;text-align:center}.drawai-review-list{display:grid;overflow:auto;gap:4px;overscroll-behavior:contain;scrollbar-width:thin}',
+  '.drawai-review-row{padding:4px;border-radius:var(--drawai-radius-md)}.drawai-review-row:hover,.drawai-review-header button:hover{background:var(--dsw-alias-bg-hover,rgba(118,133,159,.09))}.drawai-review-row[data-focused=true]{background:var(--drawai-accent-soft)}.drawai-review-locate{display:flex;align-items:center;gap:8px;min-width:0;flex:1;padding:6px 2px;line-height:1.6}.drawai-review-locate>span,.drawai-review-row small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.drawai-review-locate>.drawai-review-index{flex:0 0 22px;line-height:22px;text-align:center;font-size:var(--drawai-text-xs);font-weight:600;font-variant-numeric:tabular-nums;background:var(--drawai-accent-soft);color:var(--drawai-accent);border-radius:var(--drawai-radius-md)}.drawai-layout-review .drawai-review-fit{flex:none;font-size:var(--drawai-text-xs);padding:6px;color:var(--drawai-accent)}.drawai-review-fit:hover{background:var(--drawai-accent-soft)}',
   '.drawai-canvas.placing{cursor:crosshair}',
   '.drawai-err{padding:8px;color:var(--dsw-alias-state-error-primary,#ff6b6b);white-space:pre-wrap}',
   // 交互态
@@ -8690,6 +8695,7 @@ function CanvasView(props) {
   const spaceRef = React.useRef(false)
   const [handMode, setHandMode] = React.useState('')
   const [mapVisible, setMapVisible] = React.useState(false)
+  const [layoutOpen, setLayoutOpen] = React.useState(false)
   const [zoomOpen, setZoomOpen] = React.useState(false)
   const mapDrag = React.useRef(null)
   const touches = React.useRef(null)
@@ -11288,7 +11294,7 @@ function CanvasView(props) {
   }
 
   function captureCameraGesture(event) {
-    if (event.target?.closest?.('.drawai-connect-menu,.drawai-navigation,.drawai-edit,.drawai-cell-editor,.drawai-selection-toolbar,.drawai-palette-panel,.drawai-video-controls')) return
+    if (event.target?.closest?.('.drawai-layout-review,.drawai-connect-menu,.drawai-navigation,.drawai-edit,.drawai-cell-editor,.drawai-selection-toolbar,.drawai-palette-panel,.drawai-video-controls')) return
     if (event.pointerType === 'touch' && beginTouch(event)) {
       event.preventDefault()
       event.stopPropagation()
@@ -13731,6 +13737,7 @@ function CanvasView(props) {
           cancelGesture()
           return
         }
+        if (layoutOpen && !menu) { event.preventDefault(); setLayoutOpen(false); return }
         setSelectedIds([])
         setEditing(null)
         setMenu(null)
@@ -13745,7 +13752,7 @@ function CanvasView(props) {
     // 捕获阶段：抢在 DSH / 其他插件的冒泡监听之前（Ctrl+C 曾被截走导致"能删不能复制"）。
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [selectedIds, editing, menu, placeTool, placeEdgeKind, active, zoomOpen, connectionChoice])
+  }, [selectedIds, editing, menu, placeTool, placeEdgeKind, active, zoomOpen, connectionChoice, layoutOpen])
 
   React.useEffect(() => {
     function release(event) {
@@ -13915,7 +13922,7 @@ function CanvasView(props) {
     const element = canvasRef.current
     if (element === null) return undefined
     function onWheel(event) {
-      if (event.target?.closest?.('.drawai-connect-menu,.drawai-selection-toolbar,.drawai-zoom-menu,.drawai-palette-panel,.drawai-cell-editor')) return
+      if (event.target?.closest?.('.drawai-layout-review,.drawai-connect-menu,.drawai-selection-toolbar,.drawai-zoom-menu,.drawai-palette-panel,.drawai-cell-editor')) return
       const current = pendingCamera.current || viewRef.current
       if (!current) return
       event.preventDefault()
@@ -14177,6 +14184,7 @@ function CanvasView(props) {
       updateDocumentRoutes(null, parsed.doc)
       docRef.current = parsed.doc
       if (loadedDocumentRef.current !== videoTraceRun) {
+        setLayoutOpen(false)
         replaceCamera(null)
         setZoomOpen(false)
         mapDrag.current = null
@@ -15313,8 +15321,103 @@ function CanvasView(props) {
       fillOpacity: .1, stroke: 'var(--drawai-accent)', strokeWidth: 1.5, 'data-viewport': 'true' }))
   }
 
+  function showReviewBounds(bounds, maxScale) {
+    if (!bounds || !size.w || !size.h) return
+    const narrow = size.w < 590
+    const usable = { w: narrow ? size.w : size.w - 320, h: narrow ? size.h * .58 : size.h }
+    const next = fittedCamera(bounds, usable, maxScale)
+    const scale = usable.w / next.w
+    replaceCamera({ ...next, w: size.w / scale, h: size.h / scale })
+  }
+
+  function openLayoutReview() {
+    setMapVisible(false)
+    setLayoutOpen(true)
+    if (docRef.current) showReviewBounds(contentBounds(docRef.current), 1)
+  }
+
+  function locateLayoutIssue(issue) {
+    const current = docRef.current
+    if (!current) return
+    showReviewBounds(cameraSelectionBounds(sceneRef.current, issue.ids), 1.6)
+    setSelectedIds(filterEditableIds(current, issue.ids))
+    rootRef.current?.focus({ preventScroll: true })
+  }
+
+  function fitOverflowingLabel(issue) {
+    const current = docRef.current
+    const [id] = issue.ids
+    if (!filterEditableIds(current, [id]).length || issue.kind !== 'text-overflow') return
+    applyLocal(next => {
+      const node = next.nodes.find(item => item.id === id)
+      if (!node) return
+      const shape = shapeOf(node)
+      node.style = stylePatch(node.style || '', {
+        ...(issue.extraWidth > 0 ? { whiteSpace: 'wrap' } : {}),
+        ...(shape === 'text' ? { drawaiTextFit: 'wrap' } : {}),
+      })
+      // A single grapheme can exceed a very narrow frame even after wrapping.
+      const box = textEngine.labelTextBox({ node, geo: nodeBoxOf(node) })
+      if (box.layout.width > box.w + 1) {
+        const inset = textEngine.labelInsetsOf(node)
+        const ratio = shape === 'diamond' ? .6 : shape === 'ellipse' ? .72 : 1
+        node.w = Math.ceil(box.layout.width / ratio + inset.left + inset.right + 1)
+      }
+      fitEditedNode(node)
+      if (shape !== 'text') {
+        const measured = textEngine.labelTextBox({ node, geo: nodeBoxOf(node) })
+        const inset = textEngine.labelInsetsOf(node)
+        node.h = Math.max(node.h, Math.ceil(measured.h + inset.top + inset.bottom))
+      }
+    })
+    setSelectedIds([id])
+    rootRef.current?.focus({ preventScroll: true })
+  }
+
+  function renderLayoutReview() {
+    const scene = sceneRef.current
+    if (!layoutOpen || editing || cellEdit || !scene || !size.w || !size.h || motionWorkbenchVisible) return null
+    if (!scene.review) {
+      scene.review = inspectCanvasLayout(scene.geometry.boxes, textEngine, shapeOf, {
+        hasLabel: node => nodeShowsLabel(node) && !isTableNode(node) && !motionCore.isShotCardNode(node) &&
+          !motionCore.isMgStyleNode(node) && !motionCore.isAudioNode(node),
+      })
+    }
+    const { checkedNodes, issues, limited } = scene.review
+    const el = React.createElement
+    const locked = lockedLayerIds(scene.source)
+    const narrow = size.w < 590
+    const style = narrow ? { left: 8, right: 8, bottom: 8, maxHeight: size.h * .39 } :
+      { width: 296, right: 12, top: 12, maxHeight: Math.max(64, size.h - 96) }
+    return el('div', { key: 'layout-review', className: 'drawai-layout-review', role: 'region', 'aria-label': '排版检查', style,
+      onPointerDown: event => event.stopPropagation(), onDoubleClick: event => event.stopPropagation(),
+      onContextMenu: event => { event.preventDefault(); event.stopPropagation() },
+    },
+    el('div', { className: 'drawai-review-header' },
+      el('strong', null, '排版检查'),
+      el('button', { type: 'button', 'aria-label': '关闭排版检查', title: '关闭  Esc', onClick: () => setLayoutOpen(false) }, '×')),
+    el('div', { className: 'drawai-review-info', role: 'status' },
+      '已检查 ' + checkedNodes + ' 个图形' + (issues.length ? ' · ' + issues.length + ' 处待复核' : ''),
+      limited && el('div', null, '仅显示部分检查结果')),
+    issues.length ? el('div', { className: 'drawai-review-list' },
+      issues.map((issue, i) => {
+        const nodes = issue.ids.map(id => scene.geometry.byId[id]?.node).filter(Boolean)
+        const names = nodes.map(n => String(n.label || n.id).trim().replace(/\s+/g, ' ').slice(0, 32)).join(' / ')
+        const editable = issue.kind === 'text-overflow' && nodes.length === 1 && !isLockedCell(locked, nodes[0])
+        return el('div', { key: issue.kind + '-' + i, className: 'drawai-review-row', 'data-issue': issue.kind,
+          'data-focused': selectedIds.length > 0 && issue.ids.every(id => selectedIds.includes(id)) },
+          el('button', { type: 'button', className: 'drawai-review-locate', title: '定位 ' + names, onClick: () => locateLayoutIssue(issue) },
+            el('span', { className: 'drawai-review-index' }, i + 1), el('span', null, issue.message, el('small', null, names))),
+          editable && el('button', { type: 'button', className: 'drawai-review-fit', title: '自动换行并适配文字高度',
+            onClick: () => fitOverflowingLabel(issue) }, '适配文字'))
+      })) :
+      el('div', { className: 'drawai-review-clear' }, limited ? '已检查的区域未见异常' : '未发现文字越界或图形重叠'),
+    issues.length > 0 && el('div', { className: 'drawai-review-info' }, '点击条目定位。有意叠放的图形可以保留。'))
+  }
+
   function renderNavigation() {
     const scene = sceneRef.current
+    if (layoutOpen && size.w < 590) return null
     if (!scene || !view || size.w < 104 || size.h < 88 || editing || cellEdit || motionWorkbenchVisible) return null
     const el = React.createElement
     const action = (label, icon, fn, extra = {}) => el('button', { type: 'button', title: label, 'aria-label': label, onClick: fn, ...extra }, icon)
@@ -15330,6 +15433,7 @@ function CanvasView(props) {
       option('实际大小 · 100%', () => zoomCamera(1), 'Ctrl 0')
       option('放大', () => zoomCamera(1.25, true), 'Ctrl +')
       option('缩小', () => zoomCamera(.8, true), 'Ctrl −')
+      option('排版检查', () => openLayoutReview())
       if (canShowMap) option(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible))
       const sections = scene.geometry.boxes.filter(box => nodeShapeFromStyle(box.node.style || '') === 'section')
       if (sections.length) {
@@ -16888,6 +16992,7 @@ function CanvasView(props) {
         title: '缩放与外观',
         items: [
           item('适应内容', () => frameCanvas(), { group: 'zoom', disabled: empty, shortcut: 'Shift+1' }),
+          item('排版检查', () => openLayoutReview(), { group: 'check', disabled: empty }),
           item('适应选区', () => frameCanvas(selectedIds), { group: 'zoom', disabled: !selectedIds.length, shortcut: 'Shift+2' }),
           item('100%', () => zoomCamera(1), { group: 'zoom', disabled: empty, shortcut: 'Ctrl+0' }),
           item(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible), { group: 'zoom', disabled: empty }),
@@ -17126,7 +17231,7 @@ function CanvasView(props) {
           } }))
       } else canvasChildren.push(React.createElement('textarea', Object.assign({ 'aria-label': '编辑标签' }, editorProps)))
     }
-    canvasChildren.push(renderNavigation(), renderConnectionMenu())
+    canvasChildren.push(renderNavigation(), renderLayoutReview(), renderConnectionMenu())
     const canvasEl = React.createElement(
       'div',
       {

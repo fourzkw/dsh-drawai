@@ -113,6 +113,8 @@
     "test:motion-hyperframes": "node tools/check-motion-hyperframes.mjs",
     "pretest": "npm run test:projects && npm run test:motion-candidates && npm run test:motion-path && node tools/check-motion-stagger.mjs --unit && npm run test:motion-creative && npm run test:motion-geometry && node tools/check-motion-handles.mjs --unit && npm run test:motion-engine && node tools/check-motion-native-production.mjs && npm run test:motion-jianying-export",
     "bench:canvas": "node tools/bench-canvas.mjs",
+    "test:canvas": "npm run test:canvas-text && npm run test:canvas-navigation && npm run test:canvas-manipulation && npm run test:canvas-connections && npm run test:canvas-layout && npm run test:canvas-performance",
+    "test:canvas-layout": "node tools/check-canvas-layout-review.mjs",
     "test:canvas-connections": "node tools/check-canvas-connections-ui.mjs",
     "test:canvas-manipulation": "node tools/check-canvas-manipulation-ui.mjs",
     "test:canvas-navigation": "node tools/check-canvas-navigation-ui.mjs",

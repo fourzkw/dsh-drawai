@@ -47,7 +47,7 @@ const MXFILE_PATH = 'src/mxfile.js'
 const HOST_ONLY_MODULES = ['src/ffmpeg-manager.js', 'src/shotcard-core.js', 'src/mgstyle-core.js', 'src/motion-session.js', 'src/motion-library.js', 'src/motion-source.js', 'src/motion-project.js', 'src/motion-core.js', 'src/motion-tasks.js', 'src/motion-render-worker.js', 'src/document-core.js', 'src/document-commands.js', 'src/canvas-format.js', 'src/raster.js', 'src/trace-image.js', 'src/media.js', 'src/video-trace-worker.js', 'src/video-trace-pool.js', 'src/video-export.js', 'src/video-export-worker.js', 'src/performance-log.js', 'src/performance-metrics.js', 'src/video-trace-reuse.js', 'src/task-coordinator.js', 'src/task-patches.js', 'src/drawing-tasks.js', 'src/drawing-runner.js', 'src/drawing-results.js', 'src/comfyui-workflow.mjs', 'src/comfyui-default-workflow.mjs', 'src/imagegen.mjs']
 HOST_ONLY_MODULES.push('src/motion-capture.js', 'src/motion-film-review.js', 'src/motion-agent-protocol.js', 'src/motion-agent-files.js', 'src/motion-vision.js', 'src/audio-media.js', 'src/audio-service.js')
 // 宿主侧导出（diagram_export）：要 node:fs 与 @resvg/resvg-js，绝不能进客户端 bundle。
-HOST_ONLY_MODULES.push('src/svg-export.js', 'src/text-layout.js')
+HOST_ONLY_MODULES.push('src/svg-export.js', 'src/text-layout.js', 'src/layout-review.js')
 HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/drawai-paths.js', 'src/library-location.js', 'src/project-library.js', 'src/project-transfer.js', 'src/project-backup.js', 'src/project-versions.js')
 
 /**
@@ -144,7 +144,7 @@ function composeClientBodyRaw() {
   const timing = readFileSync('src/performance-metrics.js', 'utf8').replace(/^export /gm, '')
   const queue = readFileSync('src/drawing-queue.js', 'utf8').replace(/^export /gm, '')
   const patches = readFileSync('src/task-patches.js', 'utf8').split('export function applyTaskPatches')[1]
-  const textLayout = readFileSync('src/text-layout.js', 'utf8').replace(/^export /gm, '')
+  const textLayout = ['src/text-layout.js', 'src/layout-review.js'].map(path => readFileSync(path, 'utf8').replace(/^export /gm, '')).join('\n')
   const documentCore = readFileSync('src/document-core.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
   const commands = readFileSync('src/document-commands.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
   const shotCatalog = JSON.parse(readFileSync('src/motion/shotcraft/catalog.json', 'utf8'))
