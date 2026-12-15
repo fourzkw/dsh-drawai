@@ -24,6 +24,10 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 - 整片编辑支持 `drawai_preview`。自定义画面可用 `create_web_scene` 描述 HTML、CSS 与可转换的 GSAP 声明，入口元素的 `data-duration` 以秒计。按内容决定布局、节奏、材质和运镜。保留可编辑元素。只处理受支持的声明，遇到不支持的效果先尝试局部调整。用户明确要求的表现无法保留时说明差异。
 - 用户要求直接编辑且授权允许时，用 `drawai_edit`。复杂改动先做 `dryRun: true` 或试制，正式保存后按返回版本复查。报告已保存、候选待审、仅试制中的实际状态和仍存在的缺项。无法看图时明确说明实际核对了哪些数据。
 
+## 三维动作
+
+通过 `drawai_inspect` 指定 `clipId` 检查 `geometry.animations`。有内置动作的 GLB 可在片段参数中设置 `glbTake`（动作序号，-1 关闭）、`rate`、`loop` 和 `reverse`。选取内置姿势或设计变速时可设置 `model.progress` 的 0 至 100 百分比关键帧，优先于动作的自动播放。保留相机、灯光和其他需要的关键帧，检查运动过程中的遮挡和画面边界。仍可单独修改节点的局部变换。
+
 ## 协作中的镜头任务
 
 用户派发了镜头任务时，用 `drawai_assignments` 核对指定的 `id`、`clipId`、`brief` 和状态。仅领取用户要求的开放任务。用 `drawai_assignment` 提交 `taskAction: "claim"`、`assignmentId` 和新的 `requestId`，妥善保存返回的 `claimId`。同一动作重试复用原请求号和参数。领取有效 30 分钟，用 `renew` 续期或 `release` 归还时带上两个 ID 和新的请求号。领取不会启动其他客户端。

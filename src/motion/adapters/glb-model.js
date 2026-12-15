@@ -5,7 +5,8 @@ import {
   NearestMipmapNearestFilter, LinearMipmapNearestFilter, NearestMipmapLinearFilter, LinearMipmapLinearFilter,
 } from 'three'
 import { decodeGlb } from '../glb.js'
-import { elementTransform } from '../keyframes.js'
+import { glbAnimationTime, sampleGlbTrack } from '../glb-animation.js'
+import { clipKeyframeValue, elementTransform } from '../keyframes.js'
 
 const unitRange = (x) => Math.min(1, Math.max(0, x))
 const wrap = { 33071: ClampToEdgeWrapping, 33648: MirroredRepeatWrapping, 10497: RepeatWrapping }
@@ -22,7 +23,7 @@ export function surfaceBias(material, rough, metal, roughnessBias, metalnessBias
 // and original materials within this instance. The scene owner supplies the
 // optional workbench material, which is never disposed here.
 export function buildImportedModel(glb, override) {
-  const { roots } = decodeGlb(glb)
+  const { roots, animations } = decodeGlb(glb)
   const geometries = new Map(), materials = new Map()
   const colors = new Map(), channels = new Map(), images = new Map()
   function texture(spec, srgb = false) {
@@ -60,6 +61,8 @@ export function buildImportedModel(glb, override) {
     }
   }
   const object = new Group(), content = new Group(), parts = [], targets = []
+  const nodes = new Map(), sample = new Float64Array(4)
+  let activeTake
   let animated = false
   function shape(part) {
     if (geometries.has(part)) return geometries.get(part)
@@ -104,6 +107,8 @@ export function buildImportedModel(glb, override) {
   }
   function build(node, parent) {
     const group = new Group()
+    group.name = node.id
+    if (animations.length) nodes.set(node.id, { node, group })
     if (node.matrix) {
       group.matrixAutoUpdate = false
       group.matrix.fromArray(node.matrix)
@@ -126,6 +131,27 @@ export function buildImportedModel(glb, override) {
     }
     for (const child of node.children) delta.add(build(child, target))
     return group
+  }
+  function applyTrack(track, values) {
+    const { node, group } = nodes.get(track.id)
+    const data = values || node[track.path]
+    if (track.rotation) group.quaternion.fromArray(data).normalize()
+    else if (track.path === 'translation') group.position.fromArray(data)
+    else group.scale.fromArray(data)
+  }
+  function playTake(clip, frame, seconds) {
+    const { graphic } = clip
+    const take = animations[graphic.glbTake ?? 0]
+    // Restore all formerly driven properties, including nodes that the
+    // next take never touches. DrawAI keyframes live in the child group.
+    if (activeTake !== take) {
+      if (activeTake) for (const track of activeTake.tracks) applyTrack(track)
+      activeTake = take
+    }
+    if (!take) return
+    const progress = clipKeyframeValue(clip, 'model.progress', frame, null)
+    const time = progress == null ? glbAnimationTime(graphic, take.duration, seconds) : take.duration * progress / 100
+    for (const track of take.tracks) applyTrack(track, sampleGlbTrack(track, time, sample))
   }
   function dispose() {
     for (const part of parts) part.fade?.dispose()
@@ -166,7 +192,8 @@ export function buildImportedModel(glb, override) {
         }
       }
     },
-    animate(clip, frame, pixel) {
+    animate(clip, frame, pixel, sourceSeconds = 0) {
+      if (animations.length) playTake(clip, frame, sourceSeconds)
       const keys = clip.elementKeyframes
       if (!animated && !keys) return
       animated = !!keys

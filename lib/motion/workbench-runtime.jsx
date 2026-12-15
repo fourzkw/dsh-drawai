@@ -16,6 +16,9 @@ import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
+import { glbSummary } from './glb.js'
+import { glbAnimationTime } from './glb-animation.js'
+import { sourceFrameAt } from './timeline-time.js'
 import { KeyframeRuler } from './workbench-keyframes.jsx'
 import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
@@ -2668,6 +2671,12 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     if (property === 'transform.x') return transform.x
     if (property === 'transform.y') return transform.y
     if (property === 'transform.scale') return transform.scale
+    if (property === 'model.progress') {
+      const options = { ...source.graphic, ...clip.parameters }
+      const duration = glbSummary(options.glb).animations?.[options.glbTake]?.duration
+      const seconds = sourceFrameAt(clip, playhead) / timeline.fps
+      return duration ? 100 * glbAnimationTime(options, duration, seconds) / duration : 0
+    }
     if (THREE_KEYS[property]) {
       const field = property.split('.')[1]
       return clip.parameters?.[field] ?? source.graphic[field] ?? THREE_KEYS[property].initial

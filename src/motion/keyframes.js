@@ -40,12 +40,15 @@ export const THREE_KEYS = Object.freeze({
   'model.tilt': { label: '模型俯仰', min: -90, max: 90, step: .1, initial: 0 },
   'model.yaw': { label: '模型朝向', min: -1440, max: 1440, step: .1, initial: 0 },
   'model.roll': { label: '模型翻滚', min: -1440, max: 1440, step: .1, initial: 0 },
+  'model.progress': { label: '动作进度 (%)', min: 0, max: 100, step: .1, initial: 0 },
 })
 const GLB_PROPERTIES = Object.freeze([...KEYFRAME_PROPERTIES, ...Object.keys(THREE_KEYS)])
-const THREE_PROPERTIES = Object.freeze(GLB_PROPERTIES.filter((key) => key !== 'model.yaw' && key !== 'model.roll'))
+const RIGID_PROPERTIES = Object.freeze(GLB_PROPERTIES.filter((key) => key !== 'model.progress'))
+const THREE_PROPERTIES = Object.freeze(RIGID_PROPERTIES.filter((key) => key !== 'model.yaw' && key !== 'model.roll'))
 export function keyframeProperties(graphic) {
   if (graphic?.preset !== 'three') return KEYFRAME_PROPERTIES
-  return graphic.model === 'glb' ? GLB_PROPERTIES : THREE_PROPERTIES
+  if (graphic.model !== 'glb') return THREE_PROPERTIES
+  return Number.isInteger(graphic.glbTake) ? GLB_PROPERTIES : RIGID_PROPERTIES
 }
 
 const PROPERTY_SET = new Set(GLB_PROPERTIES)

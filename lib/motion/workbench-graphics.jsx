@@ -174,6 +174,7 @@ function TypographyInspector({ value, disabled, begin, apply }) {
 export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
   const model = graphic.glb && glbSummary(graphic.glb)
+  const timed = clip.keyframes?.some((k) => k.property === 'model.progress')
   const content = graphic.scene && webSceneContents(graphic.scene)
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
@@ -241,6 +242,32 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
           <option value="cube">魔方</option><option value="crystal">晶体</option>
         </select>
       </label>}
+      {model?.animations && <>
+        <label className="wb-field">模型内置动作
+          <select aria-label="模型内置动作" value={graphic.glbTake} disabled={disabled}
+            onChange={(event) => { begin(); change('glbTake', Number(event.target.value)) }}>
+            <option value={-1}>关闭 · 初始姿势</option>
+            {model.animations.map((v) => <option key={v.index} value={v.index}>
+              {v.name} · {Number(v.duration.toFixed(3))} 秒
+            </option>)}
+          </select>
+        </label>
+        {graphic.glbTake >= 0 && <>
+          <div className="wb-mini">{timed ? '动作时间由进度关键帧控制。移除这些点可恢复倍速播放。' :
+            '可在片段关键帧中调节「动作进度」，实现暂停、回放和变速。'}</div>
+          {!timed && <>
+            <label className="wb-field">动作速度 {graphic.rate}×
+              <input type="range" aria-label="GLB 动作速度" min="0.1" max="8" step="0.1" disabled={disabled} value={graphic.rate}
+                onPointerDown={begin} onKeyDown={begin} onChange={(event) => change('rate', Number(event.target.value))} />
+            </label>
+            {[['loop', '循环动作'], ['reverse', '反向动作']].map(([field, label]) =>
+              <label key={field} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, margin: '0 12px 10px 0' }}>
+                <input type="checkbox" aria-label={'GLB ' + label} checked={graphic[field]} disabled={disabled}
+                  onChange={(event) => { begin(); change(field, event.target.checked) }} />{label}
+              </label>)}
+          </>}
+        </>}
+      </>}
       <label className="wb-field">材质
         <select aria-label="三维材质" value={graphic.surface} disabled={disabled}
           onChange={(event) => { begin(); change('surface', event.target.value) }}>
