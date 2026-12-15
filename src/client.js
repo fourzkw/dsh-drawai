@@ -622,6 +622,9 @@ const CSS = [
   // user-select:none —— 拖动平移时不能把图里的文字一起选中（观感很差）。
   // touch-action:none —— 我们自己处理 pointer 事件，别让浏览器再做触摸滚动/缩放。
   '.drawai-canvas{flex:1;min-height:0;min-width:0;overflow:hidden;overflow:clip;position:relative;user-select:none;-webkit-user-select:none;touch-action:none}',
+  // DSH enables text-autospace on the document. Canvas measurements and exports
+  // include only authored spacing. Keep SVG labels and native editors in sync.
+  '.drawai-canvas>svg text,.drawai-canvas-edit,.drawai-cell-editor{text-autospace:no-autospace}',
   '.drawai-note{padding:4px 8px;color:var(--dsw-alias-label-secondary,#9aa0a6);border-top:1px solid var(--dsw-alias-border-l1,#333);user-select:text;-webkit-user-select:text;cursor:text}.drawai-err{user-select:text;-webkit-user-select:text;cursor:text}.drawai-status-note{display:flex;align-items:flex-start;gap:8px}.drawai-status-text{flex:1;min-width:0;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.drawai-status-copy{flex:none;border:1px solid var(--dsw-alias-border-l1,#888);border-radius:var(--drawai-radius-sm);background:transparent;color:inherit;padding:2px 6px;cursor:pointer;user-select:none}',
   // 右侧元素条（飞书侧栏观感）：浅底 + 线稿图标 + 宽松间距；同族变体进侧面板。
   '.drawai-rail{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-left:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));background:var(--dsw-alias-bg-base,#ffffff);overflow-y:auto;overflow-x:hidden}',

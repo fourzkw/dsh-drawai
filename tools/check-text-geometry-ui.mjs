@@ -5,6 +5,28 @@ import { withCanvas } from './canvas-browser.mjs'
 
 // node tools/check-text-geometry-ui.mjs --extended adds wide-screen, high zoom cases.
 const extended = process.argv.includes('--extended')
+
+async function zoomTo({ box, evaluate, tick }, node, zoom) {
+  const selector = 'g[data-node-id="' + node.id + '"]'
+  const factor = (await box(selector)).w / node.w
+  // Keep each wheel event under the editor's per-event zoom cap.
+  const delta = -Math.log(zoom / factor) / .002
+  const steps = Math.ceil(Math.abs(delta) / 90)
+  if (steps) {
+    await evaluate(({ delta, steps }) => {
+      const canvas = document.querySelector('.drawai-canvas')
+      const rect = canvas.getBoundingClientRect()
+      for (let i = 0; i < steps; i++) canvas.dispatchEvent(new WheelEvent('wheel', {
+        deltaY: delta / steps, ctrlKey: true, clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true,
+      }))
+    }, { delta, steps })
+    await tick()
+  }
+  const actual = (await box(selector)).w / node.w
+  assert.ok(Math.abs(actual - zoom) < .01, 'expected scale ' + zoom + ', actual ' + actual)
+}
+
 const nodes = [
   { id: 'one', x: 100, y: 60, w: 310, h: 96, label: '中文输入 DrawAI', style: 'fontSize=18;align=left;verticalAlign=top;spacing=10;lineHeight=1.4;' },
   { id: 'two', x: 490, y: 60, w: 310, h: 96, label: '英文 Review\n第二行内容', style: 'fontSize=16;align=right;spacing=12;lineHeight=1.6;letterSpacing=1;paragraphSpacing=8;' },
@@ -52,23 +74,7 @@ await withCanvas({ nodes }, async ({ send, evaluate, click, key, tick, box, shot
   const failures = []
   const levels = extended ? [1, .62, 1.25, 1.5, 1.75, 2, .8] : [1, .62]
   for (const zoom of levels) {
-    const factor = (await box('g[data-node-id="one"]')).w / nodes[0].w
-    // Keep each wheel event under the editor's per-event zoom cap.
-    const delta = -Math.log(zoom / factor) / .002
-    const steps = Math.ceil(Math.abs(delta) / 90)
-    if (steps) {
-      await evaluate(({ delta, steps }) => {
-        const canvas = document.querySelector('.drawai-canvas')
-        const rect = canvas.getBoundingClientRect()
-        for (let i = 0; i < steps; i++) canvas.dispatchEvent(new WheelEvent('wheel', {
-          deltaY: delta / steps, ctrlKey: true, clientX: rect.left + rect.width / 2,
-          clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true,
-        }))
-      }, { delta, steps })
-      await tick()
-    }
-    const actual = (await box('g[data-node-id="one"]')).w / nodes[0].w
-    assert.ok(Math.abs(actual - zoom) < .01, 'expected scale ' + zoom + ', actual ' + actual)
+    await zoomTo({ box, evaluate, tick }, nodes[0], zoom)
     await shot('type-scale-' + zoom)
     const before = await image()
     for (const { id } of nodes) {
@@ -90,3 +96,55 @@ await withCanvas({ nodes }, async ({ send, evaluate, click, key, tick, box, shot
   assert.deepEqual(failures, [], 'line breaks and glyph positions remain stable when entering edit mode')
 }, extended ? { width: 1920, height: 1160 } : {})
 console.log('Canvas text geometry: actual glyph bounds checked at ' + (extended ? 7 : 2) + ' zoom levels.')
+
+// Desktop enables automatic spacing between Han and Latin characters on <html>.
+// Use a long, independently authored label and a scaled, legacy text frame.
+const mixed = {
+  id: 'mixed', x: 0, y: 0, w: 2600, h: 180,
+  label: '在DrawAI中将A组流程交给B组审核，使用Plan2记录本周AI进度。'.repeat(12),
+  style: 'text=1;whiteSpace=wrap;html=1;fontSize=64.1;align=left;verticalAlign=middle;drawaiTextFit=wrap;',
+}
+await withCanvas({ nodes: [mixed] }, async ({ evaluate, click, box, key, tick }) => {
+  const selector = 'g[data-node-id="mixed"]'
+  await zoomTo({ box, evaluate, tick }, mixed, .2424)
+  await click(selector)
+  const display = () => evaluate(() => {
+    const bounds = document.querySelector('.drawai-sel').getBoundingClientRect()
+    const spans = [...document.querySelectorAll('text[data-node-id="mixed"] tspan')]
+    return spans.map(span => {
+      const r = span.getBoundingClientRect()
+      return { text: span.textContent, left: r.left, right: r.right, overflow: r.right - bounds.right }
+    })
+  })
+  const standalone = await display()
+  assert.ok(standalone.length > 6)
+  await evaluate(() => { document.documentElement.style.textAutospace = 'normal' })
+  await tick()
+  const desktop = await display()
+  assert.ok(desktop.every(line => line.overflow < 1), 'host spacing must not push SVG text past the selection')
+  assert.deepEqual(desktop, standalone, 'the host must not change the rendered advances')
+  await key('F2')
+  const active = await evaluate(() => {
+    const editor = document.querySelector('.drawai-rich-edit')
+    const bounds = editor.getBoundingClientRect()
+    const text = editor.firstChild
+    const lines = [], range = document.createRange()
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(text, i)
+      range.setEnd(text, i + 1)
+      const rect = range.getBoundingClientRect()
+      if (!lines.length || Math.abs(lines.at(-1).top - rect.top) > 2) lines.push({ top: rect.top, text: '' })
+      lines.at(-1).text += text.data[i]
+      lines.at(-1).right = rect.right
+      lines.at(-1).bottom = rect.bottom
+    }
+    return { lines, bottom: bounds.bottom }
+  })
+  assert.deepEqual(active.lines.map(l => l.text), desktop.map(l => l.text), 'every line keeps the same ending on focus')
+  assert.ok(active.lines.at(-1).bottom <= active.bottom + 1, 'the last line stays inside the editor')
+  assert.ok(active.lines.every((l, i) => Math.abs(l.right - desktop[i].right) < 2), 'right edges match at fractional zoom')
+  await key('Escape')
+  assert.deepEqual(await display(), standalone)
+  assert.equal(await evaluate(() => window.writes), 0)
+})
+console.log('Host and standalone: mixed-script text fits and keeps its line endings when editing at 24.24%.')
