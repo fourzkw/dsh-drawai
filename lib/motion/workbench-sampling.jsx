@@ -7,6 +7,7 @@ export function SamplingDialog({ initial, frame, revision, sceneRevision, reques
   const [samples, choose] = React.useState(initial?.samples || 4)
   const [shutter, expose] = React.useState(initial?.shutter ?? .5)
   const [sampleCaptions, captions] = React.useState(initial?.sampleCaptions === true)
+  const [reuseFrames, reuse] = React.useState(initial?.reuseFrames !== false)
   const [result, report] = React.useState(null)
   const [retry, repeat] = React.useState(0)
   React.useLayoutEffect(() => {
@@ -44,12 +45,13 @@ export function SamplingDialog({ initial, frame, revision, sceneRevision, reques
         <label>快门角度　{Math.round(360 * shutter)}°　<input aria-label="快门角度" type="range" min="0" max="1" step="0.025"
           value={shutter} onChange={(event) => expose(Number(event.target.value))} /></label>
         <label><input type="checkbox" checked={sampleCaptions} onChange={(event) => captions(event.target.checked)} /> 字幕参与采样</label>
+        <label><input type="checkbox" checked={reuseFrames} onChange={(event) => reuse(event.target.checked)} /> 导出复用未变动的无损帧</label>
       </div>
       <p className="wb-mini">实时播放保持单采样。精确抽帧和本次工作台的 DrawAI 导出使用相同快门。{effective > 1
         ? '每帧合成 ' + effective + ' 次，高速运动更平滑，导出时间更长。' : '当前无运动模糊。'}</p>
     </div>
     <div className="wb-picker-head"><button className="wb-btn" onClick={() => apply(null)}>使用工程设置</button>
-      <span className="wb-spacer" /><button className="wb-btn primary" onClick={() => apply({ samples, shutter, sampleCaptions })}>
+      <span className="wb-spacer" /><button className="wb-btn primary" onClick={() => apply({ samples, shutter, sampleCaptions, ...(reuseFrames ? {} : { reuseFrames:false }) })}>
         采用 {effective} 次采样</button></div>
   </dialog>
 }

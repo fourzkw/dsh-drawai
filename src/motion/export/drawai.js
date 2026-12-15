@@ -7,7 +7,8 @@ import { timeoutFor } from '../render-settings.js'
 import { normalizeMix } from '../audiomix.js'
 import { frameImage, structuredDrawing } from '../source-adapters.js'
 import { runFfmpeg } from '../ffmpeg.js'
-import { exportAssets, serveStage } from './stage-server.js'
+import { freezeFrameInputs } from './frame-store.js'
+import { exportAssets, pictureFonts, serveStage } from './stage-server.js'
 import { openStage } from './chromium.js'
 import { renderAudio } from './audio.js'
 
@@ -135,19 +136,28 @@ export function renderDrawai(dir, plan, render, output, options) {
 
   async function run(cwd) {
     const assets = exportAssets(dir, plan)
+    const fonts = pictureFonts(dir, plan)
+    const reuse = !still && !cache && options.frameSession
+    const frozen = reuse && await freezeFrameInputs(dir, plan, assets, fonts, signal)
+    if (reuse) reuse.verify = frozen.verify
     const tempQa = join(cwd, 'qa'), qaDir = resolve(dir, '.out', 'qa')
     mkdirSync(tempQa)
     progress('mixing', 0.01, '正在准备 DrawAI 音轨')
     const audio = still ? null : await renderAudio(plan, range, assets, { cwd, signal, rate: render.sampleRate, timeoutMs })
     signal.throwIfAborted()
     progress('browser', 0.08, '正在启动 DrawAI 独立合成器')
-    const server = await serveStage(dir, plan, assets)
+    const server = await serveStage(dir, plan, assets, fonts)
     let stage, movie
     const result = { backend: 'drawai', render, frames: still ? [] : range[1] - range[0] + 1 }
     try {
       stage = await openStage(server.url, plan, { cwd, signal, scale: render.scale, render })
       result.exposure = stage.exposure
       result.browser = stage.browser
+      if (reuse) {
+        const key = frozen.keys(stage), capture = stage.capture.bind(stage)
+        stage.capture = frame => reuse.frame(key(frame), () => capture(frame))
+        result.frameReuse = reuse.stats
+      }
       if (still) {
         for (const frame of frames) {
           signal.throwIfAborted()
@@ -162,6 +172,7 @@ export function renderDrawai(dir, plan, render, output, options) {
         if (!cache) result.qa = {
           status: 'render-checks-passed', visualReview: 'manual-required', audio: audio ? 'mixed' : 'silent',
           frames: [], warnings: [...(render.warnings || [])], browser: stage.browser, backend: 'drawai', render, range, exposure: stage.exposure,
+          ...(reuse && { frameReuse: reuse.stats }),
           colorTags: 'bt709（三标签齐全）',
         }
         movie = await encode({ plan, stage, audio, render, range, signal, timeoutMs, cwd, qa: result.qa, progress })

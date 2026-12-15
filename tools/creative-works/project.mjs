@@ -135,7 +135,7 @@ export async function openProject(out, opts) {
     for (const ext of ['', '.creative.png', '.creative.json']) copyFileSync(job.output + ext, movie + ext)
     assert.equal(hash(readFileSync(movie)), job.evidence.sha256)
     console.log('Done', name, job.evidence.info, job.evidence.failures)
-    return { ...job.evidence, filename: basename(movie), seconds: (Date.now() - started) / 1000 }
+    return { ...job.evidence, ...(job.frameReuse && { frameReuse:job.frameReuse }), filename: basename(movie), seconds: (Date.now() - started) / 1000 }
   }
   async function decoded(name, frames, fps = opts.fps) {
     const input = join(out, name + '.mp4')

@@ -130,6 +130,28 @@ export function selectExportBackend(timeline, options) {
 // 起一个 render worker。返回 { promise, cancel }：
 // promise 在 done/error/exit 时结算，不阻塞调用方。
 export function renderProject(dir, options = {}) {
+  if (!options.frameStore || options.operation !== 'full' || !options.isolatedScenes)
+    return renderWithEvidence(dir, options)
+  const frameSession = options.frameStore.begin()
+  // The store publishes new frames only after the outer job has passed
+  // input verification, creative checks and atomic output replacement.
+  try {
+    const handle = renderWithEvidence(dir, { ...options, frameSession, verifyInputs() {
+      options.verifyInputs?.()
+      frameSession.verify?.()
+      frameSession.verifyScenes?.()
+    } })
+    return { ...handle, promise: handle.promise.then(
+      result => { frameSession.finish(true); return result },
+      error => { frameSession.finish(false); throw error },
+    ) }
+  } catch (error) {
+    frameSession.finish(false)
+    throw error
+  }
+}
+
+function renderWithEvidence(dir, options) {
   const timeline = options.timeline || readTimeline(dir)
   const requirements = timeline.creative?.brief?.rules || []
   if (options.operation === 'full' && options.isolatedScenes === true && timeline.creative?.version === 2 &&
@@ -161,10 +183,11 @@ function startProjectRender(dir, timeline, options) {
       if (clips.length) {
         const pack = compileScenePack(dir, clips)
         const verifyInputs = options.verifyInputs
-        options = { ...options, verifyInputs() {
-          verifyInputs?.()
+        const verifyScenes = () => {
           if (compileScenePack(dir, clips).revision !== pack.revision) throw new Error('渲染期间场景代码或组件已变化，忽略旧结果')
-        } }
+        }
+        if (options.frameSession) options.frameSession.verifyScenes = verifyScenes
+        else options = { ...options, verifyInputs() { verifyInputs?.(); verifyScenes() } }
         composition = withScenePack(composition, pack)
       }
       composition = { ...composition, render }

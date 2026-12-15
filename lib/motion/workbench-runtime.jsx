@@ -3186,6 +3186,7 @@ function JobCard({ job, currentRevision, dirty, onCancel, retry }) {
       {job.status === 'interrupted' && job.kind === 'film' && retry && !dirty && !stale && job.timelineRevision === currentRevision
         ? <button className="wb-btn" onClick={() => retry()}>按当前设置重新导出</button> : null}
       {!terminal && job.cancelHere !== false && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
+      {done && job.frameReuse && <div className="wb-mini">重绘 {job.frameReuse.rendered} 帧 · 复用 {job.frameReuse.reused} 帧无损画面</div>}
       {done && job.evidenceUrl && <a className="wb-btn" target="_blank" rel="noreferrer" href={job.evidenceUrl}>成片抽帧 · {job.evidence.frames.length}</a>}
       {done && job.evidence && <div className="wb-mini">成片共 {job.evidence.info.frames} 帧 · {job.evidence.failures.length} 项偏差 · {job.evidence.pending.length} 项待复核</div>}
       {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}

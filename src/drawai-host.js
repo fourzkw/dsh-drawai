@@ -44,6 +44,7 @@ import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, readWorkbenchSpec } from './motion/spec.js'
 import { readTimeline, buildComposition, listFiles, registerProject, registerSceneSource, withTimelineStyle, writeTimelineStyleFiles } from './motion/project.js'
 import { cachePreviewRange } from './motion/preview-cache.js'
+import { createExportFrames } from './motion/export/frame-store.js'
 import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { attachEvidence, previewWithEvidence, reviewWithEvidence } from './motion/creative-preview.js'
@@ -8011,6 +8012,7 @@ function sanitizeNewName(raw) {
           mkdirSync(dirnamePath(output), { recursive: true })
           motionJobs.update(job, { timelineRevision: revision, source: 'workbench', revision, output, outputOwned: true })
           handle = workbenchRenderProject(session.dir, { operation: 'full', isolatedScenes: true, timeline, output, backend, render,
+            frameStore: body.reuseFrames === false ? undefined : exactFrames,
             onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
         } catch (error) {
           motionJobs.update(job, { status: 'failed', phase: 'failed', endedAt: new Date().toISOString(), error: messageOf(error) })
@@ -8368,6 +8370,8 @@ function sanitizeNewName(raw) {
   //
   // 执行者是当前对话的主 agent：它有 read/grep/edit/pwsh，改的是普通 .tsx 小文件。
   const motionJobs = new RenderJobs()
+  const exactFrames = createExportFrames()
+  ctx.effect(() => () => exactFrames.close())
   const latestDoneFilm = (dir) => motionJobs.list(dir)
     .filter((job) => job.kind === 'film' && job.status === 'done' && job.output && existsSync(job.output))
     .sort((a, b) => String(b.endedAt || b.createdAt).localeCompare(String(a.endedAt || a.createdAt)))[0] || null
@@ -9445,6 +9449,7 @@ function sanitizeNewName(raw) {
       samples: { type: 'number', description: 'DrawAI 每帧 1–16 次时间采样，默认 1。运动模糊常用 4 或 8' },
       shutter: { type: 'number', description: '快门占当前输出帧的比例 0–1，默认 0.5，0 保留单次采样' },
       sampleCaptions: { type: 'boolean', description: '字幕是否随时间采样，默认保持清晰' },
+      reuseFrames: { type:'boolean', description:'样片与成片默认在内存复用内容一致的无损帧，设 false 强制全部重算。完成后见 frameReuse。' },
       scale: { type: 'number', enum: [1, 2], description: '整片和样片的空间采样倍率。2 会按两倍宽高绘制再缩回工程画幅，抽帧仍按原尺寸' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
     },
@@ -9513,7 +9518,8 @@ function sanitizeNewName(raw) {
       try {
         mkdirSync(dirnamePath(output), { recursive: true })
         motionJobs.update(job, { timelineRevision: timelineRevision(timeline), output, outputOwned: true })
-        handle = renderProject(dir, { operation, isolatedScenes: !agentAccess, timeline, backend, render, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
+        handle = renderProject(dir, { operation, isolatedScenes: !agentAccess, timeline, backend, render,
+          frameStore: agentAccess || args.reuseFrames === false ? undefined : exactFrames, frames: renderFrames.length ? renderFrames : undefined, frameRange: ranged ? renderRange : undefined,
           output,
           onProgress: (message) => motionJobs.progress(job, message.phase, message.progress, message.message) })
       } catch (error) {
