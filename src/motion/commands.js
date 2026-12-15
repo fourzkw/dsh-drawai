@@ -220,10 +220,24 @@ function requireDuration(value, label) {
   return Math.round(number)
 }
 
+// Accept the two CSS translation spellings at command input, before
+// duplicate, per-target and lock checks. Always persist project pixel units.
+function canonicalKeyPoints(rows) {
+  if (!Array.isArray(rows)) return rows
+  return rows.map(row => {
+    if (row?.property === 'transform.translateX') return { ...row, property:'transform.x' }
+    if (row?.property === 'transform.translateY') return { ...row, property:'transform.y' }
+    return row
+  })
+}
+
 function applyOne(timeline, raw, index) {
   if (!isObject(raw)) throw new Error('operations[' + index + '] 必须是对象')
   const op = operationName(raw, index)
   const where = 'operations[' + index + '] ' + op
+  if (['set_keyframes','set_element_keyframes','transform_clip'].includes(op) && Array.isArray(raw.keyframes))
+    raw = { ...raw, keyframes:canonicalKeyPoints(raw.keyframes) }
+  if (op === 'shift_keyframes') raw = { ...raw, points:canonicalKeyPoints(raw.points) }
 
   switch (op) {
     case 'update_code_scene': {

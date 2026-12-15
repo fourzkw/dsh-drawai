@@ -26,6 +26,15 @@ const snapshot = structuredClone(initial)
 const shift={op:'shift_keyframes',clipId:'hero',points:[{frame:6,property:'opacity'}],deltaFrames:6}
 const linked = (cmd={}, t=initial, id='click') => withSoundShift(t,{...shift,...cmd},id)
 const apply = (t,...commands) => applyTimelineCommands(t,commands).timeline
+const aliases = {op:'set_keyframes',clipId:'hero',keyframes:[
+  {frame:4,property:'transform.translateX',value:11},{frame:6,property:'transform.translateY',value:13},
+]}
+const translated=apply(initial,aliases)
+assert.deepEqual(translated.tracks[0].clips[0].keyframes.map(v=>v.property),['transform.x','transform.y'])
+assert.equal(aliases.keyframes[0].property,'transform.translateX')
+assert.equal(apply(translated,{...shift,points:[{frame:6,property:'transform.translateY'}]}).tracks[0].clips[0].keyframes[1].frame,12)
+assert.throws(()=>apply(initial,{...aliases,keyframes:[...aliases.keyframes,{frame:4,property:'transform.x',value:-4}]}),/重复/)
+assert.throws(()=>apply(initial,{...aliases,keyframes:[{frame:4,property:'transform.translateX',value:'4%'}]}),/数字/)
 const modified=apply(initial,...linked())
 assert.equal(modified.tracks[0].clips[0].keyframes[0].frame,12)
 assert.deepEqual(modified.tracks[0].clips[0].keyframes[1],initial.tracks[0].clips[0].keyframes[1])
