@@ -4,7 +4,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
-import { StageOverlay, usePaneLayout, SourceMonitor, SourceMonitorContext } from './workbench-stage.jsx'
+import { StageOverlay, usePaneLayout, useResponsivePane, SourceMonitor, SourceMonitorContext } from './workbench-stage.jsx'
 import * as OPS from './timeline-ops.js'
 import * as COMMANDS from './commands.js'
 import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
@@ -624,11 +624,11 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-transport{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wb-muted);flex-wrap:wrap}
 .wb-transport .tc{font-variant-numeric:tabular-nums;color:var(--wb-text-strong);letter-spacing:.2px}
 .wb-inspector{width:292px;flex-shrink:0;overflow:auto;padding:14px;background:var(--wb-bg-panel);border-left:1px solid var(--wb-border)}
+@media (min-width:761px){.wb-inspector:not(.open){display:none}}
+.wb-header :is(.library-toggle,.inspector-toggle)[aria-expanded=true]{color:var(--wb-accent-soft);border-color:color-mix(in srgb,var(--wb-accent) 46%,var(--wb-border))}
 .wb-inspector-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .wb-inspector h3{margin:0 0 10px;font-size:12px;letter-spacing:.06em;color:var(--wb-muted);text-transform:uppercase}
 .wb-inspector-head h3{margin:0}
-.wb-inspector-close{display:none}
-.wb-inspector-toggle{display:none}
 .wb-inspector-backdrop{display:none}
 .wb-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:12px;color:var(--wb-muted)}
 .wb-field input,.wb-field select{height:30px;border:1px solid var(--wb-border-input);border-radius:7px;background:var(--wb-bg-input);color:var(--wb-text);padding:0 8px;font:inherit;font-size:12px;min-width:0}
@@ -748,10 +748,8 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
   .wb-header{gap:5px;padding:6px 8px}
   .wb-heading{max-width:44vw;min-width:0}
   .wb-btn.optional{display:none}
-  .wb-inspector-toggle{display:inline-flex}
   .wb-inspector{position:absolute;right:0;top:0;bottom:0;width:min(320px,92%);transform:translateX(102%);transition:transform .18s ease;z-index:24;box-shadow:var(--wb-shadow);border-left:1px solid var(--wb-border)}
   .wb-inspector.open{transform:translateX(0)}
-  .wb-inspector-close{display:inline-flex}
   .wb-inspector-backdrop{display:block;position:absolute;inset:0;background:#0004;z-index:23}
   .wb-preview-col{padding:8px 8px 6px}
   .wb-tl-scroll{max-height:42vh}
@@ -875,25 +873,10 @@ function App() {
   const [importedSources, setSourceList] = React.useState(() => sourceEntriesOf(initial, BOOT.sources))
   const [styleBusy, setStyleBusy] = React.useState(false)
   const [sourceDeleting, setSourceDeleting] = React.useState('')
-  const [libraryOpen, setLibraryOpen] = React.useState(() => RESTORED_UI?.libraryOpen === true
-    ? true
-    : RESTORED_UI?.libraryOpen === false ? false : (typeof window === 'undefined' || window.innerWidth > 980))
-  const [inspectorOpen, setInspectorOpen] = React.useState(RESTORED_UI?.inspectorOpen === true)
-  React.useEffect(() => {
-    // The desktop panes become drawers below these breakpoints. A change
-    // in host width must not put a full drawer over the current scene.
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const library = window.matchMedia('(max-width:980px)')
-    const inspector = window.matchMedia('(max-width:760px)')
-    const hideLibrary = (event) => { if (event.matches) setLibraryOpen(false) }
-    const hideInspector = (event) => { if (event.matches) setInspectorOpen(false) }
-    library.addEventListener?.('change', hideLibrary)
-    inspector.addEventListener?.('change', hideInspector)
-    return () => {
-      library.removeEventListener?.('change', hideLibrary)
-      inspector.removeEventListener?.('change', hideInspector)
-    }
-  }, [])
+  const { open: libraryOpen, setOpen: setLibraryOpen, compact: libraryDrawer, docked: libraryDocked } =
+    useResponsivePane(980, RESTORED_UI?.libraryOpen)
+  const { open: inspectorOpen, setOpen: setInspectorOpen, compact: inspectorDrawer, docked: inspectorDocked } =
+    useResponsivePane(760, RESTORED_UI?.inspectorOpen)
   const [canvasPicker, setCanvasPicker] = React.useState(null)
   const [drag, setDrag] = React.useState(null)
   const [fontFaces, setFontFaces] = React.useState(() => {
@@ -1086,7 +1069,7 @@ function App() {
       try {
         const snapshot = JSON.stringify({ version: 2, dirty: true, at: Date.now(), timeline: timelineRef.current,
           base: baseTimelineRef.current, revision: revisionRef.current, playhead: playheadStore.getFrame(),
-          selected, selectedClipIds, loop, ppf, libraryOpen, inspectorOpen })
+          selected, selectedClipIds, loop, ppf, libraryOpen: libraryDocked, inspectorOpen: inspectorDocked })
         if (snapshot.length > 2 * 1024 * 1024) throw new Error('draft too large')
         window.sessionStorage.setItem(UI_STATE_KEY, snapshot)
         draftWarning.current = false
@@ -1098,7 +1081,7 @@ function App() {
     const timer = window.setTimeout(persist, 550)
     window.addEventListener('pagehide', persist)
     return () => { clearTimeout(timer); window.removeEventListener('pagehide', persist) }
-  }, [dirty, timeline, revision, playheadStore, selected, selectedClipIds, loop, ppf, libraryOpen, inspectorOpen])
+  }, [dirty, timeline, revision, playheadStore, selected, selectedClipIds, loop, ppf, libraryDocked, inspectorDocked])
 
   React.useEffect(() => {
     if (!dirty) return
@@ -1115,8 +1098,8 @@ function App() {
   }, [dirty, revision])
 
   React.useEffect(() => {
-    if (!selected) setInspectorOpen(false)
-  }, [selected])
+    if (!selected && inspectorDrawer) setInspectorOpen(false)
+  }, [selected, inspectorDrawer, setInspectorOpen])
 
   React.useEffect(() => {
     const valid = new Set((timeline.tracks || []).flatMap((track) => track.clips.map((clip) => clip.id)))
@@ -1798,7 +1781,7 @@ function App() {
       setCanvasPicker({ loading: false, busy: false, error: '画布窗口没有响应，请重新打开剪辑工作台', nodes: [], selectedIds: [] })
     }
   }, [readOnly])
-  const closeLibrary = React.useCallback(() => setLibraryOpen(false), [])
+  const closeLibrary = React.useCallback(() => setLibraryOpen(false), [setLibraryOpen])
 
   const importPickedCanvasNodes = React.useCallback(() => {
     const selectedIds = Array.isArray(canvasPicker?.selectedIds) ? canvasPicker.selectedIds.slice(0, 32) : []
@@ -2018,6 +2001,14 @@ function App() {
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
         if (event.isComposing) return
+        if ((libraryDrawer && libraryOpen) || (inspectorDrawer && inspectorOpen)) {
+          event.preventDefault()
+          const isLibrary = libraryDrawer && libraryOpen
+          if (isLibrary) setLibraryOpen(false)
+          else setInspectorOpen(false)
+          rootRef.current?.querySelector(isLibrary ? '.library-toggle' : '.inspector-toggle')?.focus({ preventScroll: true })
+          return
+        }
         if (sourceMonitor) { event.preventDefault(); showSource(null); return }
         if (expanded) { event.preventDefault(); expand(false); return }
         if (typing && typeof event.target?.blur === 'function') { event.preventDefault(); event.target.blur(); return }
@@ -2037,7 +2028,8 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [expanded, sourceMonitor, backToCanvas, fps, playheadStore, redo, removeSelected, save, seek, splitSelected, togglePlay, undo])
+  }, [expanded, sourceMonitor, backToCanvas, fps, playheadStore, redo, removeSelected, save, seek, splitSelected, togglePlay, undo,
+    libraryDrawer, libraryOpen, setLibraryOpen, inspectorDrawer, inspectorOpen, setInspectorOpen])
 
   // 时间轴片段会在 pointerdown 里 preventDefault（拖拽时避免选中文本），
   // 那会连带阻止 iframe 取得键盘焦点。点击剪辑区任意非输入控件时显式聚焦根节点，
@@ -2166,7 +2158,7 @@ function App() {
           title="展开或收起剪辑素材" onClick={() => {
             const next = !libraryOpen
             setLibraryOpen(next)
-            if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setInspectorOpen(false)
+            if (next && inspectorDrawer) setInspectorOpen(false)
           }}>素材</button>
         <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
         <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
@@ -2206,7 +2198,8 @@ function App() {
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
         <SourceMonitorContext.Provider value={(source) => {
           if (source.recipeId === 'sequence') return openSequence(source)
-          playerRef.current?.pause(); showSource(source); setLibraryOpen(false)
+          playerRef.current?.pause(); showSource(source)
+          if (libraryDrawer) setLibraryOpen(false)
         }}>
         <SourceLibrary arrange={!readOnly && unused.length && unused.length <= 200
           ? () => editNative({ op: 'arrange_sources', shotIds: unused.map((s) => s.id), idPrefix: OPS.newClipId('arrange') }) : null}
@@ -2280,7 +2273,7 @@ function App() {
 
         {inspectorOpen && layout.handle('inspector', '调整属性宽度')}
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
-        <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} aria-label="片段属性">
+        <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} inert={!inspectorOpen} aria-label="片段属性">
           <div className="wb-inspector-head"><h3>属性</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label="收起片段属性">收起</button></div>
           {selected?.kind === 'project' ? (
             <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
@@ -3215,7 +3208,7 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
     })
   }, [category, needle, sources])
   return (
-    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} aria-label="剪辑素材">
+    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} inert={!open} aria-label="剪辑素材">
       {open ? <>
       <div className="wb-library-head">
         <div className="wb-library-title">

@@ -108,6 +108,32 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
   </div>
 }
 
+// A host may mount the editor in a zero-width iframe before revealing it.
+// Drawer visibility is transient. Only an explicit desktop change should
+// change the desktop layout restored by a draft or by resizing the host.
+export function useResponsivePane(maxWidth, initial) {
+  const media = React.useMemo(() => typeof window === 'undefined'
+    ? null : window.matchMedia?.('(max-width:' + maxWidth + 'px)'), [maxWidth])
+  const [compact, setCompact] = React.useState(!!media?.matches)
+  const [docked, setDocked] = React.useState(initial !== false)
+  const [drawer, setDrawer] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!media) return
+    function sync() {
+      setDrawer(false)
+      setCompact(media.matches)
+    }
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [media])
+  const setOpen = React.useCallback((value) => {
+    if (media?.matches) setDrawer(value)
+    else setDocked(value)
+  }, [media])
+  return { open: compact ? drawer : docked, compact, docked, setOpen }
+}
+
 export function usePaneLayout(rootRef) {
   // A saved height may have been set on a larger screen. Reserve space for
   // the actual toolbar rows and transport, then constrain the current view
