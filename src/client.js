@@ -3444,7 +3444,7 @@ function styleSummary(style, kind) {
  * 是因为渲染、命中、连线落点、框选读的都是这一份几何 —— 只改渲染会出现
  * "线接在文字溢出前的旧边框上"，那正是要修掉的不一致。
  */
-function buildGeometry(doc, previous) {
+function buildGeometry(doc, previous, translation) {
   const hidden = hiddenLayerIds(doc)
   const boxes = []
   const byId = Object.create(null)
@@ -3457,8 +3457,9 @@ function buildGeometry(doc, previous) {
     if (isHiddenCell(hidden, n)) continue
     const original = previous?.byId[n.id]
     const reuse = original?.node === n
-    const geo = reuse ? original.geo : nodeBoxOf(n)
-    const shownLabel = reuse ? original.label : nodeShowsLabel(n) ? (typeof n.label === 'string' ? n.label : n.id)
+    const moved = original && translation?.nodes.has(n.id)
+    const geo = reuse ? original.geo : moved ? { ...original.geo, x: n.x, y: n.y } : nodeBoxOf(n)
+    const shownLabel = reuse || moved ? original.label : nodeShowsLabel(n) ? (typeof n.label === 'string' ? n.label : n.id)
       : nodeImageGen(n) && typeof n.label === 'string' ? n.label : ''
     const box = reuse ? original : { id: n.id, node: n, geo, label: shownLabel, storedH: geo.stored }
     boxes.push(box)
@@ -4747,15 +4748,23 @@ function TextSettings({ cells, change, reset }) {
 
 function NodeToolCard(props) {
   const ref = React.useRef(null)
+  const metrics = React.useRef(null)
+  const reposition = React.useRef(null)
   const { canvasRef, children, fallbackTop, selection, ...attributes } = props
   ;(React.useLayoutEffect || React.useEffect)(() => {
-    const panel = ref.current, canvas = props.canvasRef.current
-    if (!panel || !canvas) return
+    const panel = ref.current
+    if (!panel) return
     if (typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) panel.showPopover()
-    const position = () => {
-      const anchor = canvas.getBoundingClientRect()
+    // Reuse the last measured footprint while only the camera changes. Reading
+    // layout after every SVG viewBox update forces a full synchronous reflow.
+    reposition.current = (measure = true) => {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      if (measure || !metrics.current) metrics.current = {
+        anchor: canvas.getBoundingClientRect(), width: panel.offsetWidth || 0, height: panel.offsetHeight || 0,
+      }
       const margin = 8
-      const width = panel.offsetWidth || 0, height = panel.offsetHeight || 0
+      const { anchor, width, height } = metrics.current
       const viewportWidth = window.innerWidth || document.documentElement.clientWidth
       const viewportHeight = window.innerHeight || document.documentElement.clientHeight
       const preferredLeft = anchor.left + (selection ? selection.center - width / 2 : parseFloat(props.style.left) || 0)
@@ -4774,14 +4783,21 @@ function NodeToolCard(props) {
       panel.style.left = Math.max(leftLimit, Math.min(preferredLeft, rightLimit)) + 'px'
       panel.style.top = Math.max(margin, Math.min(preferredTop, viewportHeight - height - margin)) + 'px'
     }
-    position()
+    reposition.current(typeof ResizeObserver !== 'function')
+  })
+  // Parent refs attach after a child layout effect on a shared mount.
+  React.useEffect(() => {
+    const panel = ref.current, canvas = canvasRef.current
+    if (!panel || !canvas) return
+    const position = () => reposition.current?.()
+    if (!metrics.current) position()
     window.addEventListener('resize', position)
     window.addEventListener('scroll', position, true)
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(position) : null
     observer?.observe(canvas)
-    if (selection) observer?.observe(panel)
-    return () => { observer?.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true) }
-  })
+    observer?.observe(panel)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); metrics.current = null }
+  }, [canvasRef])
   return React.createElement('div', { ...attributes, ref, popover: 'manual',
     style: { position: 'fixed', inset: 'auto', margin: 0, maxWidth: 'calc(100vw - 16px)', ...props.style },
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(),
@@ -5688,7 +5704,7 @@ function spacingMeasure(g, key, pixel) {
 }
 
 function withGeometryPreview(doc, preview) {
-  if (!preview) return doc
+  if (!preview || preview.wholeScene) return doc
   if (preview.additions) doc = appendDragCopies({ ...doc }, preview.additions)
   const override = (cells, changes) => {
     if (!changes?.size) return cells
@@ -5697,7 +5713,8 @@ function withGeometryPreview(doc, preview) {
   return { ...doc, nodes: override(doc.nodes, preview.nodes), edges: override(doc.edges, preview.edges) }
 }
 
-function movementPatch(drag, move) {
+function movementPatch(drag, move, commit = false) {
+  if (!commit && drag.wholeScene) return { wholeScene: true, offset: move }
   const moved = draggedGeometry(drag, move)
   const nodes = new Map(), edges = new Map()
   for (const { id, x, y } of moved.nodes) nodes.set(id, { x, y })
@@ -5714,7 +5731,7 @@ function movementPatch(drag, move) {
     if (item.targetPoint !== null) patch.targetPoint = item.targetPoint
     edges.set(item.id, patch)
   }
-  return { nodes, edges, additions: drag.copies }
+  return { nodes, edges, additions: drag.copies, offset: drag.copies ? null : move }
 }
 
 // Deliver the first sample immediately, then at most one trailing sample per
@@ -5830,9 +5847,10 @@ function marqueeHits(doc, rect, memory) {
  */
 function computeAlignMoves(doc, ids, kind, grid) {
   const targets = []
+  const chosen = new Set(ids)
   for (let i = 0; i < doc.nodes.length; i += 1) {
     const n = doc.nodes[i]
-    if (ids.indexOf(n.id) < 0) continue
+    if (!chosen.has(n.id)) continue
     targets.push({ id: n.id, x: numberOr(n.x, 0), y: numberOr(n.y, 0), w: numberOr(n.w, FALLBACK_NODE_W), h: numberOr(n.h, FALLBACK_NODE_H) })
   }
   if (targets.length < 2) return {}
@@ -6989,7 +7007,8 @@ function canvasScene(doc, ui, mode) {
     }
     scene = {
       source, mode, geometry, attached, hidden, order: drawOrderOf(source),
-      routes: reusableRoutes(scene, source, geometry), nodes: new Map(), paintBounds: new WeakMap(),
+      nodeById: new Map(source.nodes.map(n => [n.id, n])), edgeById: new Map(source.edges.map(e => [e.id, e])),
+      routes: reusableRoutes(scene, source, geometry), nodes: new Map(), selectedNodes: new Map(), paintBounds: new WeakMap(),
     }
     ui.sceneRef.current = scene
   }
@@ -7051,7 +7070,8 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   // 和 buildGeometry 用同一套几何：路由预览（局部命中/预览线）读的是 buildGeometry 的产物，
   // 两边各算一遍的话，只要默认值有一点差别，预览的落点就会和真正渲染的形状差几个像素。
   const scene = canvasScene(doc, ui, mode)
-  const geometry = scene?.source === doc ? scene.geometry : buildGeometry(doc, scene?.geometry)
+  const translation = ui?.translation
+  const geometry = scene?.source === doc ? scene.geometry : buildGeometry(doc, scene?.geometry, translation)
   const selectedIds = new Set(ui?.selectedIds || [])
   const handlers = ui?.handlers || { current: ui }
   const boxes = geometry.boxes
@@ -7076,8 +7096,16 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   const viewportSize = ui === undefined || ui === null ? null : ui.viewportSize
   const pixel = viewportSize !== null && viewportSize !== undefined && viewportSize.w > 0 && vw > 0 ? vw / viewportSize.w : 1
   const gutter = pixel * 96
+  const worldOffset = ui?.wholeOffset
+  const clipX = vx - (worldOffset?.x || 0), clipY = vy - (worldOffset?.y || 0)
   const clip = scene && viewportSize?.w > 0 && viewportSize?.h > 0 && boxes.length + doc.edges.length > 80
-    ? { minX: vx - gutter, minY: vy - gutter, maxX: vx + vw + gutter, maxY: vy + vh + gutter } : null
+    ? { minX: clipX - gutter, minY: clipY - gutter, maxX: clipX + vw + gutter, maxY: clipY + vh + gutter } : null
+  // Intersect against the original bounds in translated view coordinates.
+  // This keeps long labels and crossing paths visible without remeasuring them.
+  const originalClip = clip && translation ? {
+    minX: clip.minX - translation.offset.x, minY: clip.minY - translation.offset.y,
+    maxX: clip.maxX - translation.offset.x, maxY: clip.maxY - translation.offset.y,
+  } : clip
   const gridId = 'drawai-grid-' + uid
   const majorId = 'drawai-grid-major-' + uid
   const arrowId = 'drawai-arrow-' + uid
@@ -7149,13 +7177,20 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const selected = selectedIds.has(edge.id)
     const cached = scene?.routes.get(edge.id)
     const route = cached && cached.edge === edge && (doc === scene.source || (cached.from === from && cached.to === to)) ? cached : null
-    const reusable = scene && !selected && ui.editingEdgeId !== edge.id && ui.edgePreview?.edgeId !== edge.id
+    const idle = scene && ui.editingEdgeId !== edge.id && ui.edgePreview?.edgeId !== edge.id
+    const reusable = idle && (!selected || selectedIds.size > 1)
+    const paintKey = selected ? 'selectedEl' : 'el'
+    const cull = idle && (!selected || selectedIds.size > 1) && clip
+    const moving = cached && translation && translation.nodes.has(edge.from) && translation.nodes.has(edge.to) &&
+      (!edge.points?.length || translation.edges.has(edge.id)) && (translation.nodes.size === boxes.length || routingModeOf(edge) !== 'auto')
+    if (moving && cull && !scene.attached.has(edge.id) && !insideViewport(cached.extent, originalClip)) continue
     if (route) {
       edgePts[String(edge.id)] = route.pts
-      if (clip && reusable && !insideViewport(route.extent, clip)) continue
-      if (reusable && route.el) { paintedCells.set(edge.id, route.el); continue }
+      if (cull && !insideViewport(route.extent, clip)) continue
+      if (reusable && route[paintKey]) { paintedCells.set(edge.id, route[paintKey]); continue }
     }
-    let pts = route?.pts || routeEdgeStyled(from, to, boxes, bounds, edge, edgeRouteHint(ui, edge))
+    let pts = moving ? cached.pts.map(p => ({ x: p.x + translation.offset.x, y: p.y + translation.offset.y })) :
+      route?.pts || routeEdgeStyled(from, to, boxes, bounds, edge, edgeRouteHint(ui, edge))
     edgePts[String(edge.id)] = pts
     // 安全网：路由若产出非有限坐标，退化成"中心直线"。
     // 宁可画得难看，也不要让边无声消失 —— 浏览器会静默丢弃 d="M NaN NaN" 的路径，
@@ -7176,7 +7211,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const entry = route || (scene && scene.source === doc ? { edge, from, to, pts, extent: routeExtent(pts, edge) } : null)
     if (!route && entry) {
       scene.routes.set(edge.id, entry)
-      if (clip && reusable && !insideViewport(entry.extent, clip)) continue
+      if (cull && !insideViewport(entry.extent, clip)) continue
     }
     // 连线的画法全部存在文档的 style 键里：dashed/dashPattern 决定线型、endArrow/startArrow
     // 决定箭头、strokeColor 决定颜色、rounded 决定拐角是否圆滑、curved=1 把折线抹成曲线
@@ -7322,7 +7357,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     //
     // 刻意不再显示折点：它是"段平移"这套语义的内部记录，暴露出来只会让人多学一个概念。
     // 想撤销一条折弯用 Ctrl+Z；想全部回到自动，右键连线选「自动路由」。
-    if (selected && ui !== undefined && ui !== null) {
+    if (selected && selectedIds.size === 1 && ui !== undefined && ui !== null) {
       // 半径与描边同样按**屏幕像素**折算（与节点缩放手柄同一口径）：放大画布时把手不会
       // 长成一大团把线盖住，缩小画布时也还点得准。
       const HANDLE_R = 4 * pixel
@@ -7432,7 +7467,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const edgeParts = children.splice(edgeStart)
     if (edgeParts.length > 0) {
       const el = React.createElement.apply(null, ['g', { key: 'cell-' + edge.id, 'data-cell-id': edge.id }].concat(edgeParts))
-      if (entry && reusable) entry.el = el
+      if (entry && reusable) entry[paintKey] = el
       paintedCells.set(edge.id, el)
     }
   }
@@ -7502,10 +7537,15 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       ui !== null &&
       (ui.connectHover === node.id ||
         (ui.edgePreview !== null && ui.edgePreview !== undefined && ui.edgePreview.hot !== null && ui.edgePreview.hot !== undefined && ui.edgePreview.hot.id === node.id))
-    const staticNode = scene && !selected && !hotspot && ui.editingNodeId !== node.id &&
+    const idle = scene && !hotspot && ui.editingNodeId !== node.id &&
       ui.connectFrom !== node.id && ui.traceDrawing?.id !== node.id && !isVideoNodeData(node.data)
-    if (staticNode && !sceneNodeVisible(scene, box, clip)) continue
-    const nodeCache = staticNode && scene.geometry.byId[node.id] === box ? scene.nodes : null
+    if (idle && (!selected || selectedIds.size > 1)) {
+      const original = translation?.nodes.has(node.id) && scene.geometry.byId[node.id]
+      if (!sceneNodeVisible(scene, original || box, original ? originalClip : clip)) continue
+    }
+    const multiSelected = scene && selected && selectedIds.size > 1
+    const nodeCache = idle && (!selected || multiSelected) && scene.geometry.byId[node.id] === box ?
+      (selected ? scene.selectedNodes : scene.nodes) : null
     if (nodeCache?.has(box)) { paintedCells.set(node.id, nodeCache.get(box)); continue }
     const groupProps = { key: 'node-' + i, className: hotspot ? 'drawai-node drawai-node-hot' : 'drawai-node', 'data-node-id': node.id }
     if (ui !== undefined && ui !== null) {
@@ -7602,7 +7642,8 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
           height: frameBox.h + pad * 2,
           rx: nodeFrameRadius(node, frameBox),
           fill: 'none',
-          strokeWidth: (pad ? 1.5 : 2) * pixel,
+          strokeWidth: multiSelected ? 1.5 : (pad ? 1.5 : 2) * pixel,
+          vectorEffect: multiSelected ? 'non-scaling-stroke' : undefined,
           className: 'drawai-sel',
           pointerEvents: 'none',
         }),
@@ -7818,16 +7859,21 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
 
   // 按 drawOrder 交错排出边与节点（缺省仍是先边后节点）。
   {
+    const layer = scene ? [] : children
     const order = scene?.source === doc ? scene.order : drawOrderOf(doc)
     for (const id of order) {
       const el = paintedCells.get(id)
       if (!el) continue
-      children.push(el)
+      layer.push(el)
       paintedCells.delete(id)
     }
-    for (const el of paintedCells.values()) children.push(el)
+    for (const el of paintedCells.values()) layer.push(el)
+    for (const label of pendingLabels) layer.push(label)
+    if (scene) children.push(React.createElement('g', {
+      key: 'cells', className: 'drawai-cells',
+      transform: worldOffset ? 'translate(' + worldOffset.x + ' ' + worldOffset.y + ')' : undefined,
+    }, layer))
   }
-  for (let L = 0; L < pendingLabels.length; L += 1) children.push(pendingLabels[L])
 
   // 框选矩形 / 放置线条预览：铺在所有元素之上。
   const box = ui === undefined || ui === null ? null : ui.marquee
@@ -9518,6 +9564,8 @@ function CanvasView(props) {
   function nodeById(id) {
     const current = docRef.current
     if (current === null) return null
+    const scene = sceneRef.current
+    if (scene?.source === current) return scene.nodeById.get(id) || null
     for (let i = 0; i < current.nodes.length; i += 1) if (current.nodes[i].id === id) return current.nodes[i]
     return null
   }
@@ -10610,7 +10658,15 @@ function CanvasView(props) {
     const moving = new Set(starts.map(n => n.id))
     const geometry = sceneRef.current?.source === current ? sceneRef.current.geometry : buildGeometry(current)
     const others = geometry.boxes.filter(box => !moving.has(box.id)).map(box => box.geo)
+    // Translate a single SVG group only when every visible item moves by the
+    // same amount. Free endpoints, locked layers and loose labels are significant.
+    const edgeIds = new Set(cells.edges.map(e => e.id))
+    const hidden = hiddenLayerIds(current)
+    const wholeScene = !duplicate && starts.length >= 8 && !others.length &&
+      current.edges.every(e => isHiddenCell(hidden, e) || edgeIds.has(e.id)) &&
+      (current.labels || []).every(l => l.edgeId && edgeIds.has(l.edgeId) || isHiddenCell(hidden, l))
     dragRef.current = {
+      wholeScene,
       source: current, copies: duplicate ? cells : null, grid: showGrid, toggleOff,
       pixel: viewRef.current && size.w > 0 ? viewRef.current.w / size.w : 1,
       others, bounds: boxOfBoxes(starts),
@@ -11368,10 +11424,11 @@ function CanvasView(props) {
   }
 
   function commitGeometry(drag) {
-    const preview = previewRef.current
+    let preview = previewRef.current
     if (!preview) return
     stageGeometry(null)
     if (drag && drag.source !== docRef.current) return
+    if (preview.wholeScene) preview = movementPatch(drag, preview.offset, true)
     applyLocal(next => {
       if (preview.additions) appendDragCopies(next, preview.additions)
       for (const node of next.nodes) {
@@ -11571,22 +11628,17 @@ function CanvasView(props) {
   function reparentAfterNodeDrag(current, drag) {
     if (current === null || drag === null) return
     const movedIds = new Set(drag.starts.map((s) => s.id))
-    const draggedSections = new Set()
-    for (let i = 0; i < current.nodes.length; i += 1) {
-      const n = current.nodes[i]
-      if (movedIds.has(n.id) && nodeShapeFromStyle(typeof n.style === 'string' ? n.style : '') === 'section') {
-        draggedSections.add(n.id)
-      }
-    }
+    const hidden = hiddenLayerIds(current), locked = lockedLayerIds(current)
+    const sections = { nodes: current.nodes.filter(n => !movedIds.has(n.id) && shapeOf(n) === 'section' &&
+      !isHiddenCell(hidden, n) && !isLockedCell(locked, n)) }
     for (let i = 0; i < current.nodes.length; i += 1) {
       const n = current.nodes[i]
       if (movedIds.has(n.id) === false) continue
-      if (draggedSections.has(n.id)) continue
       if (typeof n.parent === 'string' && movedIds.has(n.parent)) continue
       if (nodeShapeFromStyle(typeof n.style === 'string' ? n.style : '') === 'section') continue
       const cx = numberOr(n.x, 0) + numberOr(n.w, FALLBACK_NODE_W) / 2
       const cy = numberOr(n.y, 0) + numberOr(n.h, FALLBACK_NODE_H) / 2
-      const host = sectionAtPoint(current, cx, cy, movedIds)
+      const host = sections.nodes.length ? sectionAtPoint(sections, cx, cy, movedIds) : null
       const nextParent = host === null ? null : host.id
       if ((n.parent ?? null) !== nextParent) n.parent = nextParent
     }
@@ -12630,6 +12682,8 @@ function CanvasView(props) {
   function edgeById(id) {
     const current = docRef.current
     if (current === null) return null
+    const scene = sceneRef.current
+    if (scene?.source === current) return scene.edgeById.get(id) || null
     for (let i = 0; i < current.edges.length; i += 1) if (current.edges[i].id === id) return current.edges[i]
     return null
   }
@@ -14324,6 +14378,8 @@ function CanvasView(props) {
     viewportSize: size,
     selectedIds: gesturePreview?.additions?.selection || selectedIds,
     manipulating: !!gesturePreview,
+    translation: gesturePreview?.offset && !gesturePreview.wholeScene ? gesturePreview : null,
+    wholeOffset: gesturePreview?.wholeScene ? gesturePreview.offset : null,
     resizing: resizeRef.current && gesturePreview?.nodes?.values().next().value,
     guides: guides,
     routeMemory: routeMemoryRef.current,
@@ -14954,21 +15010,27 @@ function CanvasView(props) {
   function renderSelectionToolbar() {
     if (!active || motionWorkbenchVisible || doc === null || view === null || cellEdit !== null || menu !== null || placeEdgeKind !== null || placeTool !== null) return null
     const selectionDoc = editing?.rich ? previewDoc : doc
-    const ids = filterEditableIds(selectionDoc, selectedIds)
-    if (!ids.length) return null
-    const chosen = new Set(ids)
-    const nodes = selectionDoc.nodes.filter(n => chosen.has(n.id))
-    const edges = selectionDoc.edges.filter(e => chosen.has(e.id))
-    if (nodes.length + edges.length === 0) return null
-    const cells = nodes.concat(edges)
     const scene = sceneRef.current?.source === selectionDoc ? sceneRef.current : null
-    const boxes = nodes.map(n => nodeFrameBox(n, scene?.geometry.byId[n.id]?.geo || nodeBoxOf(n)))
-    for (const edge of edges) {
-      const points = scene?.routes.get(edge.id)?.pts || edgeRoutePoints(doc, edge, routeMemoryRef.current, scene?.geometry) || []
-      for (const p of points) boxes.push({ x: p.x, y: p.y, w: 0, h: 0 })
+    let info = scene?.toolbarSelection
+    if (!info || info.selection !== selectedIds) {
+      const ids = filterEditableIds(selectionDoc, selectedIds)
+      if (!ids.length) return null
+      const chosen = new Set(ids)
+      const nodes = selectionDoc.nodes.filter(n => chosen.has(n.id))
+      const edges = selectionDoc.edges.filter(e => chosen.has(e.id))
+      if (nodes.length + edges.length === 0) return null
+      const cells = nodes.concat(edges)
+      const boxes = nodes.map(n => nodeFrameBox(n, scene?.geometry.byId[n.id]?.geo || nodeBoxOf(n)))
+      for (const edge of edges) {
+        const points = scene?.routes.get(edge.id)?.pts || edgeRoutePoints(doc, edge, routeMemoryRef.current, scene?.geometry) || []
+        for (const p of points) boxes.push({ x: p.x, y: p.y, w: 0, h: 0 })
+      }
+      const bounds = boxOfBoxes(boxes)
+      if (bounds === null) return null
+      info = { selection: selectedIds, ids, chosen, nodes, edges, cells, bounds }
+      if (scene) scene.toolbarSelection = info
     }
-    const bounds = boxOfBoxes(boxes)
-    if (bounds === null) return null
+    const { ids, chosen, nodes, edges, cells, bounds } = info
     const importSelection = () => {
       addSelectionToMotion(nodes, edges).catch((error) => setSaveNote('加入剪辑素材失败：' + (error?.message || String(error))))
     }
@@ -15075,15 +15137,16 @@ function CanvasView(props) {
         patchDraft(change, reset)
         return
       }
+      const targetIds = new Set(targets), nodeIds = new Set(nodes.map(n => n.id))
       applyLocal((next) => {
         for (const cell of next.nodes.concat(next.edges)) {
-          if (!targets.includes(cell.id)) continue
+          if (!targetIds.has(cell.id)) continue
           if (reset) cell.labelHtml = null
           else if (has(change, 'fontColor') || has(change, 'fontSize') || has(change, 'fontFamily')) {
             clearRichLabelFormatting(cell, { color: has(change, 'fontColor'), size: has(change, 'fontSize'), family: has(change, 'fontFamily') })
           }
           cell.style = stylePatch(styleOf(cell), change)
-          if (nodes.some(n => n.id === cell.id)) fitEditedNode(cell)
+          if (nodeIds.has(cell.id)) fitEditedNode(cell)
         }
       }, coalesceKey)
     }
@@ -15108,7 +15171,7 @@ function CanvasView(props) {
             key: dash, type: 'button', className: 'drawai-choice-button' + (uniform(cells, (cell) => dashFromStyle(styleOf(cell))) === dash ? ' on' : ''),
             'aria-label': '边框：' + dash, title: { solid: '实线', dashed: '虚线', dotted: '点线' }[dash],
             onClick: () => applyLocal((next) => {
-              for (const cell of next.nodes.concat(next.edges)) if (ids.indexOf(cell.id) >= 0) cell.style = styleWithDash(styleOf(cell), dash)
+              for (const cell of next.nodes.concat(next.edges)) if (chosen.has(cell.id)) cell.style = styleWithDash(styleOf(cell), dash)
             }),
           }, strokeSample(dash, 2)))),
           React.createElement('div', { className: 'drawai-option-strip' }, [1, 2, 3, 4, 6, 8].map((width) => React.createElement('button', {
@@ -15182,7 +15245,7 @@ function CanvasView(props) {
         (shape) => applyLocal((next) => {
           if (!SHAPE_LIBRARY.some((entry) => entry.shape === shape && shapeFamilyOf(shape) === 'shape')) return
           for (const node of next.nodes) {
-            if (ids.indexOf(node.id) >= 0 && isBasicShapeStyle(styleOf(node))) {
+            if (chosen.has(node.id) && isBasicShapeStyle(styleOf(node))) {
               node.style = styleForShapePick(styleOf(node), shape)
             }
           }

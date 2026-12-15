@@ -31,7 +31,7 @@ for (const name of counters) {
   body = body.slice(0, at) + ' if(window.work) window.work.' + name + ' = (window.work.' + name + '||0) + 1;\n' + body.slice(at)
 }
 body = body.replace('const setViewOverride = viewState[1]', `const setViewOverride = viewState[1]
-window.inspectCanvas = { view: setViewOverride, doc, exportSvg: () => buildExportSvg({format:'svg',range:'all',scale:1}) }
+window.inspectCanvas = { view: setViewOverride, selectedIds, doc, exportSvg: () => buildExportSvg({format:'svg',range:'all',scale:1}) }
 `)
 await withCanvas(doc, async ({ evaluate, waitFor, box, tick, mouse, key, click, drag, shot }) => {
   const sample = 'g[data-node-id="n22"]'
@@ -122,6 +122,34 @@ await withCanvas(doc, async ({ evaluate, waitFor, box, tick, mouse, key, click, 
   await click('g[data-node-id="n44"]', 2)
   assert.equal(await evaluate(() => document.querySelector('.drawai-rich-edit')?.textContent), '流程节点 44', 'restored cells dispatch to current handlers')
   await key('Escape')
+  await click(sample)
+  await key('a', 2)
+  const selected = await stats()
+  assert.ok(selected.nodes < 100 && selected.edges < 100 && selected.hasFar && selected.cross, 'selection does not disable viewport culling')
+  assert.ok((await evaluate(() => window.inspectCanvas.selectedIds.length)) > 1800)
+  const begin = await box(sample + ' .drawai-sel')
+  const end = { x: begin.x + 80, y: begin.y + 50 }
+  const lastX = () => evaluate(() => window.inspectCanvas.doc.nodes[999].x)
+  const firstX = await lastX()
+  await clear()
+  await mouse('mousePressed', begin)
+  await mouse('mouseMoved', end)
+  await tick()
+  const groupPreview = await stats()
+  assert.match(await evaluate(() => document.querySelector('.drawai-cells')?.getAttribute('transform') || ''), /^translate\(80 50\)/)
+  assert.equal((await work()).buildGeometry || 0, 0, 'translate the cell layer, never rebuild geometry for whole-page drags')
+  assert.ok(groupPreview.nodes < 100 && groupPreview.cross && groupPreview.hasFar)
+  assert.ok(((await work()).routeEdgeStyled || 0) < 5, 'internal group routes use translated points')
+  assert.equal(await lastX(), firstX, 'preview is not committed')
+  await mouse('mouseReleased', end)
+  await tick()
+  assert.equal(await lastX(), firstX + 80, 'the last node moved too')
+  assert.equal(await evaluate(() => document.querySelector('.drawai-cells').hasAttribute('transform')), false)
+  assert.equal(await evaluate(() => window.inspectCanvas.doc.nodes.find(n => n.id === 'hidden').x), 100)
+  assert.equal(await evaluate(() => window.inspectCanvas.doc.edges.find(e => e.id === 'crossing').sourcePoint.x), -420)
+  assert.equal((await work()).commitDoc, 1)
+  await key('z', 2)
+  assert.equal(await lastX(), firstX, 'undo restores the complete selection')
   console.log('Visible subset:', first, 'Pan:', pan, 'One drag:', dropped)
 }, { body })
 console.log('Canvas performance: culling, route reuse, capture, batching, cancellation, undo, metadata and complete exports passed.')

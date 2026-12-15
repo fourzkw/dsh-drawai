@@ -1,12 +1,15 @@
-// npm run bench:canvas -- 200 1000
+// npm run bench:canvas -- 200 1000  (add --multi to select all, --fit to start zoomed out)
 // Production React, 1200 × 800 headless Chrome, 100% zoom. The duration runs
 // from event dispatch to a committed update, not to the physical presentation.
 import { composeClientBody } from './build.mjs'
 import { withCanvas } from './canvas-browser.mjs'
-const sizes = process.argv.slice(2).map(Number)
+const multi = process.argv.includes('--multi')
+const fit = process.argv.includes('--fit')
+const sizes = process.argv.slice(2).filter(v => v !== '--multi' && v !== '--fit').map(Number)
 const samples = Math.max(5, Number(process.env.DRAWAI_BENCH_SAMPLES) || 30)
 const body = composeClientBody().replace('const setViewOverride = viewState[1]', `const setViewOverride = viewState[1]
 window.resetCamera = setViewOverride
+window.selectDiagram = () => setSelectedIds([...doc.nodes, ...doc.edges].map(c => c.id))
 React.useLayoutEffect(() => {
   if (window.mark && !window.mark.commit) window.mark.commit = performance.now() - window.mark.start
 })`)
@@ -22,10 +25,11 @@ for (const count of sizes.length ? sizes : [200, 1000]) {
   }
   await withCanvas({ nodes, edges }, async ({ evaluate }) => {
     for (const mode of ['pan', 'zoom', 'drag']) {
-      const data = await evaluate(async ({ mode, samples }) => {
+      const data = await evaluate(async ({ mode, samples, multi, fit }) => {
         const frame = () => new Promise(requestAnimationFrame)
         const canvas = document.querySelector('.drawai-canvas')
-        window.resetCamera({ x: -50, y: -45, w: canvas.clientWidth, h: canvas.clientHeight })
+        window.resetCamera(fit ? null : { x: -50, y: -45, w: canvas.clientWidth, h: canvas.clientHeight })
+        if (multi) window.selectDiagram()
         await frame(); await frame(); await frame()
         const node = canvas.querySelector('g[data-node-id="n22"]')
         const rect = node.getBoundingClientRect()
@@ -56,8 +60,8 @@ for (const count of sizes.length ? sizes : [200, 1000]) {
         await frame(); await frame()
         const quantile = (values, q) => Number(values.sort((a,b) => a - b)[Math.ceil(q * samples) - 1].toFixed(2))
         return { rendered, p50ms: quantile(times, .5), p95ms: quantile(times, .95), nextFrameP95ms: quantile(intervals, .95) }
-      }, { mode, samples })
-      rows.push({ count, edges: edges.length, mode, ...data })
+      }, { mode, samples, multi, fit })
+      rows.push({ count, edges: edges.length, mode, multi, fit, ...data })
     }
   }, { body })
 }
