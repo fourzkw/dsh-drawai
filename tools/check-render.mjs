@@ -2599,8 +2599,8 @@ console.log('\n高级导出范围、尺寸与 SVG 文档')
   const sourceText = readFileSync(source, 'utf8')
   const start = sourceText.indexOf('  function buildExportSvg(opts) {')
   const end = sourceText.indexOf('\n  function prepareExport', start)
-  const buildSvgFor = (target) => new Function('docRef', 'mode', 'uid', 'showGrid', 'document', 'exportDocument', 'exportGeometry', 'exportOutputSize', 'svgTreeToDom', 'renderDiagram', 'normalizeCustomColor', sourceText.slice(start, end) + '\nreturn buildExportSvg')(
-    { current: target }, 'dark', 'test', true, owner, internals.exportDocument, internals.exportGeometry, internals.exportOutputSize, internals.svgTreeToDom, renderDiagram, (color) => color)
+  const buildSvgFor = (target) => new Function('docRef', 'mode', 'uid', 'showGrid', 'gridStyle', 'document', 'exportDocument', 'exportGeometry', 'exportOutputSize', 'svgTreeToDom', 'renderDiagram', 'normalizeCustomColor', sourceText.slice(start, end) + '\nreturn buildExportSvg')(
+    { current: target }, 'dark', 'test', true, 'dots', owner, internals.exportDocument, internals.exportGeometry, internals.exportOutputSize, internals.svgTreeToDom, renderDiagram, (color) => color)
   const build = buildSvgFor(doc)
   const solid = build({ format: 'svg', grid: false, backgroundColor: '#ffcc00', padding: 0, pixelWidth: 900, pixelHeight: 300, lockAspect: false })
   ok(solid.node.firstChild.attributes.fill === '#ffcc00' && solid.node.attributes.width === '900' && solid.node.attributes.preserveAspectRatio === 'none', '独立背景色、指定尺寸和取消比例锁实际写入 SVG')

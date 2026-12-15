@@ -833,6 +833,23 @@ const CSS = [
   '.drawai-btn:active,.drawai-choice-button:active,.drawai-audio-panel button:active,.drawai-video-controls button:active,.drawai-video-more summary:active,.drawai-rail-chip:active,.drawai-toolbar-button:active,.drawai-primary-btn:active{transform:translateY(1px)}',
   '.drawai-btn:active,.drawai-choice-button:active,.drawai-audio-panel button:active,.drawai-video-controls button:active,.drawai-rail-chip:active{background:var(--drawai-hover)}',
   '.drawai-btn:disabled,.drawai-choice-button:disabled,.drawai-primary-btn:disabled,.drawai-video-controls button:disabled,.drawai-video-method:disabled,.drawai-audio-panel button:disabled,.drawai-toolbar-button:disabled{opacity:var(--drawai-disabled-opacity)}',
+  '.drawai-head,.drawai-status-note{background:var(--dsw-alias-bg-base,#fff);border-color:var(--dsw-alias-border-l2,#e4e8ef)}',
+  '.drawai-history{display:flex;gap:2px;margin-right:4px;padding-right:8px;border-right:1px solid var(--dsw-alias-border-l2,#e4e8ef)}.drawai-history button{display:flex;align-items:center;justify-content:center;cursor:pointer;width:28px;height:22px;padding:0;border:0;background:transparent;border-radius:var(--drawai-radius-md);color:var(--dsw-alias-label-primary,#46536b)}',
+  '.drawai-history button:hover:not(:disabled){background:var(--drawai-accent-soft);color:var(--drawai-accent)}.drawai-history button:disabled{opacity:.35;cursor:default}',
+  '.drawai-head[data-compact]{padding:6px;gap:4px}.drawai-head[data-compact] .drawai-path{display:none}.drawai-head[data-compact] .drawai-btn{padding:2px 4px}.drawai-head[data-compact] .drawai-tools{flex:1;justify-content:flex-end;gap:2px}',
+  '.drawai-head .drawai-path{color:var(--dsw-alias-label-primary,#354056);font:500 var(--drawai-text-sm)/1.4 system-ui,sans-serif;padding:0 4px}',
+  '.drawai-head>.drawai-btn,.drawai-head .drawai-menu-trigger{background:transparent;border-color:transparent;color:var(--dsw-alias-label-primary,#354056)}',
+  '.drawai-head .drawai-btn:hover,.drawai-head .drawai-menu-trigger[aria-expanded=true]{color:var(--drawai-accent);background:var(--drawai-accent-soft)}',
+  '.drawai-status-note .drawai-status-text{color:var(--dsw-alias-label-secondary,#6b7588);line-height:1.6}',
+  '.drawai-zoom-menu .drawai-grid-choice{display:flex;gap:4px;padding:2px;background:var(--dsw-alias-bg-layer-2,#f1f4f9);border-radius:var(--drawai-radius-md)}',
+  '.drawai-grid-choice button{flex:1;justify-content:center;gap:0;padding:0;min-width:0;height:28px}.drawai-grid-choice button[aria-pressed=true]{background:var(--dsw-alias-bg-overlay,#fff);box-shadow:var(--drawai-elevation-1)}',
+  '.drawai-keyhelp{margin:auto;inset:0;max-width:calc(100% - 24px);box-sizing:border-box;width:650px;max-height:calc(100% - 32px);overflow:auto;overscroll-behavior:contain;padding:0;border:1px solid var(--dsw-alias-border-l2,#dfe5ef);border-radius:var(--drawai-radius-lg);background:var(--dsw-alias-bg-overlay,#fff);color:var(--dsw-alias-label-primary,#243049);box-shadow:var(--drawai-elevation-3)}',
+  '.drawai-keyhelp::backdrop{background:rgba(21,34,58,.24)}.drawai-keyhelp-inner{padding:16px 24px;font:400 var(--drawai-text-sm)/1.5 system-ui,sans-serif}',
+  '.drawai-keyhelp-title{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l2,#e5e9f1);font-size:var(--drawai-text-lg)}',
+  '.drawai-keyhelp-title button{background:transparent;color:inherit;cursor:pointer;border:0;font:inherit;width:28px;height:28px;border-radius:var(--drawai-radius-md)}.drawai-keyhelp-title button:hover{background:var(--drawai-hover)}',
+  '.drawai-keyhelp-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,258px),1fr));gap:16px 24px;margin:16px 0}.drawai-keyhelp-groups strong{display:block;margin:0 0 6px;color:var(--drawai-accent);font-size:var(--drawai-text-md)}',
+  '.drawai-keyhelp-groups section>div{display:flex;align-items:center;gap:4px;min-height:30px}.drawai-keyhelp-groups span{flex:1}.drawai-keyhelp-groups kbd{white-space:nowrap;color:var(--dsw-alias-label-primary,#485573);font:inherit;padding:2px 6px;border:1px solid var(--dsw-alias-border-l2,#dfe5ed);border-radius:var(--drawai-radius-sm);background:var(--dsw-alias-bg-layer-2,#f7f9fc)}',
+  '.drawai-keyhelp p{margin:0;padding-top:12px;color:var(--dsw-alias-label-secondary,#68748b);border-top:1px solid var(--dsw-alias-border-l2,#e5e9f1)}',
   '@media (prefers-reduced-motion:reduce){.drawai-root,.drawai-root *,.drawai-root *::before,.drawai-root *::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}',
 ].join('\n')
 
@@ -3966,6 +3983,7 @@ function docFilteredToIds(doc, ids) {
 const DRAWAI_PREFS_KEY = 'dsh-drawai.prefs'
 const DEFAULT_DRAWAI_PREFS = {
   showGrid: true,
+  gridStyle: 'dots',
   showTaskList: false,
   wheelMode: 'auto',
   // 画布外观（light / dark）：以前只活在组件 state 里，切了、重开就回浅色。
@@ -4830,6 +4848,52 @@ function TextSettings({ cells, change, reset, edgeOnly = false }) {
       numberField('paragraphSpacing', '段距', 0, 160, 2, 'px', '0')),
     edgeOnly ? null : textOnly ? options('drawaiTextFit', '文字框', [['auto', '自动宽度'], ['wrap', '固定宽度'], ['fixed', '固定大小']], 'fixed')
       : options('whiteSpace', '换行', [['wrap', '自动换行'], ['nowrap', '不换行']], 'wrap'))
+}
+
+function CanvasShortcuts({ onClose }) {
+  const dialogRef = React.useRef(null)
+  const h = React.createElement
+  React.useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (typeof dialog.showModal === 'function') dialog.showModal()
+    else dialog.setAttribute('open', '')
+    return () => { if (dialog.open) dialog.close?.() }
+  }, [])
+  const groups = [
+    ['移动视野', [
+      ['平移', '空格 + 拖动', '中键拖动'], ['适应全部', 'Shift + 1'], ['适应选区', 'Shift + 2'],
+      ['实际大小', 'Ctrl + 0'], ['放大或缩小', 'Ctrl + 加号 / 减号'],
+    ]],
+    ['创建与连线', [
+      ['选择工具', 'V'], ['文字', 'T', '双击空白处'], ['矩形 / 椭圆', 'R / O'],
+      ['创建相邻节点', '单击连接点'], ['连接到已有节点', '拖动连接点'],
+    ]],
+    ['选择与排列', [
+      ['增减选中项', 'Shift + 单击'], ['复制选区', 'Ctrl + D', 'Alt + 拖动'], ['沿单轴移动', 'Shift + 拖动'],
+      ['临时关闭吸附', '拖动后按 Alt'], ['微移 1 像素', 'Shift + 方向键'],
+    ]],
+    ['编辑文字', [
+      ['全选文字 / 在末尾编辑', 'Enter / F2'], ['粗体、斜体、下划线', 'Ctrl + B / I / U'],
+      ['粘贴纯文本', 'Ctrl + Shift + V'], ['换行 / 完成', 'Enter / Ctrl + Enter'], ['取消本次编辑', 'Esc'],
+    ]],
+  ]
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
+  return h('dialog', { className: 'drawai-keyhelp', ref: dialogRef, 'aria-label': '画布快捷键',
+    onCancel: event => { event.preventDefault(); onClose() },
+    onClick: event => { if (event.target === event.currentTarget) onClose() },
+    onKeyDown: event => {
+      if (['Escape', '?', '？'].includes(event.key)) { event.preventDefault(); onClose() }
+      event.stopPropagation()
+    },
+  }, h('div', { className: 'drawai-keyhelp-inner' },
+    h('div', { className: 'drawai-keyhelp-title' }, h('strong', null, '画布快捷键'),
+      h('button', { type: 'button', 'aria-label': '关闭快捷键', onClick: onClose }, '×')),
+    h('div', { className: 'drawai-keyhelp-groups' }, groups.map(([title, rows]) =>
+      h('section', { key: title }, h('strong', null, title),
+        rows.map(([label, ...keys]) => h('div', { key: label }, h('span', null, label),
+          ...keys.map(key => h('kbd', { key }, mac ? key.replace('Ctrl', '⌘').replace('Alt', '⌥') : key))))))),
+    h('p', null, '在画布上按 ? 打开或收起。拖到画布边缘稍作停留，可继续向外移动。')))
 }
 
 function NodeToolCard(props) {
@@ -7205,6 +7269,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   // continues to use the document grid, independent of camera scale.
   const step = scene ? 10 * Math.max(1, 2 ** Math.ceil(Math.log2(pixel * .7))) : 10
   const major = step * 5, hairline = scene ? pixel : 1
+  const dotStep = step * (pixel < .75 ? 1 : 2)
   const gridLine = gap => 'M ' + gap + ' 0 L 0 0 0 ' + gap
   const gridId = 'drawai-grid-' + uid
   const majorId = 'drawai-grid-major-' + uid
@@ -7221,7 +7286,12 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
         { key: 'p1', id: gridId, width: step, height: step, patternUnits: 'userSpaceOnUse' },
         React.createElement('path', { d: gridLine(step), fill: 'none', stroke: skin.gridMinor, strokeWidth: hairline }),
       ),
-      React.createElement(
+      ui?.gridStyle === 'dots' ? React.createElement(
+        'pattern',
+        { key: 'p2', id: majorId, width: dotStep, height: dotStep, x: -hairline, y: -hairline, patternUnits: 'userSpaceOnUse' },
+        React.createElement('circle', { className: 'drawai-grid-dot', cx: hairline, cy: hairline, r: hairline * .85,
+          fill: mode === 'dark' ? '#424954' : '#cdd4e0' }),
+      ) : React.createElement(
         'pattern',
         { key: 'p2', id: majorId, width: major, height: major, patternUnits: 'userSpaceOnUse' },
         React.createElement('rect', { width: major, height: major, fill: 'url(#' + gridId + ')' }),
@@ -8505,7 +8575,22 @@ function resizeViewFor(current, prevSize, nextSize) {
   if (prevSize === null || prevSize === undefined || nextSize === null || nextSize === undefined) return null
   if (!(prevSize.w > 0) || !(current.w > 0) || !(nextSize.w > 0) || !(nextSize.h > 0)) return null
   const scale = prevSize.w / current.w
-  return { x: current.x, y: current.y, w: nextSize.w / scale, h: nextSize.h / scale }
+  const result = { x: current.x, y: current.y, w: nextSize.w / scale, h: nextSize.h / scale }
+  const focus = prevSize.focus
+  if (!focus) return result
+  // Keep the top-left fixed unless shrinking the pane would hide the active
+  // selection. Never bring back a selection the user has panned away from.
+  const cx = focus.x + focus.w / 2, cy = focus.y + focus.h / 2
+  if (cx < current.x || cx > current.x + current.w || cy < current.y || cy > current.y + current.h) return result
+  const retain = (start, length, center, extent) => {
+    const margin = Math.min(35 / scale, Math.max(0, (length - extent) / 2))
+    const room = Math.max(0, (length - extent) / 2 - margin)
+    const target = center - length / 2
+    return Math.max(target - room, Math.min(start, target + room))
+  }
+  if (result.w < current.w) result.x = retain(current.x, result.w, cx, focus.w)
+  if (result.h < current.h) result.y = retain(current.y, result.h, cy, focus.h)
+  return result
 }
 
 function basename(address) {
@@ -8805,6 +8890,7 @@ function CanvasView(props) {
   const spaceRef = React.useRef(false)
   const [handMode, setHandMode] = React.useState('')
   const [mapVisible, setMapVisible] = React.useState(false)
+  const [helpOpen, setHelpOpen] = React.useState(false)
   const [layoutOpen, setLayoutOpen] = React.useState(false)
   const [zoomOpen, setZoomOpen] = React.useState(false)
   const mapDrag = React.useRef(null)
@@ -9133,6 +9219,7 @@ function CanvasView(props) {
   }, [client, sessionId, target, hasPath, active, pageIndex])
   wheelMode.current = prefs.wheelMode
   const showGrid = prefs.showGrid !== false
+  const gridStyle = prefs.gridStyle === 'lines' ? 'lines' : 'dots'
   const showTaskList = prefs.showTaskList === true
   function patchPrefs(patch) {
     const next = Object.assign({}, prefs, patch === undefined || patch === null ? {} : patch)
@@ -11830,7 +11917,7 @@ function CanvasView(props) {
     const withGrid = typeof options.grid === 'boolean' ? options.grid : !transparent && showGrid
     const area = exportGeometry(boundsDoc, options)
     const output = exportOutputSize(area.width, area.height, Object.assign({ format: 'svg' }, options))
-    const clone = svgTreeToDom(renderDiagram(boundsDoc, mode, uid + '-export', { current: null, faces: 'text' }, { showGrid: withGrid },
+    const clone = svgTreeToDom(renderDiagram(boundsDoc, mode, uid + '-export', { current: null, faces: 'text' }, { showGrid: withGrid, gridStyle },
       { x: area.x, y: area.y, w: area.width, h: area.height }), document)
     // 框按**这一刻会画出来的东西**取：`paintedBounds` 用渲染器同一批函数算出
     // 节点框、标签、每条边的实际走线与线上的文字（与 `renderDiagram` 同一个口径）。
@@ -12100,7 +12187,7 @@ function CanvasView(props) {
   }
 
   function prepareExport(request) {
-    const key = JSON.stringify([mode, showGrid, request.format, request.ids, request.layerIds, request.transparent, request.grid,
+    const key = JSON.stringify([mode, showGrid, gridStyle, request.format, request.ids, request.layerIds, request.transparent, request.grid,
       request.backgroundColor, request.padding, request.scale, request.pixelWidth, request.pixelHeight, request.lockAspect])
     const previous = preparedExportRef.current
     if (previous && previous.doc === docRef.current && previous.key === key) return previous.promise
@@ -13802,7 +13889,7 @@ function CanvasView(props) {
   React.useEffect(() => {
     function onKey(event) {
       if (!active) return
-      if (event.target && typeof event.target.closest === 'function' && event.target.closest('.drawai-palette-panel')) return
+      if (event.target && typeof event.target.closest === 'function' && event.target.closest('.drawai-palette-panel,.drawai-keyhelp')) return
       // 归属判定见 canvasOwnsKeyboard：**在别处打字时这里一律不动手**。
       // 之前只挡了 input/textarea，而 DSH 的输入框是 contenteditable，
       // 于是输入框里按退格会删掉画布里的选中内容、Ctrl+C/V 也被吞掉。
@@ -13822,6 +13909,12 @@ function CanvasView(props) {
       const canvasFocused = document.activeElement === root || root?.contains?.(document.activeElement) && !event.target?.closest?.('button,summary,a,[role="button"]')
       if (!menu && !event.altKey && canvasFocused) {
         const key = String(event.key || '')
+        if (!accel && (key === '?' || key === '？')) {
+          event.preventDefault()
+          setZoomOpen(false)
+          setHelpOpen(true)
+          return
+        }
         if (!accel && !event.shiftKey && (key === ' ' || event.code === 'Space')) {
           event.preventDefault()
           if (!spaceRef.current) {
@@ -14532,6 +14625,14 @@ function CanvasView(props) {
   ;(React.useLayoutEffect || React.useEffect)(() => {
     if (view && !viewOverride && size.w > 0 && size.h > 0) setViewOverride(view)
   }, [view, viewOverride, size])
+  ;(React.useLayoutEffect || React.useEffect)(() => {
+    const measured = measuredRef.current
+    if (measured.view !== view || !view || !size.w) return
+    const pixel = view.w / size.w
+    measured.focus = editing ? { x: view.x + editing.left * pixel, y: view.y + editing.top * pixel,
+      w: editing.width * pixel, h: editing.height * pixel }
+      : selectedIds.length === 1 ? sceneRef.current?.geometry.byId[selectedIds[0]]?.geo : null
+  }, [view, size, selectedIds, doc, editing])
   const zoomPercent = view === null || size.w <= 0 ? 100 : Math.round((size.w / view.w) * 100)
 
   const singleSelectedNodeId = selectedIds.length === 1 && nodeById(selectedIds[0]) !== null ? selectedIds[0] : null
@@ -14565,7 +14666,7 @@ function CanvasView(props) {
     singleSelectedNodeId: singleSelectedNodeId,
     editingNodeId: editingNodeId,
     editingEdgeId: editing !== null && editing.kind === 'edge' ? editing.id : null,
-    showGrid: showGrid,
+    showGrid: showGrid, gridStyle,
     connectFrom: connectFrom,
     connectTo: connectTo,
     connectSide: connectSide,
@@ -15680,6 +15781,13 @@ function CanvasView(props) {
       option('缩小', () => zoomCamera(.8, true), 'Ctrl −')
       option('排版检查', () => openLayoutReview())
       if (canShowMap) option(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible))
+      option('画布快捷键', () => setHelpOpen(true), '?')
+      items.push(el('p', { key: 'grid' }, '背景网格'))
+      items.push(el('div', { key: 'grid-choice', className: 'drawai-grid-choice', role: 'group', 'aria-label': '背景网格' },
+        [['dots', '点阵'], ['lines', '线格'], ['none', '关闭']].map(([value, label]) => el('button', {
+          key: value, type: 'button', title: label, 'aria-pressed': (showGrid ? gridStyle : 'none') === value,
+          onClick: () => patchPrefs({ showGrid: value !== 'none', gridStyle: value === 'none' ? gridStyle : value }),
+        }, label))))
       const sections = scene.geometry.boxes.filter(box => nodeShapeFromStyle(box.node.style || '') === 'section')
       if (sections.length) {
         items.push(el('p', { key: 'jump' }, '跳转到分区'))
@@ -17243,6 +17351,7 @@ function CanvasView(props) {
           item(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible), { group: 'zoom', disabled: empty }),
           item(modeTag, toggleCanvasMode, { group: 'appearance', keepOpen: true }),
           item(showGrid ? '隐藏网格' : '显示网格', () => setShowGrid(!showGrid), { group: 'appearance', keepOpen: true }),
+          item('画布快捷键', () => setHelpOpen(true), { group: 'settings', shortcut: '?' }),
           item('偏好…', openPrefsPanel, { group: 'settings' }),
         ],
       },
@@ -17255,9 +17364,22 @@ function CanvasView(props) {
     ]
   }
 
+  function historyButton(back) {
+    return React.createElement('button', {
+      type: 'button', title: back ? '撤销  Ctrl+Z' : '重做  Ctrl+Shift+Z',
+      'aria-label': back ? '撤销上一步' : '重做上一步',
+      disabled: !!editing || !!cellEdit || !(back ? canUndo : canRedo),
+      onMouseDown: event => event.preventDefault(),
+      onClick: () => { if (back) undo(); else redo(); rootRef.current?.focus({ preventScroll: true }) },
+    }, React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true },
+      React.createElement('path', { d: 'M7.5 3.5 3 8l4.5 4.5M3.5 8H12a5 5 0 0 1 5 5v2.5',
+        transform: back ? undefined : 'translate(20 0) scale(-1 1)',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round', strokeLinecap: 'round' })))
+  }
+
   const head = React.createElement(
     'div',
-    { className: 'drawai-head' },
+    { className: 'drawai-head', 'data-compact': size.w > 0 && size.w < 402 ? 'true' : undefined },
     React.createElement('span', { className: 'drawai-path', title: status.path },
       props.project ? '全局工程 · ' + props.project.title : status.path),
     pageCount > 1
@@ -17281,6 +17403,8 @@ function CanvasView(props) {
           ),
         )
       : null,
+    size.w >= 550 && doc && !motionWorkbenchVisible && React.createElement('div', { className: 'drawai-history', role: 'group', 'aria-label': '编辑历史' },
+      historyButton(true), historyButton(false)),
     React.createElement('button', {
       type: 'button',
       className: 'drawai-btn drawai-workbench-entry',
@@ -17301,6 +17425,7 @@ function CanvasView(props) {
               toolBtnRefs.current[m.key] = el
             },
             className: 'drawai-btn drawai-menu-trigger' + (docMenu === m.key ? ' on' : ''),
+            'aria-expanded': docMenu === m.key,
             onClick: () => toggleToolbarMenu(m.key),
             'aria-label': m.label,
           },
@@ -17520,6 +17645,7 @@ function CanvasView(props) {
     // 3) 画布 / 空舞台
     body,
     // 4) 画布内剪辑页：与画布同时挂载，只是按 visible 收起/显示。
+    active && helpOpen && React.createElement(CanvasShortcuts, { onClose: () => setHelpOpen(false) }),
     motionWorkbenchLayer,
     active && props.coach && status.kind === 'ready' && React.createElement(CreatorCoach, {
       key: props.coach.key, sessionId, path: target, coach: props.coach,

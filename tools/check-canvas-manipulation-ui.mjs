@@ -33,6 +33,10 @@ await withCanvas({ nodes, edges }, async ({ box, click, key, mouse, drag, shot, 
   await mouse('mouseReleased', target)
   await tick()
   assert.equal((await read('c')).x, 460)
+  await click('[aria-label="撤销上一步"]')
+  assert.equal((await read('c')).x, 530)
+  await click('[aria-label="重做上一步"]')
+  assert.equal((await read('c')).x, 460)
   await key('z', 2)
   assert.equal((await read('c')).x, 530)
 
