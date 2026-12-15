@@ -270,9 +270,21 @@ function formatStyle(value) {
   return parts.length === 0 ? '' : parts.join(';') + ';'
 }
 
-/** 读一个键，接受 style 串或已解析的对象。 */
+// Only styleGet shares these private read-only maps. Public parseStyle() must
+// keep returning a fresh mutable object to callers such as stylePatch().
+// Inline images and user-supplied large strings must not stay alive here.
+var styleReads = new Map()
 function styleGet(style, key, fallback) {
-  var map = isObject(style) ? style : parseStyle(style)
+  var map
+  if (isObject(style)) map = style
+  else if (typeof style === 'string' && style.length <= 1024) {
+    map = styleReads.get(style)
+    if (map === undefined) {
+      map = parseStyle(style)
+      if (styleReads.size >= 2048) styleReads.delete(styleReads.keys().next().value)
+      styleReads.set(style, map)
+    }
+  } else map = parseStyle(style)
   var value = map[key]
   return value === undefined ? fallback : value
 }

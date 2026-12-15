@@ -77,9 +77,9 @@ const {
 const NEW_EDGE_STYLE = styleWithRoutingMode(styleWithLineKind(DEFAULT_EDGE_STYLE, 'rounded'), 'manual')
 
 /** Solve before committing; rendering/hit testing/export only read the stored route. */
-function updateDocumentRoutes(before, next) {
+function updateDocumentRoutes(before, next, nextBoxes, previousBoxes) {
   return routingEngine.update(before, next, {
-    beforeBoxes: before ? buildGeometry(before).boxes : [], boxes: buildGeometry(next).boxes,
+    beforeBoxes: previousBoxes || (before ? buildGeometry(before).boxes : []), boxes: nextBoxes || buildGeometry(next).boxes,
   })
 }
 
@@ -1638,16 +1638,17 @@ function samePath(a, b) {
  *
  * 判定用"重新路由后逐点比对"，而不是去推理拐角规则 —— 规则会变，比对不会骗人。
  */
-function prunePoints(doc, edge) {
+function prunePoints(doc, edge, geometry) {
   const points = Array.isArray(edge.points) ? edge.points : null
   if (points === null || points.length === 0) return null
-  const before = edgeRoutePoints(doc, edge)
+  const geometryForEdges = geometry || buildGeometry(doc)
+  const before = edgeRoutePoints(doc, edge, null, geometryForEdges)
   if (before === null) return null
   let current = points.slice()
   for (let i = 0; i < points.length; i += 1) {
     if (current.indexOf(points[i]) < 0) continue
     const trial = current.filter((p) => p !== points[i])
-    const after = edgeRoutePoints(doc, Object.assign({}, edge, { points: trial }))
+    const after = edgeRoutePoints(doc, Object.assign({}, edge, { points: trial }), null, geometryForEdges)
     if (samePath(before, after)) current = trial
   }
   return current
@@ -3329,10 +3330,10 @@ function styleSummary(style, kind) {
  * 是因为渲染、命中、连线落点、框选读的都是这一份几何 —— 只改渲染会出现
  * "线接在文字溢出前的旧边框上"，那正是要修掉的不一致。
  */
-function buildGeometry(doc) {
+function buildGeometry(doc, previous) {
   const hidden = hiddenLayerIds(doc)
   const boxes = []
-  const byId = {}
+  const byId = Object.create(null)
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -3340,10 +3341,12 @@ function buildGeometry(doc) {
   for (let i = 0; i < doc.nodes.length; i += 1) {
     const n = doc.nodes[i]
     if (isHiddenCell(hidden, n)) continue
-    const geo = nodeBoxOf(n)
-    // 普通图片节点 label 恒为空；文生图节点（drawaiGen）用 label 当图下方的提示词说明。
-    const shownLabel = nodeShowsLabel(n) && typeof n.label === 'string' ? n.label : nodeShowsLabel(n) ? n.id : nodeImageGen(n) && typeof n.label === 'string' ? n.label : ''
-    const box = { id: n.id, node: n, geo: geo, label: shownLabel, storedH: geo.stored }
+    const original = previous?.byId[n.id]
+    const reuse = original?.node === n
+    const geo = reuse ? original.geo : nodeBoxOf(n)
+    const shownLabel = reuse ? original.label : nodeShowsLabel(n) ? (typeof n.label === 'string' ? n.label : n.id)
+      : nodeImageGen(n) && typeof n.label === 'string' ? n.label : ''
+    const box = reuse ? original : { id: n.id, node: n, geo, label: shownLabel, storedH: geo.stored }
     boxes.push(box)
     byId[n.id] = box
     if (geo.x < minX) minX = geo.x
@@ -5385,6 +5388,65 @@ function boxOfBoxes(items) {
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
 }
 
+// Preview only the cells addressed by the gesture. All other objects retain
+// their identity so cached geometry, routes and React elements remain usable.
+function withGeometryPreview(doc, preview) {
+  if (!preview) return doc
+  const override = (cells, changes) => {
+    if (!changes?.size) return cells
+    return cells.map(cell => changes.has(cell.id) ? { ...cell, ...changes.get(cell.id) } : cell)
+  }
+  return { ...doc, nodes: override(doc.nodes, preview.nodes), edges: override(doc.edges, preview.edges) }
+}
+
+function movementPatch(drag, move) {
+  const moved = draggedGeometry(drag, move)
+  const nodes = new Map(), edges = new Map()
+  for (const { id, x, y } of moved.nodes) nodes.set(id, { x, y })
+  for (const item of moved.edges) {
+    const e = drag.edges.get(item.id)
+    if (!e) continue
+    const patch = {}
+    if (item.points !== null) patch.points = item.points
+    if (routingModeOf(e) === 'auto' && !(nodes.has(e.from) && nodes.has(e.to))) {
+      const style = styleWithRoutingMode(e.style || DEFAULT_EDGE_STYLE, 'manual')
+      patch.style = stylePatch(style, { drawaiRouteStatus: null })
+    }
+    if (item.sourcePoint !== null) patch.sourcePoint = item.sourcePoint
+    if (item.targetPoint !== null) patch.targetPoint = item.targetPoint
+    edges.set(item.id, patch)
+  }
+  return { nodes, edges }
+}
+
+// Deliver the first sample immediately, then at most one trailing sample per
+// frame. Releasing the pointer flushes the last sample even at low refresh rates.
+function frameQueue() {
+  let timer = null, pending = null
+  const tick = () => {
+    timer = null
+    const job = pending
+    pending = null
+    if (job) schedule(job)
+  }
+  const schedule = job => {
+    if (timer !== null) { pending = job; return }
+    job()
+    if (typeof requestAnimationFrame === 'function') timer = requestAnimationFrame(tick)
+  }
+  const clear = () => {
+    if (timer !== null) cancelAnimationFrame(timer)
+    timer = null
+    pending = null
+  }
+  const flush = () => {
+    const job = pending
+    clear()
+    if (job) job()
+  }
+  return { schedule, flush, clear }
+}
+
 function dragMoveOf(drag, point) {
   const dx = point.x - drag.originX
   const dy = point.y - drag.originY
@@ -5670,8 +5732,8 @@ function edgeRouteHint(ui, edge) {
  * `memory`（可选）是路由迟滞用的 Map：同一张画布上，**渲染与命中必须传同一个** ——
  * 否则迟滞期间"画出来的线"和"点得到的线"会是两条不同的路。
  */
-function edgeRoutePoints(doc, edge, memory) {
-  const geometry = buildGeometry(doc)
+function edgeRoutePoints(doc, edge, memory, existingGeometry) {
+  const geometry = existingGeometry || buildGeometry(doc)
   const from = endpointBoxOf(geometry.byId, edge, 'source')
   const to = endpointBoxOf(geometry.byId, edge, 'target')
   if (from === null || to === null) return null
@@ -6579,6 +6641,103 @@ function exportNodeFaces(node, geo, mode) {
   return elements
 }
 
+// A scene lives for a single committed document in a single CanvasView.
+// Preview documents share the unchanged cells of that snapshot. Export and
+// thumbnails do not opt in, so they always render the complete document.
+function unchangedEndpoint(a, b) {
+  return a && b && a.id === b.id && a.geo.x === b.geo.x && a.geo.y === b.geo.y &&
+    a.geo.w === b.geo.w && a.geo.h === b.geo.h && a.node?.style === b.node?.style
+}
+
+// The document transaction clones its cells. A manual path without bends is
+// determined by its two endpoints and style. Reuse just the points across
+// commits, and rebuild the SVG so that label or layer changes always appear.
+function reusableRoutes(previous, source, geometry) {
+  const routes = new Map()
+  if (!previous) return routes
+  for (const edge of source.edges) {
+    const last = previous.routes.get(edge.id)
+    if (!last || last.edge.style !== edge.style || last.edge.points?.length || edge.points?.length ||
+      routingModeOf(edge) === 'auto') continue
+    const from = geometry.byId[edge.from], to = geometry.byId[edge.to]
+    if (!unchangedEndpoint(from, last.from) || !unchangedEndpoint(to, last.to)) continue
+    const pts = last.pts
+    const extent = !edge.label && !last.edge.label ? last.extent : routeExtent(pts, edge)
+    routes.set(edge.id, { from, to, pts, edge, extent })
+  }
+  return routes
+}
+
+function canvasScene(doc, ui, mode) {
+  if (!ui?.sceneRef || !ui.sourceDoc) return null
+  const source = ui.sourceDoc
+  let scene = ui.sceneRef.current
+  if (scene?.source !== source || scene.mode !== mode) {
+    const geometry = ui.geometryRef?.current.get(source) || buildGeometry(source)
+    ui.geometryRef?.current.set(source, geometry)
+    const attached = new Map()
+    const hidden = hiddenLayerIds(source)
+    for (const label of source.labels || []) {
+      if (!label?.edgeId || isHiddenCell(hidden, label)) continue
+      if (!attached.has(label.edgeId)) attached.set(label.edgeId, [])
+      attached.get(label.edgeId).push(label)
+    }
+    scene = {
+      source, mode, geometry, attached, hidden, order: drawOrderOf(source),
+      routes: reusableRoutes(scene, source, geometry), nodes: new Map(), paintBounds: new WeakMap(),
+    }
+    ui.sceneRef.current = scene
+  }
+  return scene
+}
+
+function insideViewport(bounds, clip) {
+  return bounds && bounds.maxX >= clip.minX && bounds.minX <= clip.maxX &&
+    bounds.maxY >= clip.minY && bounds.minY <= clip.maxY
+}
+
+function viewportIntersectsBox(clip, box) {
+  return box.x + box.w >= clip.minX && box.x <= clip.maxX && box.y + box.h >= clip.minY && box.y <= clip.maxY
+}
+
+function routeExtent(pts, edge) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const point of pts) {
+    minX = Math.min(minX, point.x)
+    minY = Math.min(minY, point.y)
+    maxX = Math.max(maxX, point.x)
+    maxY = Math.max(maxY, point.y)
+  }
+  if (edge.label) {
+    const pos = edgeLabelPosition(pts, edge) || pts[0]
+    if (pos) {
+      const box = labelBox(pos, edge.label, styleNumber(edge.style || '', 'fontSize', 10))
+      minX = Math.min(minX, box.x)
+      minY = Math.min(minY, box.y)
+      maxX = Math.max(maxX, box.x + box.w)
+      maxY = Math.max(maxY, box.y + box.h)
+    }
+  }
+  const pad = Math.max(8, styleNumber(edge.style || '', 'strokeWidth', 1) * 6)
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }
+}
+
+function sceneNodeVisible(scene, box, clip) {
+  if (!clip || viewportIntersectsBox(clip, box.geo)) return true
+  if (isVideoNodeData(box.node.data)) return true // never unmount playing media
+  if (!scene.paintBounds.has(box)) {
+    const text = labelPaintBounds(box.node, box.geo)
+    const stroke = styleNumber(box.node.style || '', 'strokeWidth', 1) / 2
+    const { x, y, w, h } = box.geo
+    scene.paintBounds.set(box, {
+      minX: Math.min(x - stroke, text?.minX ?? x), minY: Math.min(y - stroke, text?.minY ?? y),
+      maxX: Math.max(x + w + stroke, text?.maxX ?? x), maxY: Math.max(y + h + stroke, text?.maxY ?? y),
+    })
+  }
+  return insideViewport(scene.paintBounds.get(box), clip)
+}
+
+
 function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   const skin = mode === 'dark' ? DARK : LIGHT
   // 卡面怎么画：交互画布用 HTML（foreignObject），导出/给 AI 看一眼用 SVG 原生图元。
@@ -6586,7 +6745,10 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   const faceMode = ui !== null && typeof ui === 'object' && ui.faces === 'text' ? 'text' : 'html'
   // 和 buildGeometry 用同一套几何：路由预览（局部命中/预览线）读的是 buildGeometry 的产物，
   // 两边各算一遍的话，只要默认值有一点差别，预览的落点就会和真正渲染的形状差几个像素。
-  const geometry = buildGeometry(doc)
+  const scene = canvasScene(doc, ui, mode)
+  const geometry = scene?.source === doc ? scene.geometry : buildGeometry(doc, scene?.geometry)
+  const selectedIds = new Set(ui?.selectedIds || [])
+  const handlers = ui?.handlers || { current: ui }
   const boxes = geometry.boxes
   const byId = geometry.byId
   const bounds = geometry.bounds
@@ -6608,6 +6770,9 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   // vw / 像素宽。导出与缩略图没有视口尺寸，退回 1 —— 那时用户单位就是像素，与改动前一致。
   const viewportSize = ui === undefined || ui === null ? null : ui.viewportSize
   const pixel = viewportSize !== null && viewportSize !== undefined && viewportSize.w > 0 && vw > 0 ? vw / viewportSize.w : 1
+  const gutter = pixel * 96
+  const clip = scene && viewportSize?.w > 0 && viewportSize?.h > 0 && boxes.length + doc.edges.length > 80
+    ? { minX: vx - gutter, minY: vy - gutter, maxX: vx + vw + gutter, maxY: vy + vh + gutter } : null
   const gridId = 'drawai-grid-' + uid
   const majorId = 'drawai-grid-major-' + uid
   const arrowId = 'drawai-arrow-' + uid
@@ -6663,11 +6828,11 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   children.push(React.createElement('rect', bgProps))
 
   /** 边的路径：独立边标签要按它算落点（与上面渲染用的是同一次路由结果）。 */
-  const edgePts = {}
+  const edgePts = Object.create(null)
   // 隐藏图层的连线整条不画（它的边标签也跟着藏 —— 标签的 layer 会沿 parent 找到这条边）。
-  const hiddenCells = hiddenLayerIds(doc)
+  const hiddenCells = scene?.hidden || hiddenLayerIds(doc)
   // 混合叠放：边与节点先收进 paintedCells，再按 drawOrder 排出，于是边可以压在节点上面。
-  const paintedCells = []
+  const paintedCells = new Map()
 
   for (let i = 0; i < doc.edges.length; i += 1) {
     const edge = doc.edges[i]
@@ -6676,7 +6841,16 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const to = endpointBoxOf(byId, edge, 'target')
     if (from === null || to === null) continue
     const edgeStart = children.length
-    let pts = routeEdgeStyled(from, to, boxes, bounds, edge, edgeRouteHint(ui, edge))
+    const selected = selectedIds.has(edge.id)
+    const cached = scene?.routes.get(edge.id)
+    const route = cached && cached.edge === edge && (doc === scene.source || (cached.from === from && cached.to === to)) ? cached : null
+    const reusable = scene && !selected && ui.editingEdgeId !== edge.id && ui.edgePreview?.edgeId !== edge.id
+    if (route) {
+      edgePts[String(edge.id)] = route.pts
+      if (clip && reusable && !insideViewport(route.extent, clip)) continue
+      if (reusable && route.el) { paintedCells.set(edge.id, route.el); continue }
+    }
+    let pts = route?.pts || routeEdgeStyled(from, to, boxes, bounds, edge, edgeRouteHint(ui, edge))
     edgePts[String(edge.id)] = pts
     // 安全网：路由若产出非有限坐标，退化成"中心直线"。
     // 宁可画得难看，也不要让边无声消失 —— 浏览器会静默丢弃 d="M NaN NaN" 的路径，
@@ -6694,7 +6868,11 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
         { x: to.geo.x + to.geo.w / 2, y: to.geo.y + to.geo.h / 2 },
       ]
     }
-    const selected = ui !== undefined && ui !== null && Array.isArray(ui.selectedIds) && ui.selectedIds.indexOf(edge.id) >= 0
+    const entry = route || (scene && scene.source === doc ? { edge, from, to, pts, extent: routeExtent(pts, edge) } : null)
+    if (!route && entry) {
+      scene.routes.set(edge.id, entry)
+      if (clip && reusable && !insideViewport(entry.extent, clip)) continue
+    }
     // 连线的画法全部存在文档的 style 键里：dashed/dashPattern 决定线型、endArrow/startArrow
     // 决定箭头、strokeColor 决定颜色、rounded 决定拐角是否圆滑、curved=1 把折线抹成曲线
     // —— 与 drawio 一致，缺省即"不画"。命中带与可见线**用同一个 curved 判据**，否则
@@ -6714,10 +6892,10 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       const props = Object.assign({}, extra)
       if (ui !== undefined && ui !== null) {
         // 按在线段上：选中它（或保留整组）并准备整体拖动；没有 onEdgePointerDown 时退回"只选中"。
-        if (typeof ui.onEdgePointerDown === 'function') props.onPointerDown = (event) => ui.onEdgePointerDown(edge.id, event)
-        else if (typeof ui.onSelectEdge === 'function') props.onPointerDown = (event) => ui.onSelectEdge(edge.id, event)
-        if (typeof ui.onEdgeDoubleClick === 'function') props.onDoubleClick = (event) => ui.onEdgeDoubleClick(edge.id, event)
-        if (typeof ui.onEdgeContextMenu === 'function') props.onContextMenu = (event) => ui.onEdgeContextMenu(edge.id, event)
+        if (typeof ui.onEdgePointerDown === 'function') props.onPointerDown = (event) => handlers.current.onEdgePointerDown(edge.id, event)
+        else if (typeof ui.onSelectEdge === 'function') props.onPointerDown = (event) => handlers.current.onSelectEdge(edge.id, event)
+        if (typeof ui.onEdgeDoubleClick === 'function') props.onDoubleClick = (event) => handlers.current.onEdgeDoubleClick(edge.id, event)
+        if (typeof ui.onEdgeContextMenu === 'function') props.onContextMenu = (event) => handlers.current.onEdgeContextMenu(edge.id, event)
       }
       return props
     }
@@ -6729,7 +6907,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const edgeLabelFace = (extra) => {
       const props = edgeFace(extra)
       if (ui !== undefined && ui !== null && typeof ui.onEdgeLabelPointerDown === 'function') {
-        props.onPointerDown = (event) => ui.onEdgeLabelPointerDown(edge.id, event)
+        props.onPointerDown = (event) => handlers.current.onEdgeLabelPointerDown(edge.id, event)
       }
       return props
     }
@@ -6770,7 +6948,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     if (ownBox !== null) gaps.push.apply(gaps, labelGapsOnPath(pts, growBox(ownBox, 2)))
     // 挂在边上的独立标签单元（drawio 的 edgeLabel）同样"占位不画线"。位置用与下面渲染
     // 那一段**同一个函数**算，否则框和文字会差几像素、挖空的位置就对不上了。
-    const attached = Array.isArray(doc.labels) ? doc.labels : []
+    const attached = scene ? scene.attached.get(edge.id) || [] : Array.isArray(doc.labels) ? doc.labels : []
     for (let L = 0; L < attached.length; L += 1) {
       const item = attached[L]
       if (item === null || item === undefined || item.edgeId !== edge.id) continue
@@ -6948,10 +7126,9 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     }
     const edgeParts = children.splice(edgeStart)
     if (edgeParts.length > 0) {
-      paintedCells.push({
-        id: edge.id,
-        el: React.createElement.apply(null, ['g', { key: 'cell-' + edge.id, 'data-cell-id': edge.id }].concat(edgeParts)),
-      })
+      const el = React.createElement.apply(null, ['g', { key: 'cell-' + edge.id, 'data-cell-id': edge.id }].concat(edgeParts))
+      if (entry && reusable) entry.el = el
+      paintedCells.set(edge.id, el)
     }
   }
 
@@ -6962,7 +7139,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
   // 位置按 mxGraphView.getPoint 那套算法算 —— 挂在边上的用"沿边比例 + 垂直偏移 + 残余偏移"，
   // 没挂在边上的（从别处粘过来的那种）按它自己的坐标画。
   const labels = Array.isArray(doc.labels) ? doc.labels : []
-  const hiddenForLabels = hiddenLayerIds(doc)
+  const hiddenForLabels = hiddenCells
   for (let i = 0; i < labels.length; i += 1) {
     const item = labels[i]
     if (isHiddenCell(hiddenForLabels, item)) continue
@@ -6976,6 +7153,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     }
     if (pos === null) continue
     const size = styleNumber(item.style, 'fontSize', 10)
+    if (clip && !viewportIntersectsBox(clip, labelBox(pos, text, size))) continue
     const color = styleGet(item.style, 'fontColor', null)
     const fill = color !== null ? color : skin.text
     // 底衬同样只在样式明确要求时画：线已经在它的位置断开了，默认不再盖一层。
@@ -7009,7 +7187,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     const box = boxes[i]
     const geo = box.geo
     const node = box.node
-    const selected = ui !== undefined && ui !== null && Array.isArray(ui.selectedIds) && ui.selectedIds.indexOf(node.id) >= 0
+    const selected = selectedIds.has(node.id)
     // 形状 + 标签放在同一个 <g> 里承载指针事件 —— 让浏览器做命中测试，
     // 比自己算"点是否落在菱形内"可靠得多。
     // 注意 connectPreview.hot 与 edgePreview.hot 都是**对象**（{id,x,y,w,h}），不是 id 字符串；
@@ -7019,26 +7197,31 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       ui !== null &&
       (ui.connectHover === node.id ||
         (ui.edgePreview !== null && ui.edgePreview !== undefined && ui.edgePreview.hot !== null && ui.edgePreview.hot !== undefined && ui.edgePreview.hot.id === node.id))
+    const staticNode = scene && !selected && !hotspot && ui.editingNodeId !== node.id &&
+      ui.connectFrom !== node.id && ui.traceDrawing?.id !== node.id && !isVideoNodeData(node.data)
+    if (staticNode && !sceneNodeVisible(scene, box, clip)) continue
+    const nodeCache = staticNode && scene.geometry.byId[node.id] === box ? scene.nodes : null
+    if (nodeCache?.has(box)) { paintedCells.set(node.id, nodeCache.get(box)); continue }
     const groupProps = { key: 'node-' + i, className: hotspot ? 'drawai-node drawai-node-hot' : 'drawai-node', 'data-node-id': node.id }
     if (ui !== undefined && ui !== null) {
       if (typeof ui.onNodePointerDown === 'function') {
-        groupProps.onPointerDown = (event) => ui.onNodePointerDown(node.id, event)
+        groupProps.onPointerDown = (event) => handlers.current.onNodePointerDown(node.id, event)
       }
       if (typeof ui.onNodeDoubleClick === 'function') {
-        groupProps.onDoubleClick = (event) => ui.onNodeDoubleClick(node.id, event)
+        groupProps.onDoubleClick = (event) => handlers.current.onNodeDoubleClick(node.id, event)
       }
       if (typeof ui.onNodePointerUp === 'function') {
-        groupProps.onPointerUp = () => ui.onNodePointerUp(node.id)
+        groupProps.onPointerUp = () => handlers.current.onNodePointerUp(node.id)
       }
       if (typeof ui.onNodeContextMenu === 'function') {
-        groupProps.onContextMenu = (event) => ui.onNodeContextMenu(node.id, event)
+        groupProps.onContextMenu = (event) => handlers.current.onNodeContextMenu(node.id, event)
       }
       // 悬停：右侧条据此高亮同族形状、点一下即可换形（不必先点选）。
       if (typeof ui.onNodePointerEnter === 'function') {
-        groupProps.onPointerEnter = () => ui.onNodePointerEnter(node.id)
+        groupProps.onPointerEnter = () => handlers.current.onNodePointerEnter(node.id)
       }
       if (typeof ui.onNodePointerLeave === 'function') {
-        groupProps.onPointerLeave = () => ui.onNodePointerLeave(node.id)
+        groupProps.onPointerLeave = () => handlers.current.onNodePointerLeave(node.id)
       }
     }
     const drawing = ui && ui.traceDrawing && ui.traceDrawing.id === node.id ? ui.traceDrawing : null
@@ -7322,25 +7505,21 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
         )
       }
     }
-    paintedCells.push({ id: node.id, el: React.createElement('g', groupProps, groupChildren) })
+    const el = React.createElement('g', groupProps, groupChildren)
+    nodeCache?.set(box, el)
+    paintedCells.set(node.id, el)
   }
 
   // 按 drawOrder 交错排出边与节点（缺省仍是先边后节点）。
   {
-    const order = drawOrderOf(doc)
-    const seenPaint = new Set()
-    for (let o = 0; o < order.length; o += 1) {
-      for (let p = 0; p < paintedCells.length; p += 1) {
-        if (paintedCells[p].id !== order[o]) continue
-        children.push(paintedCells[p].el)
-        seenPaint.add(paintedCells[p].id)
-        break
-      }
+    const order = scene?.source === doc ? scene.order : drawOrderOf(doc)
+    for (const id of order) {
+      const el = paintedCells.get(id)
+      if (!el) continue
+      children.push(el)
+      paintedCells.delete(id)
     }
-    for (let p = 0; p < paintedCells.length; p += 1) {
-      if (seenPaint.has(paintedCells[p].id)) continue
-      children.push(paintedCells[p].el)
-    }
+    for (const el of paintedCells.values()) children.push(el)
   }
   for (let L = 0; L < pendingLabels.length; L += 1) children.push(pendingLabels[L])
 
@@ -8206,6 +8385,10 @@ function CanvasView(props) {
    * 于是路由在"绕上面"和"直连"之间一帧一变、端点侧跟着跳（详见 applyRouteHysteresis）。
    * **渲染与命中共用这一份** —— 否则迟滞期间"画出来的线"和"点得到的线"会是两条路。
    */
+  const sceneRef = React.useRef(null)
+  const geometryRef = React.useRef(null)
+  if (!geometryRef.current) geometryRef.current = new WeakMap()
+  const handlers = React.useRef(null)
   const routeMemoryRef = React.useRef(new Map())
 
   // ---- 右键菜单 / 连线拖拽 ------------------------------------------------
@@ -8251,9 +8434,12 @@ function CanvasView(props) {
   const railPanelTimerRef = React.useRef(null)
   const edgeDragRef = React.useRef(null) // { edgeId, kind: 'segment'|'from'|'to', ... }
   const labelDragRef = React.useRef(null) // 拖连线标签：保存抓取点，避免一次点击就改位置。
-  const guidesState = React.useState([]) // 拖动时的对齐辅助线 [{axis,at,from,to}]
-  const guides = guidesState[0]
-  const setGuides = guidesState[1]
+  const [gesturePreview, setGesturePreview] = React.useState(null)
+  const previewRef = React.useRef(null)
+  const pointerFrame = React.useRef(null)
+  if (!pointerFrame.current) pointerFrame.current = frameQueue()
+  React.useEffect(() => () => pointerFrame.current.clear(), [])
+  const guides = gesturePreview?.guides || []
   const canRevertState = React.useState(false) // 宿主那边有没有可退回的 AI 改动
   const canRevert = canRevertState[0]
   const setCanRevert = canRevertState[1]
@@ -9371,7 +9557,8 @@ function CanvasView(props) {
         !Array.isArray(edge.points) && styleGet(edge.style || '', 'libavoidRouting', null) === null &&
         styleGet(edge.style || '', 'drawaiRoutingMode', null) === null) edge.style = styleWithRoutingMode(edge.style || DEFAULT_EDGE_STYLE, 'manual')
     }
-    const routeBoxes = buildGeometry(transaction.doc).boxes
+    const geometry = buildGeometry(transaction.doc)
+    const routeBoxes = geometry.boxes
     for (const edge of transaction.doc.edges) {
       const related = edge.__routePeers
       delete edge.__routePeers
@@ -9382,7 +9569,8 @@ function CanvasView(props) {
         }
       }
     }
-    const routeResult = updateDocumentRoutes(current, transaction.doc)
+    const routeResult = updateDocumentRoutes(current, transaction.doc, routeBoxes, geometryRef.current.get(current)?.boxes)
+    geometryRef.current.set(transaction.doc, geometry)
     if (routeResult.failed.length) setSaveNote('部分自动连线暂无可用通道：' + routeResult.failed.join('、'))
     const key = coalesceKey === undefined ? null : coalesceKey
     if (key === null || lastCoalesceRef.current !== key) {
@@ -10101,7 +10289,13 @@ function CanvasView(props) {
       edgeStarts.push({ id: e.id, points: points, sourcePoint: sourcePoint, targetPoint: targetPoint })
     }
     if (starts.length === 0 && edgeStarts.length === 0) return
+    const moving = new Set(starts.map(n => n.id))
+    const geometry = sceneRef.current?.source === current ? sceneRef.current.geometry : buildGeometry(current)
+    const others = geometry.boxes.filter(box => !moving.has(box.id)).map(box => box.geo)
     dragRef.current = {
+      pixel: viewRef.current && size.w > 0 ? viewRef.current.w / size.w : 1,
+      others, bounds: boxOfBoxes(starts),
+      edges: new Map(current.edges.map(edge => [edge.id, edge])),
       originX: point.x,
       originY: point.y,
       starts: starts,
@@ -10691,6 +10885,107 @@ function CanvasView(props) {
     startPan(event, 1)
   }
 
+  function stageGeometry(patch, guides = []) {
+    const preview = patch ? { ...patch, guides } : null
+    previewRef.current = preview
+    setGesturePreview(preview)
+  }
+
+  function commitGeometry(drag) {
+    const preview = previewRef.current
+    if (!preview) return
+    stageGeometry(null)
+    applyLocal(next => {
+      // Apply deltas to the latest document, preserving metadata and labels
+      // from other commands. Only one routing pass and one undo record.
+      for (const node of next.nodes) {
+        const changed = preview.nodes?.get(node.id)
+        if (changed) {
+          Object.assign(node, changed)
+          if (changed.w !== undefined && !isTableNode(node)) fitEditedNode(node)
+        }
+      }
+      for (const edge of next.edges) {
+        const changed = preview.edges?.get(edge.id)
+        if (changed) Object.assign(edge, changed)
+      }
+      if (drag?.starts.length) reparentAfterNodeDrag(next, drag)
+      if (preview.nodes?.size || preview.segment) pruneAllEdges(next)
+    })
+  }
+
+  function cancelGesture() {
+    pointerFrame.current.clear()
+    pendingCaptureRef.current = null
+    dragRef.current = null
+    resizeRef.current = null
+    labelDragRef.current = null
+    edgeDragRef.current = null
+    edgePreviewRef.current = null
+    marqueeRef.current = null
+    panRef.current = null
+    setMarquee(null)
+    setEdgePreview(null)
+    if (linkRef.current) clearConnect()
+    stageGeometry(null)
+  }
+
+  function previewMovement(event) {
+    const point = toUserSpace(event)
+    if (!point) return
+    const label = labelDragRef.current
+    if (label) {
+      const distance = Math.abs(point.x - label.originX) + Math.abs(point.y - label.originY)
+      if (distance > 3) label.moved = true
+      if (label.moved) moveEdgeLabel(label.edgeId, point)
+      return
+    }
+    const drag = dragRef.current
+    if (drag) {
+      const deltaX = point.x - drag.originX
+      const deltaY = point.y - drag.originY
+      if (!drag.moved && Math.hypot(deltaX, deltaY) < drag.pixel * 2) return
+      drag.moved = true
+      const move = dragMoveOf(drag, point)
+      let guides = []
+      if (drag.bounds && drag.others.length) {
+        const box = { ...drag.bounds, x: drag.bounds.x + move.x, y: drag.bounds.y + move.y }
+        const snap = alignGuidesFor(drag.others, box, 6 * drag.pixel)
+        move.x += snap.dx
+        move.y += snap.dy
+        guides = snap.guides
+      }
+      if (drag.last?.x === move.x && drag.last?.y === move.y) return
+      drag.last = move
+      stageGeometry(move.x || move.y ? movementPatch(drag, move) : null, guides)
+      return
+    }
+    const resize = resizeRef.current
+    if (resize) {
+      const result = resizeOutcome(resize, point.x - resize.originX, point.y - resize.originY, event.shiftKey === true)
+      const { x, y, w, h } = result
+      const patch = { x, y, w, h }
+      if (resize.originalText) {
+        const draft = { ...resize.originalText, ...patch }
+        resizeTextFrame(draft, resize, result)
+        Object.assign(patch, { x: draft.x, y: draft.y, w: draft.w, h: draft.h, style: draft.style })
+        if (typeof draft.labelHtml === 'string') patch.labelHtml = draft.labelHtml
+      }
+      stageGeometry({ nodes: new Map([[resize.id, patch]]) })
+      return
+    }
+    const segment = edgeDragRef.current
+    if (segment?.kind === 'segment') {
+      const edge = edgeById(segment.edgeId)
+      if (!edge) return
+      const ref = segment.base[segment.a] || segment.base[0]
+      const move = segmentMoveOf(ref, segment.horizontal, point.x - segment.originX, point.y - segment.originY)
+      const points = movePinnedSegment(segment.base, segment.a, segment.b, move)
+      const style = stylePatch(styleWithRoutingMode(edge.style || DEFAULT_EDGE_STYLE, 'manual'), { drawaiRouteStatus: null })
+      stageGeometry({ edges: new Map([[edge.id, { points, style }]]), segment: true })
+    }
+  }
+
   function onCanvasPointerMove(event) {
     // 第一件事：真的动起来了才把 pointer capture 抢下来（见 requestCapture 的注释 ——
     // 按下就抢会让 click/dblclick 的目标变成画布容器，节点双击改标签会失灵）。
@@ -10704,98 +10999,9 @@ function CanvasView(props) {
       return
     }
     // 拖边标签：越过 3px 才算"拖"（否则按住不放也点选一下，不该改文档）。
-    const labelDrag = labelDragRef.current
-    if (labelDrag !== null) {
-      const at = toUserSpace(event)
-      if (at === null) return
-      const distance = Math.abs(at.x - labelDrag.originX) + Math.abs(at.y - labelDrag.originY)
-      if (labelDrag.moved === false && distance > 3) labelDrag.moved = true
-      if (labelDrag.moved) moveEdgeLabel(labelDrag.edgeId, at)
-      return
-    }
-    const drag = dragRef.current
-    if (drag !== null) {
-      const point = toUserSpace(event)
-      if (point === null) return
-      // 整组一起移动：**同一个位移**作用在节点、折点、自由端点上，相对位置不变。
-      // 吸附只做一次（在 dragMoveOf 里），逐点各自吸附会把相对位置弄歪。
-      let move = dragMoveOf(drag, point)
-      // 对齐辅助线（drawio 的 guides）：与**没在拖的**节点比 左/中/右、上/中/下 六条线，
-      // 差在 6px 内就再吸过去，并把那条线画出来。以**整组的外接框**为准。
-      const live = docRef.current
-      let guideLines = []
-      if (live !== null && drag.starts.length > 0) {
-        const movedIds = drag.starts.map((s) => s.id)
-        const box = boxOfBoxes(drag.starts.map((s) => ({ x: s.x + move.x, y: s.y + move.y, w: s.w, h: s.h })))
-        const others = []
-        const hiddenForGuides = hiddenLayerIds(live)
-        for (let i = 0; i < live.nodes.length; i += 1) {
-          const n = live.nodes[i]
-          if (movedIds.indexOf(n.id) >= 0) continue
-          if (isHiddenCell(hiddenForGuides, n)) continue
-          others.push({ x: numberOr(n.x, 0), y: numberOr(n.y, 0), w: numberOr(n.w, FALLBACK_NODE_W), h: numberOr(n.h, FALLBACK_NODE_H) })
-        }
-        if (box !== null && others.length > 0) {
-          const snapped = alignGuidesFor(others, box, 6)
-          if (snapped.dx !== 0 || snapped.dy !== 0) move = { x: move.x + snapped.dx, y: move.y + snapped.dy }
-          guideLines = snapped.guides
-        }
-      }
-      setGuides(guideLines)
-      const moved = draggedGeometry(drag, move)
-      const key = 'drag:' + drag.starts.map((s) => s.id).join(',') + '|' + drag.edgeStarts.map((e) => e.id).join(',')
-      applyLocal((next) => {
-        for (let i = 0; i < moved.nodes.length; i += 1) {
-          for (let k = 0; k < next.nodes.length; k += 1) {
-            if (next.nodes[k].id !== moved.nodes[i].id) continue
-            next.nodes[k].x = moved.nodes[i].x
-            next.nodes[k].y = moved.nodes[i].y
-            break
-          }
-        }
-        for (let i = 0; i < moved.edges.length; i += 1) {
-          const item = moved.edges[i]
-          for (let k = 0; k < next.edges.length; k += 1) {
-            const e = next.edges[k]
-            if (e.id !== item.id) continue
-            if (item.points !== null) e.points = item.points.map((p) => ({ x: p.x, y: p.y }))
-            if (routingModeOf(e) === 'auto' && !(moved.nodes.some((node) => node.id === e.from) && moved.nodes.some((node) => node.id === e.to))) {
-              e.style = styleWithRoutingMode(e.style || DEFAULT_EDGE_STYLE, 'manual')
-              e.style = stylePatch(e.style, { drawaiRouteStatus: null })
-            }
-            if (item.sourcePoint !== null) e.sourcePoint = { x: item.sourcePoint.x, y: item.sourcePoint.y }
-            if (item.targetPoint !== null) e.targetPoint = { x: item.targetPoint.x, y: item.targetPoint.y }
-            break
-          }
-        }
-      }, key)
-      return
-    }
-    const resize = resizeRef.current
-    if (resize !== null) {
-      const point = toUserSpace(event)
-      if (point === null) return
-      // 缩放的最小单位是**一格**：交给 resizeOutcome（尺寸按 GRID 吸附、对边原地不动、下限也取整格）。
-      // 等比：表格/文字（内容定高，自由拉伸没有意义）拖角永远等比；其余形状按住 Shift 才等比，
-      // 边和角都吃 Shift —— 飞书里"等比例拉伸"就是按住 Shift 拖边或拖角。
-      const result = resizeOutcome(resize, point.x - resize.originX, point.y - resize.originY, event.shiftKey === true)
-      const x = result.x
-      const y = result.y
-      const w = result.w
-      const h = result.h
-      const fontSize = result.fontSize
-      applyLocal((next) => {
-        for (let i = 0; i < next.nodes.length; i += 1) {
-          if (next.nodes[i].id !== resize.id) continue
-          next.nodes[i].x = x
-          next.nodes[i].y = y
-          next.nodes[i].w = w
-          next.nodes[i].h = h
-          if (resize.originalText) resizeTextFrame(next.nodes[i], resize, result)
-          else if (fontSize !== null && fontSize !== undefined) next.nodes[i].style = stylePatch(next.nodes[i].style || '', { fontSize: fontSize })
-          break
-        }
-      }, 'resize:' + resize.id + ':' + resize.dir)
+    if (dragRef.current || resizeRef.current || labelDragRef.current || edgeDragRef.current?.kind === 'segment') {
+      const { clientX, clientY, shiftKey, altKey } = event
+      pointerFrame.current.schedule(() => previewMovement({ clientX, clientY, shiftKey, altKey }))
       return
     }
     const marqueeDrag = marqueeRef.current
@@ -10825,31 +11031,6 @@ function CanvasView(props) {
       if (current === null) return
       const point = toUserSpace(event)
       if (point === null) return
-      if (edgeDrag.kind === 'segment') {
-        // 整段平移：两个端点折点一起动，位移只在**垂直于该段**的方向上生效。
-        // 用按下时存的 base 做绝对定位（而不是累加），避免逐帧误差滚雪球。
-        //
-        // 最小移动单位是**半格**（EDGE_GRID = 5px）：连线比节点需要更细的手感。
-        // 做法是把**参考点**（被拖那一段的一个端点）的目标坐标吸附到 5px，再换算成统一位移 ——
-        // 两个端点用同一个位移，段本身的形状不会被吸附弄歪（逐点各自吸附会让"几乎水平"的段产生倾斜）。
-        const refPoint = edgeDrag.a < edgeDrag.base.length ? edgeDrag.base[edgeDrag.a] : edgeDrag.base[0]
-        const move = segmentMoveOf(refPoint, edgeDrag.horizontal, point.x - edgeDrag.originX, point.y - edgeDrag.originY)
-        const moveX = move.x
-        const moveY = move.y
-        applyLocal((next) => {
-          for (let i = 0; i < next.edges.length; i += 1) {
-            const e = next.edges[i]
-            if (e.id !== edgeDrag.edgeId) continue
-            e.points = movePinnedSegment(edgeDrag.base, edgeDrag.a, edgeDrag.b, { x: moveX, y: moveY })
-            e.style = styleWithRoutingMode(e.style || DEFAULT_EDGE_STYLE, 'manual')
-            e.style = stylePatch(e.style, { drawaiRouteStatus: null })
-            break
-          }
-        }, 'segment:' + edgeDrag.edgeId + ':' + edgeDrag.a + ':' + edgeDrag.b)
-        return
-      }
-      // 改接端点：同样用真实路由算出预览折线，并吸附到指针附近的节点。
-      // 落点判定仍然交给松手时的 elementFromPoint（那是最终裁决），这里只负责"看起来会接成什么样"。
       const dragged = edgeById(edgeDrag.edgeId)
       const geometry = buildGeometry(current)
       const routed =
@@ -10874,24 +11055,19 @@ function CanvasView(props) {
       if (pan.moved !== true && pan.button === 0) setSelectedIds([])
     }
     // 先记下这一轮有哪些手势结束过 —— 它们都会改变几何，之后要清一次冗余折点。
+    pointerFrame.current.flush()
     const endedDrag = dragRef.current
-    const geometryChanged = endedDrag !== null || resizeRef.current !== null || edgeDragRef.current !== null
+    const geometryChanged = edgeDragRef.current !== null && edgeDragRef.current.kind !== 'segment'
+    commitGeometry(endedDrag)
     dragRef.current = null
     resizeRef.current = null
     labelDragRef.current = null
-    setGuides([])
     finishEdgeDrag(event)
     finishMarquee()
     // 手势结束必须清掉合并键：否则下一次拖同一个节点会命中同一个 key，
     // 不再压快照 —— 表现为"第二次拖动撤销不了"。
     lastCoalesceRef.current = null
     // 拖完节点：中心点落在分区里就挂进分区，拖出则脱离（飞书分区语义）。
-    if (endedDrag !== null && Array.isArray(endedDrag.starts) && endedDrag.starts.length > 0) {
-      reparentAfterNodeDrag(endedDrag)
-    }
-    // 拖线松手落在吸附容差里时，节点组收不到 pointerup（事件挂在节点上）——用最后一帧预览
-    // 高亮的那个节点兜底，否则"预览亮着、松手什么都没有"。压在节点上时节点组已经处理过，
-    // 那时 linkRef 已被它清空，这里不会重复建边。
     if (linkRef.current !== null) {
       const fallback = dropTargetOf(null, connectPreviewRef.current)
       if (fallback !== null) onNodePointerUp(fallback)
@@ -10911,8 +11087,7 @@ function CanvasView(props) {
    * 拖动结束后按中心点重新挂 parent：进入分区 / 离开分区。
    * 正在拖的分区本身不改自己的 parent；分区的子节点若是跟着容器一起拖的，也不改（仍挂在该分区下）。
    */
-  function reparentAfterNodeDrag(drag) {
-    const current = docRef.current
+  function reparentAfterNodeDrag(current, drag) {
     if (current === null || drag === null) return
     const movedIds = new Set(drag.starts.map((s) => s.id))
     const draggedSections = new Set()
@@ -10922,7 +11097,6 @@ function CanvasView(props) {
         draggedSections.add(n.id)
       }
     }
-    const updates = []
     for (let i = 0; i < current.nodes.length; i += 1) {
       const n = current.nodes[i]
       if (movedIds.has(n.id) === false) continue
@@ -10933,19 +11107,8 @@ function CanvasView(props) {
       const cy = numberOr(n.y, 0) + numberOr(n.h, FALLBACK_NODE_H) / 2
       const host = sectionAtPoint(current, cx, cy, movedIds)
       const nextParent = host === null ? null : host.id
-      const prev = n.parent === undefined ? null : n.parent
-      if (prev !== nextParent) updates.push({ id: n.id, parent: nextParent })
+      if ((n.parent ?? null) !== nextParent) n.parent = nextParent
     }
-    if (updates.length === 0) return
-    applyLocal((next) => {
-      for (let u = 0; u < updates.length; u += 1) {
-        for (let i = 0; i < next.nodes.length; i += 1) {
-          if (next.nodes[i].id !== updates[u].id) continue
-          next.nodes[i].parent = updates[u].parent
-          break
-        }
-      }
-    })
   }
 
   /** 开始缩放一个节点。dir ∈ n/s/e/w/ne/nw/se/sw。 */
@@ -11731,7 +11894,7 @@ function CanvasView(props) {
   }
 
   function onEdgeLabelPointerDown(edgeId, event) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || !filterEditableIds(docRef.current, [edgeId]).length) return
     setSelectedIds([edgeId])
     setMenu(null)
     const point = toUserSpace(event)
@@ -11747,21 +11910,13 @@ function CanvasView(props) {
     if (current === null) return
     const edge = edgeById(edgeId)
     if (edge === null) return
-    const pts = edgeRoutePoints(current, edge, routeMemoryRef.current)
-    if (pts === null) return
-    const pos = labelPosFor(pts, snapLabelPoint(pts, point))
+    const pts = sceneRef.current?.source === current ? sceneRef.current.routes.get(edgeId)?.pts : null
+    const route = pts || edgeRoutePoints(current, edge, routeMemoryRef.current)
+    if (route === null) return
+    const pos = labelPosFor(route, snapLabelPoint(route, point))
     if (pos === null) return
     // 合并键：一次拖动只压一格撤销历史（与拖节点同一套）。
-    applyLocal((next) => {
-      for (let i = 0; i < next.edges.length; i += 1) {
-        if (next.edges[i].id !== edgeId) continue
-        next.edges[i].labelX = pos.labelX
-        next.edges[i].labelY = pos.labelY
-        next.edges[i].labelOffsetX = pos.labelOffsetX
-        next.edges[i].labelOffsetY = pos.labelOffsetY
-        break
-      }
-    }, 'label:' + edgeId)
+    stageGeometry({ edges: new Map([[edgeId, pos]]) })
   }
 
   /** 标签回到弧长中点（drawio 里把标签拖回去 / 重置位置的效果）。 */
@@ -11907,14 +12062,16 @@ function CanvasView(props) {
    * 用 commitDoc 而不是 applyLocal：这一步**不改变画面**（只是把等价表示换成更短的），
    * 不该占一格撤销历史。
    */
-  function pruneAllEdges() {
-    const current = docRef.current
+  function pruneAllEdges(draft) {
+    const current = draft || docRef.current
     if (current === null) return
     let changed = false
+    let geometry
     const edges = current.edges.map((edge) => {
       if (routingModeOf(edge) === 'auto') return edge
       if (!Array.isArray(edge.points) || edge.points.length === 0) return edge
-      const pruned = prunePoints(current, edge)
+      if (!geometry) geometry = buildGeometry(current)
+      const pruned = prunePoints(current, edge, geometry)
       if (pruned === null || pruned.length === edge.points.length) return edge
       changed = true
       const copy = Object.assign({}, edge)
@@ -11923,7 +12080,8 @@ function CanvasView(props) {
       return copy
     })
     if (!changed) return
-    commitDoc({ revision: current.revision, nodes: current.nodes.map((n) => Object.assign({}, n)), edges: edges })
+    if (draft) draft.edges = edges
+    else commitDoc({ ...current, edges })
   }
 
   function deleteById(id) {
@@ -11945,7 +12103,7 @@ function CanvasView(props) {
   }
 
   function onEdgeHandlePointerDown(edgeId, kind, index, event) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || !filterEditableIds(docRef.current, [edgeId]).length) return
     event.preventDefault()
     event.stopPropagation()
     const current = docRef.current
@@ -12975,6 +13133,13 @@ function CanvasView(props) {
         return
       }
       if (event.key === 'Escape' || event.code === 'Escape') {
+        setDocMenu(null)
+        setDocMenuPos(null)
+        if (dragRef.current || resizeRef.current || edgeDragRef.current || labelDragRef.current || linkRef.current || marqueeRef.current || panRef.current) {
+          event.preventDefault()
+          cancelGesture()
+          return
+        }
         setSelectedIds([])
         setEditing(null)
         setMenu(null)
@@ -12984,8 +13149,6 @@ function CanvasView(props) {
         setRailOpenFamily(null)
         // 下拉菜单与「打开/新建/另存为」面板也一起收掉：Esc 是"退出当前这层"，
         // 菜单开着却按 Esc 没反应会让人以为键盘坏了（与外面点一下同一个语义）。
-        setDocMenu(null)
-        setDocMenuPos(null)
       }
     }
     // 捕获阶段：抢在 DSH / 其他插件的冒泡监听之前（Ctrl+C 曾被截走导致"能删不能复制"）。
@@ -13486,7 +13649,7 @@ function CanvasView(props) {
 
   // 视口：宽高比跟着容器走（h 由 aspect 推出），所以容器尺寸变化时不会变形。
   const aspect = size.w > 0 && size.h > 0 ? size.h / size.w : 1
-  const fitView = doc === null ? null : computeFitView(contentBounds(doc), aspect)
+  const fitView = doc === null || viewOverride !== null ? null : computeFitView(contentBounds(doc), aspect)
   // 视口**必须把高也存下来**，不能每帧按容器宽高比现算：
   // h = w * aspect 时，只要容器宽高比变了（右栏被拖宽、面板高度变化），
   // x/y/w 不变而 h 变 —— 视野中心跟着偏，用户看到的就是"缩放/移动后元素突变位置"。
@@ -13494,7 +13657,7 @@ function CanvasView(props) {
   const view =
     viewOverride === null
       ? fitView
-      : { x: viewOverride.x, y: viewOverride.y, w: viewOverride.w, h: viewOverride.h }
+      : viewOverride
   // 只发布已提交且尺寸匹配的视口。快速拖动时，旧的并发渲染可能晚于
   // ResizeObserver；不能让旧视口覆盖新尺寸对应的引用，导致下一次测量缩放漂移。
   function syncCommittedViewport() {
@@ -13504,11 +13667,15 @@ function CanvasView(props) {
     measuredRef.current = { w: size.w, h: size.h, view }
   }
   ;(React.useLayoutEffect || React.useEffect)(syncCommittedViewport, [view, size])
+  // Fit once on opening or an explicit request, never in response to a drag.
+  ;(React.useLayoutEffect || React.useEffect)(() => {
+    if (view && !viewOverride && size.w > 0 && size.h > 0) setViewOverride(view)
+  }, [view, viewOverride, size])
   const zoomPercent = view === null || size.w <= 0 ? 100 : Math.round((size.w / view.w) * 100)
 
   const singleSelectedNodeId = selectedIds.length === 1 && nodeById(selectedIds[0]) !== null ? selectedIds[0] : null
   // 正在就地编辑的那个节点：渲染时要把它的标签**让位**给编辑框（否则两层字叠在一起）。
-  let previewDoc = doc
+  let previewDoc = doc && gesturePreview ? withGeometryPreview(doc, gesturePreview) : doc
   if (doc && editing?.rich) {
     const nodes = editing.creating ? [...doc.nodes, editing.cell] : doc.nodes.map(n => n.id === editing.id ? editing.cell : n)
     previewDoc = { ...doc, nodes }
@@ -13520,6 +13687,7 @@ function CanvasView(props) {
   const editingNodeId = editing !== null && editing.kind === 'node' ? editing.id : null
 
   const ui = {
+    sceneRef, geometryRef, sourceDoc: doc, handlers,
     viewportSize: size,
     selectedIds: selectedIds,
     guides: guides,
@@ -13555,6 +13723,9 @@ function CanvasView(props) {
     onEdgeHandlePointerDown: onEdgeHandlePointerDown,
     onResizePointerDown: onResizePointerDown,
   }
+  // Reused elements dispatch against the latest committed editor state.
+  if (!handlers.current) handlers.current = ui
+  ;(React.useLayoutEffect || React.useEffect)(() => { handlers.current = ui })
 
   /**
    * 菜单行是同一个 children 数组里的兄弟，React 要求每个都带 key。
@@ -16123,7 +16294,7 @@ function CanvasView(props) {
         }
       },
     }))
-    const selectionToolbar = renderSelectionToolbar()
+    const selectionToolbar = gesturePreview ? null : renderSelectionToolbar()
     // 数组子元素必须有 key：工具栏/菜单是同一个 children 数组里的兄弟，缺 key 会触发
     // React 的 "unique key" 警告（工具栏自身内部的 controls 已各自带 key）。
     if (selectionToolbar !== null) {
@@ -16232,6 +16403,7 @@ function CanvasView(props) {
         onPointerMove: onCanvasPointerMove,
         onPointerUp: onCanvasPointerUp,
         onPointerLeave: onCanvasPointerUp,
+        onPointerCancel: cancelGesture,
         // 中键在 Chrome 上默认触发自动滚动（那个四向圆盘），必须拦掉它的默认行为。
         // pointerdown 的 preventDefault 管不住它，要在 mousedown 上拦。
         onMouseDown: (event) => {
