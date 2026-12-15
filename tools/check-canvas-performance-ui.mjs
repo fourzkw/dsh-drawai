@@ -16,6 +16,7 @@ for (let i = 0; i < 1000; i++) {
   nodes.push({ id: 'n' + i, label: '流程节点 ' + i, x: i % 10 * 190, y: Math.floor(i / 10) * 125, w: 130, h: 60, style })
   if (i % 10) edges.push({ id: 'e' + i, from: 'n' + (i - 1), to: 'n' + i, style: line })
 }
+nodes[997].style = stylePatch(style, { fontSize: '28' })
 nodes.push({ id: 'far', label: '屏幕外起点，超长标签仍然可见'.repeat(4), x: -430, y: 178, w: 50, h: 32, style: 'text;whiteSpace=nowrap;align=left;' })
 nodes.push({ id: 'hidden', x: 100, y: 50, w: 50, h: 20, label: '不可见', layer: '2', style })
 edges.push({ id: 'crossing', sourcePoint: { x: -500, y: 330 }, targetPoint: { x: 4400, y: 330 }, style: 'edgeStyle=none;' })
@@ -109,16 +110,30 @@ await withCanvas(doc, async ({ evaluate, waitFor, box, tick, mouse, key, click, 
   await key('y', 2)
   assert.equal(await pose(), 440)
   await shot('large-canvas')
+  const detail = () => evaluate(() => {
+    const canvas = document.querySelector('.drawai-canvas > svg')
+    const visible = selector => getComputedStyle(canvas.querySelector(selector)).display !== 'none'
+    return { text: visible('g[data-node-id=n22] text'), hint: visible('g[data-node-id=n22] .drawai-line-hint'),
+      step: Number(canvas.querySelector('pattern').getAttribute('width')) }
+  })
+  assert.deepEqual(await detail(), { text: true, hint: false, step: 10 })
+  await evaluate(() => window.inspectCanvas.view(null))
+  await tick()
+  const overview = await detail()
+  assert.ok(!overview.text && overview.hint && overview.step >= 80, JSON.stringify(overview))
+  assert.ok(await evaluate(() => getComputedStyle(document.querySelector('g[data-node-id=n997] text')).display !== 'none'), 'larger typography stays legible')
+  await shot('canvas-overview')
   const all = await evaluate(() => {
     const result = window.inspectCanvas.exportSvg()
     const xml = new XMLSerializer().serializeToString(result.node)
-    return [xml.includes('data-node-id="n999"'), xml.includes('data-node-id="hidden"'), Object.keys(result || {})]
+    return [xml.includes('data-node-id="n999"'), xml.includes('data-node-id="hidden"'), xml.includes('流程节点 999'), xml.includes('drawai-line-hint')]
   })
-  assert.ok(all[0] && !all[1], 'viewport culling never crops exports ' + JSON.stringify(all))
+  assert.ok(all[0] && !all[1] && all[2] && !all[3], 'viewport culling never crops exports ' + JSON.stringify(all))
   await evaluate(() => window.inspectCanvas.view({ x: 900, y: 11900, w: 1139, h: 731 }))
   await tick()
   assert.equal((await stats()).hasLast, true)
   await reset()
+  assert.deepEqual(await detail(), { text: true, hint: false, step: 10 }, 'real text returns on zoom in')
   await click('g[data-node-id="n44"]', 2)
   assert.equal(await evaluate(() => document.querySelector('.drawai-rich-edit')?.textContent), '流程节点 44', 'restored cells dispatch to current handlers')
   await key('Escape')

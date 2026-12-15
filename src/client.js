@@ -659,6 +659,9 @@ const CSS = [
   '.drawai-canvas.placing{cursor:crosshair}',
   '.drawai-err{padding:8px;color:var(--dsw-alias-state-error-primary,#ff6b6b);white-space:pre-wrap}',
   // 交互态
+  '.drawai-line-hint{display:none}',
+  '.drawai-cells[data-overview] .drawai-tiny-label{display:none}',
+  '.drawai-cells[data-overview] .drawai-line-hint{display:inline}',
   '.drawai-node{cursor:move}',
   '.drawai-node-hit{cursor:pointer}',
   '.drawai-edge-hit{cursor:pointer;stroke:transparent;stroke-width:12;fill:none}',
@@ -1119,7 +1122,7 @@ function editableMarkup(editor) {
 
 // Render rich labels as SVG text rather than foreignObject: Chromium marks an
 // SVG image containing HTML as cross-origin, which breaks PNG export.
-function labelElements(node, geo, label, mode, key) {
+function labelElements(node, geo, label, mode, key, largeScene = false) {
   const box = labelTextBox({ node, geo, text: label })
   const { lines, base, rich } = box.layout
   const fill = colorOf(node, mode).font
@@ -1135,13 +1138,29 @@ function labelElements(node, geo, label, mode, key) {
     fontFamily: base.fontFamily, fontSize: base.fontSize, 'data-node-id': node.id,
     fill, fillOpacity: opacity, textAnchor: anchor, pointerEvents: 'none', style,
   }
+  // At overview scale a 16px label may occupy a single screen pixel. Keep
+  // its line lengths and alignment, but avoid laying out each glyph as the
+  // camera moves. The live text stays mounted. Export never uses this path.
+  const result = []
+  if (largeScene && base.fontSize <= 20 && (!rich || lines.every(l => l.runs.every(r => r.face.fontSize <= 20)))) {
+    const d = lines.filter(l => l.width > 0).map(l => {
+      const left = x - (anchor === 'start' ? 0 : anchor === 'end' ? l.width : l.width / 2)
+      return 'M' + left + ' ' + (box.y + l.center) + 'h' + l.width
+    }).join(' ')
+    if (d) {
+      props.className = 'drawai-tiny-label'
+      result.push(React.createElement('path', { key: key + '-hint', className: 'drawai-line-hint', d,
+        fill: 'none', stroke: fill, strokeWidth: base.fontSize * .48, strokeOpacity: opacity * .64,
+        strokeLinecap: 'round', pointerEvents: 'none', 'aria-hidden': true }))
+    }
+  }
   if (!rich) {
     const spans = lines.map((line, i) => React.createElement('tspan', {
       key: 'line-' + i, x, y: box.y + line.baseline,
     }, line.text))
-    return [React.createElement('text', { ...props, key, x, y: box.y + lines[0].center }, spans)]
+    result.push(React.createElement('text', { ...props, key, x, y: box.y + lines[0].center }, spans))
+    return result
   }
-  const result = []
   lines.forEach((line, index) => {
     const left = x - (anchor === 'start' ? 0 : anchor === 'end' ? line.width : line.width / 2)
     const spans = line.runs.map(({ text, face, x: offset, width }, i) => {
@@ -7106,6 +7125,11 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     minX: clip.minX - translation.offset.x, minY: clip.minY - translation.offset.y,
     maxX: clip.maxX - translation.offset.x, maxY: clip.maxY - translation.offset.y,
   } : clip
+  // Use multiples of the original 10-unit grid while zoomed out. Snapping
+  // continues to use the document grid, independent of camera scale.
+  const step = scene ? 10 * Math.max(1, 2 ** Math.ceil(Math.log2(pixel * .7))) : 10
+  const major = step * 5, hairline = scene ? pixel : 1
+  const gridLine = gap => 'M ' + gap + ' 0 L 0 0 0 ' + gap
   const gridId = 'drawai-grid-' + uid
   const majorId = 'drawai-grid-major-' + uid
   const arrowId = 'drawai-arrow-' + uid
@@ -7118,14 +7142,14 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       { key: 'defs' },
       React.createElement(
         'pattern',
-        { key: 'p1', id: gridId, width: 10, height: 10, patternUnits: 'userSpaceOnUse' },
-        React.createElement('path', { d: 'M 10 0 L 0 0 0 10', fill: 'none', stroke: skin.gridMinor, strokeWidth: 1 }),
+        { key: 'p1', id: gridId, width: step, height: step, patternUnits: 'userSpaceOnUse' },
+        React.createElement('path', { d: gridLine(step), fill: 'none', stroke: skin.gridMinor, strokeWidth: hairline }),
       ),
       React.createElement(
         'pattern',
-        { key: 'p2', id: majorId, width: 50, height: 50, patternUnits: 'userSpaceOnUse' },
-        React.createElement('rect', { width: 50, height: 50, fill: 'url(#' + gridId + ')' }),
-        React.createElement('path', { d: 'M 50 0 L 0 0 0 50', fill: 'none', stroke: skin.gridMajor, strokeWidth: 1 }),
+        { key: 'p2', id: majorId, width: major, height: major, patternUnits: 'userSpaceOnUse' },
+        React.createElement('rect', { width: major, height: major, fill: 'url(#' + gridId + ')' }),
+        React.createElement('path', { d: gridLine(major), fill: 'none', stroke: skin.gridMajor, strokeWidth: hairline }),
       ),
       React.createElement(
         'marker',
@@ -7712,7 +7736,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     if (tableModel && !editingHere) {
       groupChildren.push(...tableNodeSvg(node, geo, tableModel))
     } else if (box.label && !editingHere && !(ui && (motionCore.isShotCardNode(node)||motionCore.isMgStyleNode(node)||motionCore.isAudioNode(node)))) {
-      groupChildren.push(...labelElements(node, geo, box.label, mode, 'label-' + i))
+      groupChildren.push(...labelElements(node, geo, box.label, mode, 'label-' + i, scene && boxes.length >= 200))
     }
     // 四面引出端点：上下左右各一个，从这里拖到另一个节点 = 连一条边，
     // 并且**记住是从哪一边引出的**（拖出来的线从那一边出来，不会按算法另挑一边）。
@@ -7870,7 +7894,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     for (const el of paintedCells.values()) layer.push(el)
     for (const label of pendingLabels) layer.push(label)
     if (scene) children.push(React.createElement('g', {
-      key: 'cells', className: 'drawai-cells',
+      key: 'cells', className: 'drawai-cells', 'data-overview': pixel >= 10 && !ui.editingNodeId ? 'true' : undefined,
       transform: worldOffset ? 'translate(' + worldOffset.x + ' ' + worldOffset.y + ')' : undefined,
     }, layer))
   }
