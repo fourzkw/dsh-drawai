@@ -393,8 +393,11 @@ try {
     file, reveal: false, ...(baseRevision && { baseRevision }) }, exec)
   writeFileSync(join(root, 'badge.json'), '\uFEFF' + JSON.stringify(movingBadge()))
   writeFileSync(join(root, 'invalid.json'), JSON.stringify({ ...movingBadge(), assets: [{ p: 'external.png' }] }))
+  writeFileSync(join(root, 'external.json'), JSON.stringify({ ...movingBadge(),
+    assets: [{ id: 'external', e: 1, w: 16, h: 16, p: 'external.png' }] }))
   const beforeLottie = readFileSync(timelineFile)
-  await assert.rejects(importLottie('invalid.json'), /外部文件/)
+  await assert.rejects(importLottie('invalid.json'), /素材 ID/)
+  await assert.rejects(importLottie('external.json'), /拒绝外部图片/)
   await assert.rejects(importLottie('badge.json', 'stale'), /revision conflict/)
   await assert.rejects(importLottie('../outside.json'), /工作区/)
   readOnly = true

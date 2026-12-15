@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { buildCanvas } from '../src/canvas-format.js'
 import { motionNodeData } from '../src/motion-core.js'
 import { canvasProjectDir } from '../lib/motion/canvas-project.js'
@@ -100,6 +101,25 @@ try {
   assert.equal(/<rect[^>]*\/>/.test(groupSvg.split('<g ')[0]), false, '静态素材应保持透明背景')
 
   await assert.rejects(call('motion_render', { action: 'apply', jobId: 'anything' }), /不支持动作|没有 apply|must be one of/)
-  await assert.rejects(call('motion_render', { action: 'start', nodeId: 'video', path: 'moved.drawai' }), /环境未就绪|视频运行时|FFmpeg/)
+  // A self-contained TSX scene no longer needs the legacy video runtime.
+  // Render one actual frame and verify that the legacy nodeId cannot change
+  // where the result is stored or insert a blank node into the document.
+  const before = readFileSync(join(root,'moved.drawai'))
+  const start = JSON.parse((await call('motion_render', {
+    action:'start', nodeId:'video', path:'moved.drawai', frames:[15],
+  })).details)
+  assert.equal(start.backend,'drawai')
+  assert.equal(start.kind,'still')
+  let job
+  for (let n = 0; n < 600; n++) {
+    job = JSON.parse((await call('motion_render',{action:'status',path:'moved.drawai',jobId:start.jobId})).details)
+    if (!['queued','running'].includes(job.status)) break
+    await delay(100)
+  }
+  assert.equal(job.status,'done',job.error)
+  assert.equal(job.nodeId,documentId)
+  assert.equal(job.frames[0].frame,15)
+  assert.match(job.frames[0].sha256,/^[a-f0-9]{64}$/)
+  assert.deepEqual(readFileSync(join(root,'moved.drawai')),before)
   console.log('Pilot host: one canvas → one project, cross-page/move/concurrent reuse and no blank-video-node/apply entry passed.')
 } finally { rmSync(root, { recursive: true, force: true }) }
