@@ -1,0 +1,77 @@
+// Compare the actual ink of the SVG label with the active editable overlay.
+// Ranges and computed styles alone cannot detect a misplaced glyph baseline.
+import assert from 'node:assert/strict'
+import { withCanvas } from './canvas-browser.mjs'
+
+const nodes = [
+  { id: 'one', x: 100, y: 60, w: 310, h: 96, label: '中文输入 DrawAI', style: 'fontSize=18;align=left;verticalAlign=top;spacing=10;lineHeight=1.4;' },
+  { id: 'two', x: 490, y: 60, w: 310, h: 96, label: '英文 Review\n第二行内容', style: 'fontSize=16;align=right;spacing=12;lineHeight=1.6;letterSpacing=1;paragraphSpacing=8;' },
+  { id: 'three', x: 100, y: 214, w: 310, h: 116, label: '评审 DrawAI\n要点 03',
+    labelHtml: '<b>评审 </b><span style="font-size:30px">DrawAI</span><br>要点 <i>03</i>',
+    style: 'fontSize=18;align=center;lineHeight=1.5;paragraphSpacing=5;' },
+  { id: 'four', x: 490, y: 214, w: 310, h: 116, label: '合作流程，明确阶段验收。Start review and iterate with the team.',
+    style: 'fontSize=18;whiteSpace=wrap;align=left;verticalAlign=bottom;spacing=12;lineHeight=1.5;' },
+  { id: 'five', x: 100, y: 384, w: 310, h: 108, label: '首行\n\n末行', style: 'align=left;spacing=14;fontSize=18;lineHeight=1.4;paragraphSpacing=2;' },
+  { id: 'six', x: 490, y: 384, w: 310, h: 108, label: '范围与边界\nTypography', style: 'fontFamily=Microsoft YaHei;fontStyle=1;fontSize=25;lineHeight=1.4;' },
+]
+await withCanvas({ nodes }, async ({ send, evaluate, click, key, tick, box, shot }) => {
+  await evaluate(() => {
+    const css = document.createElement('style')
+    css.textContent = '.drawai-sel,.drawai-handle,.drawai-type-tools{visibility:hidden!important}.drawai-rich-edit{caret-color:transparent!important}'
+    document.head.append(css)
+  })
+  const image = async () => (await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })).value.data
+  const ink = (data, frame) => evaluate(async ({ data, frame }) => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,' + data
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    const w = canvas.width = Math.floor(frame.w - 8), h = canvas.height = Math.floor(frame.h - 8)
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(image, -Math.round(frame.left + 4), -Math.round(frame.top + 4))
+    const pixels = ctx.getImageData(0, 0, w, h).data
+    const bands = []
+    for (let y = 0; y < h; y++) {
+      let l = w, r = -1
+      for (let x = 0; x < w; x++) {
+        if (pixels[(y * w + x) * 4] >= 145) continue
+        l = Math.min(l, x)
+        r = x
+      }
+      if (r < 0) continue
+      let band = bands.at(-1)
+      if (!band || y - band.bottom > 4) { band = { l, r, top: y, bottom: y }; bands.push(band) }
+      band.l = Math.min(l, band.l)
+      band.r = Math.max(r, band.r)
+      band.bottom = y
+    }
+    return bands.map(b => [b.l, b.r, b.top, b.bottom])
+  }, { data, frame })
+  const failures = []
+  for (const zoom of [1, .58]) {
+    if (zoom !== 1) {
+      const c = await box('.drawai-canvas')
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: c.x, y: c.y, modifiers: 2, deltaX: 0, deltaY: 360 })
+      await tick()
+    }
+    await shot('type-scale-' + zoom)
+    const before = await image()
+    for (const { id } of nodes) {
+      const selector = 'g[data-node-id="' + id + '"]'
+      const frame = await box(selector)
+      const scale = frame.w / 310
+      const display = await ink(before, frame)
+      await click(selector, 2)
+      assert.ok(await evaluate(() => !!document.querySelector('.drawai-rich-edit')), 'can edit ' + id)
+      const editor = await ink(await image(), frame)
+      await key('Escape')
+      await key('Escape')
+      const offsets = editor.map((line, i) => line.map((v, j) => v - (display[i]?.[j] || 0)))
+      const max = Math.max(...offsets.flat().map(Math.abs))
+      console.log(id, Math.round(scale * 100) + '%', JSON.stringify(offsets))
+      if (!display.length || display.length !== editor.length || max > Math.max(3, 2 * scale)) failures.push({ id, scale, display, editor })
+    }
+  }
+  assert.deepEqual(failures, [], 'line breaks and glyph positions remain stable when entering edit mode')
+})
+console.log('Canvas text geometry: actual glyph bounds checked at two zoom levels.')

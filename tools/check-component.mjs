@@ -911,7 +911,7 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   ok(!/成为一组/.test(src) && !/取消组合/.test(src), '不再用编辑菜单「成为一组/取消组合」')
   ok(/解散分区/.test(src), '分区右键可解散（删框留内容）')
   ok(styleKernel.svgMarkupFromStyle(svgNode.style) === placeholder, '放 svg 节点时带上一张占位图（否则拿到的是看不见的空框）')
-  ok(/if \(isText\) openNodeEditor\(id\)/.test(src), '放下来直接进编辑态（drawio 的 insertText 也是这样）')
+  ok(/if \(shape === 'text'\) \{ startTextAt\(userX, userY\); return \}/.test(src) && /openNodeEditor\(id, \{ draft: fitEditedNode\(node\) \}\)/.test(src), '放下文字先编辑草稿，确认后才入文档')
   ok(
     /labelOnlyColor \? styleWithTextColorName\(nodeStyle, color\) : styleWithColorName/.test(src),
     '文字元素的调色板改 fontColor 而不是填充/描边（否则点一圈颜色毫无变化）',
@@ -1292,7 +1292,8 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
     railShapeFace: (shape) => ({ type: 'svg', props: { 'data-shape': shape }, children: [] }),
     railEdgeFace: (kind) => ({ type: 'svg', props: { 'data-line': kind }, children: [] }),
     applyLocal: (mutate) => { mutations++; mutate(doc) },
-    clearRichLabelFormatting: () => {},
+    clearRichLabelFormatting: () => {}, fitEditedNode: node => node, typeAlignIcon: value => value, selectionFormat: null,
+    labelInsetsOf: node => ({align: styleKernel.styleGet(node.style || '', 'align', 'center')}),
     has: (value, key) => Object.prototype.hasOwnProperty.call(value, key),
     applyLineKind: (ids, kind) => { lineChange = { ids, kind } },
     updateEdge: () => {},
@@ -1321,7 +1322,7 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
   const render = () => new Function(...Object.keys(context), src.slice(start, end) + '\nreturn renderSelectionToolbar()')(...Object.values(context))
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node].concat(flatten(node.children || [])) : []
   const tree = render()
-  ok(tree.props.role === 'toolbar' && tree.props.style.width === '460px', '普通选区使用一致的工具栏宽度')
+  ok(tree.props.role === 'toolbar' && tree.props.style.width === 'max-content' && tree.props.style.maxWidth === '244px' && tree.props.selection.top === 0, '普通选区工具栏宽度不超出画布、按选框动态定位')
   context.motionWorkbenchVisible = true
   ok(render() === null, '剪辑页打开时卸载选区工具栏，避免顶层浮层盖住 iframe')
   context.motionWorkbenchVisible = false
@@ -1416,14 +1417,15 @@ console.log('\n标准色与自定义色板')
   const timers = new Map()
   let timerId = 0
   const props = { label: '填充', value: '#ffffff', customColors: ['#123456'], opacity: 100, onOpacityChange: (value) => { opacity = value }, onPick: (color) => { chosen = color }, onSaveColor: (color) => { saved = color } }
-  const Palette = new Function('React', 'normalizeCustomColor', 'customColorList', 'STANDARD_COLORS', 'document', 'setTimeout', 'clearTimeout', 'props', bodyOf('ColorPalette')).bind(null,
-    React, normalize, colors, standard, { documentElement: { clientWidth: 360, clientHeight: 800 } },
+  const positionStylePanel = new Function('details', 'panel', 'anchor', 'vw', 'vh', 'width', 'height', bodyOf('positionStylePanel'))
+  const Palette = new Function('positionStylePanel', 'React', 'normalizeCustomColor', 'customColorList', 'STANDARD_COLORS', 'document', 'setTimeout', 'clearTimeout', 'props', bodyOf('ColorPalette')).bind(null,
+    positionStylePanel, React, normalize, colors, standard, { documentElement: { clientWidth: 360, clientHeight: 800 } },
     (fn) => { const id = ++timerId; timers.set(id, fn); return id }, (id) => timers.delete(id))
   const render = () => { React.__reset(); return Palette(props) }
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node].concat(flatten(node.children || [])) : []
   let tree = render()
   const popup = flatten(tree).find((el) => el.props.className === 'drawai-palette-panel')
-  const anchor = { open: true, getBoundingClientRect: () => ({ left: 330, top: 400, bottom: 436 }) }
+  const anchor = { open: true, closest: () => null, getBoundingClientRect: () => ({ left: 330, top: 400, bottom: 436 }) }
   const panel = { style: {}, offsetWidth: 320, shown: false, getBoundingClientRect: () => ({ height: 230 }), matches() { return this.shown }, showPopover() { this.shown = true }, hidePopover() { this.shown = false } }
   tree.props.ref.current = anchor
   popup.props.ref.current = panel

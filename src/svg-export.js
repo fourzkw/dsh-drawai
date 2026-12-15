@@ -1,20 +1,19 @@
-/* DrawAI 宿主侧导出：把文档对象直接画成 SVG（零依赖），PNG 再交给 @resvg/resvg-js。
+/* DrawAI 宿主侧导出：把文档对象直接画成 SVG，PNG 再交给 @resvg/resvg-js。
  *
  * 为什么要有这条路径（issue #23）：导出一直挂在浏览器那一半 ——
  * `diagram_read {render:true}` 与 `diagram_apply {op:"export"}` 都要用户在右侧栏
  * 打开着画布才有人接。QQ / CLI 这类没有侧栏的通道里，宿主能读写 .drawai，
  * 成品图却拿不到，而那时成品图正是唯一的交付物。
  *
- * 这一份是**按同一套规则独立重画**，不是把客户端的渲染器搬过来：客户端是 React
- * 组件树 + 浏览器字体度量 + 画布缩放，宿主两样都没有。所以：
- *   · 几何（形状、连线、标签位置、换行、导出包围盒）照抄客户端的纯函数口径；
- *   · 文字量宽用 `charWidth`（CJK 按 1em、其余按 0.55em 估算）—— 与客户端
- *     **无 DOM 时的回退**同一套，常见标签断行一致，长标签可能差一行；
+ * 节点文字布局、富文本、换行和字形样式与客户端共用 text-layout.js。
+ * 宿主没有浏览器字体度量，按字符簇估算字宽，个别字体的断行可能有差异。
  *   · 视频/卡片/音频这类由客户端组件画的节点只画出通用形状 + 一层文字近似，不还原内部
  *     画面；哪几个节点降级了会有逐条 warning（见 issue #53）。
  * 因此调用方要把保真度标成 `approximate`，并把 warnings 一并交出去。
  */
 
+import { parseFragment } from 'parse5'
+import { createTextLayoutEngine } from './text-layout.js'
 import {
   DEFAULT_FONT,
   arrowFromStyle,
@@ -93,8 +92,7 @@ const FALLBACK_NODE_H = 60
  *
  * 顺序要紧：具名字体必须在 `sans-serif` **之前** —— 通用族一旦匹配上就不会再往后找。
  *
- * 量宽不读这个常量：`textWidth` 是逐字估算（CJK 1em、其余 0.55em，见 `charWidth`），
- * 与渲染时实际命中哪个字体无关，所以换字体不会让断行位置漂移。
+ * 宿主没有浏览器画布，文字排版模块按字形类型估算宽度。
  */
 const SVG_FONT = 'Helvetica, Arial, "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif'
 const ON_DARK_FONT = '#e8e8e8'
@@ -157,44 +155,17 @@ function attrs(map) {
 
 // ── 文字度量与断行（src/client.js:700-754 的宿主版）──────────────────────
 
-function charWidth(ch, size) {
-  const code = ch.codePointAt(0)
-  const wide =
-    (code >= 0x1100 && code <= 0x115f) ||
-    (code >= 0x2e80 && code <= 0xa4cf) ||
-    (code >= 0xac00 && code <= 0xd7a3) ||
-    (code >= 0xf900 && code <= 0xfaff) ||
-    (code >= 0xfe30 && code <= 0xfe6f) ||
-    (code >= 0xff00 && code <= 0xff60) ||
-    (code >= 0xffe0 && code <= 0xffe6)
-  return wide ? size : size * 0.55
-}
+const textEngine = createTextLayoutEngine({ styleGet, styleNumber, nodeShapeFromStyle }, {
+  parseHtml: html => parseFragment(html), imageContentRect, swimlaneStartSize,
+})
+const { labelInsetsOf, labelTextBox, nodeTextFitHeight } = textEngine
 
 function textWidth(text, size) {
-  const chars = Array.from(String(text))
-  let total = 0
-  for (let i = 0; i < chars.length; i += 1) total += charWidth(chars[i], size)
-  return total
+  return textEngine.measure(String(text), textEngine.typography('', size))
 }
 
 function wrapLabel(label, maxWidth, size) {
-  const fs = numberOr(size, FSIZE)
-  const lines = []
-  const paras = String(label).split('\n')
-  for (let p = 0; p < paras.length; p += 1) {
-    const chars = Array.from(paras[p])
-    let current = ''
-    for (let i = 0; i < chars.length; i += 1) {
-      const nextWidth = textWidth(current + chars[i], fs)
-      if (nextWidth > maxWidth && current.length > 0) {
-        lines.push(current)
-        current = ''
-      }
-      current += chars[i]
-    }
-    lines.push(current)
-  }
-  return lines.length > 0 ? lines : ['']
+  return textEngine.layout({ label: String(label) }, maxWidth, size).lines.map(line => line.text)
 }
 
 function labelLineHeight(fontSize) {
@@ -250,47 +221,15 @@ function colorOf(node, palette) {
   return {
     fill: fill !== null ? fill : palette.default.fill,
     stroke: stroke !== null ? stroke : palette.default.stroke,
-    font: font !== null ? font : defaultFontOnFill(fill !== null ? fill : palette.default.fill),
+    font: font !== null ? font : fill === 'none' ? palette.text : defaultFontOnFill(fill !== null ? fill : palette.default.fill),
   }
 }
 
 // ── 标签排版（src/client.js:1031-1307）───────────────────────────────────
 
-function labelWraps(node) {
-  return styleGet(styleOf(node), 'whiteSpace', 'wrap') !== 'nowrap'
-}
-
-function labelInsetsOf(node) {
-  const style = styleOf(node)
-  const shape = shapeOf(node)
-  const section = shape === 'section'
-  const base = styleNumber(style, 'spacing', null)
-  const lr = base !== null ? base : 6
-  const tb = base !== null ? base : 0
-  return {
-    left: styleNumber(style, 'spacingLeft', section ? 10 : lr),
-    right: styleNumber(style, 'spacingRight', lr),
-    top: styleNumber(style, 'spacingTop', section ? 6 : tb),
-    bottom: styleNumber(style, 'spacingBottom', tb),
-    align: styleGet(style, 'align', section || shape === 'swimlane' ? 'left' : 'center'),
-    verticalAlign: styleGet(style, 'verticalAlign', section ? 'top' : 'middle'),
-    labelPosition: styleGet(style, 'labelPosition', 'center'),
-    verticalLabelPosition: styleGet(style, 'verticalLabelPosition', 'middle'),
-  }
-}
-
 function swimlaneStartSize(node) {
   const n = styleNumber(styleOf(node), 'startSize', 23)
   return n > 0 ? n : 23
-}
-
-function labelTextWidth(node, w) {
-  const insets = labelInsetsOf(node)
-  const shape = shapeOf(node)
-  const inner = Math.max(12, w - insets.left - insets.right)
-  if (shape === 'diamond') return Math.max(12, inner * 0.6)
-  if (shape === 'ellipse') return Math.max(12, inner * 0.72)
-  return inner
 }
 
 function imageContentRect(node, geo) {
@@ -321,121 +260,19 @@ function imageContentRect(node, geo) {
   return { x: geo.x, y: geo.y, w: geo.w, h: geo.h }
 }
 
-function labelTextBox(box) {
-  const geo = box.geo
-  const node = box.node
-  const style = styleOf(node)
-  const insets = labelInsetsOf(node)
-  const fontSize = numberOr(box.fontSize, styleNumber(style, 'fontSize', FSIZE))
-  const lineHeight = labelLineHeight(fontSize)
-  const text = typeof box.text === 'string' ? box.text : typeof node.label === 'string' ? node.label : ''
-  const shape = shapeOf(node)
-
-  let areaX = geo.x
-  let areaY = geo.y
-  let areaW = geo.w
-  let areaH = geo.h
-  if (shape === 'swimlane') {
-    areaH = Math.min(geo.h, swimlaneStartSize(node))
-  } else if ((shape === 'image' || shape === 'svg') && text.length > 0) {
-    const pos = insets.labelPosition
-    const vpos = insets.verticalLabelPosition
-    if (pos === 'right' || pos === 'left') {
-      const img = imageContentRect(node, geo)
-      if (pos === 'right') {
-        areaX = img.x + img.w
-        areaW = Math.max(12, geo.w - img.w)
-      } else {
-        areaW = Math.max(12, geo.w - img.w)
-      }
-    } else if (pos === 'bottom' || pos === 'top') {
-      const img = imageContentRect(node, geo)
-      if (pos === 'bottom') {
-        areaY = img.y + img.h
-        areaH = Math.max(lineHeight, geo.h - img.h)
-      } else {
-        areaH = Math.max(lineHeight, geo.h - img.h)
-      }
-    } else if (vpos === 'top' || vpos === 'bottom') {
-      const band = Math.max(lineHeight + insets.top + insets.bottom, Math.min(geo.h * 0.35, 28))
-      if (vpos === 'top') areaH = band
-      else {
-        areaY = geo.y + geo.h - band
-        areaH = band
-      }
-    }
-  }
-
-  const w = Math.max(12, labelTextWidth(Object.assign({}, node, { w: areaW, h: areaH }), areaW))
-  const cols = labelWraps(node) ? wrapLabel(text, w, fontSize).length : String(text).split('\n').length
-  const h = Math.max(lineHeight * cols, lineHeight)
-
-  const innerX = areaX + insets.left
-  const innerRight = areaX + areaW - insets.right
-  const innerY = areaY + insets.top
-  const innerBottom = areaY + areaH - insets.bottom
-  let x
-  if (insets.align === 'left') x = innerX
-  else if (insets.align === 'right') x = innerRight - w
-  else x = (innerX + innerRight - w) / 2
-  let y
-  if (insets.verticalAlign === 'top') y = innerY
-  else if (insets.verticalAlign === 'bottom') y = innerBottom - h
-  else y = (innerY + innerBottom - h) / 2
-
-  return { x: x, y: y, w: w, h: h, fontSize: fontSize, lineHeight: lineHeight, align: insets.align, verticalAlign: insets.verticalAlign }
-}
-
 /** 标签文字实际占的框（换行后最宽一行 + 行数），用于导出包围盒。 */
 function labelPaintBounds(node, geo) {
   const label = typeof node.label === 'string' ? node.label : ''
   if (label.length === 0) return null
   if (isFaceNode(node)) return null
-  const style = styleOf(node)
-  const fontSize = styleNumber(style, 'fontSize', FSIZE)
-  const lineHeight = labelLineHeight(fontSize)
-  const box = labelTextBox({ node: node, geo: geo, fontSize: fontSize })
-  const lines = labelWraps(node) ? wrapLabel(label, box.w, fontSize) : label.split('\n')
-  let widest = 0
-  for (let i = 0; i < lines.length; i += 1) {
-    const w = textWidth(lines[i], fontSize)
-    if (w > widest) widest = w
-  }
-  const align = box.align === 'left' || box.align === 'right' ? box.align : 'center'
-  const cx = align === 'left' ? box.x : align === 'right' ? box.x + box.w : box.x + box.w / 2
-  const first = box.y + lineHeight / 2
-  return {
-    minX: align === 'left' ? cx : align === 'right' ? cx - widest : cx - widest / 2,
-    maxX: align === 'left' ? cx + widest : align === 'right' ? cx : cx + widest / 2,
-    minY: first - lineHeight / 2,
-    maxY: first + (lines.length - 1) * lineHeight + lineHeight / 2,
-  }
-}
-
-/**
- * 节点"装得下自己的文字"需要多高（src/client.js:1272）。
- *
- * 与客户端同一个口径，是为了让导出里被文字撑高的节点**也**按撑高后的高度画，
- * 否则多行标签的下半截会落到框外。
- */
-function nodeTextFitHeight(node) {
-  if (!labelWraps(node)) return 0
-  const shape = shapeOf(node)
-  if (shape === 'image') return 0
-  if (shape === 'text' || shape === 'section' || shape === 'swimlane' || shape === 'svg' || shape === 'video') return 0
-  const w = numberOr(node.w, FALLBACK_NODE_W)
-  const label = typeof node.label === 'string' ? node.label : ''
-  if (label.length === 0) return 0
-  const fontSize = styleNumber(styleOf(node), 'fontSize', FSIZE)
-  const lines = wrapLabel(label, labelTextWidth(node, w), fontSize).length
-  if (lines <= 1) return 0
-  return (lines + 1) * labelLineHeight(fontSize)
+  return textEngine.paintBounds(labelTextBox({ node, geo }))
 }
 
 function nodeBoxOf(node) {
-  const w = numberOr(node.w, FALLBACK_NODE_W)
+  const frame = textEngine.textFrame(node)
+  const w = frame?.w ?? numberOr(node.w, FALLBACK_NODE_W)
   const stored = numberOr(node.h, FALLBACK_NODE_H)
-  const h = fitHeightToGrid(stored, nodeTextFitHeight(node), GRID)
+  const h = frame?.h ?? fitHeightToGrid(stored, isFaceNode(node) ? 0 : nodeTextFitHeight(node), GRID)
   return { x: numberOr(node.x, 0), y: numberOr(node.y, 0), w, h }
 }
 
@@ -810,38 +647,37 @@ function textSvg(spec) {
   }) + '>' + spans + '</text>'
 }
 
-function nodeLabelSvg(node, geo, palette) {
-  const label = typeof node.label === 'string' ? node.label : ''
-  if (label.length === 0) return ''
-  // 卡面节点（含视频）在画布上被客户端组件占满，标签不再另画 —— 否则资源名/卡名会压到
-  // 卡面文字上，导出图比画布还乱（issue #53）。
-  if (isFaceNode(node)) return ''
-  const style = styleOf(node)
-  const shape = shapeOf(node)
-  if (shape === 'text') {
-    // 独立文字：没有框，直接按标签盒居中画（与客户端同一套 labelTextBox）。
-    const box = labelTextBox({ node: node, geo: geo, fontSize: styleNumber(style, 'fontSize', FSIZE) })
-    const lines = labelWraps(node) ? wrapLabel(label, box.w, box.fontSize) : label.split('\n')
-    const align = box.align === 'left' || box.align === 'right' ? box.align : 'center'
-    const x = align === 'left' ? box.x : align === 'right' ? box.x + box.w : box.x + box.w / 2
-    return textSvg({
-      x: x, top: box.y, lines: lines, fontSize: box.fontSize, lineHeight: box.lineHeight,
-      anchor: align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
-      fill: colorOf(node, palette).font,
-      opacity: Math.max(0, Math.min(100, styleNumber(style, 'textOpacity', 100))) / 100,
-    })
-  }
-  const fontSize = styleNumber(style, 'fontSize', FSIZE)
-  const box = labelTextBox({ node: node, geo: geo, fontSize: fontSize })
-  const lines = labelWraps(node) ? wrapLabel(label, box.w, fontSize) : String(label).split('\n')
-  const align = box.align === 'left' || box.align === 'right' ? box.align : 'center'
-  const x = align === 'left' ? box.x : align === 'right' ? box.x + box.w : box.x + box.w / 2
-  return textSvg({
-    x: x, top: box.y, lines: lines, fontSize: fontSize, lineHeight: box.lineHeight,
-    anchor: align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
-    fill: colorOf(node, palette).font,
-    opacity: Math.max(0, Math.min(100, styleNumber(style, 'textOpacity', 100))) / 100,
+function nodeLabelSvg(node, geo, palette, defaultFamily) {
+  if (!node.label || isFaceNode(node)) return ''
+  const box = labelTextBox({ node, geo })
+  const { base, rich, lines } = box.layout
+  const anchor = box.align === 'left' ? 'start' : box.align === 'right' ? 'end' : 'middle'
+  const x = box.x + (anchor === 'start' ? 0 : anchor === 'end' ? box.w : box.w / 2)
+  const opacity = Math.max(0, Math.min(100, styleNumber(styleOf(node), 'textOpacity', 100))) / 100
+  const fill = colorOf(node, palette).font
+  const faceAttrs = face => ({
+    'font-family': face.fontFamily === textEngine.family ? defaultFamily : face.fontFamily, 'font-size': fmt(face.fontSize), 'font-weight': face.fontWeight,
+    'font-style': face.fontStyle, 'text-decoration': face.textDecoration,
+    'letter-spacing': face.letterSpacing ? fmt(face.letterSpacing) : null,
+    'baseline-shift': face.baselineShift,
   })
+  return lines.map(line => {
+    const left = x - (anchor === 'start' ? 0 : anchor === 'end' ? line.width : line.width / 2)
+    let backgrounds = ''
+    const spans = line.runs.map(run => {
+      const face = run.face
+      if (face.backgroundColor) backgrounds += '<rect' + attrs({
+        x: fmt(left + run.x), y: fmt(box.y + line.top), width: fmt(run.width), height: fmt(line.height),
+        fill: face.backgroundColor, 'fill-opacity': opacity < 1 ? fmt(opacity) : null,
+      }) + '/>'
+      return '<tspan' + (rich ? attrs({ ...faceAttrs(face), fill: face.color }) : '') + '>' + escapeXml(run.text) + '</tspan>'
+    }).join('')
+    return backgrounds + '<text' + attrs({
+      x: fmt(x), y: fmt(box.y + line.baseline), 'text-anchor': anchor,
+      ...faceAttrs(base), 'text-decoration': rich ? null : base.textDecoration,
+      'fill-opacity': opacity < 1 ? fmt(opacity) : null, fill, 'xml:space': 'preserve',
+    }) + '>' + spans + '</text>'
+  }).join('')
 }
 
 // ── 卡面（issue #53）────────────────────────────────────────────────────
@@ -874,7 +710,7 @@ function faceFit(value, maxWidth, size) {
   let out = ''
   let width = 0
   for (let i = 0; i < chars.length; i += 1) {
-    const advance = charWidth(chars[i], size)
+    const advance = textWidth(chars[i], size)
     if (width + advance > maxWidth && out.length > 0) return out.slice(0, -1) + '…'
     out += chars[i]
     width += advance
@@ -1347,7 +1183,7 @@ export function buildExportSvg(doc, options) {
     const face = faceSvg(box.node, box.geo, palette, warnings)
     // 标签必须与形状同组：跨节点叠放时，后画的节点矩形不能盖住前一个节点的字
     // （客户端每个节点就是一个 <g>，形状与标签都在里面）。
-    const text = nodeLabelSvg(box.node, box.geo, palette)
+    const text = nodeLabelSvg(box.node, box.geo, palette, opts.fontFamily)
     if (shape.length > 0 || face.length > 0 || text.length > 0) {
       body.push('<g' + attrs({ 'data-node-id': box.id }) + '>' + shape + face + text + '</g>')
     }

@@ -2518,7 +2518,10 @@ console.log('\n编辑排版与显示排版一致')
     createElement: () => ({ getContext: () => context }),
   })
   ok(JSON.stringify(measuredModule.exports.__routeInternals.wrapLabel('iiiiWW', 15, 12)) === '["iiii","W","W"]', '浏览器换行使用真实字体测量，区分宽窄字母')
-  ok(context.font === '12px Helvetica, Arial, sans-serif', '测量使用与显示相同的字体与字号')
+  const measured = measuredModule.exports.__routeInternals
+  const measuredTree = measured.renderDiagram({ nodes: [{ id: 'width', label: 'Wi', x: 0, y: 0, w: 100, h: 50, style: 'fontSize=12;' }], edges: [] }, 'light', 'fonts', {}, {}, null)
+  const face = walk(measuredTree, el => el.type === 'text', [])[0].props
+  ok(context.font === 'normal normal ' + face.fontSize + 'px ' + face.fontFamily && face.fontSize === 12, '测量使用与显示相同的字体与字号')
 }
 
 console.log('\n色板透明度写入渲染')
