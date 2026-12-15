@@ -140,4 +140,19 @@ await withCanvas({ nodes, edges }, async ({ send, evaluate, tick, box, click, dr
   assert.ok(bar.left >= 0 && bar.right < 380)
   assert.equal(await evaluate(() => window.writes), 0, 'camera actions never modify the document')
 })
+await withCanvas({ nodes: [
+  { id: 'left', x: 0, y: 0, w: 160, h: 72, label: '左上角' },
+  { id: 'right', x: 840, y: 490, w: 180, h: 120, label: '右下角' },
+] }, async ({ click, box, drag }) => {
+  const node = await box('g[data-node-id="right"]')
+  await click('.drawai-navigation [aria-label="小地图"]')
+  const map = await box('.drawai-map')
+  const canvas = await box('.drawai-canvas')
+  close(map.right, canvas.right - 16, 2)
+  close(map.top, canvas.top + 16, 2)
+  assert.ok(map.bottom < node.top, 'minimap opens in a less crowded corner')
+  await drag(map, { x: map.x + 30, y: map.y + 50 })
+  close((await box('.drawai-map')).top, map.top)
+  close((await box('.drawai-map')).left, map.left)
+})
 console.log('Canvas navigation: pan, zoom, anchor, shortcuts, minimap, touch, wheel preferences and resize passed.')

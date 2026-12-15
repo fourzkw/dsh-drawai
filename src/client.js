@@ -8889,7 +8889,8 @@ function CanvasView(props) {
   const pendingCamera = React.useRef(null)
   const spaceRef = React.useRef(false)
   const [handMode, setHandMode] = React.useState('')
-  const [mapVisible, setMapVisible] = React.useState(false)
+  const [mapDock, setMapDock] = React.useState(null)
+  const mapVisible = !!mapDock
   const [helpOpen, setHelpOpen] = React.useState(false)
   const [layoutOpen, setLayoutOpen] = React.useState(false)
   const [zoomOpen, setZoomOpen] = React.useState(false)
@@ -15625,8 +15626,41 @@ function CanvasView(props) {
     }, controls)
   }
 
+  const mapWidth = 210, mapHeight = 132
+  function setMapVisible(visible) {
+    if (!visible) return setMapDock(null)
+    // Prefer the usual corner on ties. Keep the choice fixed during map drags and pans.
+    const corners = [
+      { left: false, top: false }, { left: false, top: true },
+      { left: true, top: false }, { left: true, top: true },
+    ]
+    const camera = pendingCamera.current || viewRef.current
+    const boxes = sceneRef.current?.geometry.boxes
+    if (!camera || !boxes?.length) return setMapDock(corners[0])
+    const scale = size.w / camera.w
+    let best = corners[0], least = Infinity
+    for (const corner of corners) {
+      const x = corner.left ? 16 : size.w - 16 - mapWidth
+      const y = corner.top ? 16 : size.h - 64 - mapHeight
+      let area = 0
+      for (const { geo } of boxes) {
+        const l = (geo.x - camera.x) * scale, t = (geo.y - camera.y) * scale
+        const w = Math.min(x + mapWidth + 8, l + geo.w * scale) - Math.max(x - 8, l)
+        const h = Math.min(y + mapHeight + 8, t + geo.h * scale) - Math.max(y - 8, t)
+        if (w > 0 && h > 0) area += w * h
+        if (area >= least) break
+      }
+      if (area < least) { best = corner; least = area }
+      if (!least) break
+    }
+    setMapDock(best)
+  }
+
   function renderOverview(scene, view) {
-    const width = 210, height = 132
+    const width = mapWidth, height = mapHeight
+    // The zoom bar stays at bottom right, with a 16px inset, 40px bar and 8px gap.
+    const dx = mapDock.left ? width + 32 - size.w : 0
+    const dy = mapDock.top ? height + 80 - size.h : 0
     const overview = sceneOverview(scene)
     const frame = mapDrag.current?.frame || overviewFrame(overview.bounds, view, (height - 2) / (width - 2))
     const selected = cameraSelectionBounds(scene, selectedIds)
@@ -15642,6 +15676,7 @@ function CanvasView(props) {
       cameraFrame.current.flush()
     }
     return React.createElement('svg', { className: 'drawai-map', width, height, viewBox: [frame.x, frame.y, frame.w, frame.h].join(' '),
+      style: { transform: 'translate(' + dx + 'px,' + dy + 'px)' },
       role: 'img', 'aria-label': '小地图，点击或拖动以平移画布', preserveAspectRatio: 'none',
       onPointerDown(event) {
         if (event.button !== 0) return
