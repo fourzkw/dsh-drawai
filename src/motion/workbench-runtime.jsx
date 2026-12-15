@@ -3160,6 +3160,8 @@ function JobCard({ job, currentRevision, dirty, onCancel, retry }) {
       {job.status === 'interrupted' && job.kind === 'film' && retry && !dirty && !stale && job.timelineRevision === currentRevision
         ? <button className="wb-btn" onClick={() => retry()}>按当前设置重新导出</button> : null}
       {!terminal && job.cancelHere !== false && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
+      {done && job.evidenceUrl && <a className="wb-btn" target="_blank" rel="noreferrer" href={job.evidenceUrl}>成片抽帧 · {job.evidence.frames.length}</a>}
+      {done && job.evidence && <div className="wb-mini">成片共 {job.evidence.info.frames} 帧 · {job.evidence.failures.length} 项偏差 · {job.evidence.pending.length} 项待复核</div>}
       {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
       {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? '草稿目录：' : '成片文件：'}{job.output}</div> : null}
       {done && jianying ? <div className="wb-mini">按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。</div> : null}

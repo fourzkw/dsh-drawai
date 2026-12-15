@@ -5,6 +5,7 @@
 //   2. 永远复用 bundle：预览和全片共用 .out/bundle/.drawai-bundle-key；
 //   3. 永远先出图：预览走 renderStill，几秒钟，不跑全片。
 
+import { verifiedFilm } from './creative-film.js'
 import { renderDirect, supportsDirectExport } from './ffmpeg-export.js'
 import { drawaiExportIssue, renderDrawai } from './export/drawai.js'
 import { videoRuntimeDirectory } from './video-runtime.js'
@@ -130,6 +131,16 @@ export function selectExportBackend(timeline, options) {
 // promise 在 done/error/exit 时结算，不阻塞调用方。
 export function renderProject(dir, options = {}) {
   const timeline = options.timeline || readTimeline(dir)
+  const requirements = timeline.creative?.brief?.rules || []
+  if (options.operation === 'full' && options.isolatedScenes === true && timeline.creative?.version === 2 &&
+      (timeline.creative.evidence !== false || (!options.frameRange && requirements.some((r) => r.check === 'color' && r.level === 'required')))) {
+    const output = options.output || outputPath(dir)
+    return verifiedFilm(dir, timeline, output, options, (config) => startProjectRender(dir, timeline, config))
+  }
+  return startProjectRender(dir, timeline, options)
+}
+
+function startProjectRender(dir, timeline, options) {
   const operation = options.operation || 'still'
   const layer = operation === 'layer' || operation === 'cache'
   // 抽帧保留工程画幅和 DrawAI 时间采样，实时播放与代理可独立使用较低预算。

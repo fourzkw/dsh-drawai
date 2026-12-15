@@ -10,7 +10,7 @@ import { identityOf, referenceInput } from './creative-brief.js'
 import { decisionHash, sourceIdentity } from './creative-identity.js'
 import { creativeDirectory, readCreativeFile, pruneCreativeFiles, writeCreativeFile } from './creative-files.js'
 import { runFfmpeg } from './ffmpeg.js'
-import { board } from './pilot-review.js'
+import { board } from './contact-board.js'
 import { frameSignals, segmentSignals, referenceFrames } from './reference-signals.js'
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
