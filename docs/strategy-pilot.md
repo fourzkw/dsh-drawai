@@ -42,3 +42,21 @@ node tools/strategy-pilot/audit.mjs "$evaluation-retry" auto
 ```
 
 硬要求失败与技术问题可能同时存在。先看 `measured.checks` 和 `measured.hardStructure`，再看重试结果和可见画面。试制范围内的位置 `0` 对应全片第 120 帧。正式成片的标题与原件重叠量来自逐层隐藏测试，需结合画面判断。
+
+## 用可见结果定位问题
+
+以下命令只适用于本轮保留的《拾音》稳定复测第三稿。脚本读取已保存的模型操作与同一份图像、声音、GLB 原件，使用临时工程库。它不连接模型，不改写模型评分。
+
+```powershell
+$followup = 'D:\results\followup'
+$comparison = 'D:\results\contrast'
+node tools/strategy-pilot/check-layers.mjs $paper $followup $comparison stable
+node tools/strategy-pilot/verify-comparison.mjs $paper $followup $comparison
+node tools/strategy-pilot/editorial-pass.mjs $paper $comparison 'D:\results\director'
+```
+
+- `check-layers` 检查第 0、45、89 帧的机身显露，第 165 帧的旋钮，以及第 315、359 帧的标题重叠与亮度对比。对照组先在第 239 帧之后把机身向右移 440 像素，再扩展左侧底色、把深色主字换成浅色并去掉重阴影。文字区域、门槛、操作和拼图均保留在 `diagnosis.json` 及同目录下。
+- `verify-comparison` 在独立工程中对比单帧和按原顺序抽帧。只把摘要匹配原始记录的 PNG 当作原样本，已有样本也必须匹配。两种取帧方式都保留，`repeat.json` 单独列出相对原帧、相互比较和标题区域的像素误差。标题区域出现差异、其它区域通道差值超过 1 或没有原样本时会报错。浏览器与硬件变化可能影响结果。
+- `editorial-pass` 在最后一个候选上补齐机身从纸后入画的过程，重放 8 项检查，再将同一组操作应用到新工程，导出备份、90 帧样片和 360 帧整片。末尾附加 `--look` 可只核对分镜。所有校验均使用本简报的锚点，不预设其它作品的布局或风格。
+
+本机稳定复测实测第 315 帧标题与机身的重叠占比由 39.94% 降到 0。标题区域明暗对比达到三倍的像素占比依次为 57.64%、66.85%、94.03%。离线修订片在第 0、45、89 帧的机身可见面积分别为 0%、6.72%、13.33%。调谐声峰值在第 165.155 帧。原稿与修订片分别保留，不能把离线修改记成一次模型成功。
