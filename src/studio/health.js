@@ -33,11 +33,16 @@ async function inspectBrowser(allowProbe) {
     const first = await stage.capture(0)
     const last = await stage.capture(1)
     if (first.bytes.equals(last.bytes)) throw new Error('两张检测帧内容相同')
-    return { ...state, verified: true, version: stage.browser.version, frameCount: 2, elapsedMs: Date.now() - started }
+    return { ...state, path: stage.browser.executable, verified: true, version: stage.browser.version,
+      frameCount: 2, elapsedMs: Date.now() - started, failed: stage.browser.failed }
   } catch (error) {
+    if (!cwd) return { ...state, ready: false, verified: false, code: error.code || 'TEMP',
+      reason: '无法创建合成检测临时目录 ' + tmpdir() + '（' + (error.code || error.message) +
+        '）。请检查 TEMP 和 TMP 的写入权限及磁盘空间。使用便携包时请完整解压到用户程序目录。' }
     const detail = error.name === 'TimeoutError' ? '等待无头浏览器超时' : error.message
     const hint = detail.includes('DRAWAI_CHROME_PATH') ? '' : '请确认 Chrome 或 Edge 能在本机运行，或设置 DRAWAI_CHROME_PATH 指向可用的浏览器。'
-    return { ...state, ready: false, verified: false, reason: '合成帧检查未通过。' + detail.replace(/。*$/, '') + '。' + hint }
+    return { ...state, ready: false, verified: false, code: error.code, failed: error.attempts,
+      reason: '合成帧检查未通过。' + detail.replace(/。*$/, '') + '。' + hint }
   } finally {
     await stage?.close().catch(() => {})
     if (cwd) await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})

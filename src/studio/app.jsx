@@ -61,7 +61,9 @@ function Controls({ info, dismiss }) {
   }, [])
   const data = [['工程库', state?.library.reason || state?.library.directory || info.libraryError || info.library], ['本地文件目录', info.workspace], ['用户数据', info.home],
     ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
-    ...(state ? [['预览浏览器', state.browser.path || state.browser.reason],
+    ...(state ? [['合成浏览器', state.browser.path || state.browser.reason],
+      ...(state.browser.failed?.length && state.browser.verified
+        ? [['自动切换', state.browser.failed.map(({ name, reason }) => name + ' ' + reason).join('。')]] : []),
       ['合成取帧', state.browser.verified ? state.browser.version + ' · 两帧通过，' + state.browser.elapsedMs + ' ms'
         : state.browser.reason || '只读模式跳过取帧检查'],
       ['字体和内置素材', state.assets.ready ? (state.assets.source === 'bundled' ? '程序自带' : '本机缓存') : '需要时联网准备'],

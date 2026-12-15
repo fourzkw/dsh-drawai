@@ -4,6 +4,8 @@ import { resolve, join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { studioHealth } from '../lib/studio/health.js'
+import { installedBrowsers } from '../lib/motion/capture.js'
+import { startBrowser } from '../lib/motion/browser-start.js'
 
 const command = promisify(execFile)
 mkdirSync('.tmp', { recursive: true })
@@ -29,6 +31,41 @@ try {
     .then(() => assert.fail('无效的显式路径必须使检查失败'), (err) => err)
   assert.equal(output.code, 1)
   assert.equal(JSON.parse(output.stdout).ffmpeg.ready, false)
+  const paths = ['test-chrome.exe', 'test-edge.exe']
+  const attempts = []
+  const chosen = await startBrowser(async ({ executable, index, failed, hasNext }) => {
+    attempts.push(executable)
+    assert.equal(hasNext, !index)
+    if (!index) throw new Error('握手退出')
+    assert.deepEqual(failed, [{ name: paths[0], reason: '握手退出' }])
+    return executable
+  }, { paths })
+  assert.equal(chosen, paths[1])
+  assert.deepEqual(attempts, paths)
+  for (const reason of ['已登录后关闭', '已取消', '磁盘已满']) {
+    const ctrl = new AbortController()
+    let launched = 0
+    await assert.rejects(startBrowser(({ accept }) => {
+      launched++
+      if (reason === '已取消') ctrl.abort(Error(reason))
+      if (reason === '已登录后关闭') accept()
+      if (reason === '磁盘已满') throw Object.assign(Error(reason), { code: 'ENOSPC' })
+      throw Error(reason)
+    }, { paths, signal: ctrl.signal }), new RegExp(reason))
+    assert.equal(launched, 1)
+  }
+  process.env.DRAWAI_CHROME_PATH = process.execPath
+  assert.deepEqual(installedBrowsers(), [process.execPath])
+  await assert.rejects(startBrowser(() => { throw Error('提前退出') }),
+    (err) => err.code === 'BROWSER_START' && err.attempts.length === 1 && /DRAWAI_CHROME_PATH/.test(err.message))
+  const noTemp = await command(process.execPath, [cli, 'doctor'], { cwd: target, windowsHide: true,
+    env: { ...process.env, TMP: missing, TEMP: missing, TMPDIR: missing } })
+    .then(() => assert.fail('不存在的临时目录必须报错'), (err) => JSON.parse(err.stdout))
+  assert.equal(noTemp.browser.code, 'ENOENT')
+  assert.match(noTemp.browser.reason, /TEMP/)
+  assert.doesNotMatch(noTemp.browser.reason, /DRAWAI_CHROME_PATH/)
+  assert.ok(!existsSync(missing))
+  console.log('PASS 连接前换浏览器、显式选择、撤销与授权后不重放，临时目录异常单独报告')
   delete process.env.DRAWAI_FFMPEG_PATH
   if (preferred) process.env.DRAWAI_CHROME_PATH = preferred
   else delete process.env.DRAWAI_CHROME_PATH

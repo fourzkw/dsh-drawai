@@ -131,5 +131,5 @@ export async function startStudio({ port = 0, projectId, idleTimeout = 0, ...opt
     }, 5000)
     idle.unref()
   }
-  return { origin, url: origin + '/#' + launch, close, closed }
+  return { origin, url: origin + '/#' + launch, get opened() { return opened }, close, closed }
 }

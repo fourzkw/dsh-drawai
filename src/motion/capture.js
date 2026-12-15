@@ -27,10 +27,10 @@ const WINDOWS = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
 ]
 
-export function browserExecutable() {
+export function installedBrowsers() {
   const explicit = process.env.DRAWAI_CHROME_PATH?.trim()
   if (explicit) {
-    if (existsSync(explicit) && statSync(explicit).isFile()) return explicit
+    if (existsSync(explicit) && statSync(explicit).isFile()) return [explicit]
     throw Error('DRAWAI_CHROME_PATH 指向的浏览器不存在：' + explicit)
   }
   const local = process.env.LOCALAPPDATA
@@ -40,8 +40,15 @@ export function browserExecutable() {
     ...WINDOWS.slice(2),
     ...(local ? [join(local, 'Microsoft/Edge/Application/msedge.exe')] : []),
   ]
-  for (const candidate of list) if (existsSync(candidate)) return candidate
+  const found = list.filter((file) => {
+    try { return statSync(file).isFile() } catch { return false }
+  })
+  if (found.length) return found
   throw new Error('找不到 Chrome / Edge：设 DRAWAI_CHROME_PATH 指向可执行文件后再试')
+}
+
+export function browserExecutable() {
+  return installedBrowsers()[0]
 }
 
 function clamp(value, min, max) {
