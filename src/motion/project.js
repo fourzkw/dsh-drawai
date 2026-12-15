@@ -24,6 +24,7 @@ import { writeDelivery } from './delivery.js'
 import { writeBuiltinAssets } from './builtin-assets.js'
 import { writeBundledFonts, hasBundledFonts, availableBundledFontFaces } from './fonts.js'
 import { timelineRevision, compileTimeline, recipeOfSource } from './timeline.js'
+import { writeStyleBlock } from './creative-notes.js'
 import { commitTimeline } from './timeline-commit.js'
 import { TIMELINE_FILE, readTimeline } from './timeline-store.js'
 import { timelineStyleFontFamilies } from './style-resolver.js'
@@ -183,12 +184,8 @@ export function withTimelineStyle(timeline, style) {
 /** 风格的时间线字段与施工文件分开写：前者进统一提交，后者作为同锁副作用落盘。 */
 export function writeTimelineStyleFiles(dir, style) {
   if (!style || typeof style !== 'object') throw new Error('缺少整片风格')
-  const file = join(dir, 'STYLE.md')
-  const scopedDeviations = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/)
-    .filter((line) => /偏离：.*\[(?:scene|clip):[^\]]+\]/.test(line)) : []
-  const localNotes = scopedDeviations.length ? '\n## 局部风格偏离\n\n' + scopedDeviations.join('\n') + '\n' : ''
   const reference = existsSync(join(dir, TIMELINE_FILE)) ? readTimeline(dir).creative?.reference : undefined
-  writeFileSync(file, styleMarkdown(style, reference) + localNotes, 'utf8')
+  writeStyleBlock(dir, 'style', styleMarkdown(style, reference))
   if (style.palette) {
     const theme = resolveTheme({ ...style.palette, name: style.name || style.slug || 'style' })
     if (theme) writeTheme(dir, theme, style.fonts ? {
@@ -261,7 +258,7 @@ export async function createProject(dir, options = {}) {
     writeTheme(dir, theme, fonts)
     options.themeName = theme.name
   }
-  if (style) writeFileSync(join(dir, 'STYLE.md'), styleMarkdown(style), 'utf8')
+  if (style) writeStyleBlock(dir, 'style', styleMarkdown(style))
   const cards = Array.isArray(options.cards) ? options.cards : []
   const storyRows = Array.isArray(options.storyboard) ? options.storyboard : []
   const warnings = []

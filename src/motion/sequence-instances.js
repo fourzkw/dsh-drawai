@@ -78,6 +78,9 @@ export function prepareSequenceEdit(timeline, sourceId, options, createId) {
   for (const holder of [timeline, ...timeline.shots.map((s) => s.sequence).filter(Boolean)]) {
     for (const t of holder.tracks) for (const clip of t.clips) counts.set(clip.shotId, (counts.get(clip.shotId) || 0) + 1)
   }
+  for (const rule of timeline.creative?.brief?.rules || []) {
+    if (rule.check === 'template') counts.set(rule.sourceId, (counts.get(rule.sourceId) || 0) + 1)
+  }
   const start = trail.findIndex((entry) => counts.get(entry.sourceId) > 1)
   if (start < 0) return { timeline, sourceId, isolated: [] }
   const ids = options.instanceSourceIds ?? trail.map(() => createId('instance'))

@@ -1,0 +1,57 @@
+# DSH 创作规范和复核
+
+在工作台的「创作」中分别选择创作方式和参考遵循。两者都可按镜头覆盖。首个版本化规范会将工程的 `creative.version` 更新到 2。旧工程的 `reference=guide/strict` 仍控制原风格、引擎和字体检查。版本不兼容的写入会被拒绝。
+
+| 设置 | 可选值 | 自动处理 |
+| --- | --- | --- |
+| 创作方式 `mode` | auto、free、assisted、stable | 自动时参考当前任务的能力和样片证据。所有方式均能组合代码、三维及可编辑图层 |
+| 参考遵循 `fidelity` | open、style、match、replica | 有登记参考或风格时默认 style，其他情况用 open。选 replica 时先找原版、授权原件和替换槽 |
+| 适用位置 | 整片或 `clips:[{clipId,mode?,fidelity?,direction?}]` | 未选项继承整片，明确选择由工作台调整 |
+
+## 按参考制作
+
+1. 调用 `motion_project` 的 `creative` 读取 revision、policy、plan、review、ruleFields。保留用户原话和排除项。参考只能用于观察，单独确认可以使用的原件。
+2. 先在素材库登记图片、视频、GLB 或可编辑子序列。按需要写入下面的设置。`references` 按来源 ID 增量登记，`rules` 按 id 增量更新。文字、替换范围和阈值按实际需求填写。
+3. 阅读 `plan.tasks` 和 `plan.pilot`。可选的 mg_style 和 Shotcraft 查询只提供局部思路。用 `motion_preview` 试制指定帧，再用 `motion_render` 的 range 复核运动和声音。所有帧号均从零开始，区间不含末端。
+4. 改动后复查 `review.results`。状态为 pass、fail 或 pending。先处理明确冲突与原件错误。修正局部后重新采样，保留已通过镜头。未查验的观感请保留待复核。交付前在实际画幅与速度下检查遮挡、字形、音画和可读性。
+
+```json
+{
+  "action": "creative",
+  "baseRevision": "<当前版本>",
+  "creative": {
+    "mode": "free",
+    "fidelity": "match",
+    "direction": "纸层逐格揭开，保留产品原件和旋钮节拍",
+    "brief": {
+      "references": [{ "sourceId": "ref", "frames": [0, 32, 64], "use": "纸张层次", "ignore": "旧文案" }],
+      "rules": [
+        { "id": "air", "check": "asset", "sourceId": "radio", "minFrames": 60, "origin": "user", "level": "required", "description": "原件至少展示 60 帧" },
+        { "id": "turn", "check": "pose", "clipId": "tune", "elementId": "knob", "frame": 64, "property": "transform.rotation", "value": -96, "tolerance": 1, "origin": "user", "level": "required", "description": "旋钮到达目标" },
+        { "id": "paper", "check": "color", "color": "#f3e7cd", "frame": 32, "min": 0.25, "area": [0, 0, 0.4, 1], "origin": "reference", "description": "左侧留出纸面本色" },
+        { "id": "edge", "check": "review", "frame": 32, "dimension": "elements", "description": "撕裂边缘有细小纤维和前后投影" }
+      ]
+    }
+  }
+}
+```
+
+## 可检查的项目
+
+`origin` 取 user、reference 或 inferred，默认 inferred。`level` 默认 guide。只有用户明确提出且可测的要求可用 required。规则保留可选的来源说明 `reason`，部分整片规则用 `except` 排除指定根片段。工具可以修订推断项，修改已指定依据、解除锁定与移除规则请在工作台完成。每个工程至多 64 条规则、8 个参考、16 个取色检查。
+
+| check | 核对对象 | 范围与限制 |
+| --- | --- | --- |
+| color | 选帧的 RGB 覆盖率 | area 为归一化左上角及宽高。min、max 在 0 至 1 之间。tolerance 为每个 8 位通道的容差，默认 16。缺少对应取帧时为待测 |
+| font | 风格声明的 family 与可选的已登记 file | 指定文件时绑定工程内字节。另查实际画面是否回退字体 |
+| element | preset 或 elementId 的同时排期数量 | 可指定 frame、min 和 max。用 max=0 表示禁用。未知代码的内部形状需取帧复核 |
+| text | 可编辑文字或字幕的准确内容 | minFrames 为合并重叠区间后的总排期，标题实际入场另查 |
+| asset | 来源 ID 和摘要、minWidth、minHeight、minFrames | 默认必须独立上轨，usage=dependency 可计入代码引用。并列引用不重复累计，实际绘制与遮挡另查 |
+| pose | clipId 的曲线或 elementId 的局部姿态 | 帧号按整片换算为本片段时间。自动模型播放的内部运动要取帧复核 |
+| timing、cue | 片段边界或指定 cueId 的起音位置 | 采用帧单位的 tolerance，实际声音峰值可另用 motion_sync 核对 |
+| template | 指定实例与子序列母版 | 对比母版字节依赖、图层、参数与动作。仅放行 slots 中的文案和图片 |
+| review | 待看的视觉、元素、素材或动态 | dimension 为 visual、elements、assets 或 motion。不可设为 required |
+
+模板规则同时给出母版 `sourceId` 和实例 `clipId`。例如 `slots:[{clipId:"headline",field:"title",maxLength:12},{clipId:"cover",field:"shotId",allowed:["photo-b"]}]`。标题槽支持标题与信息条的 title、subtitle。图片槽只接受已登记的图片。通过 `edit_sequence` 的 `instancePath` 单独调整，第一次编辑时原版保留在素材库，后续继续改实例。更多用法见 [子场景编辑](editing-sequences.md)。
+
+工程设置为准。保存时同步 `STYLE.md` 的摘要。手写批注放在生成区外，生成区中有手改时也会保留原文。`npm run test:motion-brief` 和 `npm run test:motion-creative:ui` 分别检查 DSH 工具与工作台。

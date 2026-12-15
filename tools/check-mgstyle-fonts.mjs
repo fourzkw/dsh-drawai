@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { mgStyleKit } from '../lib/motion-library.js'
 import { createProject, buildComposition } from '../lib/motion/project.js'
-import { BUNDLED_FONT_FACES } from '../lib/motion/fonts.js'
+import { reviseCreative, assertCreativeDelivery } from '../lib/motion/creative-guard.js'
+import { readTimeline } from '../lib/motion/timeline-store.js'
+import { fontFaces } from '../lib/motion/fonts.js'
 
 const catalog = JSON.parse(readFileSync('lib/motion/mgstyles/catalog.json', 'utf8'))
-const available = new Set(BUNDLED_FONT_FACES.map(face => face.family))
+const available = new Set(fontFaces().map(face => face.family))
 assert.equal(catalog.styles.length, 15)
 for (const style of catalog.styles) {
   const fragment = JSON.parse(readFileSync(`src/motion/mgstyles/catalog.d/${style.slug}.json`, 'utf8'))
@@ -35,6 +37,11 @@ for (const [slug, expected] of [
       assert.ok(theme.includes(name), `${slug} 主题缺少 ${name}`)
       const face = plan.fontFaces.find(item => item.family === name)
       assert.ok(face && existsSync(join(dir, 'assets/fonts', face.file)), `${slug} 工程未复制 ${name}`)
+      const checked = reviseCreative(dir, readTimeline(dir), { brief: { rules: [{ id: 'font', description: name,
+        origin: 'user', level: 'required', check: 'font', family: name, file: face.file }] } })
+      assertCreativeDelivery(dir, checked)
+      checked.creative.brief.rules[0].hash = 'changed'
+      assert.throws(() => assertCreativeDelivery(dir, checked), /交付/)
     }
     assert.ok(readFileSync(join(dir, 'STYLE.md'), 'utf8').includes('当前优先使用插件内置字体'))
   } finally {
