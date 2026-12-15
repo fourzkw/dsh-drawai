@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import { withCanvas } from './canvas-browser.mjs'
 
+// node tools/check-text-geometry-ui.mjs --extended adds wide-screen, high zoom cases.
+const extended = process.argv.includes('--extended')
 const nodes = [
   { id: 'one', x: 100, y: 60, w: 310, h: 96, label: '中文输入 DrawAI', style: 'fontSize=18;align=left;verticalAlign=top;spacing=10;lineHeight=1.4;' },
   { id: 'two', x: 490, y: 60, w: 310, h: 96, label: '英文 Review\n第二行内容', style: 'fontSize=16;align=right;spacing=12;lineHeight=1.6;letterSpacing=1;paragraphSpacing=8;' },
@@ -48,12 +50,25 @@ await withCanvas({ nodes }, async ({ send, evaluate, click, key, tick, box, shot
     return bands.map(b => [b.l, b.r, b.top, b.bottom])
   }, { data, frame })
   const failures = []
-  for (const zoom of [1, .58]) {
-    if (zoom !== 1) {
-      const c = await box('.drawai-canvas')
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: c.x, y: c.y, modifiers: 2, deltaX: 0, deltaY: 360 })
+  const levels = extended ? [1, .62, 1.25, 1.5, 1.75, 2, .8] : [1, .62]
+  for (const zoom of levels) {
+    const factor = (await box('g[data-node-id="one"]')).w / nodes[0].w
+    // Keep each wheel event under the editor's per-event zoom cap.
+    const delta = -Math.log(zoom / factor) / .002
+    const steps = Math.ceil(Math.abs(delta) / 90)
+    if (steps) {
+      await evaluate(({ delta, steps }) => {
+        const canvas = document.querySelector('.drawai-canvas')
+        const rect = canvas.getBoundingClientRect()
+        for (let i = 0; i < steps; i++) canvas.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: delta / steps, ctrlKey: true, clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true,
+        }))
+      }, { delta, steps })
       await tick()
     }
+    const actual = (await box('g[data-node-id="one"]')).w / nodes[0].w
+    assert.ok(Math.abs(actual - zoom) < .01, 'expected scale ' + zoom + ', actual ' + actual)
     await shot('type-scale-' + zoom)
     const before = await image()
     for (const { id } of nodes) {
@@ -73,5 +88,5 @@ await withCanvas({ nodes }, async ({ send, evaluate, click, key, tick, box, shot
     }
   }
   assert.deepEqual(failures, [], 'line breaks and glyph positions remain stable when entering edit mode')
-})
-console.log('Canvas text geometry: actual glyph bounds checked at two zoom levels.')
+}, extended ? { width: 1920, height: 1160 } : {})
+console.log('Canvas text geometry: actual glyph bounds checked at ' + (extended ? 7 : 2) + ' zoom levels.')

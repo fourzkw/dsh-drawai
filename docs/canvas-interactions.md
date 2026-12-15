@@ -51,7 +51,9 @@ AI 改图前可以使用 [排版预演](diagram-tools.md#排版检查与预演)�
 
 画布会跳过视口外的部分图元，并复用未改变的连线路径。至少 200 个节点的场景缩到 10% 或更小时，20 号及以下的小字用原行长的细线表示。放大或进入文字编辑时恢复字形。导出单独按完整文档或所选范围生成，不受当前视口裁剪和概览简化影响。
 
-开发者可用 `npm run test:canvas` 检查画布交互。用 `npm run bench:canvas -- 200 1000` 测量常用视口，用 `npm run bench:canvas -- 1000 --multi` 测量原比例全选，用 `npm run bench:canvas -- 1000 --fit --multi` 测量整图可见且全选的情况。基准在 1200 × 800 的无头 Chrome 中运行生产版 React，统计输入事件到更新提交的时间和下一次动画帧回调间隔。两项都不能直接换算为显示器帧率。
+开发者可用 `npm run test:canvas` 检查画布交互。运行 `node tools/check-text-geometry-ui.mjs --extended` 可比对 62% 到 200% 共七档缩放下编辑前后的文字换行与字形边界。
+
+用 `npm run bench:canvas -- 200 1000` 测量常用视口，用 `npm run bench:canvas -- 1000 --multi` 测量原比例全选，用 `npm run bench:canvas -- 1000 --fit --multi` 测量整图可见且全选的情况。基准在 1200 × 800 的无头 Chrome 中运行生产版 React，统计输入事件到更新提交的时间和下一次动画帧回调间隔。两项都不能直接换算为显示器帧率。
 
 ### 本地复测记录
 
