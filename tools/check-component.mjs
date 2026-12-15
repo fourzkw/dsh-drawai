@@ -436,6 +436,10 @@ console.log('\n工具条：按类型合并为下拉菜单')
       // 空舞台（一张画布都没打开）时菜单项要禁用 —— 它也是 toolbarMenus 的自由变量。
       empty: false,
       showGrid: true,
+      mapVisible: false,
+      setMapVisible: () => {},
+      frameCanvas: () => {},
+      zoomCamera: () => {},
     }
     Object.assign(sandbox, over === undefined ? {} : over)
     const names = Object.keys(sandbox)
@@ -619,6 +623,7 @@ console.log('\n点到外面：收掉下拉菜单，并提交/退出文字输入�
       'claimCanvasKeyboard',
       'rootRef',
       'isSelectableTextTarget',
+      'zoomOpen', 'setZoomOpen',
       'return function onRootPointerDown(event) ' + body,
     )(
       docMenuValue,
@@ -630,6 +635,7 @@ console.log('\n点到外面：收掉下拉菜单，并提交/退出文字输入�
       (root, target) => calls.push('claim-kb'),
       { current: {} },
       new Function('target', bodyOf('isSelectableTextTarget')),
+      false, (v) => calls.push('zoom:' + String(v)),
     )
     fn({ target: target, button: 0 })
     return calls
@@ -700,11 +706,14 @@ console.log('\n双击改标签：按下时不许抢 pointer capture')
   const capBody = bodyOf('takePendingCapture')
   ok(capBody !== null, '源码里有 takePendingCapture')
 
-  // 结构性守卫：全文件里 setPointerCapture 只允许有**一处**调用，并且它在 takePendingCapture 里。
-  // （以前它在 6 个 pointerdown 路径里各抄了一遍，所以双击改标签是全坏的。）
-  const capCalls = src.match(/setPointerCapture\(event\.pointerId\)/g) || []
-  ok(capCalls.length === 1, 'setPointerCapture 全文件只有一处调用（实际 ' + capCalls.length + ' 处）')
+  // 节点、连线仍延迟捕获，独立的小地图和第二个触点可立即捕获，不会吞掉节点双击。
+  const overview = bodyOf('renderOverview') || ''
+  const touch = bodyOf('beginTouch') || ''
+  const regular = src.replace(overview, '').replace(touch, '')
+  const capCalls = regular.match(/\.setPointerCapture\(/g) || []
+  ok(capCalls.length === 1, '排除小地图和双指手势，画布捕获只有一处（实际 ' + capCalls.length + ' 处）')
   ok(capBody !== null && capBody.indexOf('setPointerCapture(event.pointerId)') >= 0, '那一处就在 takePendingCapture 里')
+  ok(overview.includes('target.setPointerCapture(event.pointerId)') && touch.indexOf('pointers.size === 2') < touch.indexOf('.setPointerCapture(') && touch.includes('pointers.size === 2'), '小地图和双指捕获独立于节点单击')
   ok(/function requestCapture\(event\)/.test(src), '按下时走的是 requestCapture（只登记坐标，不抢捕获）')
   ok((src.match(/requestCapture\(event\)/g) || []).length >= 6, '每个拖动入口都登记（节点/连线/框选/平移/缩放/改接…）：实际 ' + (src.match(/requestCapture\(event\)/g) || []).length + ' 处')
   ok(/takePendingCapture\(event\)/.test(bodyOf('onCanvasPointerMove') || ''), 'pointermove 里才真正抢捕获')
@@ -1543,8 +1552,8 @@ console.log('\n连续调整画布窗口大小')
   const resizeViewFor = new Function('current', 'prevSize', 'nextSize', bodyOf('resizeViewFor'))
   const measure = new Function('element', 'measuredRef', 'viewRef', 'resizeViewFor', 'setViewOverride', 'setSize', bodyOf('measure'))
     .bind(null, element, measuredRef, viewRef, resizeViewFor, (value) => { nextView = value }, (value) => { nextSize = value })
-  const commit = new Function('measuredRef', 'viewRef', 'size', 'view', bodyOf('syncCommittedViewport'))
-    .bind(null, measuredRef, viewRef)
+  const commit = new Function('measuredRef', 'viewRef', 'pendingCamera', 'size', 'view', bodyOf('syncCommittedViewport'))
+    .bind(null, measuredRef, viewRef, { current: null })
   // 两次 observer 通知之间不模拟 React 渲染，复现布局拖动比提交更快的情况。
   for (const [w, h] of [[1000, 600], [1200, 500], [500, 900], [800, 600]]) {
     const oldSize = measuredRef.current
