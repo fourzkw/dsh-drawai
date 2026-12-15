@@ -17,6 +17,7 @@ ${options.body || composeClientBody()}
 client={get:()=>undefined,interval:()=>()=>{},timeout:(fn,ms)=>{const id=setTimeout(fn,ms);return ()=>clearTimeout(id)}};
 window.saved=${JSON.stringify(initial)};
 window.writes=0;
+window.canvasErrors=[];window.addEventListener('error',e=>window.canvasErrors.push(e.message));
 window.fetch=async(_url,options)=>{
  const req=JSON.parse(options.body);
  if(req.doc){window.saved=JSON.parse(JSON.stringify(req.doc));window.writes++}
@@ -52,7 +53,8 @@ createRoot(document.getElementById('app')).render(React.createElement(CanvasView
         if (errors.length) break
         await new Promise(resolve => setTimeout(resolve, 24))
       } while (Date.now() - start < 6000)
-      throw new Error('Timed out: ' + predicate + '\n' + errors.join('\n'))
+      const state = await evaluate(() => ({ ready: document.readyState, content: document.body.innerText.slice(0, 280), writes: window.writes, errors: window.canvasErrors }))
+      throw new Error('Timed out: ' + predicate + '\n' + errors.join('\n') + '\n' + JSON.stringify(state))
     }
     const tick = () => evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))
     const box = async selector => {

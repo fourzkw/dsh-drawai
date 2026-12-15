@@ -346,7 +346,9 @@ console.log('\n对齐 / 分布：computeAlignMoves 的坐标')
 
   const dy = internals.computeAlignMoves(d, ids, 'distributeY', g)
   // y 排序 b(51) a(107) c(301)：中间那个落到 (51+301)/2 = 176
-  ok(val(dy, 'a') === 180, '垂直等距：中间节点落到首尾中点（176→180）')
+  ok(val(dy, 'a') === 200, '垂直等距按可见间隙分配，51 + 80 + 65 = 196，吸附到 200')
+  const gap = internals.computeAlignMoves(d, ids, 'distributeY', 1)
+  ok(val(gap, 'a') - (51 + 80) === 301 - val(gap, 'a') - 40, '不同尺寸的节点按边缘间距均分')
   ok(axis(dy, 'a') === 'y', '垂直等距只动 y')
 
   // 边界：少于 2 个 / 少于 3 个。

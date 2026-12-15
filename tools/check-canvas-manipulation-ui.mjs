@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { composeClientBody } from './build.mjs'
+import { withCanvas } from './canvas-browser.mjs'
+
+const body = composeClientBody().replace('const setViewOverride = viewState[1]',
+  'const setViewOverride = viewState[1]; window.selectionSnapshot = { doc, selectedIds }')
+const style = 'rounded=1;whiteSpace=wrap;fontSize=16;fillColor=#ecf4ff;strokeColor=#6295e2;'
+const nodes = [
+  { id: 'a', x: 0, y: 130, w: 120, h: 62, label: '设计方案', style },
+  { id: 'b', x: 210, y: 130, w: 160, h: 62, label: '制作可用原型', style, labelHtml: '<b>制作</b>可用原型' },
+  { id: 'c', x: 530, y: 130, w: 120, h: 62, label: '用户测试', style },
+]
+const edges = [{ id: 'line', from: 'a', to: 'b', label: '评审', style: 'edgeStyle=orthogonalEdgeStyle;endArrow=classic;drawaiRoutingMode=manual;' }]
+const selector = id => 'g[data-node-id="' + id + '"]'
+const offset = (p, x, y) => ({ x: p.x + x, y: p.y + y })
+
+await withCanvas({ nodes, edges }, async ({ box, click, key, mouse, drag, shot, evaluate, tick }) => {
+  const state = () => evaluate(() => window.selectionSnapshot)
+  const read = async id => (await state()).doc.nodes.find(n => n.id === id)
+  const toggle = async id => {
+    const p = await box(selector(id))
+    await mouse('mousePressed', p, { modifiers: 8 })
+    await mouse('mouseReleased', p, { modifiers: 8 })
+    await tick()
+  }
+  const p = await box(selector('c'))
+  const target = offset(p, -67, 1)
+  await mouse('mousePressed', p)
+  await mouse('mouseMoved', target)
+  await tick()
+  assert.equal(await evaluate(() => document.querySelectorAll('.drawai-gap-guide').length), 2, 'two matching gaps')
+  await shot('canvas-spacing')
+  await mouse('mouseReleased', target)
+  await tick()
+  assert.equal((await read('c')).x, 460)
+  await key('z', 2)
+  assert.equal((await read('c')).x, 530)
+
+  await click(selector('c'))
+  await drag(p, offset(p, 78, 25), { modifiers: 8 })
+  assert.equal((await read('c')).y, 130, 'Shift keeps one axis')
+  assert.equal((await read('c')).x, 610)
+  await key('z', 2)
+  await mouse('mousePressed', p)
+  await mouse('mouseMoved', offset(p, 13, 4), { modifiers: 1 })
+  await mouse('mouseReleased', offset(p, 13, 4), { modifiers: 1 })
+  await tick()
+  assert.ok(Math.abs((await read('c')).x - 543) <= 1 && Math.abs((await read('c')).y - 134) <= 1, 'Alt after press bypasses snapping')
+  await key('z', 2)
+  await click(selector('a'))
+  await toggle('b')
+  await toggle('c')
+  assert.deepEqual((await state()).selectedIds, ['a', 'b', 'c'])
+  await toggle('c')
+  assert.deepEqual((await state()).selectedIds, ['a', 'b'])
+  const a = await box(selector('a'))
+  const to = offset(a, 0, 172)
+  await mouse('mousePressed', a, { modifiers: 1 })
+  await mouse('mouseMoved', to, { modifiers: 1 })
+  await tick()
+  assert.equal((await state()).doc.nodes.length, 3, 'copy exists only in preview')
+  assert.equal(await evaluate(() => document.querySelectorAll('g.drawai-node').length), 5)
+  await key('Escape')
+  await mouse('mouseReleased', to)
+  await tick()
+  assert.equal((await state()).doc.nodes.length, 3)
+  assert.equal(await evaluate(() => document.querySelectorAll('g.drawai-node').length), 3)
+  await drag(a, to, { modifiers: 1 })
+  const dup = await state()
+  assert.equal(dup.doc.nodes.length, 5)
+  assert.equal(dup.doc.edges.length, 2)
+  const [first, second] = dup.selectedIds.map(id => dup.doc.nodes.find(n => n.id === id))
+  assert.equal(dup.selectedIds.length, 2)
+  assert.equal(second.labelHtml, dup.doc.nodes[1].labelHtml)
+  assert.equal(dup.doc.edges[1].from, first.id)
+  assert.equal(dup.doc.edges[1].to, second.id)
+  assert.equal(first.y, 300)
+  assert.equal(dup.doc.nodes[0].y, 130)
+  await key('z', 2)
+  assert.equal((await state()).doc.nodes.length, 3)
+  await key('z', 10)
+  assert.equal((await state()).doc.nodes.length, 5, 'one redo restores copies')
+  await key('z', 2)
+  await click(selector('a'))
+  await toggle('b')
+  await toggle('c')
+  await click('summary[aria-label="对齐与分布"]')
+  await shot('canvas-align')
+  await evaluate(() => [...document.querySelectorAll('.drawai-arrange button')].find(b => b.textContent === '水平等距').click())
+  await tick()
+  const aligned = await read('b')
+  assert.equal(aligned.x - 120, 530 - aligned.x - aligned.w, 'distribute by visible gaps')
+  await key('z', 2)
+  await click({ x: 110, y: 170 })
+  await key('r')
+  await drag({ x: 390, y: 238 }, { x: 190, y: 154 })
+  let shape = (await state()).doc.nodes.at(-1)
+  assert.deepEqual([shape.w, shape.h], [200, 84])
+  assert.match(shape.style, /fontSize=16;/)
+  await key('o')
+  const start = { x: 536, y: 120 }, end = { x: 648, y: 189 }
+  await mouse('mousePressed', start, { modifiers: 8 })
+  await mouse('mouseMoved', end, { modifiers: 8 })
+  await tick()
+  assert.equal(await evaluate(() => document.querySelector('.drawai-size-badge')?.textContent), '112 × 112')
+  await shot('canvas-create')
+  await mouse('mouseReleased', end, { modifiers: 8 })
+  await tick()
+  shape = (await state()).doc.nodes.at(-1)
+  assert.deepEqual([shape.w, shape.h], [112, 112])
+  assert.match(shape.style, /ellipse/)
+  await key('r')
+  await key('v')
+  await drag({ x: 105, y: 107 }, { x: 410, y: 254 })
+  assert.equal((await state()).doc.nodes.length, 5, 'V returns to marquee')
+}, { body })
+
+const groups = [
+  { id: 'outer', x: 0, y: 0, w: 640, h: 270, label: '产品评审', style: 'container=1;fillColor=#f0f5ff;' },
+  { id: 'inner', x: 45, y: 64, w: 442, h: 156, label: '提案', style: 'container=1;', parent: 'outer' },
+  { ...nodes[0], x: 72, parent: 'inner' }, { ...nodes[1], x: 282, parent: 'inner' },
+  { ...nodes[2], id: 'locked', x: 500, label: '锁定', layer: '2', parent: 'outer' },
+  { ...nodes[2], id: 'hidden', x: 500, label: '隐藏', layer: '3', parent: 'outer' },
+]
+await withCanvas({ nodes: groups, edges, layers: [{ id: '1' }, { id: '2', locked: true }, { id: '3', visible: false }] },
+  async ({ click, drag, evaluate, box, key }) => {
+    const state = () => evaluate(() => window.selectionSnapshot)
+    const rect = await box(selector('outer'))
+    const corner = { x: rect.left + 32, y: rect.top + 15 }
+    await click(corner)
+    assert.deepEqual((await state()).selectedIds, ['outer'])
+    await drag(corner, offset(corner, 0, 298), { modifiers: 1 })
+    const duplicate = await state()
+    const [parent, child, first, second] = duplicate.doc.nodes.slice(6)
+    assert.equal(duplicate.doc.nodes.length, 10, 'locked & hidden descendants are skipped')
+    assert.equal(child.parent, parent.id)
+    assert.equal(first.parent, child.id)
+    assert.equal(second.parent, child.id)
+    assert.equal(duplicate.doc.edges[1].from, first.id)
+    assert.equal(duplicate.doc.edges[1].to, second.id)
+    assert.equal(second.y - child.y, groups[3].y - groups[1].y)
+    assert.deepEqual(duplicate.selectedIds, [parent.id])
+    await key('z', 2)
+    assert.equal((await state()).doc.nodes.length, 6)
+    await click(corner)
+    await key('d', 2)
+    const copied = await state()
+    assert.equal(copied.doc.nodes.length, 10)
+    assert.equal(copied.doc.nodes[8].x, groups[2].x + 20)
+    await key('ArrowRight')
+    const nudged = await state()
+    assert.equal(nudged.doc.nodes[8].x, groups[2].x + 30, 'nudge includes grandchildren')
+    assert.equal(nudged.doc.nodes[4].x, groups[4].x)
+    await key('z', 2)
+    assert.equal((await state()).doc.nodes[8].x, groups[2].x + 20)
+  }, { body })
+console.log('Canvas manipulation: multi-select, alignment, gap guides, axis lock, snap bypass, draw/resize, duplicate nested sections, undo/redo passed.')
