@@ -1011,10 +1011,12 @@ function routeForEdge(edge, boxes, state) {
   return [a, { x: a.x, y: my }, { x: b.x, y: my }, b]
 }
 
-function markerIdFor(color, state) {
-  if (state.markers.has(color)) return state.markers.get(color)
+function markerIdFor(color, opacity, state) {
+  const key = opacity + ':' + color
+  const previous = state.markers.get(key)
+  if (previous) return previous.id
   const id = 'drawai-export-arrow-' + state.markers.size
-  state.markers.set(color, id)
+  state.markers.set(key, { id, color, opacity })
   return id
 }
 
@@ -1077,8 +1079,8 @@ function edgeSvg(edge, boxes, palette, state) {
     'stroke-opacity': strokeOpacity < 1 ? fmt(strokeOpacity) : null,
     'stroke-dasharray': dash,
     'stroke-linejoin': curved ? 'round' : null,
-    'marker-end': arrow === 'none' || arrow === 'start' ? null : 'url(#' + markerIdFor(lineStroke, state) + '-end)',
-    'marker-start': arrow === 'both' || arrow === 'start' ? 'url(#' + markerIdFor(lineStroke, state) + '-start)' : null,
+    'marker-end': arrow === 'none' || arrow === 'start' ? null : 'url(#' + markerIdFor(lineStroke, strokeOpacity, state) + '-end)',
+    'marker-start': arrow === 'both' || arrow === 'start' ? 'url(#' + markerIdFor(lineStroke, strokeOpacity, state) + '-start)' : null,
   }) + '/>')
 
   if (ownBox !== null) {
@@ -1228,19 +1230,18 @@ export function buildExportSvg(doc, options) {
   const viewX = minX - opts.padding
   const viewY = minY - opts.padding
 
-  // 箭头 marker：每种线色一份（客户端用同一个 skin 色，彩色的线会配一个黑箭头，
-  // 静态图里看着像画错了 —— 这里按线自己的颜色出）。
+  // 与画布保持一致。线色和透明度相同的箭头复用同一组定义。
   const markers = []
-  for (const color of state.markers.keys()) {
-    const id = state.markers.get(color)
+  for (const { id, color, opacity } of state.markers.values()) {
+    const paint = { fill: color, 'fill-opacity': opacity < 1 ? fmt(opacity) : null }
     markers.push('<marker' + attrs({
       id: id + '-end', viewBox: '0 0 10 10', refX: 9.5, refY: 5,
       markerWidth: 6, markerHeight: 6, orient: 'auto',
-    }) + '><path' + attrs({ d: 'M 0 0 L 10 5 L 0 10 z', fill: color }) + '/></marker>')
+    }) + '><path' + attrs({ d: 'M 0 0 L 10 5 L 0 10 z', ...paint }) + '/></marker>')
     markers.push('<marker' + attrs({
       id: id + '-start', viewBox: '0 0 10 10', refX: 0.5, refY: 5,
       markerWidth: 6, markerHeight: 6, orient: 'auto',
-    }) + '><path' + attrs({ d: 'M 10 0 L 0 5 L 10 10 z', fill: color }) + '/></marker>')
+    }) + '><path' + attrs({ d: 'M 10 0 L 0 5 L 10 10 z', ...paint }) + '/></marker>')
   }
 
   const background = opts.background !== null ? opts.background : opts.transparent === true || opts.theme === 'dark' ? null : palette.page

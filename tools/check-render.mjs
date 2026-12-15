@@ -281,6 +281,18 @@ console.log('\n连线的画法：style 键（dashed / dashPattern / endArrow / s
 
   // 起点箭头的 marker 必须在 defs 里真的存在，否则 SVG 会静默不画（最难查的一种"没反应"）。
   const tree4 = renderDiagram({ nodes: doc.nodes, edges: [{ id: 'e1', from: 'a', to: 'b', style: stylePatch(DEFAULT_EDGE_STYLE, { startArrow: 'classic' }) }] }, 'light', 'u1', { current: null }, { selectedIds: [] }, null)
+  const tint = { ...d3, edges: [0, 1].map(i => ({ id: 'c' + i, from: 'a', to: 'b',
+    style: 'strokeColor=#b85450;strokeOpacity=60;startArrow=classic;endArrow=classic;' })) }
+  const sceneUI = { sceneRef: { current: null }, sourceDoc: tint, selectedIds: [] }
+  const renderTint = () => renderDiagram(tint, 'light', 'u1', { current: null }, sceneUI, null)
+  renderTint()
+  const tinted = renderTint()
+  const arrows = walk(tinted, n => n.type === 'marker', [])
+  const tips = arrows.flatMap(m => walk(m, n => n.type === 'path', []))
+  ok(tips.length === 2 && tips.every(p => p.props.fill === '#b85450' && p.props.fillOpacity === .6),
+    '相同颜色和透明度的双向箭头复用定义，命中线条缓存后仍保留颜色与透明度')
+  const selectedTip = walk(tree3, n => n.type === 'marker', []).flatMap(m => walk(m, n => n.type === 'path', []))
+  ok(selectedTip.some(p => p.props.fill === ACCENT), '选中时箭头跟随线条高亮')
   const markers = walk(tree4, (n) => n.type === 'marker', [])
   const ids = markers.map((m) => m.props.id)
   const refs = []

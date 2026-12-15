@@ -102,6 +102,10 @@ const noArrow = buildExportSvg(doc({ edges: [{ id: 'e1', from: 'a', to: 'b', sty
 assert.equal(/marker-end=/.test(noArrow.svg), false, 'endArrow=none 不该画箭头')
 const both = buildExportSvg(doc({ edges: [{ id: 'e1', from: 'a', to: 'b', style: 'endArrow=classic;startArrow=classic;' }] }), {})
 assert.match(both.svg, /marker-start="url\(#[^)]*-start\)"/, 'startArrow=classic 没画起点箭头')
+const faded = buildExportSvg(doc({ edges: [100, 35].map((opacity, i) => ({ id: 't' + i, from: 'a', to: 'b',
+  style: 'strokeColor=#617797;startArrow=classic;strokeOpacity=' + opacity + ';' })) }), {})
+assert.equal((faded.svg.match(/fill="#617797" fill-opacity="0\.35"/g) || []).length, 2, '导出时两端箭头使用线条透明度')
+assert.equal((faded.svg.match(/fill="#617797"/g) || []).length, 4, '同色但不同透明度的箭头不混用')
 const dashed = buildExportSvg(doc({ edges: [{ id: 'e1', from: 'a', to: 'b', style: 'dashed=1;' }] }), {})
 assert.match(dashed.svg, /stroke-dasharray="[^"]+"/, 'dashed=1 没变成虚线')
 
