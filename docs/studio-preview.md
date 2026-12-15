@@ -53,7 +53,9 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 领取传入 `taskAction: "claim"`、`assignmentId` 和新 `requestId`。领取后 30 分钟内有效。`renew`、`release` 或交稿需要同时带 `assignmentId` 和返回的 `claimId`。每次操作用新请求号，网络重试复用原请求。交稿还需最新 `baseRevision` 和单镜头 `operations`。同时间段画面、素材、声音或创作要求发生变化时请先核对并重派。领取互斥只针对这一项任务，不会锁住整个工程。已有直接编辑权限的连接仍能独立编辑，共同试稿建议只授权提案。
 
-进度保存在本地工程，最多 64 项活动任务与最近 50 项结束记录。任务说明和领取凭据不会跟随工程包导出。可用 `npm.cmd run test:agent:assignments` 和 `npm.cmd run test:agent:assignments:ui` 复查并发与界面。
+同一镜头有多份待审方案时，点“候选对比”，从“左侧对照”选另一版即可同步播放。切换对照保留当前帧，默认左侧显示原片。采用 A 或 B 只会写入选中的一版，另一版保持待审。原片改变后，同一镜头的旧提案需要重新核对，其他镜头可以继续比较。两份画面均静音。预览未就绪或两个版本不一致时不能采用。
+
+进度保存在本地工程，最多 64 项活动任务与最近 50 项结束记录。任务说明和领取凭据不会跟随工程包导出。可用 `npm.cmd run test:agent:assignments`、`npm.cmd run test:agent:assignments:ui` 和 `npm.cmd run test:motion-candidates:pair` 复查并发与界面。
 
 ## 让其他 Agent 接手一个镜头
 

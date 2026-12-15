@@ -24,7 +24,11 @@ const css = `
 .wb-candidates article{min-width:0;overflow:auto;display:grid;align-content:start;gap:10px;padding:16px}
 .wb-candidates section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .wb-candidates figcaption{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;margin-bottom:7px;color:var(--wb-muted)}
-.wb-candidates figcaption b{color:var(--wb-text)}
+.wb-candidates .wb-reference{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0;font-size:12px;color:var(--wb-muted)}
+.wb-reference select{min-width:100px;flex:1;width:100%;max-width:100%;font:inherit;color:var(--wb-text);background:var(--wb-bg-control);border:1px solid var(--wb-border-strong);padding:6px 8px;border-radius:7px;text-overflow:ellipsis}
+.wb-candidates figure{min-width:0}
+.wb-candidates figcaption b{color:var(--wb-text);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-candidates figcaption span{flex-shrink:0}
 .wb-candidates .wb-stage{min-height:0;max-height:43vh}
 .wb-candidates [role=alert]{color:var(--wb-danger);line-height:1.6;overflow-wrap:anywhere}
 .wb-candidates summary{cursor:pointer}
@@ -69,31 +73,33 @@ function CompareStage({ preview, plan, frame, name, onReady, onFailure }) {
   }, [preview.url, loadPreview])
   React.useLayoutEffect(() => { playerRef.current?.seekTo(frame) }, [frame])
   return <figure>
-    <figcaption><b>{name}</b><span>{engine || '加载中…'}</span></figcaption>
+    <figcaption><b title={name}>{name}</b><span>{engine || '加载中…'}</span></figcaption>
     <div className="wb-stage" style={{ aspectRatio: plan.width + ' / ' + plan.height }}>
       <div className="wb-stage-frames" ref={stageRef} />
     </div>
   </figure>
 }
 
-function comparePlans(review, preview) {
+function comparePlans(review, preview, reference) {
   try {
-    return [review.current, review.timeline].map((t) => ({
+    return [reference?.timeline || review.current, review.timeline].map((t) => ({
       ...workbenchPlanOf(t, preview.fontFaces, preview.theme), durationInFrames: t.durationInFrames,
     }))
   } catch (err) { return { error: err.message } }
 }
 
-function CompareMotion({ review, preview, setReady }) {
+function CompareMotion({ review, preview, reference, position, setReady }) {
   const { startFrame: start, endFrame } = review.candidate.range
   const end = endFrame - 1
   const fps = review.timeline.fps
-  const [frame, seek] = React.useState(() => Math.round((start + end) / 2))
+  const [frame, seek] = React.useState(() => position.current?.clipId === review.candidate.clipId
+    ? Math.max(start, Math.min(end, position.current.frame)) : Math.round((start + end) / 2))
+  React.useLayoutEffect(() => { position.current = { clipId: review.candidate.clipId, frame } }, [frame])
   const [playing, play] = React.useState(false)
   const [readyCount, ready] = React.useState(0)
   const [error, fail] = React.useState('')
-  const plans = React.useMemo(() => comparePlans(review, preview), [review, preview.fontFaces, preview.theme])
-  const problem = error || plans.error || (review.bundleStale && '场景代码已变化，请返回工作台更新预览并重新比较')
+  const plans = React.useMemo(() => comparePlans(review, preview, reference), [review, reference, preview.fontFaces, preview.theme])
+  const problem = error || plans.error || ((review.bundleStale || reference?.bundleStale) && '场景代码已变化，请返回工作台更新预览并重新比较')
   const loaded = !problem && !!preview.url && readyCount === 2
   React.useEffect(() => { setReady(loaded); return () => setReady(false) }, [loaded])
   // One clock seeks both paused previews. Audio is intentionally silent, so
@@ -115,7 +121,10 @@ function CompareMotion({ review, preview, setReady }) {
   if (!preview.url) return <p role="status">等待工作台预览就绪…</p>
   return <>
     <section>
-      {plans.map((plan, i) => <CompareStage key={i} preview={preview} plan={plan} name={i ? '候选画面' : '当前保存版本'}
+      {plans.map((plan, i) => <CompareStage key={i} preview={preview} plan={plan}
+        name={reference ? (i ? 'B · ' + review.candidate.author + ' · ' + label(review.candidate) :
+          'A · ' + reference.candidate.author + ' · ' + label(reference.candidate)) :
+          i ? '候选画面' : '当前保存版本'}
         frame={frame} onReady={() => ready((n) => n + 1)} onFailure={(e) => fail('预览失败 · ' + (e.message || String(e)))} />)}
     </section>
     <div className="wb-compare-controls">
@@ -125,9 +134,10 @@ function CompareMotion({ review, preview, setReady }) {
       <input type="range" aria-label="对比播放头" min={start} max={end} step={1} value={frame} onChange={(e) => step(Number(e.target.value))} />
       <span>第 {frame} 帧</span><small>{fps} fps · 静音</small>
     </div>
-    <details><summary>查看 {review.operations.length} 项编辑指令</summary>
-      <pre>{JSON.stringify(review.operations, null, 2).slice(0, 16000)}</pre>
-    </details>
+    {(reference ? [reference, review] : [review]).map((r, i) => <details key={r.candidate.id}>
+      <summary>{reference && (i ? 'B · ' : 'A · ')}查看 {r.operations.length} 项编辑指令</summary>
+      <pre>{JSON.stringify(r.operations, null, 2).slice(0, 16000)}</pre>
+    </details>)}
   </>
 }
 
@@ -136,7 +146,11 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
   const [data, setData] = React.useState(null)
   const [selected, select] = React.useState('')
   const [review, setReview] = React.useState(null)
-  const [ready, setReady] = React.useState(false)
+  const [ready, setReady] = React.useState('')
+  const [left, chooseLeft] = React.useState('')
+  const [reference, setReference] = React.useState(null)
+  const [comparisonError, setComparisonError] = React.useState('')
+  const position = React.useRef(null)
   const [error, setError] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [refresh, reload] = React.useReducer((v) => v + 1, 0)
@@ -153,6 +167,8 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
   const queue = data?.filter(pending) || []
   const row = assignments ? null : selected ? queue.find((v) => v.id === selected) : queue[0]
   const id = row?.id
+  const others = row ? queue.filter((v) => v.id !== id && v.clipId === row.clipId &&
+    v.range.startFrame === row.range.startFrame && v.range.endFrame === row.range.endFrame) : []
   React.useEffect(() => {
     const el = dialog.current
     el.showModal()
@@ -170,7 +186,7 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
     return () => { active = false }
   }, [refresh, assignments])
   React.useEffect(() => {
-    setReview(null); setReady(false); setReject(false)
+    setReview(null); setReady(''); setReject(false); chooseLeft('')
     if (!id) return
     let active = true
     setError('')
@@ -179,13 +195,31 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
     }).catch((e) => { if (active) setError(e.message) })
     return () => { active = false }
   }, [id, refresh])
+  React.useEffect(() => {
+    setReference(null); setComparisonError('')
+    if (!left || review?.candidate.id !== id || !id || left === id) return
+    let live = true
+    request('review-candidate', { id: left }).then((other) => {
+      if (!live) return
+      if (other.revision !== review.revision || other.candidate.id !== left ||
+        other.candidate.clipId !== review.candidate.clipId ||
+        other.candidate.range.startFrame !== review.candidate.range.startFrame ||
+        other.candidate.range.endFrame !== review.candidate.range.endFrame) throw Error('两份候选的版本或镜头范围不一致，请重新比较')
+      setReference(other)
+    }).catch((e) => { if (live) setComparisonError(e.message) })
+    return () => { live = false }
+  }, [id, left, review, refresh])
+  const matched = review?.candidate.id === id && !!id && (!left || reference?.candidate.id === left)
+  const comparison = matched ? [review.reviewKey, left ? reference.reviewKey : '', preview.url].join('|') : ''
   const stale = review && review.revision !== revision
-  const decide = async (decision) => {
+  const locked = busy || readOnly || dirty || stale || !comparison || ready !== comparison || !!comparisonError || !!error || confirmReject
+  const decide = async (decision, useA = false) => {
     if (busy || readOnly || !row) return
+    if (decision === 'accept' && (locked || (useA && !left))) return
     if (decision === 'reject' && !confirmReject) { setReject(true); return }
     setBusy(true); setError('')
     try {
-      await onDecide(decision, id, review)
+      await onDecide(decision, useA ? left : id, useA ? reference : review)
       if (decision === 'reject') { select(''); reload() }
       else if (hasDraft) showAssignments(true)
       else onClose()
@@ -226,9 +260,17 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
             <small>{row.clipId} · 第 {row.range.startFrame}–{row.range.endFrame - 1} 帧 · {row.author}
               {review?.rebased ? ' · 其他位置已有新修改，已按最新版本比较' : ''}</small>
           </>}
-          {review && review.candidate.id === id && <CompareMotion key={review.reviewKey + preview.url}
-            review={review} preview={preview} setReady={setReady} />}
-          {!error && (!data || (row && !review)) && <small>读取方案中…</small>}
+          {!!others.length && <label className="wb-reference">左侧对照
+            <select value={left} aria-label="左侧对照" disabled={busy || confirmReject}
+              onChange={(e) => { chooseLeft(e.target.value); setReady(''); setReference(null); setComparisonError('') }}>
+              <option value="">当前保存版本</option>
+              {others.map((v) => <option key={v.id} value={v.id}>{v.author} · {label(v)} · {asTime(v.createdAt)}</option>)}
+            </select>
+          </label>}
+          {comparisonError && <p role="alert">{comparisonError}</p>}
+          {matched && <CompareMotion key={comparison} reference={left ? reference : null} position={position}
+            review={review} preview={preview} setReady={(v) => setReady(v ? comparison : '')} />}
+          {!error && !comparisonError && (!data || (row && !matched)) && <small>读取方案中…</small>}
           {!row && data && <>
             <h3>{selected ? '此候选已处理或不再可用' : '当前没有待审方案'}</h3>
             <small>在工程中心为 Agent 选择「只提交候选」，或让 DSH 使用 motion_edit 的 propose 提交镜头调整。原工程会保持不变。</small>
@@ -241,14 +283,16 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
         </article>
       </main>
       {row && <footer>
-        <small role="status">{readOnly ? '当前为只读' : confirmReject ? '确认归档这份候选？不会改变时间线。' :
+        <small role="status">{readOnly ? '当前为只读' : confirmReject ? (left ? '确认拒绝右侧 B？A 与原片均保留。' : '确认归档这份候选？不会改变时间线。') :
           dirty ? '正在比较磁盘版本。请先保存或处理本地草稿再采用。' :
-            stale ? '工程已变化，请重新比较。' : '采用会保存到同一工程，可在时间轴撤销。'}</small>
+            stale ? '工程已变化，请重新比较。' : left ? '仅写入选中的一版。另一版继续保留，采用前需重新核对。' :
+              '采用会保存到同一工程，可在时间轴撤销。'}</small>
         {confirmReject && <button className="wb-btn" disabled={busy} onClick={() => setReject(false)}>取消</button>}
         <button className="wb-btn" disabled={busy || readOnly}
-          onClick={() => decide('reject')}>{confirmReject ? '确认拒绝' : '拒绝'}</button>
-        <button className="wb-btn primary" disabled={busy || readOnly || dirty || stale || !ready || !review ||
-          review.candidate.id !== id || !!error || confirmReject} onClick={() => decide('accept')}>采用候选</button>
+          onClick={() => decide('reject')}>{confirmReject ? '确认拒绝' : left ? '拒绝 B' : '拒绝'}</button>
+        {left && <button className="wb-btn" disabled={locked} onClick={() => decide('accept', true)}>采用 A</button>}
+        <button className="wb-btn primary" disabled={locked}
+          onClick={() => decide('accept')}>{left ? '采用 B' : '采用候选'}</button>
       </footer>}
       </>}
     </div>

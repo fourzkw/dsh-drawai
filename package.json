@@ -65,6 +65,7 @@
     "test:motion-assist": "node tools/check-motion-assist-timing.mjs",
     "test:motion-labels": "node tools/check-motion-labels.mjs",
     "test:motion-candidates:ui": "node tools/check-motion-candidates-ui.mjs",
+    "test:motion-candidates:pair": "node tools/check-motion-candidate-pair.mjs",
     "test:motion-candidates": "node tools/check-motion-candidates.mjs",
     "test:motion-reconcile": "node tools/check-motion-reconcile.mjs",
     "test:motion-reconcile:ui": "node tools/check-motion-reconcile-ui.mjs",
