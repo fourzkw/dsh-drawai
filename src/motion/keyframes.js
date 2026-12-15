@@ -19,6 +19,8 @@ export const CAMERA_FIELDS = Object.freeze({
   zoom: { label: '镜头倍率', min: .25, max: 8, step: .01, initial: 1, unit: '×' },
   centerX: { label: '取景中心 X', min: -50, max: 50, step: .1, initial: 0, unit: '%' },
   centerY: { label: '取景中心 Y', min: -50, max: 50, step: .1, initial: 0, unit: '%' },
+  focusDistance: { label: '对焦距离', min: .1, max: 40, step: .01, initial: 5.95 },
+  focusBlur: { label: '最大弥散半径', min: 0, max: 16, step: .1, initial: 0, unit: 'px' },
 })
 
 // Keep these optional on disk. Missing controls reproduce the original

@@ -444,7 +444,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
               value={graphic[field]} disabled={disabled} onPointerDown={begin} onKeyDown={begin}
               onChange={(event) => change(field, Number(event.target.value))} />
           </label>)}
-        <div className="wb-mini">取景中心相对原画面中心偏移，向右和向下为正。可在整个片段的关键帧里记录推拉、摇移和角度。</div>
+        <div className="wb-mini">取景中心相对原画面中心偏移，向右和向下为正。对焦距离从相机量到物体，横屏模型中心约为 5.95。弥散半径按 1080 高度折算，0 关闭景深。</div>
       </details>
       <details className="wb-field">
         <summary>灯光与表面</summary>
