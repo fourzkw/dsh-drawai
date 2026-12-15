@@ -24,9 +24,8 @@ function GraphicPicture({ clip, frame, localFrame, previewQuality }) {
     const handle = isRendering ? delayRender('等待动态图形') : null
     let active = true
     const release = () => { if (handle != null) continueRender(handle) }
-    instance.ready.then(() => {
-      if (!active) return
-      instance.paint(clip, frame, { width, height, fps, previewQuality }, localFrame)
+    instance.paintStill(() => active, clip, frame, { width, height, fps, previewQuality }, localFrame).then((painted) => {
+      if (!active || !painted) return
       instance.present()
       active = false
       release()

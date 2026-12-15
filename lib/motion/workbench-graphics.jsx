@@ -20,9 +20,9 @@ export function GraphicThumbnail({ source, fps }) {
     const node = canvas.current
     let cancelled = false
     const image = mountGraphic(node, engine)
-    image.ready.then(() => {
-      if (cancelled) return
-      image.paint({ graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68), { width: 320, height: 200, fps })
+    image.paintStill(() => !cancelled, { graphic, sourceDurationFrames }, Math.round(sourceDurationFrames * .68),
+      { width: 320, height: 200, fps }).then((painted) => {
+      if (cancelled || !painted) return
       image.present()
       setFailed(false)
     }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (Surface === 'canvas') image.dispose() })
@@ -233,6 +233,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
     </> : graphic.preset === 'three' ? <>
       {model ? <p className="wb-mini" aria-label="GLB 信息">
         GLB · {model.meshes} 组网格 · {model.triangles.toLocaleString()} 个三角形 · {model.materials} 种材质
+        {model.textures ? ' · ' + model.textures + ' 张纹理' : ''}
       </p> : <label className="wb-field">三维模型
         <select aria-label="三维模型" value={graphic.model} disabled={disabled}
           onChange={(event) => { begin(); change('model', event.target.value) }}>

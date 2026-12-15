@@ -61,7 +61,9 @@
 
 可在主时间线或子场景的「关键帧目标」里选择模型节点。名称来自 GLB，ID 按原始节点索引生成，例如 `node-2`。AI 可用 `query` 查询 `elements`，按素材 ID 筛选后在对应片段上执行 `set_element_keyframes` 或 `apply_animation_preset`。移动沿节点的局部 X、Y 轴，单位为按模型中心平面折算的工程像素，投影和父级缩放会影响实际屏幕位移。旋转绕节点局部 Z 轴，缩放以导入时的节点原点为中心。子节点继承父节点的变换和透明度。模型自带的矩阵、其他片段和原文件保持不变。
 
-导入器读取 [glTF 2.0 二进制格式](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) 的静态子集。单个文件最多 1 MiB，只使用默认场景，须自包含一个二进制缓冲区。支持节点层级与变换、索引或非索引三角网格、顶点法线和颜色、基础色、金属度、粗糙度及自发光。最多 512 个节点、128 组网格和 128 种材质，按实例累计最多 256 个绘制单元和 25 万个三角形。请先移除贴图、外部引用、骨骼、变形、动画和扩展，解压压缩网格。渲染器将模型居中，使用统一的摄影棚光照。
+导入器读取 [glTF 2.0 二进制格式](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) 的静态子集。单个文件最多 1 MiB，只使用默认场景，须自包含一个二进制缓冲区。支持节点层级与变换、索引或非索引三角网格、顶点法线和颜色、基础色、金属度、粗糙度及自发光。最多 512 个节点、128 组网格和 128 种材质，按实例累计最多 256 个绘制单元和 25 万个三角形。请先移除外部引用、骨骼、变形、动画和扩展，解压压缩网格。渲染器将模型居中，使用统一的摄影棚光照。
+
+贴图放进同一 GLB 的 bufferView，支持静态 PNG、JPEG 和第一套 UV（`TEXCOORD_0`）。基础色和自发光按 sRGB 读取，法线、环境遮蔽、粗糙度、金属度按数据读取，遮蔽用红色通道，粗糙度用绿色通道，金属度用蓝色通道。保留原采样方式和重复、镜像或边缘钳制。最多 16 张图与 16 个纹理，每边不超过 2048 像素，图片合计与按纹理引用合计分别不超过 4,194,304 像素，文件仍限 1 MiB。切换覆盖材质后可以再选原材质恢复贴图。模型检查只返回数量与像素总数。
 
 素材的 `model` 固定为 `glb`。在 `patch.parameters` 中用 `surface: "original"` 保留原材质。设置 `turns: 0` 可固定模型，`yaw` 和 `roll` 各为 −180° 到 180°，`tilt` 为 −90° 到 90°。正式渲染和浏览器预览共用 Three.js 适配器。
 
@@ -387,6 +389,7 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
   - `timing.longestTickMs` 是浏览器回调的最大间隔，`stationaryAudioMs` 是回调连续读到同一音频时间的最长观察时长，`maxTickLagMs` 是相邻两次采样中系统经过时间超过音频经过时间的最大差值。`pausedContextTicks` 统计未观察到音频运行的回调次数，`holdsSinceStart` 是播放器检测到采样时钟停顿的累计次数。它们有助于区分主线程和音频时钟停顿，无法直接判断具体硬件原因。
 - `npm run bench:motion-playback` 默认测 12 秒连续播放，可加 `-- --seconds=60` 或 `-- --project=工程目录`。后者指向受信任的测试工程，目录内需包含 `timeline.json` 与本地素材，运行时会在其中准备工作台缓存。`observed` 统计动画回调观察到的不同合成帧，`mediaTimeErrorFrames` 统计视频元素时间相对当前整数工程帧的绝对偏差，`callbackErrorFrames` 统计视频帧回调时的偏差，均扣除裁入点。音效通过分析器检测，未测量显示器和声卡的物理延迟。报告写入 `.tmp/playback-*.json`。
 - `npm run test:motion-graphics` 为六类 Canvas 2D 图形对比混合预览、DrawAI 和 Remotion 导出帧，检查裁切进度、多实例独立性、背景透明度和工程读回。
+- `npm run test:motion-textures -- --ui --film --remotion` 生成五秒《一口柚》，检查贴图导入、缩略图、跨工作区重开、PNG 与 JPEG、材质切换、镜头切分和倒序预览。加 `--film` 时保留 GLB、HTML、时间线、配乐、抽帧及 MP4。
 - `npm run test:motion-three` 验证三维模型的独立播放、倒序跳帧、同源实例和按需加载，检查取消预加载、独立镜头和 GLB 节点动画，比较实际导出像素。
 - `npm run test:motion-lottie` 对照源帧率不同、非零起始帧的矢量动画，检查切点、循环、反向播放和透明实例。
 - `npm run test:motion-html` 对照 11 个时间点，检查 CSS 关键帧、局部延迟、暂停、倒拖、文案覆盖和嵌套首帧。

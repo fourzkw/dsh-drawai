@@ -30,9 +30,9 @@ function splitChunks(bytes) {
   try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(20, bin))) }
   catch { fail('无法解析 JSON 块') }
   if (doc?.asset?.version !== '2.0') fail('只支持 glTF 2.0')
-  for (const field of ['textures', 'images', 'animations', 'skins', 'extensionsUsed', 'extensionsRequired']) {
+  for (const field of ['animations', 'skins', 'extensionsUsed', 'extensionsRequired']) {
     if (doc[field] != null && (!Array.isArray(doc[field]) || doc[field].length))
-      fail('只接受无纹理、无骨骼及无扩展的静态网格，请先烘焙形状并保留基础材质')
+      fail('只接受无骨骼及无扩展的静态网格，请先烘焙形状并保留内嵌材质')
   }
   const buffer = lookup(array(doc.buffers, 1), 0)
   if (Object.hasOwn(buffer, 'uri') || !uint(buffer.byteLength) ||
@@ -40,7 +40,79 @@ function splitChunks(bytes) {
   return { doc, data: new DataView(bytes.buffer, bytes.byteOffset + bin + 8, buffer.byteLength) }
 }
 
-const types = { SCALAR: 1, VEC3: 3, VEC4: 4 }
+// Bound the decoded dimensions before allocating any GPU surfaces. Never
+// dereference a URI, even in an unused image in a different scene.
+function imageSize(bytes, mime) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+  if (mime === 'image/png' && bytes.length >= 45 && data.getUint32(0) === 0x89504e47 &&
+    data.getUint32(4) === 0x0d0a1a0a && data.getUint32(8) === 13 && data.getUint32(12) === 0x49484452) {
+    let pixels = false
+    for (let i = 33; i + 12 <= bytes.length;) {
+      const size = data.getUint32(i), type = data.getUint32(i + 4)
+      i += 12 + size
+      if (i > bytes.length || type === 0x49484452 || type === 0x6163544c) break
+      if (type === 0x49444154 && size) pixels = true
+      if (type === 0x49454e44 && !size && pixels) return [data.getUint32(16), data.getUint32(20)]
+    }
+  }
+  if (mime === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216) {
+    let size
+    for (let i = 2; i + 4 <= bytes.length;) {
+      if (bytes[i++] !== 255) break
+      while (bytes[i] === 255) i++
+      const marker = bytes[i++]
+      if (marker === 218 && size) return size
+      if (marker === 217 || i + 2 > bytes.length) break
+      const length = data.getUint16(i)
+      if (length < 2 || i + length > bytes.length) break
+      if ([192, 193, 194].includes(marker)) {
+        if (size || length < 11 || bytes[i + 2] !== 8) break
+        size = [data.getUint16(i + 5), data.getUint16(i + 3)]
+      }
+      i += length
+    }
+  }
+  fail('贴图需要有效的静态 PNG 或 JPEG')
+}
+
+function texturesOf(doc, data) {
+  const views = array(doc.bufferViews, 1024)
+  let pixels = 0, sampled = 0
+  const images = array(doc.images ?? [], 16).map((entry) => {
+    if (!plain(entry) || Object.hasOwn(entry, 'uri') || entry.extensions) fail('贴图必须内嵌在 GLB 中')
+    const view = lookup(views, entry.bufferView)
+    const { byteOffset: start = 0, byteLength } = view
+    if (view.buffer !== 0 || view.byteStride != null || view.extensions || !uint(start) || !uint(byteLength) ||
+        start + byteLength > data.byteLength) fail('贴图超出数据范围')
+    const bytes = new Uint8Array(data.buffer, data.byteOffset + start, byteLength)
+    const mime = entry.mimeType
+    const [width, height] = imageSize(bytes, mime)
+    pixels += width * height
+    if (!width || !height || width > 2048 || height > 2048 || pixels > 4194304)
+      fail('贴图每边最多 2048 像素，所有贴图合计最多 4194304 像素')
+    return { bytes, mime, width, height }
+  })
+  const samplers = array(doc.samplers ?? [], 16).map((entry) => {
+    if (!plain(entry) || entry.extensions) fail('纹理采样器无效')
+    const { wrapS = 10497, wrapT = 10497, magFilter = 9729, minFilter = 9987 } = entry
+    if (![wrapS, wrapT].every((value) => [33071, 33648, 10497].includes(value)) ||
+        ![9728, 9729].includes(magFilter) || ![9728, 9729, 9984, 9985, 9986, 9987].includes(minFilter))
+      fail('纹理采样参数无效')
+    return { wrapS, wrapT, magFilter, minFilter }
+  })
+  const textures = array(doc.textures ?? [], 16).map((entry) => {
+    if (!plain(entry) || entry.extensions) fail('纹理无效或包含扩展')
+    const image = lookup(images, entry.source)
+    sampled += image.width * image.height
+    if (sampled > 4194304) fail('纹理采样总量超限')
+    const sampler = entry.sampler == null ? { wrapS: 10497, wrapT: 10497, magFilter: 9729, minFilter: 9987 }
+      : lookup(samplers, entry.sampler)
+    return { image, sampler }
+  })
+  return { textures, pixels, imageCount: images.length }
+}
+
+const types = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }
 const sizes = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 }
 function accessorReader(doc, data) {
   const views = array(doc.bufferViews, 1024)
@@ -53,11 +125,11 @@ function accessorReader(doc, data) {
     if (loaded.has(key)) return loaded.get(key)
     const { count, type, componentType: kind } = row
     if (!uint(count) || !count || row.sparse || !Number.isInteger(kind) || typeof type !== 'string') fail('顶点访问器无效')
-    const indices = semantic === 'indices', color = semantic === 'COLOR_0'
+    const indices = semantic === 'indices', color = semantic === 'COLOR_0', uv = semantic === 'TEXCOORD_0'
     if (indices ? type !== 'SCALAR' || ![5121, 5123, 5125].includes(kind)
-      : color ? !['VEC3', 'VEC4'].includes(type) || ![5121, 5123, 5126].includes(kind)
+      : color || uv ? !(uv ? type === 'VEC2' : ['VEC3', 'VEC4'].includes(type)) || ![5121, 5123, 5126].includes(kind)
         : type !== 'VEC3' || kind !== 5126) fail('顶点格式不支持 ' + semantic)
-    if ((row.normalized ?? false) !== (color && kind !== 5126)) fail('顶点归一化标记无效')
+    if ((row.normalized ?? false) !== ((color || uv) && kind !== 5126)) fail('顶点归一化标记无效')
     const lanes = types[type], size = sizes[kind]
     components += lanes * count
     if (components > 1500000) fail('解码的网格超出限制')
@@ -74,7 +146,7 @@ function accessorReader(doc, data) {
       const at = start + offset + i * stride + k * size
       let value = kind === 5126 ? data.getFloat32(at, true) : kind === 5125 ? data.getUint32(at, true) :
         kind === 5123 ? data.getUint16(at, true) : data.getUint8(at)
-      if (color && kind !== 5126) value /= kind === 5123 ? 65535 : 255
+      if ((color || uv) && kind !== 5126) value /= kind === 5123 ? 65535 : 255
       if (!finite(value) || (color && !unit(value))) fail('顶点数据无效')
       values[cursor++] = value
     }
@@ -84,28 +156,42 @@ function accessorReader(doc, data) {
   }
 }
 
-function materialOf(value) {
+function materialOf(value, textures) {
   if (!plain(value)) fail('材质无效')
   const pbr = value.pbrMetallicRoughness ?? {}
-  if (!plain(pbr) || value.extensions || pbr.baseColorTexture || pbr.metallicRoughnessTexture ||
-      value.emissiveTexture || value.normalTexture || value.occlusionTexture) fail('不支持纹理或材质扩展')
+  if (!plain(pbr) || value.extensions || pbr.extensions) fail('不支持材质扩展')
+  const maps = {}
+  for (const [key, info] of Object.entries({
+    base: pbr.baseColorTexture, surface: pbr.metallicRoughnessTexture, glow: value.emissiveTexture,
+    normal: value.normalTexture, occlusion: value.occlusionTexture,
+  })) {
+    if (info === undefined) continue
+    if (!plain(info) || (info.texCoord ?? 0) !== 0 || info.extensions) fail('贴图需要 TEXCOORD_0，暂不支持纹理扩展')
+    maps[key] = lookup(textures, info.index)
+  }
+  const normalScale = value.normalTexture?.scale ?? 1
+  const strength = value.occlusionTexture?.strength ?? 1
+  if (!finite(normalScale) || !unit(strength)) fail('法线或遮蔽贴图强度无效')
   const { baseColorFactor: color = [1, 1, 1, 1], metallicFactor: metal = 1, roughnessFactor: rough = 1 } = pbr
   const { emissiveFactor: glow = [0, 0, 0], doubleSided = false, alphaMode = 'OPAQUE', alphaCutoff = .5 } = value
   if (!vector(color, 4, unit) || !vector(glow, 3, unit) || !unit(metal) || !unit(rough) || !unit(alphaCutoff) ||
     typeof doubleSided !== 'boolean' || !['OPAQUE', 'BLEND', 'MASK'].includes(alphaMode)) fail('材质参数无效')
-  return { color, metal, rough, glow, doubleSided, alphaMode, alphaCutoff }
+  return { color, metal, rough, glow, doubleSided, alphaMode, alphaCutoff,
+    ...(Object.keys(maps).length && { maps, normalScale, strength }) }
 }
 
 function parse(bytes) {
   const { doc, data } = splitChunks(bytes)
   const read = accessorReader(doc, data)
-  const materials = array(doc.materials ?? [], 128).map(materialOf)
+  const { textures, pixels, imageCount } = texturesOf(doc, data)
+  const materials = array(doc.materials ?? [], 128).map((item) => materialOf(item, textures))
   const fallback = materialOf({})
   const meshes = array(doc.meshes, 128)
   const nodes = array(doc.nodes, 512)
   const scene = lookup(array(doc.scenes, 32), doc.scene ?? 0)
   const visited = new Set(), loaded = new Map(), elements = []
   const summary = { bytes: bytes.length, objects: 0, meshes: 0, primitives: 0, triangles: 0, materials: materials.length }
+  if (imageCount) Object.assign(summary, { images: imageCount, textures: textures.length, texturePixels: pixels })
   function geometry(id) {
     const mesh = lookup(meshes, id)
     if (loaded.has(id)) return loaded.get(id)
@@ -121,7 +207,9 @@ function parse(bytes) {
       if ((normal && normal.count !== position.count) || (color && color.count !== position.count) ||
           (index?.count ?? position.count) % 3 || index?.values.some((i) => i >= position.count)) fail('顶点数量或三角形索引无效')
       const material = part.material == null ? fallback : lookup(materials, part.material)
-      return { position, normal, color, index, material }
+      const uv = material.maps ? read(attrs.TEXCOORD_0, 'TEXCOORD_0') : null
+      if (uv && uv.count !== position.count) fail('贴图坐标数量与顶点不匹配')
+      return { position, normal, color, index, material, uv }
     })
     loaded.set(id, parts)
     return parts

@@ -8249,7 +8249,7 @@ function sanitizeNewName(raw) {
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
       reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true；首次 create 建立工程时始终打开，之后传 false 才可只改工程；show 始终打开' },
       nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
-      file: { type: 'string', description: 'register_scene 使用工程根目录的场景 TSX。import_video 使用 MP4/WebM/MOV/MKV。import_lottie 使用不超过 512 KiB 的矢量 JSON。import_glb 使用不超过 1 MiB 的自包含二进制 glTF 2.0 静态三角网格，仅支持基础材质，无纹理、骨骼、动画或压缩扩展。import_html 使用不超过 192 KiB 的自包含 HTML 动画，根容器声明 data-width、data-height、data-duration（秒），用 CSS @keyframes 驱动。data-layer 指定可做元素动画的图层名，data-editable 绑定可编辑纯文本。支持静态转换一条 gsap.timeline 的 fromTo、起始 set 和有明确初值的 to，选择器须唯一，支持 x、y、rotation、scale、scaleX、scaleY、opacity，时间用秒。不执行脚本。导入路径相对工作区根目录，也接受工作区内绝对路径。' },
+      file: { type: 'string', description: 'register_scene 使用工程根目录的场景 TSX。import_video 使用 MP4/WebM/MOV/MKV。import_lottie 使用不超过 512 KiB 的矢量 JSON。import_glb 使用不超过 1 MiB 的自包含二进制 glTF 2.0 静态三角网格，可保留内嵌 PNG/JPEG 的基础色、金属粗糙度、法线、自发光和遮蔽贴图（TEXCOORD_0），无骨骼、动画或压缩扩展。import_html 使用不超过 192 KiB 的自包含 HTML 动画，根容器声明 data-width、data-height、data-duration（秒），用 CSS @keyframes 驱动。data-layer 指定可做元素动画的图层名，data-editable 绑定可编辑纯文本。支持静态转换一条 gsap.timeline 的 fromTo、起始 set 和有明确初值的 to，选择器须唯一，支持 x、y、rotation、scale、scaleX、scaleY、opacity，时间用秒。不执行脚本。导入路径相对工作区根目录，也接受工作区内绝对路径。' },
       name: { type: 'string', description: '素材显示名称' },
       sourceId: { type: 'string', description: 'register_scene：要更新的既有场景素材 ID，省略则按文件查找' },
       durationFrames: { type: 'number', description: 'register_scene：场景来源的默认上轨时长（帧），首次省略时为 5 秒' },
