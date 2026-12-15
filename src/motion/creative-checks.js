@@ -119,7 +119,7 @@ function contradictions(rules) {
     if (r.level !== 'required') continue
     const axes = r.check === 'timing' ? ['startFrame', 'endFrame'].filter((k) => r[k] !== undefined) : [r.check]
     for (const axis of axes) {
-      const identity = [axis, r.clipId, r.elementId, r.property, r.preset, r.cueId, r.area, r.color, r.except,
+      const identity = [axis, r.clipId, r.elementId, r.property, r.preset, r.cueId, r.area, r.color, r.except, r.threshold, r.againstClipId, r.againstElementId,
         r.check === 'cue' ? undefined : r.frame, r.check === 'color' ? r.tolerance ?? 16 : undefined]
       const v = r.check === 'timing' ? r[axis] : r.check === 'pose' ? r.value : r.check === 'cue' ? r.frame : undefined
       const t = r.tolerance ?? (r.check === 'pose' ? .01 : 0)
@@ -158,6 +158,11 @@ export function checkBrief(dir, timeline, frames = new Map()) {
     if (clipId && !clip) return { pass: false, reason: '目标镜头已移除 ' + clipId }
     if (frame != null && (frame >= timeline.durationInFrames || (clip && !contains(clipInterval(clip), frame))))
       return { pass: false, reason: '锚点不在目标区间内' }
+    if (check === 'visibility' || check === 'overlap') {
+      if (check === 'overlap' && !clips.has(rule.againstClipId)) return { pass:false, reason:'对照片段已移除 ' + rule.againstClipId }
+      return frames.get(frame)?.measurements?.get(rule.id) ||
+        { pass:null, reason:'请用 motion_preview 取第 ' + frame + ' 帧进行分层复核' }
+    }
     if (check === 'review') return { pass: null, reason: '需要看实际画面或听声音' }
     if (check === 'color') return frames.has(frame) ? (frames.get(frame).measurements?.get(rule.id) ?? measureColor(frames.get(frame), rule)) :
       { pass: null, reason: '请用 motion_preview 取第 ' + frame + ' 帧' }

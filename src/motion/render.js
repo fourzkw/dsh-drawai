@@ -133,7 +133,7 @@ export function renderProject(dir, options = {}) {
   const timeline = options.timeline || readTimeline(dir)
   const requirements = timeline.creative?.brief?.rules || []
   if (options.operation === 'full' && options.isolatedScenes === true && timeline.creative?.version === 2 &&
-      (timeline.creative.evidence !== false || (!options.frameRange && requirements.some((r) => r.check === 'color' && r.level === 'required')))) {
+      (timeline.creative.evidence !== false || (!options.frameRange && requirements.some((r) => ['color', 'visibility', 'overlap'].includes(r.check) && r.level === 'required')))) {
     const output = options.output || outputPath(dir)
     return verifiedFilm(dir, timeline, output, options, (config) => startProjectRender(dir, timeline, config))
   }

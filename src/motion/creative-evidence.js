@@ -12,7 +12,7 @@ import { timelineRevision } from './timeline.js'
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const version = 1
-const runtime = decisionHash(['./creative-evidence.js', './creative-checks.js', './render.js']
+const runtime = decisionHash(['./creative-evidence.js', './creative-checks.js', './creative-layers.js', './render.js', './adapters/graphic.js', './adapters/web-scene.js', './web-scene.js']
   .map((name) => sha(readFileSync(new URL(name, import.meta.url))))).slice(0, 16)
 const maxBytes = 48 * 1024 * 1024
 const maxEntries = 32
@@ -243,12 +243,14 @@ function facts(report, prepared, frames) {
     if (item.frame != null && !frames.some((f) => f.inScope && f.frame === item.frame)) continue
     const { id, check, status, dimension, frame, coverage, level } = item
     const actual = ['string','number'].includes(typeof item.actual) ? item.actual : undefined
-    checks.push({ id, check, status, dimension, frame, coverage, level, actual })
+    checks.push({ id, check, status, dimension, frame, coverage, level, actual,
+      ...(['overlap', 'visibility'].includes(check) && { pixels:item.pixels, bounds:item.bounds, threshold:item.threshold,
+        overlap:item.overlap, scope:item.scope, reason:item.reason }) })
     if (status === 'pending' || level !== 'required') continue
     // Structural failures can focus a repair. Only real color measurements
     // or a review of visible pixels count as visual feedback.
-    if (['color', 'pose'].includes(check) && frame != null) {
-      results.push({ dimension, frame, status, ruleId: id, basis: 'measured', detail: item.description.slice(0, 200) })
+    if (['color', 'pose', 'visibility', 'overlap'].includes(check) && frame != null) {
+      results.push({ dimension, frame, status, ruleId: id, basis: 'measured', detail: (item.description + (item.reason ? ' · ' + item.reason : '')).slice(0, 280) })
     }
   }
   return { results, checks }
@@ -296,7 +298,7 @@ export function addFeedback(dir, timeline, input, { desktop = false } = {}) {
   const row = entries.find((v) => v.evidenceId === input.evidenceId)
   if (!row || !fresh(dir, timeline, row)) error('没有当前版本可用的证据，输入或规范可能已变化')
   proofImage(dir, row)
-  if (!Array.isArray(input.results) || !input.results.length || input.results.length > 4) error('每次提交 1 至 4 个维度')
+  if (!Array.isArray(input.results) || !input.results.length || input.results.length > 4) error('每次提交 1 至 4 条实帧反馈')
   const target = clipFor(timeline, row.clipId)
   const first = decisionHash(row.results)
   for (const result of input.results) {
@@ -311,10 +313,10 @@ export function addFeedback(dir, timeline, input, { desktop = false } = {}) {
     if (rating && ((!desktop && !row.attached) || result.observed !== true)) error('没有图像附件或未实际看图，请标记 unrated 或 blocked')
     const entry = { dimension, status, frame, detail: detail.trim(), basis: rating ? 'visual' : 'unverified',
       reviewer: desktop ? 'workbench' : 'dsh' }
-    const index = row.results.findIndex((v) => v.basis !== 'measured' && v.dimension === dimension)
+    const index = row.results.findIndex((v) => v.basis !== 'measured' && v.dimension === dimension && v.frame === frame)
     if (index >= 0) {
       const old = row.results[index]
-      if (!desktop && old.basis === 'visual' && decisionHash(entry) !== decisionHash(old)) error('同一证据已有结论，请用改动后的画面复测')
+      if (!desktop && old.basis === 'visual' && decisionHash(entry) !== decisionHash(old)) error('同一帧的该维度已有结论，请用改动后的画面复测')
       row.results[index] = entry
     } else row.results.push(entry)
   }

@@ -130,6 +130,13 @@ const integration = async () => {
     const accepted = await feedback(third.proof, [observation('pass')])
     assert.equal(accepted.suggestion.byDimension.visual.failures, 0)
     assert.equal(accepted.suggestion.byDimension.visual.mode, 'free')
+    const paired = await preview('#495752', { frames:[52,53], trial:{ id:'multi-frame' } })
+    const batch = [observation('fail'), { ...observation('pass',53), detail:'第 53 帧位置正确' }]
+    const saved = await feedback(paired.proof, batch)
+    assert.deepEqual(saved.proof.results.filter(v=>v.basis==='visual').map(v=>v.frame), [52,53])
+    assert.equal((await feedback(paired.proof, batch)).proof.replay,true)
+    await assert.rejects(feedback(paired.proof,[observation('pass')]),/已有结论/)
+    assert.equal(saved.suggestion.byDimension.visual.failures, 1)
     const restored = await project({ action: 'evidence', evidenceId: first.proof.evidenceId })
     assert.equal(received, first.sha256)
     assert.equal(restored.proof.current, true)

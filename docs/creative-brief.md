@@ -115,3 +115,22 @@
 - 整片强制检查失败时，作业返回失败，保留已有输出。区间样片允许保留偏差。成片检查不覆盖剪映工程、未采样的姿态或听感。
 - 任务状态用 `motion_render {action:"status",jobId,review:true}` 取回拼图，或从工作台打开「成片抽帧」。输出旁保存 `.creative.png` 和 `.creative.json`，包含成片与解码帧 SHA-256、时间范围和逐项结果。查看前复核成片和拼图摘要。
 - 关闭试制记录时，完整成片的强制取色仍会核对，复核拼图与报告不写盘。`npm run test:motion-film-evidence` 用切点两侧颜色、取消、篡改与错误原件验证。
+
+## 按实帧测量遮挡
+
+对已有片段设置 `visibility` 或 `overlap`。以下阈值只适用于示例。使用实际镜头、锚点和用户意图决定是否要求，允许文字与产品有意叠排。
+
+```json
+{
+  "rules": [
+    {"id":"entrance","description":"开场先从纸后露出","check":"visibility","frame":0,"clipId":"radio","max":0.02},
+    {"id":"dial","description":"保留旋钮的可见部分","check":"visibility","frame":165,"clipId":"radio","elementId":"node-138","min":0.001},
+    {"id":"spacing","description":"检查标题层压到产品的范围","check":"overlap","frame":315,"clipId":"title","againstClipId":"radio","max":0.01}
+  ]
+}
+```
+
+- `motion_preview` 明确指定相应帧。只有包含锚点的预览才生成测量值。整片会额外检查配置的分层锚点，样片仅检查范围内的锚点。没有规则时无额外渲染。每个工程最多八项分层检查，单帧最多 16 Mpx。
+- 在临时副本中移除目标片段或元素。RGB 任一通道变化大于 threshold 的像素才计入，默认 16。visibility 以 area 区域为分母，默认全画幅。overlap 再移除底层 againstClipId 或指定的 againstElementId，以前景可见像素数为分母。前景没有显现会判失败。两个元素在同一片段时必须明确不同的 elementId 和 againstElementId。
+- coverage 是 0 至 1 的比例，bounds 是左上含、右下不含的画面像素矩形。分层测量基于工程无损帧，同步保留成片解码证据。颜色相近、叠化、阴影、透明、混合和非确定性代码均会影响数值。读字和审美仍要看原图。仅在用户明确提出量化目标后用 required，未能测量时整片不能放行。试制记录关闭后同样检查硬要求。
+- 同一份 evidence 可以在相同维度上逐帧给出不同判断。一次最多四条，DSH 不得覆盖已经提交的同帧同维度视觉判断。一份拼图中的多个失败帧只累计一次策略调整。测试命令为 `npm run test:motion-layers` 和 `npm run test:motion-evidence`。

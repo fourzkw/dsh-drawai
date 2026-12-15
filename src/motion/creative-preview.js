@@ -1,5 +1,6 @@
 // Observation is attached to the same render as the user's preview.
 // A review never needs to render the same frame again to inspect its colors.
+import { layerCheck, inspectLayers } from './creative-layers.js'
 import { decodePng } from '../raster.js'
 import { measureColor, checkBrief } from './creative-checks.js'
 import { prepareProof, saveProof, proofImage, getProof, confirmProofAttachment } from './creative-evidence.js'
@@ -13,15 +14,25 @@ import { inspectCreativeDelivery } from './creative-guard.js'
 
 export function colorObserver(timeline) {
   const rules = timeline.creative?.brief?.rules.filter((r) => r.check === 'color') || []
-  const frames = new Map()
+  const frames = new Map(), actual = new Map(), seen = new Set()
+  const targets = new Set((timeline.creative?.brief?.rules || []).filter(layerCheck).map((v) => v.frame))
+  let kept = 0
   function observe(frame, png) {
+    if (targets.has(frame)) {
+      seen.add(frame)
+      if (kept + png.length <= 32 * 1024 * 1024) { actual.set(frame, png); kept += png.length }
+    }
     const active = rules.filter((r) => r.frame === frame)
     if (!active.length) return
     const pixels = decodePng(png)
     const measurements = new Map(active.map((rule) => [rule.id, measureColor(pixels, rule)]))
     frames.set(frame, { measurements })
   }
-  return { frames, observe }
+  return { frames, observe, async inspect(dir, options) {
+    if (!seen.size || !options.isolatedScenes) return
+    try { await inspectLayers(dir, timeline, [...seen], frames, { ...options, actual }) }
+    finally { actual.clear() }
+  } }
 }
 
 function prepare(dir, timeline, options) {
@@ -78,9 +89,11 @@ async function review(dir, timeline, options) {
     })
     const { image: omitted, ...proof } = getProof(dir, timeline, row.evidenceId, { requireCurrent: true })
     const actual = new Map()
-    for (const result of row.checks) if (result.check === 'color' && result.coverage != null) {
+    for (const result of row.checks) if (['color', 'visibility', 'overlap'].includes(result.check) && result.coverage != null) {
       if (!actual.has(result.frame)) actual.set(result.frame, { measurements: new Map() })
-      actual.get(result.frame).measurements.set(result.id, { coverage: result.coverage, pass: result.status === 'pass' })
+      const { coverage, pixels, threshold, overlap, bounds, reason, scope } = result
+      actual.get(result.frame).measurements.set(result.id, { coverage, pixels, threshold, overlap, bounds, reason, scope,
+        pass: result.status === 'pass' })
     }
     const assessment = checkBrief(dir, video, actual)
     return { ...attached, report: { frames: row.frames, review: assessment, sha256: row.sheet.sha256, backend: row.backend, sheet: row.sheet,
@@ -92,6 +105,7 @@ async function review(dir, timeline, options) {
   const start = performance.now()
   const observer = colorObserver(video)
   const { image, ...report } = await capturePilotReview(dir, video, { ...options, signal, observe: observer.observe })
+  await observer.inspect(dir, { ...options, signal })
   const elapsedMs = performance.now() - start
   const assessment = checkBrief(dir, video, observer.frames)
   const attached = await attachEvidence(options.attachments, image, 'drawai-pilot-' + report.sha256.slice(0, 12) + '.png')
@@ -117,6 +131,7 @@ export async function previewWithEvidence(dir, timeline, options) {
   const start = performance.now()
   const preview = await previewProject(dir, { ...options, timeline, attachments: undefined,
     onSheet: (bytes) => { image = bytes }, observe: observer.observe })
+  if (preview.backend === 'drawai') await observer.inspect(dir, options)
   options.verify?.()
   const elapsedMs = performance.now() - start
   const attached = await attachEvidence(options.attachments, image, 'preview-' + Date.now() + '.png')

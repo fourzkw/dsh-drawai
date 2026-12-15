@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { inspectLayers, layerCheck } from './creative-layers.js'
 import { decodePng } from '../raster.js'
 import { timelineRevision } from './timeline.js'
 import { outputRange } from './core/transport-clock.js'
@@ -42,7 +43,7 @@ function metadata(stderr) {
     audio: /Stream #0:\d+.*Audio:/.test(stderr) }
 }
 
-export async function inspectFilm(dir, timeline, movie, cwd, { range, backend, signal, persist = true }) {
+export async function inspectFilm(dir, timeline, movie, cwd, { range, backend, signal, persist = true, render, verify }) {
   const whole = !range
   const [first, last] = range || [0, timeline.durationInFrames - 1]
   const run = (args) => runFfmpeg(args, { cwd, signal, timeoutMs: 90000, log: 'verify.log' })
@@ -53,7 +54,9 @@ export async function inspectFilm(dir, timeline, movie, cwd, { range, backend, s
     throw new Error('用户要求音轨，成片未检测到声音流')
   const rules = (timeline.creative?.brief?.rules || []).filter((v) => v.check === 'color' && v.frame >= first && v.frame <= last)
   const frames = persist ? filmSamples(timeline, [first, last]) : []
-  const sampleFrames = new Set([...frames, ...rules.map((r) => r.frame)])
+  const probes = (timeline.creative?.brief?.rules || [])
+    .filter((v) => layerCheck(v) && v.frame >= first && v.frame <= last && (persist || v.level === 'required'))
+  const sampleFrames = new Set([...frames, ...rules.map((r) => r.frame), ...probes.map((r) => r.frame)])
   const pictures = new Map(), observations = new Map(), samples = []
   const { Resvg } = await import('@resvg/resvg-js')
   const width = Math.min(448, timeline.width, Math.max(1, Math.round(364 * timeline.width / timeline.height)))
@@ -82,6 +85,9 @@ export async function inspectFilm(dir, timeline, movie, cwd, { range, backend, s
     }
     samples.push({ frame, sha256: digest(bytes), onSheet: frames.includes(frame) })
   }
+  if (probes.length && backend === 'drawai') {
+    await inspectLayers(dir, timeline, probes.map((r) => r.frame), observations, { signal, render, verify })
+  }
   const checks = checkBrief(dir, timeline, observations)
   if (whole) {
     const missing = checks.results.filter((r) => r.level === 'required' && r.status === 'pending')
@@ -96,7 +102,7 @@ export async function inspectFilm(dir, timeline, movie, cwd, { range, backend, s
   const image = board(Resvg, { width, height, columns, w, h }, frames.map((frame) => ({ frame })), timeline.fps, pictures)
   const receipt = { version: 1, revision: timelineRevision(timeline), backend, info, first, last,
     sha256: fileHash(cwd, basename(movie)), samples, checks, sheet: { width: w, height: h, bytes: image.length, sha256: digest(image) },
-    basis: '输出文件解码帧的实测值与工程数据。音轨存在不等于音画同步，主观观感另验。' }
+    basis: '颜色基于成片解码，分层检查基于工程无损对照帧。音轨存在不等于音画同步，主观观感另验。' }
   writeFileSync(movie + '.creative.png', image, { flag: 'wx' })
   writeFileSync(movie + '.creative.json', JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' })
   return { revision: receipt.revision, sha256: receipt.sha256, frames, info, sheet: receipt.sheet,
@@ -120,7 +126,7 @@ export function verifiedFilm(dir, timeline, output, options, start) {
   const promise = handle.promise.then(async (result) => {
     signal.throwIfAborted()
     options.onProgress?.({ phase: 'verifying', progress: .985, message: '正在解码成片并核对要求' })
-    const evidence = await inspectFilm(dir, timeline, movie, cwd, { range, backend: handle.backend, signal, persist })
+    const evidence = await inspectFilm(dir, timeline, movie, cwd, { range, backend: handle.backend, signal, persist, render: options.render, verify: options.verifyInputs })
     signal.throwIfAborted()
     options.verifyInputs?.()
     for (const suffix of ['.sync.json', '.creative.png', '.creative.json']) {

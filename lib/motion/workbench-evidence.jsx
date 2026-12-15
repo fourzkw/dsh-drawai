@@ -45,6 +45,11 @@ export function EvidencePanel({ report, request, disabled, revision, onUpdate })
       <img style={{ width: '100%', maxHeight: '38vh', objectFit: 'contain', background: '#10131a', borderRadius: 6 }}
         alt="试制画面" src={'data:image/png;base64,' + picture.image} />
       <small>{proof.comparison ? '左侧为原稿，右侧为候选。' : ''}帧号 {proof.frames.map((v) => v.frame).join('、')} · {proof.at}</small>
+      {proof.checks?.filter((v) => ['overlap', 'visibility'].includes(v.check)).map((v) =>
+        <small key={v.id}>第 {v.frame} 帧 · {v.id} · {v.check === 'overlap' ? '重叠' : '可见'}
+          {v.coverage != null && ' ' + (v.coverage * 100).toFixed(2) + '%'}
+          {v.bounds && ' · 像素范围 ' + v.bounds.join('，')}
+          {v.reason && ' · ' + v.reason}</small>)}
       {proof.results.map((v, i) => <small key={i}>{v.basis === 'measured' ? '实测' : v.reviewer === 'workbench' ? '人工' : 'DSH'} ·
         第 {v.frame} 帧 · {titles[v.dimension]} · {states[v.status]} · {v.detail}</small>)}
       {proof.current ? <>

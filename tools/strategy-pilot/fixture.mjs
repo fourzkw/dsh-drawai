@@ -196,7 +196,14 @@ export async function fixture(work, out, arm, baseline) {
         checkpoint()
       }
     }
-    return { suggestion,plan:current.plan,operationsDoc,source,reference,ids,preview,feedback,publish,close,
+    // Offline diagnostics only. A disposable project, never a live score.
+    async function openDraft(operations) {
+      const applied=await call('motion_edit',{action:'apply',baseRevision,operations})
+      if (!applied.revision || applied.conflict) throw Error('Draft was not applied')
+      const timeline=readTimeline(dir)
+      return {timeline,dir,call,raw,revision,attached}
+    }
+    return { suggestion,plan:current.plan,operationsDoc,source,reference,ids,preview,feedback,publish,close,openDraft,
       basisVersion:baseRevision, imageHash:hash(reference), materials:assets }
   } catch(e) {close();throw e}
 }
