@@ -853,7 +853,10 @@ export function parseMxfile(text, options) {
     const label = labelFromValue(cell.label)
     if (label.length > 0) edge.label = label
     if (cell.data !== undefined && cell.data !== null && Object.keys(cell.data).length > 0) edge.data = cell.data
-    if (hasMarkup(cell.label)) markupLabels += 1
+    if (hasMarkup(cell.label)) {
+      edge.labelHtml = String(cell.label)
+      markupLabels += 1
+    }
     const points = geo.points === undefined ? [] : geo.points
     if (points.length > 0) edge.points = points
     // drawio 把"拖过的边标签位置"也存在**边自己的 mxGeometry** 上（`mxEdgeHandler.moveLabel`）：
@@ -978,7 +981,7 @@ function withDataWrapper(lines, item, indent) {
   const rest = lines.slice(1).map((line) => indent + '  ' + line.slice(indent.length))
   let attrs = ''
   for (const key of Object.keys(data)) attrs += ' ' + key + '="' + data[key] + '"'
-  const label = escapeAttr(nodeLabelValue(item))
+  const label = escapeAttr(cellLabelValue(item))
   return [indent + '<object label="' + label + '"' + attrs + ' id="' + escapeAttr(String(item.id)) + '">', inner]
     .concat(rest)
     .concat([indent + '</object>'])
@@ -987,7 +990,7 @@ function withDataWrapper(lines, item, indent) {
 
 // Prefer rich text only when it still describes the current plain label.  This
 // protects edits made by older clients or plugins that only update `label`.
-function nodeLabelValue(node) {
+function cellLabelValue(node) {
   const label = typeof node.label === 'string' ? node.label : ''
   const html = typeof node.labelHtml === 'string' ? node.labelHtml : null
   if (html !== null && labelFromValue(html) === label) return html
@@ -995,9 +998,27 @@ function nodeLabelValue(node) {
   return label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+function patchCellLabel(changes, subject, item) {
+  const label = cellLabelValue(item)
+  const plain = typeof item.label === 'string' ? item.label : ''
+  // Leave the original bytes intact for unchanged markup. Without an explicit
+  // rich value, preserve the historical behaviour for unchanged plain labels.
+  const changed = typeof item.labelHtml === 'string' && label === item.labelHtml
+    ? label !== (subject.label || '')
+    : plain !== labelFromValue(subject.label) || (item.labelHtml === null && hasMarkup(subject.label))
+  if (changed) {
+    const span = subject.wrapper !== null ? subject.wrapper : subject.attrsSpan
+    changes.push({
+      attrsStart: span.attrsStart,
+      attrsEnd: span.attrsEnd,
+      pairs: { [subject.wrapper !== null ? 'label' : 'value']: escapeAttr(label) },
+    })
+  }
+}
+
 function nodeCellXml(node, parentId, indent) {
   const style = typeof node.style === 'string' && node.style.length > 0 ? ' style="' + escapeAttr(node.style) + '"' : ''
-  const labelValue = nodeLabelValue(node)
+  const labelValue = cellLabelValue(node)
   const label = labelValue.length > 0 ? ' value="' + escapeAttr(labelValue) + '"' : ''
   const x = Number.isFinite(Number(node.x)) ? Number(node.x) : 0
   const y = Number.isFinite(Number(node.y)) ? Number(node.y) : 0
@@ -1044,7 +1065,8 @@ function labelPosAttrs(pos) {
 
 function edgeCellXml(edge, parentId, indent) {
   const style = typeof edge.style === 'string' && edge.style.length > 0 ? ' style="' + escapeAttr(edge.style) + '"' : ''
-  const label = typeof edge.label === 'string' && edge.label.length > 0 ? ' value="' + escapeAttr(edge.label) + '"' : ''
+  const value = cellLabelValue(edge)
+  const label = value.length > 0 ? ' value="' + escapeAttr(value) + '"' : ''
   const from = typeof edge.from === 'string' ? ' source="' + escapeAttr(edge.from) + '"' : ''
   const to = typeof edge.to === 'string' ? ' target="' + escapeAttr(edge.to) + '"' : ''
   const pos = modelLabelPos(edge)
@@ -1224,21 +1246,7 @@ function rebuildNodeCell(info, cell, node, chain) {
     subject = rescanCell(original) || subject
   }
   const changes = []
-  const label = nodeLabelValue(node)
-  const plain = typeof node.label === 'string' ? node.label : ''
-  // Leave the original bytes intact for unchanged markup. Without an explicit
-  // rich value, preserve the historical behaviour for unchanged plain labels.
-  const changed = typeof node.labelHtml === 'string' && label === node.labelHtml
-    ? label !== (subject.label || '')
-    : plain !== labelFromValue(subject.label) || (node.labelHtml === null && hasMarkup(subject.label))
-  if (changed) {
-    const span = subject.wrapper !== null ? subject.wrapper : subject.attrsSpan
-    changes.push({
-      attrsStart: span.attrsStart,
-      attrsEnd: span.attrsEnd,
-      pairs: { [subject.wrapper !== null ? 'label' : 'value']: escapeAttr(label) },
-    })
-  }
+  patchCellLabel(changes, subject, node)
   const style = typeof node.style === 'string' ? node.style : ''
   if (stylesEqual(subject.style, style, false) === false) {
     changes.push({ attrsStart: subject.attrsSpan.attrsStart, attrsEnd: subject.attrsSpan.attrsEnd, pairs: { style: style.length > 0 ? escapeAttr(style) : null } })
@@ -1286,15 +1294,7 @@ function rebuildNodeCell(info, cell, node, chain) {
 function rebuildEdgeCell(info, cell, edge, chain) {
   const original = info.modelXml.slice(cell.start, cell.end)
   const changes = []
-  const label = typeof edge.label === 'string' ? edge.label : ''
-  if (label !== labelFromValue(cell.label)) {
-    const span = cell.wrapper !== null ? cell.wrapper : cell.attrsSpan
-    changes.push({
-      attrsStart: span.attrsStart,
-      attrsEnd: span.attrsEnd,
-      pairs: { [cell.wrapper !== null ? 'label' : 'value']: escapeAttr(label) },
-    })
-  }
+  patchCellLabel(changes, cell, edge)
   const style = typeof edge.style === 'string' ? edge.style : ''
   if (stylesEqual(cell.style, style, true) === false) {
     changes.push({ attrsStart: cell.attrsSpan.attrsStart, attrsEnd: cell.attrsSpan.attrsEnd, pairs: { style: style.length > 0 ? escapeAttr(style) : null } })

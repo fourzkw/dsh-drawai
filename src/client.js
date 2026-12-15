@@ -74,7 +74,7 @@ const {
   copyData,
 } = styleKernel
 
-const NEW_EDGE_STYLE = styleWithRoutingMode(styleWithLineKind(DEFAULT_EDGE_STYLE, 'rounded'), 'manual')
+const NEW_EDGE_STYLE = stylePatch(styleWithRoutingMode(styleWithLineKind(DEFAULT_EDGE_STYLE, 'rounded'), 'manual'), { fontSize: '14', lineHeight: '1.4' })
 
 /** Solve before committing; rendering/hit testing/export only read the stored route. */
 function updateDocumentRoutes(before, next, nextBoxes, previousBoxes) {
@@ -1182,9 +1182,14 @@ function editableMarkup(editor) {
 // SVG image containing HTML as cross-origin, which breaks PNG export.
 function labelElements(node, geo, label, mode, key, largeScene = false) {
   const box = labelTextBox({ node, geo, text: label })
+  return labelGlyphs(box, colorOf(node, mode).font, node.style, key, {
+    'data-node-id': node.id, pointerEvents: 'none',
+  }, largeScene)
+}
+
+function labelGlyphs(box, fill, cellStyle, key, attributes, largeScene = false) {
   const { lines, base, rich } = box.layout
-  const fill = colorOf(node, mode).font
-  const opacity = clampNumber(styleNumber(node.style || '', 'textOpacity', 100), 0, 100) / 100
+  const opacity = clampNumber(styleNumber(cellStyle || '', 'textOpacity', 100), 0, 100) / 100
   const anchor = box.align === 'left' ? 'start' : box.align === 'right' ? 'end' : 'middle'
   const x = box.x + (anchor === 'start' ? 0 : anchor === 'end' ? box.w : box.w / 2)
   const style = {
@@ -1193,8 +1198,8 @@ function labelElements(node, geo, label, mode, key, largeScene = false) {
     textDecoration: rich ? 'none' : base.textDecoration, dominantBaseline: 'alphabetic', whiteSpace: 'pre',
   }
   const props = {
-    fontFamily: base.fontFamily, fontSize: base.fontSize, 'data-node-id': node.id,
-    fill, fillOpacity: opacity, textAnchor: anchor, pointerEvents: 'none', style,
+    fontFamily: base.fontFamily, fontSize: base.fontSize, ...attributes,
+    fill, fillOpacity: opacity, textAnchor: anchor, style,
   }
   // At overview scale a 16px label may occupy a single screen pixel. Keep
   // its line lengths and alignment, but avoid laying out each glyph as the
@@ -1211,6 +1216,10 @@ function labelElements(node, geo, label, mode, key, largeScene = false) {
         fill: 'none', stroke: fill, strokeWidth: base.fontSize * .48, strokeOpacity: opacity * .64,
         strokeLinecap: 'round', pointerEvents: 'none', 'aria-hidden': true }))
     }
+  }
+  if (!rich && lines.length === 1 && attributes.className === 'drawai-elabel') {
+    return [React.createElement('text', { ...props, key, x, y: box.y + lines[0].center,
+      style: { ...style, dominantBaseline: 'middle' } }, lines[0].text)]
   }
   if (!rich) {
     const spans = lines.map((line, i) => React.createElement('tspan', {
@@ -3063,7 +3072,7 @@ function paintedBounds(doc) {
     if (typeof edge.label === 'string' && edge.label.length > 0) {
       const at = edgeLabelPosition(pts, edge)
       const pos = at === null ? { x: pts[0].x, y: pts[0].y } : at
-      putRect(labelBox(pos, edge.label, styleNumber(edgeStyle, 'fontSize', 10)))
+      putRect(labelBox(pos, edge.label, styleNumber(edgeStyle, 'fontSize', 10), edge))
     }
     // drawio 的独立边标签单元（画布只读显示，但导出会画出来）。
     const attached = Array.isArray(doc.labels) ? doc.labels : []
@@ -3074,7 +3083,7 @@ function paintedBounds(doc) {
       if (text.length === 0) continue
       const pos = edgeLabelPointAt(pts, item.x, item.y, item.offsetX, item.offsetY)
       if (pos === null) continue
-      putRect(labelBox(pos, text, styleNumber(item.style, 'fontSize', 10)))
+      putRect(labelBox(pos, text, styleNumber(item.style, 'fontSize', 10), item))
     }
   }
   if (Number.isFinite(minX) === false || Number.isFinite(minY) === false) return null
@@ -4765,7 +4774,7 @@ function typeAlignIcon(value) {
     h('path', { d: paths[value] || paths.left, stroke: 'currentColor', fill: 'none', strokeLinecap: 'round', strokeWidth: vertical ? 1.8 : 2 }))
 }
 
-function TextSettings({ cells, change, reset }) {
+function TextSettings({ cells, change, reset, edgeOnly = false }) {
   const h = React.createElement
   const value = (key, fallback) => {
     const read = cell => styleGet(cell.style || '', key, typeof fallback === 'function' ? fallback(cell) : fallback)
@@ -4813,13 +4822,13 @@ function TextSettings({ cells, change, reset }) {
     h('label', { className: 'drawai-type-row' }, '字体',
       h('select', { 'aria-label': '字体', value: family, onChange: event => change({ fontFamily: event.target.value || null }) },
         families.map(([key, title]) => h('option', { key, value: key, style: { fontFamily: key || 'inherit' } }, title)))),
-    options('align', '水平对齐', [['left', '左对齐'], ['center', '居中对齐'], ['right', '右对齐']], n => labelInsetsOf(n).align, true),
-    (!textOnly || value('drawaiTextFit', 'fixed') === 'fixed') && options('verticalAlign', '垂直对齐', [['top', '顶端对齐'], ['middle', '垂直居中'], ['bottom', '底端对齐']], n => labelInsetsOf(n).verticalAlign, true),
+    !edgeOnly && options('align', '水平对齐', [['left', '左对齐'], ['center', '居中对齐'], ['right', '右对齐']], n => labelInsetsOf(n).align, true),
+    !edgeOnly && (!textOnly || value('drawaiTextFit', 'fixed') === 'fixed') && options('verticalAlign', '垂直对齐', [['top', '顶端对齐'], ['middle', '垂直居中'], ['bottom', '底端对齐']], n => labelInsetsOf(n).verticalAlign, true),
     h('div', { className: 'drawai-type-spacing' },
       numberField('lineHeight', '行高', 1, 3, .1, '倍', String(14 / 12)),
       numberField('letterSpacing', '字距', -2, 40, .5, 'px', '0'),
       numberField('paragraphSpacing', '段距', 0, 160, 2, 'px', '0')),
-    textOnly ? options('drawaiTextFit', '文字框', [['auto', '自动宽度'], ['wrap', '固定宽度'], ['fixed', '固定大小']], 'fixed')
+    edgeOnly ? null : textOnly ? options('drawaiTextFit', '文字框', [['auto', '自动宽度'], ['wrap', '固定宽度'], ['fixed', '固定大小']], 'fixed')
       : options('whiteSpace', '换行', [['wrap', '自动换行'], ['nowrap', '不换行']], 'wrap'))
 }
 
@@ -6692,26 +6701,35 @@ function pointAtArc(pts, segs, d) {
 }
 
 /** 连线标签按实际字号和行数占位，同时用于线条避让。 */
-function labelBox(pos, text, fontSize) {
-  if (pos === null || pos === undefined) return null
-  const lines = String(text || '').split('\n')
-  const w = Math.max(...lines.map((line) => textWidth(line, fontSize))) + 6
-  const h = labelLineHeight(fontSize) * lines.length + 2
-  return { x: pos.x - w / 2, y: pos.y + 1 - h / 2, w: w, h: h }
+function labelBox(pos, text, fontSize, cell) {
+  return textEngine.edgeLabelBox(pos, text, fontSize, cell)
+}
+
+function handleLabelKey(event, commit, cancel, format, pasteMode) {
+  event.stopPropagation()
+  if (event.nativeEvent?.isComposing || event.isComposing || event.keyCode === 229) return
+  const accel = event.ctrlKey || event.metaKey
+  if (accel && (event.code === 'KeyV' || /^[vV]$/.test(event.key))) pasteMode(!!event.shiftKey)
+  if (accel && !event.altKey && /^[biu]$/i.test(event.key)) {
+    event.preventDefault()
+    format({ b: 'bold', i: 'italic', u: 'underline' }[event.key.toLowerCase()])
+  } else if (event.key === 'Enter' && accel) { event.preventDefault(); commit() }
+  else if (event.key === 'Escape') { event.preventDefault(); cancel() }
 }
 
 function edgeEditorBox(edge, text, pos, ctm, origin, mode) {
   const style = typeof edge.style === 'string' ? edge.style : ''
   const fontSize = styleNumber(style, 'fontSize', 10)
-  const lineHeight = labelLineHeight(fontSize)
-  const lines = String(text || '').split('\n')
-  const width = Math.max(24, ...lines.map((line) => textWidth(line, fontSize)))
-  const height = lines.length * lineHeight
+  const { textBox } = labelBox(pos, text, fontSize, edge)
+  const face = textBox.layout.base
+  const lineHeight = face.ratio * face.fontSize
+  const width = Math.max(24, textBox.w + 1)
+  const height = textBox.h
   const scale = numberOr(ctm.a, 1)
   return { left: (pos.x - width / 2) * scale + numberOr(ctm.e, 0) - origin.left,
     top: (pos.y + 1 - height / 2) * scale + numberOr(ctm.f, 0) - origin.top,
     width: width * scale, height: height * scale, fontSize: fontSize * scale,
-    lineHeight: lineHeight * scale, scale, wraps: false, textAlign: 'center',
+    lineHeight: lineHeight * scale, scale, face, wraps: false, textAlign: 'center',
     color: styleGet(style, 'fontColor', (mode === 'dark' ? DARK : LIGHT).text),
     opacity: clampNumber(styleNumber(style, 'textOpacity', 100), 0, 100) / 100,
   }
@@ -7112,7 +7130,7 @@ function routeExtent(pts, edge) {
   if (edge.label) {
     const pos = edgeLabelPosition(pts, edge) || pts[0]
     if (pos) {
-      const box = labelBox(pos, edge.label, styleNumber(edge.style || '', 'fontSize', 10))
+      const box = labelBox(pos, edge.label, styleNumber(edge.style || '', 'fontSize', 10), edge)
       minX = Math.min(minX, box.x)
       minY = Math.min(minY, box.y)
       maxX = Math.max(maxX, box.x + box.w)
@@ -7365,7 +7383,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     let ownPos = hasOwnLabel ? edgeLabelPosition(pts, edge) : null
     // 路径退化成零长（两端落在同一点）时落点算不出来：退回起点，别让文字掉到原点 (0,0) 去。
     if (ownPos === null && hasOwnLabel && pts.length > 0) ownPos = { x: pts[0].x, y: pts[0].y }
-    const ownBox = ownPos === null ? null : labelBox(ownPos, edge.label, labelFontSize)
+    const ownBox = ownPos === null ? null : labelBox(ownPos, edge.label, labelFontSize, edge)
     const gaps = []
     if (ownBox !== null) gaps.push.apply(gaps, labelGapsOnPath(pts, growBox(ownBox, 2)))
     // 挂在边上的独立标签单元（drawio 的 edgeLabel）同样"占位不画线"。位置用与下面渲染
@@ -7378,7 +7396,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       if (itemText.length === 0) continue
       const itemPos = edgeLabelPointAt(pts, item.x, item.y, item.offsetX, item.offsetY)
       if (itemPos === null) continue
-      gaps.push.apply(gaps, labelGapsOnPath(pts, growBox(labelBox(itemPos, itemText, styleNumber(item.style, 'fontSize', 10)), 2)))
+      gaps.push.apply(gaps, labelGapsOnPath(pts, growBox(labelBox(itemPos, itemText, styleNumber(item.style, 'fontSize', 10), item), 2)))
     }
     const subPaths = gaps.length > 0 ? cutPathByGaps(pts, gaps) : [pts]
     const edgeProps = {
@@ -7410,28 +7428,8 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       const edgeFontColor = styleGet(edgeStyle, 'fontColor', null)
       const edgeFontFill = edgeFontColor !== null ? edgeFontColor : skin.text
       const editingEdge = ui !== undefined && ui !== null && ui.editingEdgeId === edge.id
-      if (!editingEdge) children.push(
-        React.createElement(
-          'text',
-          edgeLabelFace({
-            key: 'edge-text-' + i,
-            x: ownPos.x,
-            y: ownPos.y + 1 - (String(edge.label).split('\n').length - 1) * labelLineHeight(labelFontSize) / 2,
-            textAnchor: 'middle',
-            dominantBaseline: 'middle',
-            fontSize: labelFontSize,
-            fontFamily: FONT,
-            fill: edgeFontFill,
-            fillOpacity: clampNumber(styleNumber(edgeStyle, 'textOpacity', 100), 0, 100) / 100,
-            // inline style：CSS 规则优先级高于 SVG presentation attribute，
-            // 万一 shell 有 svg text{...} 之类的全局规则，只有 inline style 能压住。
-            style: { fill: edgeFontFill, fontFamily: FONT, fontSize: labelFontSize + 'px', dominantBaseline: 'middle', whiteSpace: 'pre' },
-          }),
-          String(edge.label).split('\n').map((line, index) => React.createElement('tspan', {
-            key: 'line-' + index, x: ownPos.x, dy: index === 0 ? 0 : labelLineHeight(labelFontSize),
-          }, line)),
-        ),
-      )
+      if (!editingEdge) children.push(...labelGlyphs(ownBox.textBox, edgeFontFill, edgeStyle,
+        'edge-text-' + i, edgeLabelFace({ 'data-edge-label': edge.id })))
     }
     // 选中时的可拖手柄。只保留两种，都是"用户能理解的东西"：
     //   实心 绿/红 = 端点（拖到别的节点 = 改接）
@@ -7439,7 +7437,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     //
     // 刻意不再显示折点：它是"段平移"这套语义的内部记录，暴露出来只会让人多学一个概念。
     // 想撤销一条折弯用 Ctrl+Z；想全部回到自动，右键连线选「自动路由」。
-    if (selected && selectedIds.size === 1 && ui !== undefined && ui !== null) {
+    if (selected && selectedIds.size === 1 && ui !== undefined && ui !== null && ui.editingEdgeId !== edge.id) {
       // 半径与描边同样按**屏幕像素**折算（与节点缩放手柄同一口径）：放大画布时把手不会
       // 长成一大团把线盖住，缩小画布时也还点得准。
       const HANDLE_R = 4 * pixel
@@ -7575,34 +7573,17 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     }
     if (pos === null) continue
     const size = styleNumber(item.style, 'fontSize', 10)
-    if (clip && !viewportIntersectsBox(clip, labelBox(pos, text, size))) continue
+    const box = labelBox(pos, text, size, item)
+    if (clip && !viewportIntersectsBox(clip, box)) continue
     const color = styleGet(item.style, 'fontColor', null)
     const fill = color !== null ? color : skin.text
     // 底衬同样只在样式明确要求时画：线已经在它的位置断开了，默认不再盖一层。
     const itemBg = styleGet(item.style, 'labelBackgroundColor', null)
     if (itemBg !== null) {
-      const box = labelBox(pos, text, size)
       const bg = parseCssColor(itemBg, skin.labelBg)
       pendingLabels.push(React.createElement('rect', { key: 'elabel-bg-' + i, x: box.x, y: box.y, width: box.w, height: box.h, rx: 2, fill: bg.color, fillOpacity: bg.opacity }))
     }
-    pendingLabels.push(
-      React.createElement(
-        'text',
-        {
-          key: 'elabel-' + i,
-          className: 'drawai-elabel',
-          x: pos.x,
-          y: pos.y + 1,
-          textAnchor: 'middle',
-          dominantBaseline: 'middle',
-          fontSize: size,
-          fontFamily: FONT,
-          fill: fill,
-          style: { fill: fill, fontFamily: FONT, fontSize: size + 'px', dominantBaseline: 'middle' },
-        },
-        text,
-      ),
-    )
+    pendingLabels.push(...labelGlyphs(box.textBox, fill, item.style, 'elabel-' + i, { className: 'drawai-elabel' }))
   }
 
   for (let i = 0; i < boxes.length; i += 1) {
@@ -11556,8 +11537,8 @@ function CanvasView(props) {
     const label = labelDragRef.current
     if (label) {
       const distance = Math.abs(point.x - label.originX) + Math.abs(point.y - label.originY)
-      if (distance > 3) label.moved = true
-      if (label.moved) moveEdgeLabel(label.edgeId, point)
+      if (distance > 3 * label.pixel) label.moved = true
+      if (label.moved) moveEdgeLabel(label.edgeId, { x: point.x + label.dx, y: point.y + label.dy }, event.altKey)
       return
     }
     const drag = dragRef.current
@@ -11607,7 +11588,7 @@ function CanvasView(props) {
   }
 
   function edgeGesture() {
-    return dragRef.current || resizeRef.current || marqueeRef.current || linkRef.current || edgeDragRef.current
+    return dragRef.current || resizeRef.current || marqueeRef.current || linkRef.current || edgeDragRef.current || labelDragRef.current
   }
 
   function trackEdgePan(event) {
@@ -11675,7 +11656,7 @@ function CanvasView(props) {
       return
     }
     // 拖边标签：越过 3px 才算"拖"（否则按住不放也点选一下，不该改文档）。
-    if (!edgeGesture() && !labelDragRef.current) return
+    if (!edgeGesture()) return
     const { clientX, clientY, shiftKey, altKey } = event
     if (linkRef.current && !linkRef.current.moved && Math.hypot(clientX - linkRef.current.clientX, clientY - linkRef.current.clientY) < 4) return
     trackEdgePan(event)
@@ -12527,7 +12508,7 @@ function CanvasView(props) {
     applyLocal((next) => {
       const edge = {
         id: id,
-        style: styleWithLineKind(DEFAULT_EDGE_STYLE, lineKind),
+        style: stylePatch(styleWithLineKind(DEFAULT_EDGE_STYLE, lineKind), { fontSize: '14', lineHeight: '1.4' }),
         sourcePoint: from,
         targetPoint: to,
       }
@@ -12632,13 +12613,17 @@ function CanvasView(props) {
     setMenu(null)
     const point = toUserSpace(event)
     if (point === null) return
-    labelDragRef.current = { edgeId: edgeId, originX: point.x, originY: point.y, moved: false }
+    const route = sceneRef.current?.routes.get(edgeId)?.pts
+    const anchor = route?.length ? edgeLabelPosition(route, edgeById(edgeId)) : null
+    labelDragRef.current = { edgeId, originX: point.x, originY: point.y, moved: false,
+      pixel: viewRef.current && size.w > 0 ? viewRef.current.w / size.w : 1,
+      dx: anchor ? anchor.x - point.x : 0, dy: anchor ? anchor.y - point.y : 0 }
     // 同上：按下不抢捕获（抢了 dblclick 就落到画布容器上，"双击改线上的字"会失灵）。
     requestCapture(event)
   }
 
   /** 拖标签的每一帧：指针先**吸附**（半格 + 贴线），再反解成 drawio 的相对位置。 */
-  function moveEdgeLabel(edgeId, point) {
+  function moveEdgeLabel(edgeId, point, free) {
     const current = docRef.current
     if (current === null) return
     const edge = edgeById(edgeId)
@@ -12646,7 +12631,7 @@ function CanvasView(props) {
     const pts = sceneRef.current?.source === current ? sceneRef.current.routes.get(edgeId)?.pts : null
     const route = pts || edgeRoutePoints(current, edge, routeMemoryRef.current)
     if (route === null) return
-    const pos = labelPosFor(route, snapLabelPoint(route, point))
+    const pos = labelPosFor(route, free ? point : snapLabelPoint(route, point))
     if (pos === null) return
     // 合并键：一次拖动只压一格撤销历史（与拖节点同一套）。
     stageGeometry({ edges: new Map([[edgeId, pos]]) })
@@ -12689,6 +12674,7 @@ function CanvasView(props) {
         if (has(patch, 'fontSize')) style = stylePatch(style, { fontSize: patch.fontSize === null ? null : String(patch.fontSize) })
         // 字色：`fontColor`。值给的是**调色板名**（'plain' = 删键），与节点上那一类同一套语义。
         if (has(patch, 'fontColor')) style = styleWithTextColorName(style, patch.fontColor)
+        clearRichLabelFormatting(e, { color: has(patch, 'fontColor'), size: has(patch, 'fontSize') })
         if (has(patch, 'color')) {
           style = stylePatch(style, { strokeColor: typeof patch.color === 'string' && patch.color.length > 0 ? patch.color : null })
         }
@@ -12977,7 +12963,7 @@ function CanvasView(props) {
   }
 
   /** 打开连线的就地标签编辑框。双击与右键菜单共用。 */
-  function openEdgeEditor(edgeId) {
+  function openEdgeEditor(edgeId, options = {}) {
     const current = docRef.current
     const svg = svgRef.current
     const canvas = canvasRef.current
@@ -12994,11 +12980,18 @@ function CanvasView(props) {
     setMenu(null)
     if (!filterEditableIds(current, [edgeId]).length) return
     if (viewRef.current) setViewOverride(viewRef.current)
+    const seeded = typeof options.seed === 'string'
+    const text = seeded ? options.seed : String(edge.label || '')
+    const cell = seeded ? { ...edge, label: text, labelHtml: null } : edge
+    setSelectionFormat(null)
+    richDirtyRef.current = seeded
+    richFormatRef.current = false
+    richSelectionRef.current = null
     const session = {
-      kind: 'edge',
-      id: edgeId,
-      text: typeof edge.label === 'string' ? edge.label : '',
-      ...edgeEditorBox(edge, edge.label, label, ctm, { left: rect.left, top: rect.top }, mode),
+      kind: 'edge', id: edgeId, text, cell, rich: true, anchor: label,
+      caret: options.caret, selectAll: options.selectAll,
+      initialHtml: typeof cell.labelHtml === 'string' ? cell.labelHtml : null,
+      ...edgeEditorBox(cell, text, label, ctm, { left: rect.left, top: rect.top }, mode),
     }
     editSession.current = session
     setEditing(session)
@@ -13040,7 +13033,7 @@ function CanvasView(props) {
       const pts = edgeRoutePoints(current, edge, routeMemoryRef.current)
       const label = pts === null ? null : edgeLabelPosition(pts, edge)
       if (label === null) return
-      next = edgeEditorBox(edge, editing.text, label, ctm, toCanvas, mode)
+      next = { ...edgeEditorBox(editing.cell, editing.text, label, ctm, toCanvas, mode), anchor: label }
     }
     const moved =
       Math.abs(next.left - editing.left) > 0.5 ||
@@ -13108,7 +13101,7 @@ function CanvasView(props) {
   function onEdgeDoubleClick(edgeId, event) {
     event.preventDefault()
     event.stopPropagation()
-    openEdgeEditor(edgeId)
+    openEdgeEditor(edgeId, { caret: { x: event.clientX, y: event.clientY } })
   }
 
   function cancelEdit() {
@@ -13126,14 +13119,16 @@ function CanvasView(props) {
     if (cell.label && (session.initialHtml !== null || richFormatRef.current)) {
       cell.labelHtml = editableMarkup(editor)
     } else if (typeof cell.labelHtml === 'string') cell.labelHtml = null
-    return fitEditedNode(cell)
+    return session.kind === 'edge' ? cell : fitEditedNode(cell)
   }
 
   function updateDraft(cell) {
     const session = editSession.current
     const ctm = svgRef.current?.getScreenCTM()
     if (!session?.rich || !ctm || !canvasRef.current) return
-    const box = nodeEditorBox(cell, cell.label, ctm, canvasRef.current.getBoundingClientRect(), mode)
+    const origin = canvasRef.current.getBoundingClientRect()
+    const box = session.kind === 'edge' ? edgeEditorBox(cell, cell.label, session.anchor, ctm, origin, mode)
+      : nodeEditorBox(cell, cell.label, ctm, origin, mode)
     editSession.current = { ...session, cell, text: cell.label, ...box }
     setEditing(editSession.current)
   }
@@ -13175,16 +13170,18 @@ function CanvasView(props) {
     editSession.current = null
     setEditing(null)
     if (document.activeElement === richEditorRef.current) rootRef.current?.focus({ preventScroll: true })
+    const draft = readRichDraft(current)
     if (current.kind === 'edge') {
       const edge = edgeById(current.id)
-      if (!edge || (edge.label || '') === current.text) return
-      applyLocal((next) => {
+      if (!edge || !filterEditableIds(docRef.current, [current.id]).length) return
+      if ((edge.label || '') === (draft.label || '') && edge.labelHtml === draft.labelHtml && edge.style === draft.style) return
+      applyLocal(next => {
         const target = next.edges.find(item => item.id === current.id)
-        if (target) Object.assign(target, { label: current.text, labelHtml: null })
+        if (target) Object.assign(target, { label: draft.label || '', labelHtml: draft.labelHtml ?? null,
+          style: draft.labelHtml ? stylePatch(draft.style || DEFAULT_EDGE_STYLE, { html: '1' }) : draft.style })
       })
       return
     }
-    const draft = readRichDraft(current)
     if (current.creating) {
       const link = current.linkedEdge
       if ((!link && !draft.label.trim()) || activeLayerLocked() || (link && !filterEditableIds(docRef.current, [link.from]).length)) {
@@ -13878,12 +13875,17 @@ function CanvasView(props) {
           const id = selectedIds[0]
           if (key === 'Enter' || key === 'F2') {
             event.preventDefault()
-            if (edgeById(id)) openEdgeEditor(id)
+            if (edgeById(id)) openEdgeEditor(id, { selectAll: key === 'Enter' })
             else openNodeEditor(id, { selectAll: key === 'Enter' })
             return
           }
           const node = nodeById(id)
-          if (key !== ' ' && [...key].length === 1 && nodeShowsLabel(node) && !isTableNode(node) &&
+          if (key !== ' ' && [...key].length === 1 && !node && edgeById(id)) {
+            event.preventDefault()
+            openEdgeEditor(id, { seed: key })
+            return
+          }
+          if (key !== ' ' && [...key].length === 1 && node && nodeShowsLabel(node) && !isTableNode(node) &&
               !motionCore.isShotCardNode(node) && !motionCore.isMgStyleNode(node) && !motionCore.isAudioNode(node)) {
             event.preventDefault()
             openNodeEditor(id, { seed: key })
@@ -14535,7 +14537,7 @@ function CanvasView(props) {
   const singleSelectedNodeId = selectedIds.length === 1 && nodeById(selectedIds[0]) !== null ? selectedIds[0] : null
   // 正在就地编辑的那个节点：渲染时要把它的标签**让位**给编辑框（否则两层字叠在一起）。
   let previewDoc = doc && gesturePreview ? withGeometryPreview(doc, gesturePreview) : doc
-  if (doc && editing?.rich) {
+  if (doc && editing?.kind === 'node') {
     const nodes = editing.creating ? [...doc.nodes, editing.cell] : doc.nodes.map(n => n.id === editing.id ? editing.cell : n)
     previewDoc = { ...doc, nodes }
     if (editing.creating) {
@@ -14544,7 +14546,7 @@ function CanvasView(props) {
       previewDoc.drawOrder = [...drawOrderOf(doc), ...(edge ? [edge.id] : []), editing.id]
     }
   } else if (doc && editing) {
-    previewDoc = { ...doc, edges: doc.edges.map(e => e.id === editing.id ? { ...e, label: editing.text } : e) }
+    previewDoc = { ...doc, edges: doc.edges.map(e => e.id === editing.id ? editing.cell : e) }
   }
 
   const editingNodeId = editing !== null && editing.kind === 'node' ? editing.id : null
@@ -15096,7 +15098,7 @@ function CanvasView(props) {
         cell.labelHtml = editableMarkup(editor)
       }
     }
-    updateDraft(fitEditedNode(cell))
+    updateDraft(session.kind === 'edge' ? cell : fitEditedNode(cell))
   }
 
   function applyMarks(ids, bit) {
@@ -15104,16 +15106,18 @@ function CanvasView(props) {
     if (!current) return
     const targets = new Set(filterEditableIds(current, ids))
     const active = current.nodes.filter(n => targets.has(n.id) && nodeShowsLabel(n) && !isTableNode(n))
+      .concat(current.edges.filter(edge => targets.has(edge.id)))
     if (!active.length) return
     const add = active.some(n => !(styleNumber(n.style || '', 'fontStyle', 0) & bit))
     const selected = new Set(active.map(n => n.id))
     applyLocal(next => {
-      for (const node of next.nodes) {
+      const edges = new Set(next.edges)
+      for (const node of next.nodes.concat(next.edges)) {
         if (!selected.has(node.id)) continue
         const flags = styleNumber(node.style || '', 'fontStyle', 0)
         node.style = stylePatch(node.style || '', { fontStyle: String(add ? flags | bit : flags & ~bit) })
         clearRichLabelFormatting(node, { bit })
-        fitEditedNode(node)
+        if (!edges.has(node)) fitEditedNode(node)
       }
     })
   }
@@ -15436,7 +15440,7 @@ function CanvasView(props) {
     const strokeCells = cells.filter((cell) => edgeSet.has(cell) || (!isVideoNodeData(cell.data) && !['text', 'svg', 'image'].includes(nodeShapeFromStyle(styleOf(cell)))))
     if (strokeCells.length) controls.push(color('描边', 'strokeColor', strokeCells, '#000000'))
     const labelCells = cells.filter((cell) => edgeSet.has(cell) || nodeShowsLabel(cell))
-    const labelNodes = nodes.filter(n => nodeShowsLabel(n) && !isTableNode(n))
+    const labelNodes = nodes.filter(n => nodeShowsLabel(n) && !isTableNode(n)).concat(edges)
     const inline = editing?.rich && selectionFormat
     if (labelCells.length && controls.length) controls.push(React.createElement('span', { key: 'text-sep', className: 'drawai-type-sep' }))
     if (labelNodes.length) {
@@ -15476,7 +15480,7 @@ function CanvasView(props) {
         key: 'text-settings', label: '排版', clickOnly: true, group: 'drawai-colors-' + uid,
         icon: typeAlignIcon(uniform(labelNodes, n => labelInsetsOf(n).align)),
         renderPanel: () => React.createElement(TextSettings, {
-          cells: labelNodes,
+          cells: labelNodes, edgeOnly: edges.length > 0,
           change: values => {
             if (has(values, 'drawaiTextFit')) values.whiteSpace = 'wrap'
             if (values.fontFamily && editing?.rich && !richSelectionRef.current?.collapsed) {
@@ -15492,7 +15496,7 @@ function CanvasView(props) {
         }),
       }))
     }
-    if (edges.length > 0) {
+    if (edges.length > 0 && editing?.kind !== 'edge') {
       const edgeIds = edges.map((edge) => edge.id)
       controls.push(select('线型', uniform(edges, (edge) => lineKindFromStyle(styleOf(edge))),
         ['straight', 'sharp', 'rounded', 'curved'].map((kind) => [kind, edgeLineLabelOf(kind), railEdgeFace(kind)]),
@@ -15505,7 +15509,9 @@ function CanvasView(props) {
     controls.push(importButton('selection-motion-import'))
     return React.createElement(NodeToolCard, {
       canvasRef, className: 'drawai-selection-toolbar drawai-type-tools', role: 'toolbar', 'aria-label': '选区样式',
-      selection: { center, top, bottom, editing: !!editing, preferBelow: editing?.preferBelow },
+      selection: editing?.kind === 'edge'
+        ? { center: editing.left + editing.width / 2, top: editing.top, bottom: editing.top + editing.height, editing: true }
+        : { center, top, bottom, editing: !!editing, preferBelow: editing?.preferBelow },
       style: { width: 'max-content', maxWidth: Math.max(120, size.w - 16) + 'px' },
       onPointerDown: (event) => event.stopPropagation(),
       onMouseDown: (event) => {
@@ -17389,87 +17395,33 @@ function CanvasView(props) {
       //
       // 节点与连线标签都用多行输入框。
       const editorScale = numberOr(editing.scale, 1)
+      const face = editing.face
       const editorStyle = {
-        left: editing.left + 'px',
-        top: editing.top + 'px',
+        left: editing.left + 'px', top: editing.top + 'px',
         width: Math.max(1, editing.width / editorScale) + 'px',
         height: Math.max(1, editing.height / editorScale) + 'px',
         transform: 'scale(' + editorScale + ')', transformOrigin: 'top left',
-        fontFamily: FONT,
-        fontWeight: 'normal', fontStyle: 'normal', letterSpacing: '0px', textIndent: 0,
-        textAlign: editing.textAlign || 'center',
-        opacity: editing.opacity === undefined ? 1 : editing.opacity,
+        textAlign: editing.textAlign || 'center', textIndent: 0, opacity: editing.opacity ?? 1,
+        fontFamily: face.fontFamily, fontWeight: face.fontWeight, fontStyle: face.fontStyle,
+        lineHeight: face.ratio, letterSpacing: face.letterSpacing + 'px', textDecoration: face.textDecoration,
+        '--drawai-paragraph-spacing': face.paragraphSpacing + 'px',
+        whiteSpace: editing.wraps ? 'pre-wrap' : 'pre', wordBreak: 'normal', overflowWrap: 'anywhere',
+        lineBreak: 'strict', overflow: 'visible',
       }
-      {
-        // 字号/行高/字色按这个节点给：编辑时看到的字，就是提交后画出来的字。
-        editorStyle.fontSize = Math.max(1, numberOr(editing.fontSize, FSIZE) / editorScale) + 'px'
-        editorStyle.lineHeight = Math.max(1, numberOr(editing.lineHeight, LHEIGHT) / editorScale) + 'px'
-        editorStyle.color = editing.color === undefined || editing.color === null ? '#000000' : editing.color
-        editorStyle.wordBreak = 'break-all'
-        editorStyle.overflowWrap = 'normal'
-        // whiteSpace=nowrap 的标签在编辑框里也不换行（否则一打字就换行、一提交又缩回一行）。
-        if (editing.rich) {
-          const face = editing.face
-          Object.assign(editorStyle, {
-            fontFamily: face.fontFamily, fontWeight: face.fontWeight, fontStyle: face.fontStyle,
-            lineHeight: face.ratio, letterSpacing: face.letterSpacing + 'px', textDecoration: face.textDecoration,
-            '--drawai-paragraph-spacing': face.paragraphSpacing + 'px',
-            whiteSpace: editing.wraps ? 'pre-wrap' : 'pre', wordBreak: 'normal', overflowWrap: 'anywhere',
-            lineBreak: 'strict', overflow: 'visible',
-          })
-        } else if (editing.wraps === false) {
-          editorStyle.whiteSpace = 'pre'
-          editorStyle.wordBreak = 'normal'
-          editorStyle.overflowX = 'auto'
-        }
-      }
-      const editorProps = {
-        key: 'label-editor',
-        className: 'drawai-edit drawai-canvas-edit',
-        autoFocus: true,
-        value: editing.text,
-        style: editorStyle,
-        // 保留 kind 等全部字段：这里曾经重建对象时漏了 kind，于是"编辑过再平移"会走错分支。
-        onChange: (event) => {
-          editSession.current = { ...editing, text: event.target.value }
-          setEditing(editSession.current)
-        },
-        onBlur: onEditorBlur,
-        onKeyDown: (event) => {
-          event.stopPropagation()
-          // 输入法确认键不结束编辑；Enter / Shift+Enter 均换行。
-          if (event.isComposing || event.keyCode === 229) return
-          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault()
-            commitEdit()
-          } else if (event.key === 'Escape') {
-            event.preventDefault()
-            setEditing(null)
-          }
-        },
-      }
-      if (editing.rich) {
-        canvasChildren.push(React.createElement('div', { key: 'label-editor', className: 'drawai-edit drawai-canvas-edit drawai-rich-edit',
-          ref: richEditorRef, role: 'textbox', 'aria-label': '编辑文字', 'aria-multiline': true,
-          contentEditable: true, suppressContentEditableWarning: true, style: editorStyle,
-          onInput: onRichInput, onCompositionEnd: () => onRichInput(), onBlur: onEditorBlur,
-          onMouseUp: rememberRichSelection, onKeyUp: rememberRichSelection,
-          onDrop: (event) => event.preventDefault(),
-          onPaste: pasteIntoEditor,
-          onKeyDown: (event) => {
-            event.stopPropagation()
-            if (event.nativeEvent.isComposing || event.isComposing || event.keyCode === 229) return
-            if ((event.ctrlKey || event.metaKey) && accelLetter(event, 'v')) plainPasteRef.current = event.shiftKey ? Date.now() : 0
-            if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[biu]$/i.test(event.key)) {
-              event.preventDefault()
-              rememberRichSelection()
-              applyRichCommand({ b: 'bold', i: 'italic', u: 'underline' }[event.key.toLowerCase()])
-              return
-            }
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); commitEdit() }
-            else if (event.key === 'Escape') { event.preventDefault(); cancelEdit() }
-          } }))
-      } else canvasChildren.push(React.createElement('textarea', Object.assign({ 'aria-label': '编辑标签' }, editorProps)))
+      editorStyle.fontSize = face.fontSize + 'px'
+      editorStyle.color = editing.color ?? '#000000'
+      canvasChildren.push(React.createElement('div', { key: 'label-editor', className: 'drawai-edit drawai-canvas-edit drawai-rich-edit',
+        ref: richEditorRef, role: 'textbox', 'aria-label': '编辑文字', 'aria-multiline': true,
+        contentEditable: true, suppressContentEditableWarning: true, style: editorStyle,
+        onInput: onRichInput, onCompositionEnd: () => onRichInput(), onBlur: onEditorBlur,
+        onMouseUp: rememberRichSelection, onKeyUp: rememberRichSelection,
+        onDrop: (event) => event.preventDefault(),
+        onPaste: pasteIntoEditor,
+        onKeyDown: (event) => handleLabelKey(event, commitEdit, cancelEdit, command => {
+          rememberRichSelection()
+          applyRichCommand(command)
+        }, plain => { plainPasteRef.current = plain ? Date.now() : 0 }),
+      }))
     }
     canvasChildren.push(renderNavigation(), renderLayoutReview(), renderConnectionMenu())
     const canvasEl = React.createElement(
@@ -18132,6 +18084,7 @@ exports.__routeInternals = {
   labelWraps: labelWraps,
   labelLineHeight: labelLineHeight,
   nodeEditorBox: nodeEditorBox,
+  handleLabelKey: handleLabelKey,
   edgeEditorBox: edgeEditorBox,
   textEngine,
   wrapLabel: wrapLabel,

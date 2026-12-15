@@ -2494,6 +2494,13 @@ console.log('\nAI 富文本整体字色和字号')
   await apply([{ op: 'setStyle', id: 'rich-style', fontSize: 24 }], { layout: 'none' })
   node = current().nodes[0]
   ok(!/size="5"/.test(node.labelHtml) && /<b>/.test(node.labelHtml) && styleGet(node.style, 'fontSize') === '24', '整体字号移除局部字号并保留粗体')
+  seed({ version: 2, meta: { pinned: true }, nodes: [], edges: [
+    { id: 'rich-edge', label: '确认', labelHtml: '<i><font color="blue" size="4">确认</font></i>', style: 'html=1;',
+      sourcePoint: { x: 10, y: 10 }, targetPoint: { x: 300, y: 10 } },
+  ] })
+  await apply([{ op: 'setStyle', id: 'rich-edge', fontColor: '#112233', fontSize: 20 }], { layout: 'none' })
+  const edge = current().edges[0]
+  ok(!/(?:color|size)=/.test(edge.labelHtml) && /<i>/.test(edge.labelHtml) && styleGet(edge.style, 'fontSize') === '20', '连线改色和字号保留斜体并清理内联覆盖')
   seed({ version: 2, meta: { pinned: true }, nodes: [
     { id: 'shorthand', label: '文本', labelHtml: '<span style="font: italic 18px Arial">文本</span>', style: 'text;html=1;', x: 0, y: 0, w: 160, h: 60 },
   ], edges: [] })

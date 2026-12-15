@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseMxfile, buildMxfile } from '../src/mxfile.js'
+import { parseMxfile, buildMxfile, applyDocToMxfile } from '../src/mxfile.js'
 import { parseFragment } from 'parse5'
 import { createTextLayoutEngine } from '../src/text-layout.js'
 import * as style from '../src/style-kernel.js'
@@ -73,6 +73,38 @@ assert.doesNotMatch(svg, /<foreignObject/)
 assert.ok(exportBoxes(doc)[0].geo.h >= 102)
 const bad = buildExportSvg({ nodes: [{ ...rich, labelHtml: '<img src=x onerror=alert(1)><script>hidden</script><span style="color:url(x);font-family:url(y)">内容</span>' }], edges: [] })
 assert.doesNotMatch(bad.svg, /url\(x\)|url\(y\)|onerror|hidden|<script/)
+const linked = {
+  nodes: [{ id: 'a', x: 0, y: 0, w: 80, h: 40, label: '开始' }, { id: 'b', x: 450, y: 0, w: 80, h: 40, label: '提交' }],
+  edges: [{ id: 'link', from: 'a', to: 'b', label: '已确认\nDesign', labelHtml: '<b>已确认</b><br><i>Design</i>',
+    style: 'edgeStyle=none;endArrow=classic;html=1;fontSize=20;lineHeight=1.5;letterSpacing=2;paragraphSpacing=6;' }],
+  labels: [
+    { id: 'side', edgeId: 'link', relative: true, x: 0, y: 250, offsetX: 0, offsetY: 0, style: 'edgeLabel;fontSize=12;', text: '旁注\n一' },
+    { id: 'loose', x: 760, y: 30, style: 'edgeLabel;fontSize=16;', text: '独立注释' },
+  ],
+}
+const lineBox = engine.edgeLabelBox({ x: 145, y: 134 }, linked.edges[0].label, 20, linked.edges[0])
+assert.equal(lineBox.h, 68)
+assert.equal(lineBox.y + lineBox.h / 2, 135)
+const linkSvg = buildExportSvg(linked).svg
+assert.match(linkSvg, /font-weight="bold"[^>]*>已确认/)
+assert.match(linkSvg, /font-style="italic"[^>]*>Design/)
+assert.match(linkSvg, /letter-spacing="2"/)
+assert.match(linkSvg, /旁注/)
+assert.match(linkSvg, /独立注释/)
+const [x, y, w, h] = /viewBox="([^"]+)"/.exec(linkSvg)[1].split(/\s+/).map(Number)
+assert.ok(x + w > 760 && y < -200 && y + h > 20, 'all label bounds included in export')
+const edgeFile = buildMxfile(linked).text
+const importedEdge = parseMxfile(edgeFile).doc.edges[0]
+assert.equal(importedEdge.label, linked.edges[0].label)
+assert.equal(importedEdge.labelHtml, linked.edges[0].labelHtml)
+const edgeDoc = parseMxfile(edgeFile).doc
+edgeDoc.edges[0].labelHtml = '<u>已确认</u><br>Design'
+const restyled = applyDocToMxfile(edgeFile, edgeDoc).text
+assert.equal(parseMxfile(restyled).doc.edges[0].labelHtml, edgeDoc.edges[0].labelHtml, 'style-only edits survive file patching')
+edgeDoc.edges[0].labelHtml = null
+const cleared = parseMxfile(applyDocToMxfile(restyled, edgeDoc).text).doc.edges[0]
+assert.equal(cleared.label, linked.edges[0].label)
+assert.ok(!cleared.labelHtml, 'reset to plain text removes the existing markup')
 const { png } = await rasterizeSvgToPng(svg)
 assert.ok(png.length > 100)
 console.log('Text layout: clusters, word boundaries, CJK punctuation, mixed sizes, paragraph metrics, auto fit, SVG/PNG and safe markup passed.')

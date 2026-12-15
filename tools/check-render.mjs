@@ -2067,12 +2067,9 @@ console.log('\n文字撑高节点 + 就地编辑框（输入时与输完后必�
 
   // 节点和连线标签统一多行编辑。
   const src = composeClientBody()
-  ok(/React\.createElement\('textarea', Object\.assign/.test(src), '节点和连线标签均用 textarea')
-  const handlerText = src.slice(src.indexOf('onKeyDown: (event) => {', src.indexOf("key: 'label-editor'")), src.indexOf('canvasChildren.push(', src.indexOf("key: 'label-editor'")))
-  const handlerBody = handlerText.slice(handlerText.indexOf('{') + 1, handlerText.lastIndexOf('},'))
-  let commits = 0
-  let cancels = 0
-  const onKey = new Function('commitEdit', 'setEditing', 'event', handlerBody).bind(null, () => commits++, () => cancels++)
+  ok(/className: 'drawai-edit drawai-canvas-edit drawai-rich-edit'/.test(src) && /contentEditable: true/.test(src), '节点和连线标签共享原位富文本编辑器')
+  let commits = 0, cancels = 0, format = '', plain = false
+  const onKey = event => internals.handleLabelKey(event, () => commits++, () => cancels++, command => { format = command }, value => { plain = value })
   const key = (extra) => Object.assign({ key: 'Enter', preventDefault() {}, stopPropagation() {} }, extra)
   onKey(key({}))
   onKey(key({ shiftKey: true }))
@@ -2083,6 +2080,12 @@ console.log('\n文字撑高节点 + 就地编辑框（输入时与输完后必�
   onKey(key({ metaKey: true }))
   ok(commits === 2, 'Ctrl/Command+Enter 完成编辑')
   onKey(key({ key: 'Escape' }))
+  onKey(key({ key: 'b', ctrlKey: true, nativeEvent: { isComposing: true } }))
+  ok(!format, '输入法合成时忽略格式快捷键')
+  onKey(key({ key: 'i', metaKey: true }))
+  ok(format === 'italic', '编辑器处理选区斜体快捷键')
+  onKey(key({ key: 'v', ctrlKey: true, shiftKey: true }))
+  ok(plain, '编辑器识别纯文本粘贴快捷键')
   ok(cancels === 1, 'Escape 取消编辑')
   ok(/editorStyle\.fontSize = /.test(src) && /editorStyle\.color = /.test(src), '编辑框的字号/字色按节点给（输入时与输完后一致）')
   ok(/function autoHeightIfNeeded|'auto-height'/.test(src), '撑高的结果会被写回文档（盘上的图与屏幕上的图一致）')
