@@ -18,6 +18,7 @@
     "test:agent": "node tools/check-agent-bridge.mjs",
     "test:agent:scenes": "node tools/check-agent-scenes.mjs",
     "test:agent:pilot": "node tools/check-agent-pilot.mjs",
+    "test:agent:timing": "node tools/check-agent-timing.mjs",
     "test:agent:assignments": "node tools/check-agent-assignments.mjs",
     "test:agent:assignments:ui": "node tools/check-agent-assignments-ui.mjs",
     "demo:motion-field": "node tools/demo-motion-field.mjs --render",

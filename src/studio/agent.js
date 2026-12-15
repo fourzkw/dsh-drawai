@@ -22,6 +22,12 @@ import { createLocalEditor } from './local.js'
 const scopedOps = candidateActions
 const fullOps = [...scopedOps, 'create_graphic', 'create_web_scene', 'insert_clip', 'overwrite_clip', 'move_clip', 'split_clip',
   'trim_clip', 'add_transition', 'update_transition', 'delete_transition', 'delete_clip']
+// This is an additional grant. Old connections, including whole-project
+// editors, keep exactly their existing capabilities.
+const timingOps = [...fullOps, 'add_caption', 'update_caption', 'delete_caption', 'update_audio']
+const editOps = (scope) => scope.clipId ? scopedOps : scope.edit && scope.allowTiming === true ? timingOps : fullOps
+const audioFields = ['from', 'durationInFrames', 'trimStart', 'gainDb', 'fadeIn', 'fadeOut', 'loop', 'duck']
+const timingView = (v) => ({ type: 'cue', ...extract(v, ['id', 'role', 'muted', ...audioFields]) })
 const presets = ['title', 'lowerThird', 'counter', 'bars', 'orbit', 'particles', 'three']
 const scopeError = () => new Error('操作超出本次工程或片段授权')
 const conflict = () => new Error('revision conflict，工程已变化，请重新检查后再提交')
@@ -34,10 +40,13 @@ function selectedClip(timeline, id) {
 }
 
 export function validateAgentOperations(operations, scope) {
-  const allowed = scope.clipId ? scopedOps : fullOps
+  const allowed = editOps(scope)
   if (!Array.isArray(operations) || !operations.length || operations.length > 200) throw Error('需要 1 至 200 个编辑操作')
   for (const op of operations) {
     if (!allowed.includes(op?.op) || (scope.clipId && op.clipId !== scope.clipId)) throw scopeError()
+    if (op.op === 'update_audio' && (!op.patch || Object.keys(op.patch).some((k) => !audioFields.includes(k)))) throw scopeError()
+    if (op.op === 'add_caption' && !(typeof op.subtitleId === 'string' && op.subtitleId.trim()) &&
+        !(typeof op.captionId === 'string' && op.captionId.trim())) throw Error('新增字幕需要指定 subtitleId，供试制和提交共同使用')
     if (op.op === 'update_clip' && Object.keys(op.patch || {}).some((k) =>
       !['appearance', 'transform', 'opacity', 'parameters'].includes(k))) throw scopeError()
     if (op.op === 'create_graphic' && (!presets.includes(op.graphic?.preset) || op.graphic.model === 'glb' ||
@@ -72,7 +81,7 @@ function overview(timeline, scope, args) {
     clips, ...(rows.length > offset + clips.length ? { nextOffset: offset + clips.length } : {}),
     creative: { ...extract(creative, ['mode', 'avoid', 'reference', 'direction']), preference, locks: (creative.locks || [])
       .filter((l) => !scope.clipId || l.id === scope.clipId).map((l) => extract(l, ['kind', 'id', 'reason'])) },
-    allowedOperations: scope.edit ? (scope.clipId ? scopedOps : fullOps) : scope.propose ? scopedOps : [] }
+    allowedOperations: scope.edit ? editOps(scope) : scope.propose ? scopedOps : [] }
 }
 
 function checkFrame(timeline, clipId, frame) {
@@ -137,9 +146,11 @@ async function once(root, principal, method, args, action, signal) {
 export async function connectAgent(options) {
   const { connection } = options
   const scope = connection ? readConnection(connection) : { ...options }
-  const { projectId, clipId, edit, propose, allowExport } = scope
-  if (!projectId || (clipId && allowExport)) throw scopeError()
-  const principal = connection || decisionHash({ projectId, clipId: clipId || '', edit: !!edit, propose: !!propose, allowExport: !!allowExport })
+  const { projectId, clipId, edit, propose, allowExport, allowTiming = false } = scope
+  if (!projectId || (clipId && allowExport) || typeof allowTiming !== 'boolean' ||
+      (allowTiming && (!edit || clipId))) throw scopeError()
+  const principal = connection || decisionHash({ projectId, clipId: clipId || '', edit: !!edit, propose: !!propose,
+    allowExport: !!allowExport, ...(allowTiming && { allowTiming }) })
   const canWrite = propose || edit || allowExport
   const owner = connection && decisionHash(scope)
   let active = true
@@ -172,7 +183,8 @@ export async function connectAgent(options) {
     if (clipId) selectedClip(timeline, clipId)
     return { timeline, revision: timelineRevision(timeline), title: current.globalProject?.title || project.title }
   }
-  const grant = { projectId, ...(clipId && { clipId }), edit: !!edit, propose: !!(propose || edit), export: !!allowExport }
+  const grant = { projectId, ...(clipId && { clipId }), edit: !!edit, propose: !!(propose || edit), export: !!allowExport,
+    ...(allowTiming && { timing: true }) }
   const monitors = new Map()
   const running = (job) => ['queued', 'running'].includes(job.status)
   async function report(receipt) {
@@ -222,8 +234,11 @@ export async function connectAgent(options) {
       if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 必须为非负整数')
       const assets = timeline.shots.filter((s) => ['video', 'image', 'scene', 'graphic', 'sequence'].includes(s.recipeId))
         .map((s) => ({ ...extract(s, ['id', 'name', 'sourceDurationFrames']), type: s.recipeId, preset: s.graphic?.preset }))
-      const audio = (timeline.audio || []).map((v) => ({ type: 'cue', ...extract(v, ['id', 'from', 'durationInFrames', 'role', 'muted']) }))
-      const rows = [...assets, ...audio]
+      const audio = (timeline.audio || []).map((v) => allowTiming ? timingView(v) :
+        { type: 'cue', ...extract(v, ['id', 'from', 'durationInFrames', 'role', 'muted']) })
+      const captions = allowTiming ? (timeline.subtitles || []).map((v) => ({ type: 'caption',
+        ...extract(v, ['id', 'text', 'startFrame', 'endFrame', 'audioCueId', 'style', 'wordTimingSource']) })) : []
+      const rows = [...assets, ...audio, ...captions]
       const { requirements } = creativePolicyOf(timeline)
       return { ...state, total: rows.length, items: rows.slice(offset, offset + 80),
         ...(rows.length > offset + 80 && { nextOffset: offset + 80 }),
@@ -242,7 +257,7 @@ export async function connectAgent(options) {
     }
     if (action === 'proposals' && grant.propose) return { ...state, candidates: await scopedCandidates() }
     if (action === 'propose' && grant.propose) {
-      validateAgentOperations(args.operations, scope)
+      validateAgentOperations(args.operations, { ...scope, allowTiming: false })
       return once(root, principal, action, args, async () => {
         requireBase()
         verify()
@@ -298,7 +313,12 @@ export async function connectAgent(options) {
       if (draft.conflict) throw conflict()
       verify()
       const output = await capture(draft.timeline, undefined, true)
+      const ids = new Set(args.operations.filter((v) => v.op === 'update_audio').map((v) => v.cueId))
       return { ...state, ...output, draftRevision: draft.revision, applied: draft.applied.length,
+        ...(allowTiming && ids.size > 0 && { audioReview: {
+          before: timeline.audio.filter((v) => ids.has(v.id)).map(timingView),
+          after: draft.timeline.audio.filter((v) => ids.has(v.id)).map(timingView),
+          note: '仅对照参数。拼图不含声音，请在工作台试听或导出后核对混音。' } }),
         warnings: draft.warnings, issues: inspectCreativeDelivery(dir, draft.timeline) }
     }
     if (action === 'assist') {

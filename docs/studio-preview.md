@@ -97,6 +97,21 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
 
+### 单独授权字幕与声音
+
+在“连接 Agent”中选“整条时间线”和“可直接修改”，另行勾选“允许增删改字幕、调整已有声音”。默认关闭。切换到提案、只读、局部镜头或签发后重置勾选。已有连接的权限不会随升级扩大。命令行签发时可用 `drawai.cmd connect --project ID --allow-edit --allow-timing --hours 1`。MP4 导出仍需单独启用。
+
+在 `drawai_inspect` 核实 `grant.timing` 和 `allowedOperations`，从 `drawai_materials` 取 `caption` 与 `cue` 的实际 ID。以下操作可组成一次提交。例中的声音 ID、文本和帧号需与目标工程相符。
+
+~~~json
+[
+  {"op":"add_caption","subtitleId":"night","text":"调至晚间频道","startFrame":42,"endFrame":61},
+  {"op":"update_audio","cueId":"song","patch":{"gainDb":-7,"fadeIn":7,"fadeOut":9}}
+]
+~~~
+
+字幕的结束帧不计入显示区间。`update_caption` 使用 `subtitleId` 和 `patch`，`delete_caption` 使用 `subtitleId`。已有声音的 `from`、`durationInFrames`、`fadeIn`、`fadeOut` 使用帧数，`trimStart` 使用秒，`gainDb` 使用分贝，也支持 `loop` 和 `duck`。不能新增、替换或删除音频文件，也不能改变角色。整片试制会抽检字幕调整相关时刻。声音前后参数见 `audioReview`，仍要试听实际声音。这些操作不进入单镜头候选。
+
 ### 让形状本身参与动画
 
 整片授权使用 `create_web_scene` 时可通过 `attr` 调整 SVG 几何。下例让直线出现波峰和波谷，再回到原位。可以用 `drawai_preview` 配合 `frames` 查看。用户仍能改动指定片段的数值、颜色、路径、时长或缓动。
@@ -177,6 +192,7 @@ npm.cmd run test:projects:choice
 npm.cmd run test:studio
 npm.cmd run test:agent:codex
 npm.cmd run test:agent:scenes
+npm.cmd run test:agent:timing
 npm.cmd run test:motion-candidates:ui
 npm.cmd run test:motion-hybrid
 npm.cmd run test:motion-titles

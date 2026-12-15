@@ -5623,7 +5623,7 @@ function sanitizeNewName(raw) {
         if (body.verb === 'create') {
           if (body.clipId && !clips.some((v) => v.id === body.clipId)) throw new Error('授权片段已变化，请重新选择')
           const grant = createConnection({ projectId: project.id, clipId: body.clipId, edit: body.edit, propose: body.propose,
-            hours: body.hours, allowExport: body.allowExport, label: body.label })
+            hours: body.hours, allowExport: body.allowExport, allowTiming: body.allowTiming, label: body.label })
           created = grant.id
         } else if (body.verb === 'revoke') revokeConnection(body.connection, project.id)
         else if (body.verb !== 'list') throw new Error('不支持的授权操作')

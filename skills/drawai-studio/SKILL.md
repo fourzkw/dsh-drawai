@@ -15,6 +15,8 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 
 ## 制作与核对
 
+- 只有 `grant.timing` 为真且 `allowedOperations` 列出相应操作时，才可直接调整整片字幕与声音。通过 `drawai_materials` 获取 `caption` 和 `cue` 项的真实 ID。新增字幕用 `add_caption` 指定唯一 `subtitleId`、`text`、`startFrame` 和不含的 `endFrame`。已有字幕用 `update_caption` 带 `subtitleId` 与 `patch`，或按用户要求 `delete_caption`。时间为工程绝对帧。
+- `update_audio` 只可调整已有的 `cueId`。在 `patch` 中设置起点 `from`、时长 `durationInFrames` 和淡入淡出 `fadeIn`、`fadeOut`，这些量以帧计。`trimStart` 使用秒，`gainDb` 使用分贝。不能替换文件、删除声音或改变音频角色。先用 `drawai_preview` 查看前后画面和 `audioReview` 参数，再按需提交。静态试制图不代表声音已经验证，仍需试听或检查实际导出。
 - 在已有画面上叠字时，可为 `drawai_assist` 设置 `autoPlace: true` 抽检底图，复核 `placementReview` 和实际预览。画面细节少的区域仍可能有重要内容。单段 `placement` 可指定 `top-left`、`top-right`、`bottom-left` 或 `bottom-right`。
 - 已知整组时长时，`drawai_assist` 可传 `totalFrames` 和 `sections` 自动排期。把旁白的 `cueId`、已指定的起点和时长放在对应段。核对 `schedule.gaps`、`notes` 和 `ranges`，阅读时长是建议值。根据真实画面和内容调整，保留用户指定的节奏。
 - 先用 `drawai_frame` 看当前画面，留空自动选帧，传 `frames` 最多取 9 帧，单个 `frame` 取原尺寸。整片试制可用 `drawai_preview`，把 `baseRevision`、`operations`、`compare: true` 和至多 4 个 `frames` 一起传入，左侧 A 为原稿，右侧 B 为草稿。近乎单色和变化很小只提示复核，留白或有意停顿不必改动。检查内容、节奏和修改范围，声音另行核对。
