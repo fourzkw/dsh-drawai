@@ -43,7 +43,7 @@ async function testUI(url, specs) {
         throw Error(label + ' ' + document.body.innerText.slice(-300))
       }
       await waitFor(() => [...document.querySelectorAll('.ds-study img,.ds-studies img')].filter((v) =>
-        v.naturalWidth === 1280 && v.naturalHeight === 720).length === 4, '四个本机封面')
+        v.naturalWidth === 1280 && v.naturalHeight === 720).length === 5, '五个本机封面')
       if ((await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': 'unknown' } })).status !== 403)
         throw Error('不能导入未知示例')
     })
@@ -74,7 +74,7 @@ async function testUI(url, specs) {
       await new Promise((r) => setTimeout(r, 1200))
     })
     if (capture) await snap('studio-collection-editor')
-    console.log('PASS 四个封面、手机和桌面宽度、按名筛选、点击导入《花时》与原生工作台预览')
+    console.log('PASS 五个封面、手机和桌面宽度、按名筛选、点击导入《花时》与原生工作台预览')
   } catch (error) {
     await snap('studio-collection-failure').catch(() => {})
     throw error
@@ -83,7 +83,7 @@ async function testUI(url, specs) {
 
 try {
   const app = join(temp, 'desktop')
-  cpSync(resolve('lib'), join(app, 'lib'), { recursive: true })
+  cpSync(resolve('lib'), join(app, 'lib'), { recursive: true, filter: () => true })
   packageStudies(app, samples)
   const load = (file) => import(pathToFileURL(join(app, 'lib', 'studio', file + '.js')).href)
   const { studies, bundledStudies, openStudy } = await load('study')
@@ -91,7 +91,7 @@ try {
   const { createLocalEditor } = await load('local')
   const { startStudio } = await load('server')
   const specs = (await runCli(['examples'])).examples
-  assert.equal(specs.length, 4)
+  assert.equal(specs.length, 5)
   assert.deepEqual(specs, studies)
   assert.equal(bundledStudies().length, studies.length)
   await assert.rejects(openStudy({ key: '../radio' }), /未附带/)
@@ -121,10 +121,10 @@ try {
       assert.ok(existsSync(record.path))
     }
     const final = await b.post('project-list')
-    assert.equal(final.projects.length, 4)
+    assert.equal(final.projects.length, specs.length)
     assert.equal(final.samples, undefined)
-    assert.equal(new Set(final.projects.map((p) => p.id)).size, 4)
-    console.log('PASS 独立版、内嵌接口和命令行共用工程，两个工作区并发导入、改名和重新打开后仍为四个工程')
+    assert.equal(new Set(final.projects.map((p) => p.id)).size, specs.length)
+    console.log('PASS 独立版、内嵌接口和命令行共用工程，两个工作区并发导入、改名和重新打开后仍为五个工程')
   } finally {
     a.close(); b.close(); reader.close()
     await studio.close()

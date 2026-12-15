@@ -182,7 +182,7 @@ async function run() {
         assert.equal(bytes.toString('ascii', 1, 4), 'PNG')
         assert.ok(bytes.length > 25000)
       }
-      console.log('PASS 离线加载四个示例，分别用随包运行时和字体输出画面')
+      console.log('PASS 离线加载五个示例，分别用随包运行时和字体输出画面')
       const backup = await portable.cli('backup', '--project', radioId)
       const clone = windowsKit(kit, { ...env, DRAWAI_HOME: join(home, '离线恢复用户') })
       const { directory } = await clone.cli('backups')
@@ -195,11 +195,11 @@ async function run() {
       console.log('PASS 安装版跨中文目录备份恢复，保持原工程 ID 与调频关键帧编辑')
     }
     const projects = (await portable.cli('projects')).projects
-    assert.equal(projects.length, gallery ? 4 : 1)
+    assert.equal(projects.length, gallery ? studies.length : 1)
     await uninstall()
     assert.ok(existsSync(join(env.DRAWAI_HOME, 'library.json')))
     await install()
-    if (gallery) assert.equal((await portable.cli('projects')).projects.length, 4)
+    if (gallery) assert.equal((await portable.cli('projects')).projects.length, studies.length)
     assert.equal((await portable.cli('inspect', '--project', radioId)).revision, revision)
     await uninstall()
     console.log('PASS 移除后重新安装，原工程 ID、编辑版本保持一致')

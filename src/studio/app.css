@@ -51,7 +51,9 @@ body{margin:0}#studio{height:100dvh;display:flex;flex-direction:column;overflow:
 .ds-collection-head{display:flex;align-items:baseline;gap:8px 18px;flex-wrap:wrap;margin-bottom:14px}
 .ds-collection-head h2{font-size:17px;font-weight:650;margin:0}
 .ds-collection-head span,.ds-caption small{font-size:13px;color:var(--ds-mute)}
-.ds-studies{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,247px),1fr));gap:20px}
+.ds-studies{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+@media(max-width:1079px){.ds-studies{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:589px){.ds-studies{grid-template-columns:1fr}}
 .ds-studies .ds-example{padding:0;background:white;text-align:left;display:flex;align-items:stretch;justify-content:start;flex-direction:column;gap:0;position:relative;white-space:normal;border:1px solid var(--ds-line);border-radius:14px;overflow:hidden}
 .ds-studies .ds-example:hover{border-color:#a39af8;background:white;box-shadow:0 8px 22px #29256310}
 .ds-studies .ds-example img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#e9eaf0}

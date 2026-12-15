@@ -99,11 +99,15 @@ async function take(backend, timeline, list = frames) {
   assert.equal(result.size, list.length)
   return result
 }
-try {
+async function produce() {
   const assets = join(dir, 'assets')
   mkdirSync(assets)
   writeFileSync(join(dir, 'echo.html'), html)
   writePcm(assets, 'pulse.wav', 6, synth)
+  if (process.argv.includes('--studio')) {
+    const { stageStudy } = await import('./stage-studio-study.mjs')
+    return stageStudy('echo', split, dir)
+  }
   writeTimeline(dir, split)
   const saved = readTimeline(dir)
   const native = await take('drawai', saved)
@@ -131,6 +135,9 @@ try {
       console.log('PASS 《回声》原生合成与原创配乐', film.output)
     }
   }
+}
+try {
+  await produce()
 } finally {
   if (!keep) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

@@ -10,6 +10,7 @@ import { studies } from '../../lib/studio/study.js'
 
 const producers = {
   radio: 'demo-motion-radio', bloom: 'check-motion-bloom', ridge: 'check-motion-vectors', citrus: 'check-motion-textures',
+  echo: 'check-motion-echo',
 }
 
 function produce(key) {

@@ -16,6 +16,8 @@ export const studies = Object.freeze([
     detail: '调整山景层次、路径动画和画面文字。' },
   { key: 'citrus', id: '19d8e473-86fb-4056-8533-c9c1b5c07728', title: '一口柚 · 气泡水', name: '一口柚', seconds: 5,
     detail: '编辑贴图产品的转动角度、镜头和灯光。' },
+  { key: 'echo', id: '3b21bb12-34b2-4dc2-896b-7b275224bc76', title: '回声 · 声音的形状', name: '回声', seconds: 6,
+    detail: '拖动声纹上的锚点，预览轮廓形变。' },
 ].map((v) => Object.freeze(v)))
 
 function studyInfo(spec, root) {
