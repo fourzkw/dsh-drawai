@@ -100,12 +100,14 @@ try {
   assert.ok(screen.frames.every((v) => v.pixels.deviation > 16))
   const { width, height } = decodePng(screen.image)
   assert.ok(width > height)
-  const request = { ...prompt, totalFrames: 120 }
+  const request = { ...prompt, totalFrames: 120, autoPlace: true }
   const dsh = JSON.parse((await test.host.tool('dsh', 'motion_edit', { path: test.path, action: 'assist', assist: request })).details)
   const mcp = await agent.call('assist', request)
   assert.deepEqual(mcp.schedule, dsh.schedule)
   assert.deepEqual(mcp.operations, dsh.operations)
   assert.equal(mcp.schedule.coveredFrames, 120)
+  assert.equal(mcp.placementReview.frames.length, 9)
+  assert.deepEqual(mcp.placementReview.results.map((v) => v.placement), dsh.placementReview.results.map((v) => v.placement))
   const review = await agent.call('preview', { operations: mcp.operations, baseRevision: mcp.revision,
     frames: mcp.ranges.map((r) => r.samples[1]) })
   save('pilot-assist', review.image)

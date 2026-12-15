@@ -33,7 +33,7 @@ import { shotCardCatalog, enforceMotionCards, motionCardContract, mgStyleCatalog
 import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from './shotcard-core.js'
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
-import { assistTimeline } from './motion/creative-assist.js'
+import { assistWithPlacement } from './motion/assist-placement.js'
 import { candidateRevision, decideCandidate, listCandidates, proposeCandidate, reviewCandidate } from './motion/candidates.js'
 import { assertCreativeDelivery, creativeOverview, decisionHash, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
 import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
@@ -8546,7 +8546,7 @@ function sanitizeNewName(raw) {
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       assist: { type: 'object', additionalProperties: true,
-        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {totalFrames:240,sections:[...]}。可选 totalFrames 指定组内总帧数，保留音频对齐和固定时长，按阅读量分配剩余时间。未覆盖区间见 schedule.gaps。每段可传 typography:{unit:"glyph",motion:"rise",order:"center",staggerFrames:2}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
+        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {totalFrames:240,sections:[...]}。可选 totalFrames 指定组内总帧数，保留音频对齐和固定时长，按阅读量分配剩余时间。未覆盖区间见 schedule.gaps。整组 autoPlace:true 可抽检底图，避开字幕和密集细节。信息条也可指定 placement 为 top-left、top-right、bottom-left、bottom-right。每段可传 typography:{unit:"glyph",motion:"rise",order:"center",staggerFrames:2}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
       requestId: { type: 'string', description: 'propose 重试复用同一个 ID。最多 96 个字母、数字、短横线或下划线' },
       baseRevision: { type: 'string', description: 'propose/apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       query: {
@@ -8605,7 +8605,13 @@ function sanitizeNewName(raw) {
         return { summary: '候选已记录 · ' + result.candidate.clipId + ' · 原片保持不变', details: JSON.stringify({ projectId, revision, ...result }) }
       }
       if (action === 'assist') {
-        const result = assistTimeline(dir, timeline, jsonValue(args.assist))
+        const input = jsonValue(args.assist)
+        if (input?.autoPlace && !agentAccess && policyFor(scope.sessionId)?.mode === 'read-only')
+          throw new Error('当前会话为只读，省略 autoPlace 可仅根据排期和字幕试排')
+        const result = await assistWithPlacement(dir, timeline, input, { signal: exec.signal, verify() {
+          agentAccess?.verify()
+          if (timelineRevision(readTimeline(dir)) !== revision) throw new Error('试排期间工程已变化，请重新读取')
+        } })
         return { summary: '辅助编排 ' + result.ranges.length + ' 段 · 尚未写入',
           details: JSON.stringify({ revision, projectId, ...result }) }
       }

@@ -31,9 +31,11 @@ export function agentTools(scope) {
     definition('materials', '按页查看已登记画面素材、音频时间点、交付要求和缺项。用返回的 id 指定 assetId 或 cueId。', { offset: integer }),
     definition('assist', '按段落试排素材和标题。可按 cueId 对齐声音，返回可编辑 operations、建议取帧点、阅读提示和交付缺项，不保存。', {
       totalFrames: { ...integer, minimum: 2, description: '指定这组镜头的总帧数。固定镜头和音频对齐优先，其余按阅读量分配。未覆盖区间见 schedule.gaps。' },
+      autoPlace: { type: 'boolean', description: '抽检最多 9 帧实际底图，将未指定位置的信息条优先放在避开字幕、细节较少的角落。' },
       startFrame: integer, sections: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object',
         properties: { title: string, startFrame: integer, durationFrames: integer, subtitle: { type: 'string' },
           assetId: string, cueId: string, allowOverlay: { type: 'boolean' }, pushIn: { type: 'boolean' },
+          placement: { type: 'string', enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right'] },
           color: string, accent: string, background: string,
           typography: { type: 'object', description: '可选文字动效。例如 {"unit":"glyph","motion":"rise","order":"center","staggerFrames":2,"durationFrames":12}。unit 可用 glyph、word、line、all。', additionalProperties: true } },
         anyOf: [{ required: ['title'] }, { required: ['assetId'] }], additionalProperties: false } },

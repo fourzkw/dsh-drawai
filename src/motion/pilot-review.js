@@ -129,8 +129,9 @@ function layout(timeline, count, compare) {
   return { width, height, columns, rows, w: 12 + columns * (width + 12), h: 12 + rows * (height + 38) }
 }
 
-async function collect(dir, timeline, samples, tile, Resvg, options) {
+export async function samplePixels(dir, timeline, samples, tile, options) {
   nativeOnly(timeline, 'still')
+  const { Resvg } = await import('@resvg/resvg-js')
   const map = new Map()
   const handle = renderProject(dir, { timeline, operation: 'still', backend: 'drawai',
     frames: samples.map((v) => v.frame), signal: options.signal, onStill: (frame, bytes) => {
@@ -190,13 +191,13 @@ export async function capturePilotReview(dir, timeline, options = {}) {
   const { Resvg } = await import('@resvg/resvg-js')
   const tile = layout(timeline, samples.length, compare)
   await check()
-  const after = await collect(dir, timeline, samples, tile, Resvg, options)
+  const after = await samplePixels(dir, timeline, samples, tile, options)
   await check()
   let before
   if (compare) {
     const shared = previous.tracks.some((t) => t.clips.length)
       ? samples.filter(({ frame }) => within(frame, bounds(previous))) : []
-    before = shared.length ? await collect(dir, previous, shared, tile, Resvg, options) : new Map()
+    before = shared.length ? await samplePixels(dir, previous, shared, tile, options) : new Map()
     await check()
   }
   const notes = []

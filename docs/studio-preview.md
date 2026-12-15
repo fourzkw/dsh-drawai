@@ -79,6 +79,12 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 `startFrame` 指定整组起点。固定片段长度和 `cueId` 对齐优先，未指定时长的片段按文字阅读量分配整数帧。视频与子序列用到素材末尾即止。若无法覆盖全段，`schedule.gaps` 标明未新增镜头的范围。排期不足会提示缺少的帧数。短镜头会优先直接显示文字，明确指定的文字动效仍保留。可修改返回的命令再试制。省略 `totalFrames` 时沿用原有的逐段规则。
 
+### 减少信息条遮挡
+
+底图上的文字默认避开当前区间的字幕。给整组 `assist` 加 `autoPlace: true` 可用原生引擎抽取最多九帧底图，对照左上、右上、左下和右下的明暗变化及边缘细节。查看 `placementReview` 可知哪些片段实际取过帧、每个角落的观测值和未测量数量。无法取帧时保留字幕避让并返回提示。测量不识别人脸、商标或主体语义，仍需预览核对。
+
+可以在单段指定 `placement` 为 `top-left`、`top-right`、`bottom-left` 或 `bottom-right`。自动选择优先遵守手动位置。工作台选中信息条后也可在属性栏直接换位，只影响当前片段。
+
 ### 在写入之前看多帧草稿
 
 1. 用 `drawai_inspect` 或 DSH 的 `motion_edit get` 读版本。准备同一批 `operations`，可采用自创 HTML 和内联 SVG，也可从辅助编排开始。

@@ -1,5 +1,5 @@
 import React from 'react'
-import { graphicOptions, graphicPresets } from './graphics.js'
+import { graphicOptions, graphicPresets, labelPlacements } from './graphics.js'
 import { typographyOptions } from './type-layout.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
@@ -293,6 +293,12 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
       {text('title', '标题')}
       {text('subtitle', graphic.preset === 'bars' ? '各列名称（逗号分隔）' : '副标题')}
     </>}
+    {graphic.preset === 'lowerThird' && <label className="wb-field">信息条位置
+      <select aria-label="信息条位置" disabled={disabled} value={graphic.placement || 'bottom-left'}
+        onChange={(event) => { begin(); change('placement', event.target.value) }}>
+        {Object.entries(labelPlacements).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </label>}
     {['title', 'lowerThird'].includes(graphic.preset) && <TypographyInspector disabled={disabled} begin={begin}
       value={graphic.typography} apply={(v) => change('typography', v)} />}
     {graphic.preset === 'bars' && <GraphicValues values={graphic.values} disabled={disabled}

@@ -15,6 +15,7 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 
 ## 制作与核对
 
+- 在已有画面上叠字时，可为 `drawai_assist` 设置 `autoPlace: true` 抽检底图，复核 `placementReview` 和实际预览。画面细节少的区域仍可能有重要内容。单段 `placement` 可指定 `top-left`、`top-right`、`bottom-left` 或 `bottom-right`。
 - 已知整组时长时，`drawai_assist` 可传 `totalFrames` 和 `sections` 自动排期。把旁白的 `cueId`、已指定的起点和时长放在对应段。核对 `schedule.gaps`、`notes` 和 `ranges`，阅读时长是建议值。根据真实画面和内容调整，保留用户指定的节奏。
 - 先用 `drawai_frame` 看当前画面，留空自动选帧，传 `frames` 最多取 9 帧，单个 `frame` 取原尺寸。整片试制可用 `drawai_preview`，把 `baseRevision`、`operations`、`compare: true` 和至多 4 个 `frames` 一起传入，左侧 A 为原稿，右侧 B 为草稿。近乎单色和变化很小只提示复核，留白或有意停顿不必改动。检查内容、节奏和修改范围，声音另行核对。
 - 单镜头提案使用 `drawai_propose`。操作只针对同一片段。取返回的 `candidate.id`，用 `drawai_frame` 带 `candidateId` 和 `compare: true` 取同帧对照图。检查动作附近与衔接处。通过 `drawai_proposals` 查询状态，让用户在工作台“候选”里比较与采用。提案本身没有改动原稿。

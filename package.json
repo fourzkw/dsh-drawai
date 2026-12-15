@@ -61,6 +61,7 @@
     "test:motion-keyframe-groups": "node tools/check-motion-keyframe-groups.mjs",
     "test:motion-creative": "node tools/check-motion-creative.mjs",
     "test:motion-assist": "node tools/check-motion-assist-timing.mjs",
+    "test:motion-labels": "node tools/check-motion-labels.mjs",
     "test:motion-candidates:ui": "node tools/check-motion-candidates-ui.mjs",
     "test:motion-candidates": "node tools/check-motion-candidates.mjs",
     "test:motion-reconcile": "node tools/check-motion-reconcile.mjs",

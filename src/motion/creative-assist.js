@@ -6,6 +6,7 @@ import { decisionHash, guardCreativeCommit, inspectCreativeDelivery } from './cr
 import { clipInterval, overlaps } from './creative-policy.js'
 import { VIDEO_MIN_DURATION } from './timeline-ops.js'
 import { planAssistTiming } from './assist-timing.js'
+import { labelPlacements } from './graphics.js'
 
 function luminance(hex) {
   const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -25,8 +26,22 @@ function colors(timeline, input, overlay) {
   return { background: overlay ? 'transparent' : bg, color, accent }
 }
 
-export function assistTimeline(dir, timeline, input) {
+export function subtitleBands(timeline, range) {
+  const bands = new Set()
+  for (const row of timeline.subtitles || []) {
+    if (typeof row.text !== 'string' || !row.text.trim() || !overlaps(row, range)) continue
+    const bottom = Math.max(0, Number(row.style?.bottom) || 72)
+    const lines = row.text.split('\n').length
+    const height = 20 + Math.max(12, Number(row.style?.fontSize) || 42) * 1.35 * lines
+    if (bottom < timeline.height / 2) bands.add('bottom')
+    if (bottom + height > timeline.height / 2) bands.add('top')
+  }
+  return bands
+}
+
+export function assistTimeline(dir, timeline, input, suggestions = new Map()) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('assist 需要标题或镜头列表')
+  if (input.autoPlace !== undefined && typeof input.autoPlace !== 'boolean') throw new Error('autoPlace 必须为布尔值')
   const scenes = input.sections ?? [input]
   if (!Array.isArray(scenes) || !scenes.length || scenes.length > 24) throw new Error('每次辅助编排支持 1 至 24 段')
   if (scenes.some((s) => !s || typeof s !== 'object' || Array.isArray(s))) throw new Error('请逐段提供镜头对象')
@@ -78,18 +93,30 @@ export function assistTimeline(dir, timeline, input) {
         { frame: durationFrames - 1, property: 'transform.scale', value: 1.045, easing: 'linear' },
       ] })
     }
+    let labelId, placement
     if (title) {
       const layer = !!asset || overlay
+      if (part.placement !== undefined && !layer) throw new Error('信息条位置只用于叠加在底图上的标题')
+      if (layer) {
+        const captions = subtitleBands(timeline, range)
+        const preferred = captions.has('bottom') && !captions.has('top') ? 'top-left' : 'bottom-left'
+        placement = part.placement ?? suggestions.get(i) ?? preferred
+        if (typeof placement !== 'string' || !Object.hasOwn(labelPlacements, placement)) throw new Error('信息条位置无效')
+        if (captions.size) notes.push({ index: i, code: 'captions', placement, message: captions.has(placement.split('-')[0])
+          ? '信息条与字幕在同一侧，请核对遮挡。' : '信息条已排到字幕另一侧，请复核画面。' })
+      }
       const short = durationFrames < (slot?.suggestedFrames ?? timeline.fps * Math.min(5, (title.length + subtitle.length) / 8))
       const simple = slot && short && part.typography === undefined
       const graphic = { preset: layer ? 'lowerThird' : 'title', title, subtitle, fit: true, ...colors(timeline, part, layer),
+        ...(placement && placement !== 'bottom-left' && { placement }),
         ...(simple && { typography: { motion: 'still' } }),
         ...(part.typography !== undefined && { typography: part.typography }) }
       if ((part.color && part.color !== graphic.color) || (part.accent && part.accent !== graphic.accent))
         notes.push({ index: i, code: 'contrast', color: graphic.color, accent: graphic.accent,
           message: '已为试排文字提高与背景的对比度，配色可在保存前修改。' })
       operations.push({ op: 'create_graphic', sourceId: prefix + '-text', name: title.slice(0, 40), durationFrames, graphic })
-      add(prefix + '-text', '-label', layer)
+      const placed = add(prefix + '-text', '-label', layer)
+      if (layer) labelId = placed
       if (short) {
         notes.push({ index: i, code: 'reading', message: '文字较多，请预览阅读时间。排期保持不变。' +
           (simple ? '已省去入场动画，便于从首帧开始阅读。' : '') })
@@ -97,6 +124,7 @@ export function assistTimeline(dir, timeline, input) {
     }
     cursor = endFrame
     ranges.push({ ...range, cueId: cue?.id, assetId: asset?.id, title,
+      ...(labelId && { labelId, placement }),
       ...(slot && { suggestedFrames: slot.suggestedFrames, fixed: slot.fixed }),
       samples: [startFrame, Math.floor((startFrame + endFrame) / 2), endFrame - 1] })
   }
