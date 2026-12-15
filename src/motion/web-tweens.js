@@ -1,5 +1,6 @@
 // Portable numeric tracks. All stored fields are rechecked when a project is
 // loaded, including projects created by an AI command rather than the importer.
+import { attributeAt, validateVectorTrack } from './vector-attributes.js'
 import { vectorChannels } from './web-vector.js'
 
 const limits = { x: [-65536, 65536], y: [-65536, 65536], rotation: [-36000, 36000],
@@ -93,7 +94,8 @@ export function applyTweenEdits(tracks, edits) {
   return result
 }
 
-export function validateWebTweens(tracks, counts, vectorLayers = new Set()) {
+export function validateWebTweens(tracks, counts, vectorLayers = new Map()) {
+  let coordinates = 0
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > 256) fail('需要 1 到 256 段动画')
   const end = new Map()
   for (const track of tracks) {
@@ -111,9 +113,15 @@ export function validateWebTweens(tracks, counts, vectorLayers = new Set()) {
       fail('必须明确给出相同属性的起点和终点')
     for (const key of Object.keys(to)) {
       if (vectorChannels.includes(key) && !vectorLayers.has(layer)) fail(key + ' 需要 SVG 图层')
-      const bounds = Object.hasOwn(limits, key) && limits[key]
-      if (!bounds || !valid(from[key], ...bounds) || !valid(to[key], ...bounds) ||
-          (!duration && from[key] !== to[key])) fail('属性或取值无效')
+      if (key.startsWith('attr.')) {
+        if (!Object.hasOwn(from, key)) fail('SVG 属性需要同名的起点和终点')
+        coordinates += validateVectorTrack(track, key, vectorLayers.get(layer))
+        if (coordinates > 8192) fail('SVG 动画每个画面最多 8192 个数值')
+      } else {
+        const bounds = Object.hasOwn(limits, key) && limits[key]
+        if (!bounds || !valid(from[key], ...bounds) || !valid(to[key], ...bounds) ||
+            (!duration && from[key] !== to[key])) fail('属性或取值无效')
+      }
       const channel = layer + ':' + key
       if ((end.get(channel) ?? 0) > start + 1e-7) fail('同一属性的动画应按时间顺序排列且不能重叠')
       end.set(channel, start + tweenSpan(track))
@@ -183,7 +191,8 @@ export function webTweenPose(tracks, time) {
     const t = progress(track, time)
     for (const field in track.to) {
       if (time < track.start && Object.hasOwn(pose, field)) continue
-      pose[field] = track.from[field] + (track.to[field] - track.from[field]) * t
+      pose[field] = field.startsWith('attr.') ? attributeAt(track, field, t)
+        : track.from[field] + (track.to[field] - track.from[field]) * t
     }
   }
   return pose

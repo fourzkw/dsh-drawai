@@ -646,6 +646,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-tween-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .wb-tween-pair label,.wb-tween-pair input{min-width:0}
 .wb-tween-pair .wb-btn{justify-content:center;font-size:12px}
+.wb-tween-shapes textarea{display:block;resize:vertical;box-sizing:border-box;width:100%;min-width:0;font:11px/1.5 Consolas,monospace;overflow-wrap:anywhere;padding:7px;border-radius:6px;background:var(--wb-bg);border:1px solid var(--wb-border);color:inherit}
 .wb-tween-option{display:flex;gap:5px;align-items:center;accent-color:var(--wb-accent)}
 .wb-tween [role=alert]{margin-bottom:8px;line-height:1.5;color:var(--wb-danger)}
 .wb-tween .wb-mini{margin-top:8px;display:block;line-height:1.5}

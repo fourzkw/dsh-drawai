@@ -96,6 +96,27 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
 
+### 让形状本身参与动画
+
+整片授权使用 `create_web_scene` 时可通过 `attr` 调整 SVG 几何。下例让直线出现波峰和波谷，再回到原位。可以用 `drawai_preview` 配合 `frames` 查看。用户仍能改动指定片段的数值、颜色、路径、时长或缓动。
+
+~~~html
+<svg data-width="640" data-height="360" data-duration="3" viewBox="0 0 640 360">
+  <path id="wake" d="M 60 180 C 160 180 210 180 320 180 S 470 180 580 180"
+    fill="none" stroke="#88ccff" stroke-width="10" stroke-linecap="round"/>
+</svg>
+<script type="text/plain">
+  const tl = gsap.timeline({paused:true})
+  tl.to('#wake', {attr:{d:'M 60 180 C 160 62 210 75 320 180 S 470 256 580 180',
+    stroke:'#ffa960'}, duration:1.5, ease:'sine.inOut', repeat:1, yoyo:true}, 0)
+</script>
+~~~
+
+- `attr` 的初值可来自元素自身的显式属性，或用 `fromTo`、`set` 指定。坐标和尺寸用无单位数字，颜色用 `#RGB` 或 `#RRGGBB`。支持路径、点列、几何尺寸、渐变位置和色标等，不接收事件和外部引用。
+- `d` 的两端使用相同的命令、大小写和参数数量，支持 M、L、C、S、Q、T、H、V、Z 及相对形式。弧线 A 可用于静态图像，形变前请转成三次曲线。多边形两端点数相同。单个形状最多 512 个坐标，所有属性动画合计最多 8192 个数值。
+- 剪辑命令可改 `parameters.tweens`，例如 `{"0":{"to":{"attr.stroke":"#dd9965"}}}`。其中 `0` 是展开后动画段的序号，只修改已有属性。`attr.x` 改变 SVG 位置，`x` 是图层变换。
+- [《回声》的生成代码](../examples/motion/echo.mjs)在制作时计算声纹。播放只需保存的 SVG 图形和动画段。`npm run test:motion-geometry` 验证边界，配置本机 `DRAWAI_GSAP_PATH` 后加 `-- --reference` 对照实际 GSAP。`npm run test:motion-echo -- --film --remotion` 检查接缝、倒序定位和兼容导出并生成六秒 MP4。
+
 ### 指定一组镜头的总时长
 
 整片连接可将下例传给 `drawai_assist`，DSH 可将同一对象放进 `motion_edit` 的 `assist` 字段，动作选 `assist`。在 30 fps 下，这段排期为四秒。

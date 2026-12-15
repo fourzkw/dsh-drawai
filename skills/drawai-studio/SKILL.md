@@ -22,6 +22,8 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 - 例如用户要求旋钮晚 12 帧停下。先核实是哪个元素、属性和结束点，再构造 `{"op":"shift_keyframes","clipId":"片段ID","elementId":"元素ID","points":[{"frame":57,"property":"transform.rotation"}],"deltaFrames":12}`。示例中的 57 是局部帧号，结果 69 必须在实际片段内。检查目标位置已有关键帧的情况。
 - 整片连接可先用 `drawai_materials` 读取已登记素材、声音时间点、交付要求和缺项。`drawai_assist` 可用标题、`assetId`、`cueId` 试排并返回可编辑的 `operations`。核对时间范围、文字可读性和音效衔接。试排结果尚未保存。
 - 整片编辑支持 `drawai_preview`。自定义画面可用 `create_web_scene` 描述 HTML、CSS 与可转换的 GSAP 声明，入口元素的 `data-duration` 以秒计。按内容决定布局、节奏、材质和运镜。保留可编辑元素。只处理受支持的声明，遇到不支持的效果先尝试局部调整。用户明确要求的表现无法保留时说明差异。
+
+图形本身需要变化时，可以在被动 SVG 场景使用 `tl.to("#shape",{attr:{r:52,fill:"#dd9966"},duration:1})`。先在圆上声明 `r`、`fill` 起点。`attr.d` 可在命令、大小写和参数数量相同的直线与贝塞尔曲线之间逐点形变。`points` 要保持点数。用片段级 `parameters.tweens` 调整现有属性，核对开头、中间与结尾。
 - 用户要求直接编辑且授权允许时，用 `drawai_edit`。复杂改动先做 `dryRun: true` 或试制，正式保存后按返回版本复查。报告已保存、候选待审、仅试制中的实际状态和仍存在的缺项。无法看图时明确说明实际核对了哪些数据。
 
 ## 三维动作

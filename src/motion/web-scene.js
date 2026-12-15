@@ -59,7 +59,7 @@ export function validateWebScene(scene) {
   const bindings = new Set()
   const counts = new Map()
   const vector = vectorChecks()
-  const vectorLayers = new Set()
+  const vectorLayers = new Map()
   let count = 0
   function visit(node, depth, parentVector, clipping = false) {
     if (++count > 700 || depth > 24) fail('元素数量或嵌套深度超限')
@@ -90,7 +90,7 @@ export function validateWebScene(scene) {
     }
     const id = node.attrs['data-layer'] || node.attrs['data-editable']
     if (id && scene.motion !== undefined) counts.set(id, (counts.get(id) || 0) + 1)
-    if (id && svg) vectorLayers.add(id)
+    if (id && svg) vectorLayers.set(id, node.tag)
     for (const child of node.children) visit(child, depth + 1, svg ? node.tag : undefined, clipping || node.tag === 'clipPath')
   }
   if (typeof scene.root === 'string') fail('需要一个外层容器')

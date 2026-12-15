@@ -7,6 +7,35 @@ const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rot
   skewX: '水平倾斜', skewY: '垂直倾斜', strokeDashoffset: '描边偏移', strokeWidth: '描边宽度',
   fillOpacity: '填充透明度', strokeOpacity: '描边透明度' }
 
+const vectorTitles = {
+  cx: '中心 X', cy: '中心 Y', r: '半径', rx: '水平半径', ry: '垂直半径', x: '位置 X', y: '位置 Y',
+  x1: '第一点 X', y1: '第一点 Y', x2: '第二点 X', y2: '第二点 Y', width: '宽度', height: '高度',
+  dx: '偏移 X', dy: '偏移 Y', textLength: '文字长度', fill: '填色', stroke: '描边色', opacity: '不透明度',
+  fx: '焦点 X', fy: '焦点 Y', fr: '焦点半径', offset: '色标位置', 'stop-color': '色标颜色',
+  'stop-opacity': '色标透明度', 'stroke-width': '线宽', 'font-size': '字号', 'letter-spacing': '字距',
+  'stroke-opacity': '描边透明度', 'fill-opacity': '填充透明度', 'stroke-dashoffset': '虚线偏移',
+  'stroke-miterlimit': '斜接限制', d: '路径', points: '点列',
+}
+
+function Endpoints({ track, field, numeric }) {
+  const name = field.slice(5)
+  const label = labels[field] || vectorTitles[name] || name
+  const shape = field === 'attr.d' || field === 'attr.points'
+  return <div className={shape ? 'wb-tween-shapes' : 'wb-tween-pair'}>
+    {['from', 'to'].map((side, index) => {
+      const title = label + (index ? '终点' : '起点')
+      const id = side + '-' + field, value = track[side][field]
+      if (typeof value === 'number') return <React.Fragment key={id}>{numeric(id, title, value)}</React.Fragment>
+      const props = { name: id, 'aria-label': '动画段' + title, defaultValue: value, required: true }
+      return <label className="wb-field" key={id}>{title}
+        {shape ? <textarea {...props} rows={3} maxLength={8192} spellCheck={false}/> :
+          <input {...props} type="text" maxLength={7} pattern="#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})"
+            style={{ borderBottom: '3px solid ' + value }}/>}
+      </label>
+    })}
+  </div>
+}
+
 function easeLabel(value) {
   if (value === 'steps') return '阶梯 · steps'
   const [family, direction = 'out'] = value.split('.')
@@ -107,7 +136,8 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
     const patch = {}
     for (const [key, value] of Object.entries(values)) if (base[key] !== value) patch[key] = value
     for (const field of ['from', 'to']) for (const [key, value] of Object.entries(base[field])) {
-      const next = Number(data.get(field + '-' + key))
+      const raw = data.get(field + '-' + key)
+      const next = typeof value === 'string' ? String(raw).trim().replace(/[\r\n]+/g, ' ') : Number(raw)
       if (next !== value) (patch[field] ??= {})[key] = next
     }
     commit(patch)
@@ -139,10 +169,7 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
         </div>
         <EaseField value={track.ease}/>
         {track.groupGap && track.repeat > 0 && <p className="wb-mini">组内每轮前后各停留 {track.groupGap.map((v) => +v.toFixed(3)).join(' / ')} 秒</p>}
-        {Object.keys(track.from).map((key) => <div key={key} className="wb-tween-pair">
-          {numeric('from-' + key, labels[key] + '起点', track.from[key])}
-          {numeric('to-' + key, labels[key] + '终点', track.to[key])}
-        </div>)}
+        {Object.keys(track.from).map((key) => <Endpoints key={key} field={key} track={track} numeric={numeric}/>)}
         <div className="wb-tween-pair">
           {numeric('repeat', '重复次数', track.repeat, { min: 0, max: 100, step: 1 })}
           {numeric('repeatDelay', '重复间隔（秒）', track.repeatDelay || 0, { min: 0, max: 600 })}
