@@ -56,12 +56,12 @@ export function citrusScene() {
     t.fromTo(".burst",{scale:.7},{scale:1,duration:1.14},0)
      .fromTo(".brand",{opacity:0,y:18},{opacity:1,y:0,duration:.65},.1)
      .fromTo(".copy",{x:-90,opacity:0},{x:0,opacity:1,duration:.68,stagger:.14},.25)
-     .fromTo(".spark",{scale:0},{scale:1,duration:.55,ease:"back.out"},.64)
+     .fromTo(".spark",{scale:0},{scale:1,duration:.55,ease:"back.out(2.3)"},.64)
      .fromTo(".fruit",{y:188,opacity:0},{y:0,opacity:1,duration:.95},.45)
      .fromTo(".leaves",{y:100,opacity:0},{y:0,opacity:1,duration:.85},.65)
-     .fromTo(".slice",{rotation:-38},{rotation:36,duration:5,stagger:0,ease:"sine.inOut"},0)
+     .fromTo(".slice",{rotation:-38},{rotation:36,duration:5,ease:"sine.inOut"},0)
      .fromTo(".shadow",{opacity:0,scaleX:.5},{opacity:1,scaleX:1,duration:.6},.33)
      .fromTo(".footer",{opacity:0,y:22},{opacity:1,y:0,duration:.72},1)
-     .fromTo(".bubble",{y:123,opacity:0},{y:-100,opacity:1,duration:3.84,stagger:.079,ease:"sine.inOut"},.04)
+     .fromTo(".bubble",{y:123,opacity:0},{y:-100,opacity:1,duration:1.55,repeat:1,stagger:.079,yoyo:true,ease:"sine.inOut"},.04)
    </script>`
 }

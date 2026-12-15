@@ -22,6 +22,14 @@ assert.deepEqual(converted.scene.motion.map((t) => [t.layer, t.start, t.duration
 assert.ok(!/gsap|<script|__timelines/.test(JSON.stringify(converted)))
 assert.equal(webTweenPose(converted.scene.motion, 0).x, 0)
 assert.equal(webTweenPose(converted.scene.motion, 1.5).x, 288)
+const bulk = compile(notationScene.replace("'.box'", "'div'")).scene.motion
+const initial = bulk.filter((row) => row.duration === 0)
+assert.equal(initial.length, 5)
+assert.equal(new Set(initial.map((t) => t.layer)).size, 5)
+assert.ok(initial.every((t) => t.start === 0 && t.to.x === 0))
+assert.deepEqual(bulk.slice(-2), converted.scene.motion.slice(-2))
+assert.throws(() => compile(notationScene.replace('class="box"', 'id="a" class="box"')
+  .replace('class="pip"', 'id="a" class="pip"').replace("'.box'", "'#a'")), /HTML 动画/)
 const pulses = compile(movingScene + `
   <script>
     // Comments, absolute offsets and reverse repeats
@@ -41,7 +49,7 @@ for (const invalid of [
 ]) assert.throws(() => validateWebScene({ ...converted.scene, motion: [{ ...converted.scene.motion[1], ...invalid }] }), /时间线/)
 for (const [before, after] of [
   ['tl.set', 'tl.call'], ['tl.set', 'window.open();tl.set'], ['tl.set', 'alert(1);tl.set'],
-  ["'.box'", "'div'"], ["'.box'", "'#missing'"],
+  ["'.box'", "'div > i'"], ["'.box'", "'#missing'"],
   ['{x:0}', '{x:0,onComplete:1}'], ['{x:0}', '{x:Math.random()}'], ['{x:0}', '{y:0}'],
   ['duration:1}', 'duration:1,repeat:-1}'], ['x:384, duration:1})', 'x:384, duration:1},.2)'],
   ['.to(', '.to(()=>{},'], ['.to(', '.to.call('], ['x:384', 'x:2,x:384'],

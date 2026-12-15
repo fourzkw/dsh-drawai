@@ -45,31 +45,48 @@ assert.deepEqual(demo.motion[6].to, { x: 14 })
 assert.deepEqual(demo.motion[11].to, { yPercent: 46 })
 const settle = scene("fromTo('i',{x:0},{x:80,duration:.1,ease:'elastic.out'},.2)")
 assert.equal(webTweenPose(settle.motion, .3).x, 80)
+const extra = ['back.out(2.3)', 'back(0)', 'back.in(3.5)', 'back.inOut(.25)', 'steps(4)', 'steps(11)',
+  'elastic.in(.75)', 'elastic.out(1,.32)', 'elastic.out(1.4,0.32)', 'elastic.inOut(0.5,0.45)', 'elastic.inOut(2, .52)']
+const together = scene("fromTo('.dot',{x:0},{x:9,duration:.4,ease:'back.out(2.3)'})")
+assert.deepEqual(together.motion.map((row) => row.start), [0, 0, 0, 0, 0])
+const round = scene("fromTo('.dot',{x:0},{x:9,duration:.4,stagger:.1,repeat:1,repeatDelay:.2,yoyo:true})" +
+  ".fromTo('i',{y:0},{y:1,duration:.1},'>')")
+assert.deepEqual(round.motion[1].groupGap, [.1, .3])
+assert.equal(round.motion[5].start, 1.8)
+assert.ok(Math.abs(tweenSpan(round.motion[0]) - 1.8) < 1e-10)
+assert.ok(Math.abs(tweenSpan(round.motion[4]) - 1) < 1e-10)
+for (const t of [0, .14, .25, .3, .4, .75, .86, .9]) {
+  for (const row of round.motion.slice(0, 5)) assert.ok(Math.abs(webTweenPose([row], t).x - webTweenPose([row], 1.8 - t).x) < .00001)
+}
+assert.throws(() => graphicOptions(original, { tweens: { 14: { groupGap: [1, 2] } } }))
 for (const invalid of [
   "addLabel('a',0).addLabel('a',1)", "addLabel('a','unknown')",
   "fromTo('i',{x:1},{x:2},'<')", "fromTo('i',{x:1},{x:2},'-=.1')",
   "fromTo('i',{x:1},{x:2},'bad+=.1')", "fromTo('i',{x:1},{x:2},'.5s')",
   "fromTo('i',{x:1},{x:'+=10px'})", "to('i',{x:'+=1'})",
   "fromTo('i',{x:0},{x:1,delay:-1})", "fromTo('i',{x:0},{x:1,repeatDelay:'1'})",
-  "fromTo('.dot',{x:0},{x:1})", "fromTo('.dot',{x:0},{x:1,stagger:{each:1,amount:1}})",
+  "fromTo('.dot',{x:0},{x:1,stagger:{each:1,amount:1}})",
   "fromTo('.dot',{x:0},{x:1,stagger:{each:1,from:'random'}})",
   "fromTo('.dot',{x:0},{x:1,stagger:{each:1,onFinish:1}})",
   "fromTo('.dot',{x:0},{x:1,stagger:{each:1,stagger:{each:1}}})",
-  "fromTo('.dot',{x:0},{x:1,stagger:.05,repeat:2})",
+  "fromTo('.dot',{x:0},{x:1,stagger:.05,repeat:2}).to('.dot',{x:3},1.2)",
   "fromTo('.dot',{x:0},{x:1,stagger:.1}).to('.dot',{x:3,stagger:.1},.2)",
   "fromTo('i',{x:0},{x:1,duration:.1,repeatDelay:.2,repeat:1}).to('i',{x:5},.3)",
 ]) assert.throws(() => scene(invalid), /HTML 动画/, invalid)
-for (const patch of [{ repeatDelay: NaN }, { repeatDelay: -1 }, { repeatDelay: 600 }, { ease: 'back.out(9)' }])
+for (const patch of [{ repeatDelay: NaN }, { repeatDelay: -1 }, { repeatDelay: 600 }, { groupGap: [-1, 0] },
+  { groupGap: '1' }, { groupGap: [0, 0, 1] }, { groupGap: [600, 600] },
+  ...['back.out(9)', 'steps(0)', 'steps(.5)', 'steps(2,true)', 'steps.in(1)', 'back.in(2,2)', 'elastic(0)',
+    'elastic.out(1,0)', 'elastic.inOut(1,Infinity)', 'elastic(foo)', 'elastic(.5);alert(2)'].map((ease) => ({ ease }))])
   assert.throws(() => validateWebScene({ ...original.scene, motion: [{ ...light[1], ...patch }] }), /时间线/)
 console.log('PASS 标签与相对定位、延迟、错峰、反向求值、逐段覆盖、拒绝歧义或越界')
 
 // Optional oracle only, never shipped. Compare plain numeric targets across
-// 43 eases, multiple group shapes, pauses and arbitrary seek direction.
+// Multiple group shapes, pauses, numeric eases and arbitrary seek direction.
 if (process.argv.includes('--reference')) {
   const { gsap } = createRequire(import.meta.url)(process.env.DRAWAI_GSAP_PATH || 'gsap/dist/gsap.min.js')
   let maxError = 0, samples = 0
   try {
-    for (const ease of webEaseNames) {
+    for (const ease of [...webEaseNames, ...extra]) {
       const reference = gsap.parseEase(ease)
       for (let n = 0; n <= 600; n++) {
         const t = n / 600
@@ -101,7 +118,29 @@ if (process.argv.includes('--reference')) {
       }
       tl.kill()
     }
-    console.log('PASS GSAP', gsap.version, webEaseNames.length * 601, '个缓动点，', samples, '个元素位置，最大差', maxError)
+    for (const [stagger, repeat, yoyo, ease] of [
+      [undefined, 1, true, 'back.out(2.3)'], [.07, 2, false, 'sine.out'], [.07, 1, true, 'expo.inOut'],
+      [-.07, 3, true, 'elastic.out(1.4,0.32)'], [{ amount: .42, from: 'center', ease: 'power2.in' }, 2, true, 'power1.inOut'],
+    ]) {
+      const options = { x: 97, duration: .4, ease, stagger, repeat, yoyo, repeatDelay: .12 }
+      const group = scene("fromTo('.dot',{x:0}," + JSON.stringify(options) + ",.1).fromTo('i',{y:0},{y:1,duration:.2},'>')")
+      const targets = Array.from({ length: 5 }, () => ({ x: 0 }))
+      const tl = gsap.timeline({ paused: true }).fromTo(targets, { x: 0 }, options, .1)
+      assert.ok(Math.abs(tl.duration() - group.motion[5].start) < .000001)
+      for (let i = 0; i < 383; i++) {
+        const t = ((i * 47) % 383) / 100
+        tl.seek(t)
+        targets.forEach((target, j) => {
+          const actual = webTweenPose([group.motion[j]], t).x
+          const error = Math.abs(target.x - actual)
+          assert.ok(error < .0001, JSON.stringify({ stagger, j, t, repeat, yoyo, expected: target.x, actual }))
+          maxError = Math.max(error, maxError)
+          samples++
+        })
+      }
+      tl.kill()
+    }
+    console.log('PASS GSAP', gsap.version, (webEaseNames.length + extra.length) * 601, '个缓动点，', samples, '个元素位置，最大差', maxError)
   } finally { gsap.ticker.sleep() }
 }
 
@@ -124,6 +163,10 @@ if (process.argv.includes('--ui')) {
       change(select, '14')
       await until(() => field('to-rotationY')?.value === '0' && field('ease').value === 'sine.out', '光圈 09')
       change(field('ease'), 'elastic.out')
+      await until(() => field('curve-1'), '弹性参数')
+      change(field('curve-0'), '1.4')
+      change(field('curve-1'), '.32')
+      await until(() => one('[aria-label="缓动曲线 elastic.out(1.4,0.32)"]'), '实时预览')
       change(field('to-rotationY'), '10')
       one('.wb-tween button[type="submit"]').click()
       await until(() => select.selectedOptions[0].textContent.includes('◆'), '单段编辑')
@@ -137,7 +180,7 @@ if (process.argv.includes('--ui')) {
       one('[aria-label="重做"]').click()
       await until(() => field('repeatDelay').value === '0.1', '单步重做')
       change(select, '14')
-      await until(() => field('to-rotationY')?.value === '10', '光圈值')
+      await until(() => field('to-rotationY')?.value === '10' && field('curve-1')?.value === '0.32', '光圈和周期')
       one('.wb-tween').scrollIntoView({ block: 'center' })
       return { count: select.options.length, selected: select.selectedOptions[0].textContent, ease: field('ease').value }
     })
@@ -152,7 +195,7 @@ if (process.argv.includes('--ui')) {
     const saved = await f.b.call('reload')
     assert.notEqual(saved.revision, result.revision)
     const clip = saved.timeline.tracks.flatMap((row) => row.clips).find((clip) => clip.id === id)
-    assert.deepEqual(clip.parameters.tweens, { 14: { ease: 'elastic.out', to: { rotationY: 10 } }, 24: { repeatDelay: .1 } })
+    assert.deepEqual(clip.parameters.tweens, { 14: { ease: 'elastic.out(1.4,0.32)', to: { rotationY: 10 } }, 24: { repeatDelay: .1 } })
     assert.deepEqual(saved.timeline.shots.find((s) => s.id === 'optical').graphic.scene.motion, original.scene.motion)
     console.log('PASS 工作台在 43 段里修改光圈 09 和光源，撤销重做、跨工作区重开，原件所有动作保持不变')
   } finally { await f.close() }

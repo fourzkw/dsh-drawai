@@ -125,10 +125,10 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 ```
 
 - 支持一个时间线变量、一个声明块、最多 256 段。接受普通 `<script>` 或纯文本声明。可识别本地 `gsap.min.js` 引用及对应 `data-composition-id` 的 `window.__timelines` 登记，导入时不会读取所引用的文件。
-- 目标可用标签、`.class` 或 `#id`。多个元素用同一类名和明确的 `stagger`，每个元素将获得独立图层。可填秒数或 `{amount:.8, from:'center', ease:'sine.out'}`。支持 `each` 或 `amount` 二选一，方向可为 start、end、center、edges。设置组内 ease 会同时改变分布与单个元素的缓动。展开后最多 128 个图层与字段、256 段动画。循环整个错峰组请用片段循环。
+- 目标可用标签、`.class` 或 `#id`。类名或标签匹配多个元素时默认同时运动，ID 需要唯一。每个元素会获得独立图层。要错峰可在 `stagger` 中填秒数或 `{amount:.8, from:'center', ease:'sine.out'}`。支持 `each` 或 `amount` 二选一，方向可为 start、end、center、edges。设置组内 ease 会同时改变分布与单个元素的缓动。展开后最多 128 个图层与字段、256 段动画。错峰组支持整组 `repeat`、间隔和往返。每个子动画会记录每轮首尾的等待时间，逐段编辑时保留这两个间隔。
 - 用 `fromTo` 明确给出相同的起止属性，或在零秒用 `set` 设初值再用 `to`。终点也可填写 `'+=20'` 或 `'-=5'`。同一属性按时间顺序排列，不能重叠。支持初始等待 `delay`、时长 `duration`、重复 `repeat`（0–100）、间隔 `repeatDelay` 和往返 `yoyo`。时间以秒计。
 - 不填位置时从当前时间线末尾追加。可用 `addLabel('turn',1.75)` 声明时间点，再填 `'turn'`、`'turn+=.2'`、`'<.1'`（上一组起点后 0.1 秒）或 `'>-.2'`（上一组终点前 0.2 秒）。导入时换算为可独立编辑的绝对时间。
-- 可用 `x`、`y`、`xPercent`、`yPercent`、`rotation`、`rotationX`、`rotationY`、`skewX`、`skewY`、`scale`、`scaleX`、`scaleY` 和 `opacity`。百分比参照目标自身宽高，旋转用度，透视距离可在父层 CSS 指定。缓动支持线性、power1 至 power4、sine、expo、circ、back、elastic 和 bounce 的默认形式及 in、out、inOut。变换会占用目标的 transform，原有装饰变换可放到父层。
+- 可用 `x`、`y`、`xPercent`、`yPercent`、`rotation`、`rotationX`、`rotationY`、`skewX`、`skewY`、`scale`、`scaleX`、`scaleY` 和 `opacity`。百分比参照目标自身宽高，旋转用度，透视距离可在父层 CSS 指定。缓动支持线性、power1 至 power4、sine、expo、circ、back、elastic 和 bounce 的默认形式及 in、out、inOut。工作台和导入器也支持 `back.out(2.3)`、`elastic.inOut(1.4,0.32)` 和 `steps(8)` 一类的参数。回弹幅度为 0–8，弹性振幅及周期均为 0.05–4，阶梯数为 1–120 的整数。可在「编辑动画段」预览缓动曲线，单次提交后可撤销。变换会占用目标的 transform，原有装饰变换可放到父层。
 - 不解析循环语句、函数、插件、动态表达式、外部依赖或自定义载入逻辑。需要这些能力的可信工程可用下文的 HyperFrames 命令离线生成透明视频。
 
 ### 给场景内的元素加关键帧

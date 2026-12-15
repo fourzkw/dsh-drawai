@@ -1,6 +1,6 @@
 import React from 'react'
 import { graphicOptions } from './graphics.js'
-import { tweenSpan, webEaseNames } from './web-tweens.js'
+import { tweenSpan, webEaseAt, webEaseNames, webEaseOptions } from './web-tweens.js'
 
 const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放',
   xPercent: '水平位移 %', yPercent: '垂直位移 %', rotationX: '绕 X 轴旋转', rotationY: '绕 Y 轴旋转',
@@ -8,11 +8,65 @@ const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rot
   fillOpacity: '填充透明度', strokeOpacity: '描边透明度' }
 
 function easeLabel(value) {
+  if (value === 'steps') return '阶梯 · steps'
   const [family, direction = 'out'] = value.split('.')
   const curve = { power1: '二次', power2: '三次', power3: '四次', power4: '五次', sine: '正弦',
     back: '回弹', elastic: '弹性', bounce: '弹跳', circ: '圆形', expo: '指数' }[family]
   const label = curve ? curve + { in: '缓入', out: '缓出', inOut: '缓入缓出' }[direction] : '线性'
   return label + ' · ' + value
+}
+
+function easeInputs(base) {
+  if (base === 'steps') return [['阶梯数', 6, 1, 120]]
+  if (base.startsWith('back')) return [['回弹幅度', 1.70158, 0, 8]]
+  if (base.startsWith('elastic')) return [
+    ['振幅', 1, .05, 4], ['周期', base.endsWith('inOut') ? .45 : .3, .05, 4],
+  ]
+  return []
+}
+
+function EaseField({ value }) {
+  const original = value.split('(')[0]
+  const [{ base, args }, set] = React.useState(() => ({ base: original, args: webEaseOptions(value).args.map(String) }))
+  const fields = easeInputs(base)
+  const numbers = fields.map(([, fallback], i) => Number(args[i] ?? fallback))
+  const initial = base === original && numbers.every((v, i) => v === (webEaseOptions(value).args[i] ?? fields[i][1]))
+  const simple = base !== 'steps' && numbers.every((v, i) => v === fields[i][1])
+  const name = initial ? value : simple ? base : base + '(' + numbers.join(',') + ')'
+  const valid = !!webEaseOptions(name)
+  const count = base === 'steps' && valid ? numbers[0] + 1 : 100
+  const points = Array.from({ length: count + 1 }, (_, i) => webEaseAt(valid ? name : 'none', i / count))
+  const low = Math.min(...points), high = Math.max(...points)
+  const y = (p) => +(52 - 46 * (p - low) / (high - low)).toFixed(2)
+  const path = points.map((p, i) => {
+    const x = +(6 + 208 * i / count).toFixed(2)
+    if (!i) return 'M' + x + ' ' + y(p)
+    return base === 'steps' && valid ? 'H' + x + 'V' + y(Math.min(i, count - 1) / (count - 1)) : 'L' + x + ' ' + y(p)
+  }).join('')
+  return <>
+    <label className="wb-field">缓动
+      <select name="ease" aria-label="动画段缓动" value={base}
+        onChange={(event) => set({ base: event.target.value, args: [] })}>
+        {[...webEaseNames, 'steps'].map((ease) => <option key={ease} value={ease}>{easeLabel(ease)}</option>)}
+      </select>
+    </label>
+    <input type="hidden" name="easeSpec" value={name}/>
+    <svg aria-label={'缓动曲线 ' + name} role="img" viewBox="0 0 220 58" preserveAspectRatio="none"
+      style={{ width: '100%', height: 58, background: 'rgba(128,128,128,.09)', borderRadius: 6, marginBottom: 6 }}>
+      <path d={'M6 ' + y(0) + 'H214M6 ' + y(1) + 'H214'} stroke="currentColor" opacity=".28" strokeDasharray="3 3" />
+      <path d={path} vectorEffect="non-scaling-stroke" stroke="var(--accent, currentColor)" strokeWidth="2" fill="none" />
+    </svg>
+    {fields.length > 0 && <div className={fields.length > 1 ? 'wb-tween-pair' : undefined}>
+      {fields.map(([title, fallback, min, max], i) => <label className="wb-field" key={title}>{title}
+        <input name={'curve-' + i} type="number" aria-label={'缓动' + title} min={min} max={max} required
+          step={base === 'steps' ? 1 : 'any'} value={args[i] ?? fallback} onChange={(event) => {
+            const next = args.slice()
+            next[i] = event.target.value
+            set({ base, args: next })
+          }}/>
+      </label>)}
+    </div>}
+  </>
 }
 
 // Changes to a converted segment form one undoable operation. Incomplete
@@ -45,7 +99,7 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
     event.preventDefault()
     event.stopPropagation()
     const data = new FormData(event.currentTarget)
-    const values = { start: Number(data.get('start')), duration: Number(data.get('duration')), ease: data.get('ease'),
+    const values = { start: Number(data.get('start')), duration: Number(data.get('duration')), ease: data.get('easeSpec'),
       repeat: Number(data.get('repeat')), yoyo: data.has('yoyo') }
     const pause = Number(data.get('repeatDelay'))
     if (pause || base.repeatDelay) values.repeatDelay = pause
@@ -77,11 +131,8 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
           {numeric('start', '开始（秒）', track.start, { min: 0, max: 600 })}
           {numeric('duration', '时长（秒）', track.duration, { min: .000001, max: 600 })}
         </div>
-        <label className="wb-field">缓动
-          <select name="ease" aria-label="动画段缓动" defaultValue={track.ease}>
-            {webEaseNames.map((ease) => <option key={ease} value={ease}>{easeLabel(ease)}</option>)}
-          </select>
-        </label>
+        <EaseField value={track.ease}/>
+        {track.groupGap && track.repeat > 0 && <p className="wb-mini">组内每轮前后各停留 {track.groupGap.map((v) => +v.toFixed(3)).join(' / ')} 秒</p>}
         {Object.keys(track.from).map((key) => <div key={key} className="wb-tween-pair">
           {numeric('from-' + key, labels[key] + '起点', track.from[key])}
           {numeric('to-' + key, labels[key] + '终点', track.to[key])}
