@@ -98,7 +98,8 @@ assert.ok(cancelled)
 // 视频绘制和导出使用与图片同一个悬停卡片，验证真正的展开/延迟关闭行为。
 {
   const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
-  const popoverSource = source.slice(source.indexOf('function ToolbarPopover(props)'), source.indexOf('const ImageTraceControl = ToolbarPopover'))
+  const popoverSource = source.slice(source.indexOf('function positionStylePanel('), source.indexOf('function ColorPalette(')) +
+    source.slice(source.indexOf('function ToolbarPopover(props)'), source.indexOf('const ImageTraceControl = ToolbarPopover'))
   const refs = [], effects = [], timers = new Map(), listeners = new Map()
   const hoverReact = { createElement: React.createElement, useState: (value) => [value, () => {}], useRef(value) { const ref = { current: value }; refs.push(ref); return ref }, useEffect(fn) { effects.push(fn) } }
   const input = { tagName: 'INPUT' }
@@ -108,7 +109,7 @@ assert.ok(cancelled)
   const Popover = new Function('React', 'document', 'window', 'setTimeout', 'clearTimeout', popoverSource + '\nreturn ToolbarPopover')(
     hoverReact, doc, win, (fn) => { const id = {}; timers.set(id, fn); return id }, (id) => timers.delete(id))
   const tree = Popover({ label: '导出', renderPanel: (close) => React.createElement('button', { onClick: close }, '导出 SVG 视频') })
-  const anchor = { open: false, contains(target) { return target === input }, getBoundingClientRect() { return { left: 100, top: 500, bottom: 550 } } }
+  const anchor = { open: false, closest: () => null, contains(target) { return target === input }, getBoundingClientRect() { return { left: 100, top: 500, bottom: 550 } } }
   let visible = false
   const panel = { style: {}, offsetWidth: 320, contains(target) { return target === input },
     matches() { return visible }, showPopover() { visible = true }, hidePopover() { visible = false }, getBoundingClientRect() { return { height: 200 } } }
