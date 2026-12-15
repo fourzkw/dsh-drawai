@@ -5,7 +5,7 @@ import { decodePng } from '../raster.js'
 import { animationElements } from './graphics.js'
 import { clipInterval } from './creative-policy.js'
 
-export const layerCheck = (r) => r.check === 'visibility' || r.check === 'overlap'
+export const layerCheck = (r) => r.check === 'visibility' || r.check === 'overlap' || r.check === 'contrast'
 const cap = 16 * 1024 * 1024
 const maxEncoded = 64 * 1024 * 1024
 
@@ -42,6 +42,14 @@ function changed(a, b, i, threshold) {
   return Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i+1] - b[i+1]), Math.abs(a[i+2] - b[i+2])) > threshold
 }
 
+// The same mask is used for both visibility and contrast. Evaluate the
+// composited sRGB samples, including translucent text and edge pixels.
+const linear = Float64Array.from({ length:256 }, (_,v) => {
+  const s = v / 255
+  return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4
+})
+const luminance = (p,i) => .2126*linear[p[i]] + .7152*linear[p[i+1]] + .0722*linear[p[i+2]]
+
 export function layerFootprint(rule, original, absent, both) {
   const { width, height, data: a } = original
   if ([absent, both].some((v) => v && (v.width !== width || v.height !== height))) throw Error('对照画面尺寸变化')
@@ -50,21 +58,29 @@ export function layerFootprint(rule, original, absent, both) {
   const [x, y, w, h] = rule.area
   const left = Math.floor(x * width), right = Math.min(width, Math.ceil((x + w) * width))
   const top = Math.floor(y * height), bottom = Math.min(height, Math.ceil((y + h) * height))
-  let pixels = 0, overlap = 0, x0 = width, y0 = height, x1 = -1, y1 = -1
+  const contrast = rule.check === 'contrast'
+  let qualifying = 0, pixels = 0, overlap = 0, x0 = width, y0 = height, x1 = -1, y1 = -1
   for (let row = top; row < bottom; row++) for (let col = left; col < right; col++) {
     const i = (row * width + col) * 4
     if (!changed(a, b, i, rule.threshold)) continue
     pixels++
+    if (contrast) {
+      const front = luminance(a,i), back = luminance(b,i)
+      if ((Math.max(front,back) + .05) / (Math.min(front,back) + .05) >= rule.ratio) qualifying++
+    }
     x0 = Math.min(x0, col); x1 = Math.max(x1, col)
     y0 = Math.min(y0, row); y1 = Math.max(y1, row)
     if (c && changed(b, c, i, rule.threshold)) overlap++
   }
-  const coverage = c ? pixels ? overlap / pixels : 0 : pixels / ((right - left) * (bottom - top))
-  const missing = !!c && !pixels
+  const coverage = contrast ? (pixels ? qualifying / pixels : 0) :
+    c ? (pixels ? overlap / pixels : 0) : pixels / ((right - left) * (bottom - top))
+  const missing = (!!c || contrast) && !pixels
   const pass = !missing && coverage >= rule.min && coverage <= rule.max
-  const reason = missing ? '前景在取样范围内不可见，不能判为无重叠' : pass ? undefined :
+  const reason = missing ? '前景在取样范围内不可见，无法核对重叠或对比' : pass ? undefined :
+    contrast ? '亮度对比达到 ' + rule.ratio + ' 倍的像素占 ' + (coverage * 100).toFixed(2) + '%，请核对前景、背景与遮挡' :
     (c ? '重叠比例 ' : '可见占比 ') + (coverage * 100).toFixed(2) + '%，请核对遮挡、对比度和位置'
   return { pass, coverage, pixels, threshold: rule.threshold, ...(c && { overlap }),
+    ...(contrast && { ratio:rule.ratio, qualifying }),
     bounds: pixels ? [x0, y0, x1 + 1, y1 + 1] : null, reason,
     scope: '工程无损帧移除指定图层后的 RGB 差异。蒙版、混合和阴影会影响结果，文字可读性另验。' }
 }
@@ -74,7 +90,7 @@ export function layerFootprint(rule, original, absent, both) {
 export async function inspectLayers(dir, timeline, frames, observations, options = {}) {
   const rules = timeline.creative?.brief?.rules.filter((v) => layerCheck(v) && frames.includes(v.frame)) || []
   if (!rules.length) return
-  if (rules.length > 8) throw Error('可见性与重叠检查合计最多 8 项')
+  if (rules.length > 8) throw Error('可见性、对比与重叠检查合计最多 8 项')
   const batches = new Map()
   function put(rule, result) {
     if (!observations.has(rule.frame)) observations.set(rule.frame, { measurements: new Map() })

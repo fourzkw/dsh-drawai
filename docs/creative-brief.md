@@ -131,6 +131,12 @@
 ```
 
 - `motion_preview` 明确指定相应帧。只有包含锚点的预览才生成测量值。整片会额外检查配置的分层锚点，样片仅检查范围内的锚点。没有规则时无额外渲染。每个工程最多八项分层检查，单帧最多 16 Mpx。
-- 在临时副本中移除目标片段或元素。RGB 任一通道变化大于 threshold 的像素才计入，默认 16。visibility 以 area 区域为分母，默认全画幅。overlap 再移除底层 againstClipId 或指定的 againstElementId，以前景可见像素数为分母。前景没有显现会判失败。两个元素在同一片段时必须明确不同的 elementId 和 againstElementId。
+- 在临时副本中移除目标片段或元素。RGB 任一通道变化大于 threshold 的像素才计入，visibility 和 overlap 默认 16。visibility 以 area 区域为分母，默认全画幅。overlap 再移除底层 againstClipId 或指定的 againstElementId，以前景可见像素数为分母。前景没有显现会判失败。两个元素在同一片段时必须明确不同的 elementId 和 againstElementId。
 - coverage 是 0 至 1 的比例，bounds 是左上含、右下不含的画面像素矩形。分层测量基于工程无损帧，同步保留成片解码证据。颜色相近、叠化、阴影、透明、混合和非确定性代码均会影响数值。读字和审美仍要看原图。仅在用户明确提出量化目标后用 required，未能测量时整片不能放行。试制记录关闭后同样检查硬要求。
 - 同一份 evidence 可以在相同维度上逐帧给出不同判断。一次最多四条，DSH 不得覆盖已经提交的同帧同维度视觉判断。一份拼图中的多个失败帧只累计一次策略调整。测试命令为 `npm run test:motion-layers` 和 `npm run test:motion-evidence`。
+
+### 明暗对比
+
+例如 `{"id":"headline","description":"检查标题与底色","check":"contrast","frame":315,"clipId":"title","area":[0.055,0.36,0.38,0.13],"ratio":3,"min":0.75,"threshold":2}`。从画面左上角按比例设置区域，依次为 x、y、宽、高。范围需覆盖文字实际位置。只在有具体要求时增加这条规则。
+
+对照隐藏前后的合成像素，使用线性化 sRGB 的[相对亮度](https://www.w3.org/TR/WCAG22/#dfn-relative-luminance)，用较亮和较暗亮度各加 0.05 后相除。`ratio` 为 1 至 21，默认 3。像素变化门槛默认 2。`qualifying` 为符合目标的像素数，`coverage` 为其占发生变化的像素的比例，默认至少 80%。没有变化像素时检查失败。建议拆开标题和背景，另外检查可见面积。与背景完全同色的局部笔画、阴影和抗锯齿会影响结果。此指标用于定位风险，不能证明文字内容、可读性或无障碍合规。

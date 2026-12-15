@@ -8,12 +8,13 @@ import { graphicPresets, graphicImages } from './graphics.js'
 
 export const dimensions = Object.freeze({ visual: '视觉', elements: '元素', assets: '素材', motion: '动态' })
 export const checkDimensions = Object.freeze({
-  color: 'visual', visibility: 'elements', overlap: 'visual', font: 'visual', element: 'elements', text: 'elements', asset: 'assets',
+  color: 'visual', visibility: 'elements', overlap: 'visual', contrast: 'visual', font: 'visual', element: 'elements', text: 'elements', asset: 'assets',
   pose: 'motion', timing: 'motion', cue: 'motion', template: 'elements',
 })
 export const briefFields = Object.freeze({
   color: ['color', 'frame', 'area', 'tolerance', 'min', 'max'],
   visibility: ['frame', 'area', 'elementId', 'threshold', 'min', 'max'],
+  contrast: ['frame', 'area', 'elementId', 'threshold', 'ratio', 'min', 'max'],
   overlap: ['frame', 'area', 'elementId', 'againstClipId', 'againstElementId', 'threshold', 'min', 'max'],
   font: ['family', 'file'],
   element: ['elementId', 'preset', 'min', 'max', 'frame'],
@@ -133,7 +134,7 @@ function normalizeRule(timeline, input) {
     rule.except = [...new Set(list(rule.except, 24, 'except').map((id) => clipFor(timeline, id).id))]
   }
   if (rule.clipId !== undefined) rule.clipId = clipFor(timeline, rule.clipId).id
-  if (['pose', 'timing', 'template', 'visibility', 'overlap'].includes(check) && !rule.clipId) fail(check + ' 需要 clipId')
+  if (['pose', 'timing', 'template', 'visibility', 'overlap', 'contrast'].includes(check) && !rule.clipId) fail(check + ' 需要 clipId')
   if (['color', 'pose', 'cue'].includes(check) || rule.frame !== undefined) number(rule.frame, 'frame')
   if (rule.area !== undefined) rule.area = normalArea(rule.area)
   if (rule.tolerance !== undefined) number(rule.tolerance, 'tolerance', 0, check === 'color' ? 255 : 1e8, check !== 'pose')
@@ -141,11 +142,14 @@ function normalizeRule(timeline, input) {
   if (check === 'review') choose(rule.dimension, Object.keys(dimensions), 'dimension')
   if (check === 'asset' || check === 'template') rule.sourceId = word(rule.sourceId, 'sourceId')
   if (check === 'template') rule.slots = templateSlots(timeline, rule)
-  if (check === 'visibility' || check === 'overlap') {
+  if (check === 'visibility' || check === 'overlap' || check === 'contrast') {
     number(rule.frame, 'frame', 0, timeline.durationInFrames - 1)
     rule.area = normalArea(rule.area)
-    rule.threshold = number(rule.threshold ?? 16, 'threshold', 0, 254)
-    rule.min = number(rule.min ?? (check === 'visibility' && rule.max === undefined ? .001 : 0), 'min', 0, 1, false)
+    const contrast = check === 'contrast'
+    if (contrast) rule.ratio = number(rule.ratio ?? 3, 'ratio', 1, 21, false)
+    rule.threshold = number(rule.threshold ?? (contrast ? 2 : 16), 'threshold', 0, 254)
+    const minimum = contrast ? .8 : check === 'visibility' ? .001 : 0
+    rule.min = number(rule.min ?? (rule.max === undefined ? minimum : 0), 'min', 0, 1, false)
     rule.max = number(rule.max ?? (check === 'overlap' ? 0 : 1), 'max', rule.min, 1, false)
     if (check === 'overlap') {
       rule.againstClipId = clipFor(timeline, rule.againstClipId).id
@@ -225,7 +229,7 @@ export function changeBrief(dir, timeline, current, patch, desktop) {
   }
   list(brief.rules, 64, 'rules')
   list(brief.references, 8, 'references')
-  if (brief.rules.filter((r) => ['visibility', 'overlap'].includes(r.check)).length > 8) fail('可见性与重叠检查合计最多 8 项')
+  if (brief.rules.filter((r) => ['visibility', 'overlap', 'contrast'].includes(r.check)).length > 8) fail('可见性、对比与重叠检查合计最多 8 项')
   if (brief.rules.filter((r) => r.check === 'color').length > 16) fail('最多 16 项画面取色')
   if (JSON.stringify(brief).length > 128000) fail('规范合计超出上限')
   return brief

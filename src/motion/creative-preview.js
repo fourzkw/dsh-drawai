@@ -89,10 +89,10 @@ async function review(dir, timeline, options) {
     })
     const { image: omitted, ...proof } = getProof(dir, timeline, row.evidenceId, { requireCurrent: true })
     const actual = new Map()
-    for (const result of row.checks) if (['color', 'visibility', 'overlap'].includes(result.check) && result.coverage != null) {
+    for (const result of row.checks) if (['color', 'visibility', 'overlap', 'contrast'].includes(result.check) && result.coverage != null) {
       if (!actual.has(result.frame)) actual.set(result.frame, { measurements: new Map() })
-      const { coverage, pixels, threshold, overlap, bounds, reason, scope } = result
-      actual.get(result.frame).measurements.set(result.id, { coverage, pixels, threshold, overlap, bounds, reason, scope,
+      const { coverage, pixels, threshold, overlap, ratio, qualifying, bounds, reason, scope } = result
+      actual.get(result.frame).measurements.set(result.id, { coverage, pixels, threshold, overlap, ratio, qualifying, bounds, reason, scope,
         pass: result.status === 'pass' })
     }
     const assessment = checkBrief(dir, video, actual)

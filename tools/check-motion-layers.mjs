@@ -23,7 +23,8 @@ const scene=normalizeTimeline({ version:2,width:320,height:180,fps:30,durationIn
 const required={origin:'user',level:'required',frame:3,description:'图层在指定位置可见'}
 const coverage={...required,id:'hero',check:'visibility',clipId:'green',min:.24,max:.26}
 const crossing={...required,id:'collision',check:'overlap',clipId:'red',elementId:'swatch',againstClipId:'green',min:.49,max:.51}
-const rules=[coverage,crossing,{...coverage,id:'tile',area:[0,0,.25,1],min:.99,max:1}]
+const contrast={...required,id:'ratio',check:'contrast',clipId:'red',elementId:'swatch',ratio:4,min:.49,max:.51}
+const rules=[coverage,crossing,{...coverage,id:'tile',area:[0,0,.25,1],min:.99,max:1},contrast]
 const t=reviseCreative('',scene,{brief:{rules}})
 assert.ok(checkBrief('',t).results.every(v=>v.status==='pending'))
 for(const delta of [{clipId:'x'},{frame:10},{area:[0,0,3,4]},{threshold:255},{min:2},{againstClipId:'red'},{againstClipId:'other'}])
@@ -35,6 +36,13 @@ assert.equal(layerFootprint(overlap,pixel(0),pixel(0),pixel(200)).pass,false,'mi
 assert.equal(layerFootprint(overlap,pixel(200),pixel(0),pixel(16)).overlap,0)
 assert.equal(layerFootprint(overlap,pixel(200),pixel(0),pixel(17)).overlap,1)
 assert.equal(layerFootprint(overlap,pixel(200),pixel(0),pixel(17)).pass,false)
+const measured=t.creative.brief.rules[3]
+assert.equal(measured.threshold,2)
+const gray=v=>({width:1,height:1,data:Uint8Array.from([v,v,v,255])})
+assert.equal(layerFootprint({...measured,ratio:21},gray(255),gray(0)).qualifying,1)
+assert.equal(layerFootprint(measured,gray(160),gray(170)).qualifying,0)
+assert.equal(layerFootprint({...measured,min:0,max:1},gray(123),gray(123)).pass,false)
+for(const ratio of [.9,21.1,'x']) assert.throws(()=>reviseCreative('',scene,{brief:{rules:[{...contrast,ratio}]}}))
 const before=JSON.stringify(t)
 const signal=AbortSignal.abort(Error('interrupt layer check'))
 await assert.rejects(inspectLayers('',t,[3],new Map(),{signal}),/interrupt layer check/)
@@ -48,13 +56,16 @@ try {
   writeTimeline(dir,t)
   const common={isolatedScenes:true,backend:'drawai',frames:[3,5]}
   function check(report) {
-    assert.deepEqual(report.results.map(v=>v.status),['pass','pass','pass'],JSON.stringify(report.results))
-    const [a,b,c]=report.results
+    assert.deepEqual(report.results.map(v=>v.status),['pass','pass','pass','pass'],JSON.stringify(report.results))
+    const [a,b,c,d]=report.results
     assert.deepEqual(a.bounds,[0,0,80,180])
     assert.equal(a.coverage,.25)
     assert.equal(b.overlap,80*180)
     assert.equal(b.coverage,.5)
     assert.equal(c.coverage,1)
+    assert.equal(d.coverage,.5)
+    assert.equal(d.ratio,4)
+    assert.equal(d.qualifying,80*180)
   }
   const options={...common,trial:{id:'layers'}}
   const first=await reviewWithEvidence(dir,t,options)
@@ -80,9 +91,12 @@ try {
   const wrong=reviseCreative(dir,t,{evidence:false,brief:{rules:[{...crossing,min:0,max:.1}]}},{desktop:true})
   await assert.rejects(renderProject(dir,{...full,timeline:wrong}).promise,/成片复核未通过.*collision/)
   assert.deepEqual(old,readFileSync(output))
+  const muted=reviseCreative(dir,t,{evidence:false,brief:{rules:[{...contrast,min:.95,max:1}]}},{desktop:true})
+  await assert.rejects(renderProject(dir,{...full,timeline:muted}).promise,/成片复核未通过.*ratio/)
+  assert.deepEqual(old,readFileSync(output))
   const pilot=await renderProject(dir,{...full,timeline:reviseCreative(dir,wrong,{evidence:true},{desktop:true}),
     output:join(dir,'pilot.mp4'),frameRange:[2,5]}).promise
   assert.deepEqual(pilot.evidence.failures,['collision'])
   assert.equal(before,JSON.stringify(t))
-  console.log('PASS isolated film evidence, failed overlap preserves prior MP4 with history disabled, pilot stays inspectable')
+  console.log('PASS isolated film evidence, failed overlap or contrast preserves prior MP4 with history disabled, pilot stays inspectable')
 } finally {rmSync(dir,{recursive:true,force:true,maxRetries:4})}
