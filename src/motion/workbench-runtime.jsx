@@ -640,6 +640,21 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-field .row{display:flex;gap:6px}
 .wb-field .row>*{flex:1}
 .wb-tween{padding:9px 10px;border:1px solid var(--wb-border);border-radius:9px;margin-bottom:12px;font-size:12px}
+.wt-find{margin-bottom:10px;min-width:0}
+.wt-find summary{display:flex;justify-content:space-between;align-items:center;gap:4px;border:1px solid var(--wb-border-input);padding:7px 8px;border-radius:7px;background:var(--wb-bg-input);font-weight:400}
+.wt-find summary::after{content:'＋';font-size:13px}
+.wt-find[open] summary::after{content:'−'}
+.wt-find summary::-webkit-details-marker{display:none}
+.wt-find .wb-field{margin-bottom:7px}
+.wt-find-controls{display:flex;gap:4px;flex-wrap:wrap}
+.wt-find-controls .wb-btn{flex:auto;font-size:11px;padding:4px 5px}
+.wt-find-controls .wb-btn[aria-pressed=true]{background:var(--wb-accent-bg);border-color:var(--wb-accent);color:#fff}
+.wt-find-count{display:block;font-variant-numeric:tabular-nums;color:var(--wb-muted);font-size:11px;margin:7px 0}
+.wt-results{max-height:144px;overflow:auto;overscroll-behavior:contain;border-bottom:1px solid var(--wb-border)}
+.wt-results .wb-btn{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:7px 5px;border:1px solid transparent;border-radius:5px;background:transparent;font-size:11px}
+.wt-results .wb-btn:hover,.wt-results .wb-btn[aria-current=true]{background:var(--wb-bg-control-hover);border-color:var(--wb-border-strong)}
+.wt-results .wb-btn span{overflow:hidden;text-overflow:ellipsis}
+.wt-results .wb-btn small{font-size:10px;color:var(--wb-muted);font-variant-numeric:tabular-nums}
 .wh-trigger{width:100%;margin:2px 0 10px;justify-content:center;gap:6px}
 .wh-dialog{background:var(--wb-bg-panel);padding:0;border:1px solid var(--wb-border-strong);box-shadow:0 22px 100px #0007;color:var(--wb-text);width:min(820px,calc(100vw - 26px));max-width:none;border-radius:15px;margin:auto;max-height:calc(100dvh - 24px);font-size:13px;overflow:auto}
 .wh-dialog::backdrop{background:#060719a8;backdrop-filter:blur(4px)}
@@ -2771,7 +2786,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip}
-        disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} />}
+        disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead} />}
       {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
         resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
         onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />}

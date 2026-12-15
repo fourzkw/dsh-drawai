@@ -171,11 +171,11 @@ function TypographyInspector({ value, disabled, begin, apply }) {
   </details>
 }
 
-export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek }) {
-  const graphic = graphicOptions(source.graphic, clip.parameters)
-  const model = graphic.glb && glbSummary(graphic.glb)
+export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead }) {
+  const graphic = React.useMemo(() => graphicOptions(source.graphic, clip.parameters), [source.graphic, clip.parameters])
+  const model = React.useMemo(() => graphic.glb && glbSummary(graphic.glb), [graphic.glb])
   const timed = clip.keyframes?.some((k) => k.property === 'model.progress')
-  const content = graphic.scene && webSceneContents(graphic.scene)
+  const content = React.useMemo(() => graphic.scene && webSceneContents(graphic.scene), [graphic.scene])
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
     <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}
@@ -214,7 +214,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
       </div>
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
       {graphic.scene?.motion && <TweenInspector source={source} clip={clip} graphic={graphic} elements={content.elements}
-        begin={begin} update={update} disabled={disabled} fps={fps} onSeek={onSeek} />}
+        begin={begin} update={update} disabled={disabled} fps={fps} onSeek={onSeek} playhead={playhead} />}
       {content && Object.hasOwn(content.fields, 'subtitle') && text('subtitle', '副标题')}
       {Object.entries(graphic.texts || {}).map(([field, value]) =>
         <label key={field} className="wb-field">{content.elements.find((row) => row.field === field)?.label || field}

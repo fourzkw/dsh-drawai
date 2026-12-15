@@ -1,6 +1,8 @@
 import React from 'react'
 import { ShapeControls } from './workbench-shape.jsx'
 import { graphicOptions } from './graphics.js'
+import { sourceFrameAt } from './timeline-time.js'
+import { webSceneTime } from './web-scene.js'
 import { tweenFrames, tweenSpan, webEaseAt, webEaseNames, webEaseOptions } from './web-tweens.js'
 
 const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放',
@@ -100,12 +102,101 @@ function EaseField({ value }) {
   </>
 }
 
+// Browsing the results never changes the underlying track selection or the
+// pending form. Commit a selection only on an explicit click or Enter.
+function TweenFinder({ items, index, clip, graphic, fps, playhead, choose }) {
+  const [query, search] = React.useState('')
+  const [scope, filter] = React.useState('all')
+  const [open, show] = React.useState(false)
+  const box = React.useRef(null)
+  const results = React.useRef(null)
+  const matches = React.useMemo(() => {
+    if (!open) return []
+    const words = query.trim().toLowerCase().split(/\s+/)
+    return items.filter((item) => {
+      // A displayed "声纹 10" may have the zero-based internal ID "tone-9".
+      // Numeric tokens address the visible label, never IDs or timecodes.
+      if (!words.every((word) => /^\d+$/.test(word) ? item.numbers.includes(word) : item.words.includes(word))) return false
+      if (scope === 'clip') return !!tweenFrames(item.track, graphic, clip, fps)
+      if (scope === 'changed') return item.changed
+      return true
+    })
+  }, [items, scope, query, open, clip, graphic, fps])
+  const inside = playhead >= clip.startFrame && playhead < clip.startFrame + clip.durationFrames
+  const time = inside && scope === 'now' ? webSceneTime(graphic, sourceFrameAt(clip, playhead), fps) : null
+  const rows = scope === 'now' ? matches.filter(({ track, end }) =>
+    time != null && time >= track.start - 1e-8 && time <= end + 1e-8) : matches
+  React.useEffect(() => { if (results.current) results.current.scrollTop = 0 }, [scope, query])
+  function close() {
+    box.current.open = false
+    box.current.querySelector('summary').focus({ preventScroll: true })
+  }
+  function select(item) {
+    choose(item.i)
+    close()
+  }
+  return <details className="wt-find" ref={box} onToggle={(event) => show(event.currentTarget.open)}
+    onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing) return
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
+    }}>
+    <summary>查找动画段 · {items.length}</summary>
+    {open && <>
+      <label className="wb-field">
+        <input type="search" maxLength={128} aria-label="搜索动画段" placeholder="名称、图层或属性" value={query}
+          onChange={(event) => search(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter' && rows.length) { event.preventDefault(); select(rows[0]) }
+            if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); results.current.firstElementChild.focus() }
+          }}/>
+      </label>
+      <div className="wt-find-controls">
+        {[['all', '全部'], ['clip', '片段内'], ['now', '当前帧'], ['changed', '已修改']].map(([key, title]) =>
+          <button key={key} type="button" className="wb-btn" aria-pressed={scope === key}
+            onClick={() => filter(key)}>{title}</button>)}
+      </div>
+      <span className="wt-find-count" role="status">
+        {scope === 'now' && !inside ? '播放头在此片段之外' :
+          rows.length ? rows.length + ' 段 · 素材时间（秒）' : '没有匹配的动画段'}
+      </span>
+      <div ref={results} className="wt-results" onKeyDown={(event) => {
+        const target = event.key === 'ArrowDown' ? event.target.nextElementSibling :
+          event.key === 'ArrowUp' ? event.target.previousElementSibling : null
+        if (target) { event.preventDefault(); event.stopPropagation(); target.focus() }
+      }}>
+        {rows.map((item) => <button type="button" key={item.i} className="wb-btn" title={item.description}
+          aria-current={item.i === index} onClick={() => select(item)}>
+          <span>{item.changed && '◆ '}{item.label}</span><small>{item.range}</small>
+        </button>)}
+      </div>
+    </>}
+  </details>
+}
+
 // Changes to a converted segment form one undoable operation. Incomplete
 // numeric input never reaches the renderer and can be corrected in place.
-export function TweenInspector({ source, clip, graphic, elements, begin, update, disabled, fps, onSeek }) {
+export function TweenInspector({ source, clip, graphic, elements, begin, update, disabled, fps, onSeek, playhead }) {
   const [selection, select] = React.useState()
   const [warning, message] = React.useState('')
   const tracks = graphic.scene.motion
+  const items = React.useMemo(() => {
+    const names = new Map(elements.map((el) => [el.id, el.label]))
+    return tracks.flatMap((track, i) => {
+      if (!(track.duration > 0)) return []
+      const label = names.get(track.layer) || track.layer
+      const end = track.start + tweenSpan(track)
+      const range = +track.start.toFixed(3) + '–' + +end.toFixed(3)
+      const changed = !!clip.parameters?.tweens?.[i]
+      const attrs = Object.keys(track.from)
+      const fields = attrs.map((key) => labels[key] || vectorTitles[key.slice(5)] || key)
+      const description = label + ' · ' + range + ' 秒 · ' + fields.join('、')
+      return [{ track, i, end, label, range, changed, description, numbers: label.match(/\d+/g) || [],
+        words: [label.replace(/\s+/g, ''), track.layer, ...fields, ...attrs, track.ease].join(' ').toLowerCase() }]
+    })
+  }, [tracks, elements, clip.parameters?.tweens])
+  const options = React.useMemo(() => items.map(({ i, label, range, changed }) =>
+    <option key={i} value={i}>{label + ' · ' + range + ' 秒' + (changed ? ' ◆' : '')}</option>), [items])
   const first = tracks.findIndex((track) => track.duration > 0)
   if (first < 0) return null
   const index = tracks[selection]?.duration ? selection : first
@@ -149,13 +240,11 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
   </label>
   return <details className="wb-tween" aria-label="编辑动画段">
     <summary>编辑动画段</summary>
+    {items.length > 1 && <TweenFinder items={items} clip={clip} index={index} graphic={graphic}
+      fps={fps} playhead={playhead} choose={(i) => { select(i); message('') }}/>}
     <label className="wb-field">目标与时段
       <select value={index} aria-label="选择动画段" onChange={(e) => { select(Number(e.target.value)); message('') }}>
-        {tracks.map((item, i) => item.duration > 0 && <option key={i} value={i}>
-          {(elements.find((el) => el.id === item.layer)?.label || item.layer) + ' · ' +
-            +item.start.toFixed(3) + '–' + +(item.start + tweenSpan(item)).toFixed(3) + ' 秒' +
-            (local[i] ? ' ◆' : '')}
-        </option>)}
+        {options}
       </select>
     </label>
     {onSeek && (positions ? <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
