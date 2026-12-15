@@ -4,6 +4,9 @@ import { createInterface } from 'node:readline'
 
 const string = { type: 'string', minLength: 1 }
 const integer = { type: 'integer', minimum: 0 }
+const frames = { type: 'array', minItems: 1, maxItems: 9, uniqueItems: true, items: integer,
+  description: '至多 9 个工程绝对帧号。按给定顺序拼图，省略时自动选帧。不与 frame 同时使用。' }
+const compare = { type: 'boolean', description: '与原稿同帧对照，最多 4 组。每行左 A 为原稿，右 B 为试制或候选。' }
 const revision = { ...string, description: '最新一次 drawai_inspect 返回的 revision' }
 const requestId = { ...string, description: '每次提交的唯一值。重试原请求时复用该值', pattern: '^[A-Za-z0-9_-]{1,96}$' }
 const freeScene = '可自行编写 HTML 画面、内联 SVG 和 CSS 动画。示例 {"op":"create_web_scene","sourceId":"art","clipId":"intro","startFrame":0,"role":"overlay","html":"<section data-width=1280 data-height=720 data-duration=3><h1 data-editable=title>片名</h1></section>"}。以秒计，需单一外层元素。支持 data-layer、data-editable、@keyframes、SVG 路径与同画面渐变和裁剪。可将 GSAP 的 set/fromTo/to、stagger、addLabel、repeatDelay 和 strokeDashoffset 转为可编辑动画，不执行脚本或外链。主轨插入可顺延后续画面。'
@@ -21,8 +24,8 @@ export function agentTools(scope) {
       capabilities: { type: 'object', properties: { vision: { type: 'boolean' }, code: { type: 'boolean' },
         tools: { type: 'boolean' }, pilot: { type: 'string', enum: ['passed', 'failed'] },
         failedPilots: integer, budget: { type: 'string', enum: ['compact', 'normal'] } }, additionalProperties: false } }),
-    definition('frame', '查看授权时间段的合成 PNG。frame 是从零起算的工程绝对帧号。', { frame: integer, baseRevision: revision,
-      ...(scope.propose && { candidateId: { ...string, description: '可选。取候选的合成帧，帧号须在该片段内' } }) }, ['frame']),
+    definition('frame', '查看授权范围内的实际合成。frame 返回一个原尺寸 PNG，frames 或留空返回多帧拼图、时间和画面变化提示。帧号从 0 起算。', { frame: integer, frames, baseRevision: revision,
+      ...(scope.propose && { compare, candidateId: { ...string, description: '可选。取候选的合成帧，帧号须在该片段内' } }) }),
   ]
   if (!scope.clipId) tools.push(
     definition('materials', '按页查看已登记画面素材、音频时间点、交付要求和缺项。用返回的 id 指定 assetId 或 cueId。', { offset: integer }),
@@ -35,8 +38,8 @@ export function agentTools(scope) {
         anyOf: [{ required: ['title'] }, { required: ['assetId'] }], additionalProperties: false } },
     }, ['sections']))
   if (scope.edit && !scope.clipId) tools.push(definition('preview',
-    '对整组编辑进行试制，返回一张实际合成 PNG、交付缺项和草稿版本。不改已保存时间线。' + freeScene,
-    { baseRevision: revision, operations, frame: integer }, ['baseRevision', 'operations', 'frame']))
+    '在内存中试制整组编辑，返回合成拼图、交付缺项和草稿版本。frame 取单帧，frames 自选多帧，compare=true 对照原稿。画面变化提示仅供复核。' + freeScene,
+    { baseRevision: revision, operations, frame: integer, frames, compare }, ['baseRevision', 'operations']))
   if (scope.propose) tools.push(
     definition('propose', '提交同一片段的候选，不更改原稿。可用 set_motion_path，或 shift_keyframes、set_keyframes、set_element_keyframes、apply_animation_preset、transform_clip 和 update_clip 的外观、变换、透明度或参数。示例 {"op":"update_clip","clipId":"intro","patch":{"opacity":0.82}}。返回 candidate.id，可用 drawai_frame 对比，交由用户采用。', {
       baseRevision: revision, requestId, description: { type: 'string' }, operations,
@@ -63,7 +66,9 @@ function argumentsValid(spec, args) {
     if (!Object.hasOwn(properties, key)) return false
     const type = properties[key].type
     if (type === 'object') return record(value)
-    if (type === 'array') return Array.isArray(value) && value.length <= properties[key].maxItems && value.every(record)
+    if (type === 'array') return Array.isArray(value) && value.length >= (properties[key].minItems ?? 0) &&
+      value.length <= properties[key].maxItems && value.every(properties[key].items.type === 'integer'
+        ? (n) => Number.isSafeInteger(n) && n >= 0 : record)
     if (type === 'integer') return Number.isSafeInteger(value) && value >= 0
     return typeof value === type
   })

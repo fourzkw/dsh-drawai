@@ -16,7 +16,7 @@ const executable = process.execPath
 const cli = fileURLToPath(new URL('../lib/studio/cli.js', import.meta.url))
 const exec = promisify(execFile)
 
-export async function agentFixture() {
+export async function agentFixture(options = {}) {
   mkdirSync('.tmp', { recursive: true })
   const root = mkdtempSync(resolve('.tmp', 'drawai-mcp-'))
   process.env.DRAWAI_HOME = join(root, 'profile')
@@ -24,7 +24,7 @@ export async function agentFixture() {
   delete process.env.DSH_HOME
   delete process.env.DRAWAI_PROJECT_LIBRARY
   mkdirSync(process.env.CODEX_HOME)
-  const host = projectHost(root)
+  const host = projectHost(root, options)
   host.connect('dsh')
   async function post(action, args) {
     const { payload } = await host.post('dsh', action, args)

@@ -15,7 +15,8 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 
 ## 制作与核对
 
-- 单镜头提案使用 `drawai_propose`。操作只针对同一片段。取返回的 `candidate.id`，用 `drawai_frame` 在候选范围内对同一帧分别取原稿和带 `candidateId` 的合成图。检查动作附近与衔接处。通过 `drawai_proposals` 查询状态，让用户在工作台“候选”里比较与采用。提案本身没有改动原稿。
+- 先用 `drawai_frame` 看当前画面，留空自动选帧，传 `frames` 最多取 9 帧，单个 `frame` 取原尺寸。整片试制可用 `drawai_preview`，把 `baseRevision`、`operations`、`compare: true` 和至多 4 个 `frames` 一起传入，左侧 A 为原稿，右侧 B 为草稿。近乎单色和变化很小只提示复核，留白或有意停顿不必改动。检查内容、节奏和修改范围，声音另行核对。
+- 单镜头提案使用 `drawai_propose`。操作只针对同一片段。取返回的 `candidate.id`，用 `drawai_frame` 带 `candidateId` 和 `compare: true` 取同帧对照图。检查动作附近与衔接处。通过 `drawai_proposals` 查询状态，让用户在工作台“候选”里比较与采用。提案本身没有改动原稿。
 - 例如用户要求旋钮晚 12 帧停下。先核实是哪个元素、属性和结束点，再构造 `{"op":"shift_keyframes","clipId":"片段ID","elementId":"元素ID","points":[{"frame":57,"property":"transform.rotation"}],"deltaFrames":12}`。示例中的 57 是局部帧号，结果 69 必须在实际片段内。检查目标位置已有关键帧的情况。
 - 整片连接可先用 `drawai_materials` 读取已登记素材、声音时间点、交付要求和缺项。`drawai_assist` 可用标题、`assetId`、`cueId` 试排并返回可编辑的 `operations`。核对时间范围、文字可读性和音效衔接。试排结果尚未保存。
 - 整片编辑支持 `drawai_preview`。自定义画面可用 `create_web_scene` 描述 HTML、CSS 与可转换的 GSAP 声明，入口元素的 `data-duration` 以秒计。按内容决定布局、节奏、材质和运镜。保留可编辑元素。只处理受支持的声明，遇到不支持的效果先尝试局部调整。用户明确要求的表现无法保留时说明差异。

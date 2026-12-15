@@ -17,8 +17,8 @@ const help = [
   '  projects | create --title 名称 | library | library-use --directory 目录 [--previous-id 旧库ID]',
   '  inspect --project ID [--clip ID] [--json 参数]',
   '  materials --project ID  查询素材、音频时间点和交付缺项',
-  '  preview --project ID --allow-edit --input 试制.json --frame 帧号 --out 试制.png',
-  '  frame --project ID --frame 帧号 --out 文件.png',
+  '  preview --project ID --allow-edit --input 试制.json [--frames 0,12,30] [--compare] --out 试制.png',
+  '  frame --project ID [--frame 帧号 | --frames 0,12,30] --out 文件.png',
   '  assist | propose | proposals | edit | export  --project ID --input 参数.json [--allow-propose] [--allow-edit] [--allow-export]',
   '  export_status --project ID --allow-export --json 参数  查询原 requestId 的导出结果',
   '  connect --project ID [--clip ID] [--allow-propose] [--allow-edit] [--allow-export] [--hours 8]',
@@ -42,6 +42,11 @@ async function inputArgs(v) {
   const args = raw ? JSON.parse(raw.replace(/^\uFEFF/, '')) : {}
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('参数必须是 JSON 对象')
   if (v.frame != null) args.frame = Number(v.frame)
+  if (v.frames != null) {
+    if (!/^\d+(,\d+)*$/.test(v.frames)) throw Error('--frames 需要逗号分隔的整数')
+    args.frames = v.frames.split(',').map(Number)
+  }
+  if (v.compare) args.compare = true
   return args
 }
 
@@ -49,6 +54,7 @@ export async function runCli(argv) {
   const string = { type: 'string' }, flag = { type: 'boolean' }
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     help: flag, title: string, project: string, clip: string, json: string, input: string, out: string, frame: string,
+    frames: string, compare: flag,
     'allow-edit': flag, 'allow-propose': flag, 'allow-export': flag, directory: string, 'previous-id': string, connection: string,
     hours: string, label: string,
   } })

@@ -65,6 +65,20 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
 
+### 在写入之前看多帧草稿
+
+1. 用 `drawai_inspect` 或 DSH 的 `motion_edit get` 读版本。准备同一批 `operations`，可采用自创 HTML 和内联 SVG，也可从辅助编排开始。
+2. 传 `baseRevision` 和 `operations` 给 `drawai_preview` 或 DSH 的 `motion_preview`。传 `frames: [16,46,64,95]` 和 `compare: true` 可按原稿 A、草稿 B 对照。原稿没有对应时刻时左侧标记 NO FRAME。试制要求 DrawAI 原生路径，仅在内存中使用临时时间线。
+3. 省略帧号可自动取景。普通拼图最多九帧，对照最多四组。只想查某处细节时，在 MCP 里传单个 `frame` 取原尺寸画面。只检查已保存工程时用 `drawai_frame` 或 DSH 的 `motion_preview` 加 `review: true`。有提案权限时，`drawai_frame` 也可带 `candidateId` 和 `compare: true` 对比候选。
+4. 核对改动范围。缩略图的 `meanRgbDelta` 与 `changedPercent` 描述平均色差与明显变化面积。普通拼图按请求顺序同上一格比较，对照图在同一时刻比较。单色、相近画面均为复核提示。声音、未取样的时刻和审美需另查。变更版本或连接失效后请重新读取。
+
+命令行示例。下方文件中的操作和版本来自同一工程，输出 PNG 需要使用新文件名。
+
+~~~powershell
+drawai frame --project ID --frames 16,46,64,95 --out stills.png
+drawai preview --project ID --allow-edit --input draft.json --frames 16,46,64,95 --compare --out changes.png
+~~~
+
 ## 从源码复核
 
 本地开发使用 Node 22.19.0 和已安装的 Chrome。在仓库根目录完成开发依赖安装后运行下列命令。

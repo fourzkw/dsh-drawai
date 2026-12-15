@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { apply } from '../lib/index.js'
 import { inside } from '../lib/project-transfer.js'
 
-export function projectHost(base, { legacy = false, hooks = {}, entry = apply } = {}) {
+export function projectHost(base, { legacy = false, hooks = {}, entry = apply, attachments } = {}) {
   const library = join(base, 'library')
   const sessions = new Map()
   const tools = new Map(), routes = new Map(), disposers = []
@@ -38,7 +38,10 @@ export function projectHost(base, { legacy = false, hooks = {}, entry = apply } 
     tools: { register(tool) { tools.set(tool.name, tool); return () => {} } },
     webServer: { register(route) { routes.set(route.path, route); return () => {} } },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
-    get(name) { if (name === 'drawai.motion-workbench') return hooks },
+    get(name) {
+      if (name === 'drawai.motion-workbench') return hooks
+      if (name === 'attachments') return attachments
+    },
   }, legacy ? {} : { projectLibrary: library, dataDirectory: join(base, 'profile') })
   async function call(path, body, headers = {}) {
     const listeners = {}

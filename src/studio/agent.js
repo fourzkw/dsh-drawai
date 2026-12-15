@@ -13,7 +13,8 @@ import { LIGHT_FIELDS, MATERIAL_FIELDS, CAMERA_FIELDS } from '../motion/keyframe
 import { animationElements } from '../motion/graphics.js'
 import { readTimeline } from '../motion/project.js'
 import { timelineRevision } from '../motion/timeline.js'
-import { renderProject, resolveExportBackend } from '../motion/render.js'
+import { renderProject } from '../motion/render.js'
+import { capturePilotReview, nativeOnly } from '../motion/pilot-review.js'
 import { readConnection } from './connections.js'
 import { createLocalEditor } from './local.js'
 
@@ -82,11 +83,7 @@ function checkFrame(timeline, clipId, frame) {
 // The renderer can choose a compatibility fallback for user-operated projects.
 // Unattended clients are restricted to the native compositor and cannot start
 // a project script, even if the optional compatibility engine is installed.
-export function nativeOnly(timeline, operation) {
-  if (resolveExportBackend(timeline, { operation, backend: 'drawai' }).backend !== 'drawai') {
-    throw new Error('此工程需要兼容引擎，请在编辑器确认后预览或导出')
-  }
-}
+export { nativeOnly }
 
 export async function captureAgentFrame(dir, timeline, frame, signal) {
   nativeOnly(timeline, 'still')
@@ -246,20 +243,38 @@ export async function connectAgent(options) {
         return { ...state, candidate: result.candidate }
       }, signal)
     }
+    const capture = async (video, range, allowCompare) => {
+      if (args.frame !== undefined && args.frames !== undefined) throw Error('请只指定 frame 或 frames')
+      if (args.compare !== undefined && typeof args.compare !== 'boolean') throw Error('compare 必须是布尔值')
+      if (args.compare && !allowCompare) throw Error('对照需要一个候选或试制草稿')
+      const validate = async () => { if ((await load()).revision !== revision) throw conflict() }
+      if (args.frame !== undefined) {
+        checkFrame(video, clipId, args.frame)
+        if (range && (args.frame < range.startFrame || args.frame >= range.endFrame)) throw scopeError()
+        if (!args.compare) {
+          const result = await captureAgentFrame(dir, video, args.frame, signal)
+          await validate()
+          return result
+        }
+      }
+      return capturePilotReview(dir, video, { signal, range, scoped: !!range, verify: validate,
+        operations: action === 'preview' ? args.operations : undefined,
+        frames: args.frame !== undefined ? [args.frame] : args.frames, compare: args.compare, previous: timeline })
+    }
     if (action === 'frame') {
       if (args.baseRevision) requireBase()
-      checkFrame(timeline, clipId, args.frame)
       let video = timeline
+      let range = clipId ? clipInterval(selectedClip(timeline, clipId)) : undefined
       if (args.candidateId !== undefined) {
         if (!grant.propose || !(await scopedCandidates()).some((c) => c.id === args.candidateId)) throw scopeError()
         const preview = await workbench('review-candidate', { id: args.candidateId })
         if (preview.revision !== revision) throw conflict()
         const { startFrame, endFrame } = preview.candidate.range
-        if (args.frame < startFrame || args.frame >= endFrame) throw scopeError()
+        range = range ? { startFrame: Math.max(range.startFrame, startFrame), endFrame: Math.min(range.endFrame, endFrame) }
+          : { startFrame, endFrame }
         video = preview.timeline
       }
-      const output = await captureAgentFrame(dir, video, args.frame, signal)
-      if ((await load()).revision !== revision) throw conflict()
+      const output = await capture(video, range, args.candidateId !== undefined)
       return { ...state, ...output }
     }
     // Run the same command validation, creative locks and availability checks
@@ -272,10 +287,8 @@ export async function connectAgent(options) {
       const draft = await commitTimeline(dir, { dryRun: true, baseRevision: revision,
         operations: expandSceneEdits(args.operations, timeline.fps) })
       if (draft.conflict) throw conflict()
-      checkFrame(draft.timeline, '', args.frame)
       verify()
-      const output = await captureAgentFrame(dir, draft.timeline, args.frame, signal)
-      if ((await load()).revision !== revision) throw conflict()
+      const output = await capture(draft.timeline, undefined, true)
       return { ...state, ...output, draftRevision: draft.revision, applied: draft.applied.length,
         warnings: draft.warnings, issues: inspectCreativeDelivery(dir, draft.timeline) }
     }

@@ -45,6 +45,7 @@ import { cachePreviewRange } from './motion/preview-cache.js'
 import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
+import { capturePilotReview } from './motion/pilot-review.js'
 import { inspectComposition, previewSamples } from './motion/review.js'
 import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
 import { assetsDirectory, captureAsset, cropAsset, fetchAsset, listAssets, colorsOf, probeAudio, MAX_VIDEO_BYTES, VIDEO_EXT } from './motion/assets.js'
@@ -9000,12 +9001,17 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_preview',
-    description: '预览当前 .drawai 画布唯一对应的剪辑工程。按文档持久 ID 定位，翻页、改名或移动画布后仍是同一个工程，不需要视频节点。渲染指定帧并直接返回拼图；省略 frames 时自动挑选最多 9 帧。兼容渲染首次需打包，之后复用缓存。要看锯齿、色带或字重时传 crop 输出 1:1 局部。',
+    description: '预览当前工程的画面。省略 frames 时自动挑选最多 9 帧。传 baseRevision 和 operations 可先试制未保存的改动，compare=true 左右对比原稿和草稿。试制只用 DrawAI 原生合成，不改时间线。普通预览支持 crop 查看 1:1 局部。',
     parameters: {
       path: { type: 'string' }, page: { type: 'number' },
       backend: { type: 'string', enum: ['auto', 'remotion', 'drawai'], description: 'auto 优先 DrawAI 独立合成，遇到不支持的片段切换到 Remotion。省略时沿用已安装的标准渲染，未安装时使用 auto' },
       sampling: { type: 'string', enum: ['auto', 'main', 'timeline'], description: 'auto 兼顾多轨、子序列、字幕和转场，简单工程沿用主轨规则。main 仅看主轨前 6 段，timeline 按全片分布选帧。传 frames 时忽略' },
       frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧，优先于 sampling' },
+      review: { type: 'boolean', description: '按帧号制作带时间标记的拼图和画面变化报告。留白及静帧仅提示。' },
+      baseRevision: { type: 'string', description: '试制必填，取自 motion_edit get' },
+      operations: { type: 'array', items: { type: 'object', additionalProperties: true },
+        description: '用 motion_edit apply 同格式的操作试制草稿，不保存。支持 create_web_scene。' },
+      compare: { type: 'boolean', description: '与已保存的时间线同帧对照，需要 operations。最多 4 组。' },
       cols: { type: 'number', description: '拼图列数 1 至 4，省略时按选帧数量排版' },
       crop: {
         type: 'object',
@@ -9025,9 +9031,45 @@ function sanitizeNewName(raw) {
         width: { type: 'number' }, height: { type: 'number' }, name: { type: 'string' } } } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }, ...(value.image ? [{ type: 'image', attachment: value.image }] : [])] },
     async execute(args, exec) {
-      const { scope, dir } = await motionProjectOf(args, exec)
+      const { scope, dir, project, projectId } = await motionProjectOf(args, exec)
       if (policyFor(scope.sessionId)?.mode === 'read-only') throw new Error('当前会话为只读')
       const timeline = readTimeline(dir)
+      if (args.review || args.operations !== undefined || args.compare) {
+        if (args.crop || args.cols || args.backend === 'remotion' || args.sampling && args.sampling !== 'auto')
+          throw new Error('试制拼图由原生引擎自动排版。要检查局部或指定后端，请使用普通预览')
+        const revision = timelineRevision(timeline)
+        const verify = () => {
+          agentAccess?.verify()
+          exec.signal?.throwIfAborted()
+          if (timelineRevision(readTimeline(dir)) !== revision) throw new Error('试制期间工程已变化，请重新检查版本')
+        }
+        if (args.baseRevision !== undefined && args.baseRevision !== revision) throw new Error('revision conflict，工程版本已变化')
+        let draft, pilotOperations
+        if (args.operations !== undefined) {
+          if (!args.baseRevision) throw new Error('试制需要 baseRevision，请先用 motion_edit get 获取版本')
+          pilotOperations = jsonArray(args.operations)
+          const operations = expandSceneEdits(pilotOperations, timeline.fps)
+          if (!operations.length || operations.length > 200) throw new Error('需要 1 至 200 个试制操作')
+          draft = await commitTimeline(dir, { lockKey: project.lockKey, operations, baseRevision: revision, dryRun: true })
+          if (draft.conflict) throw new Error('revision conflict，工程版本已变化')
+        }
+        const video = draft?.timeline || timeline
+        const { image, ...report } = await capturePilotReview(dir, video, { signal: exec.signal, verify, operations: pilotOperations,
+          frames: args.frames === undefined ? undefined : jsonArray(args.frames), compare: args.compare, previous: draft && timeline })
+        const attachment = await ctx.get?.('attachments')?.saveImage?.({
+          data: image, mediaType: 'image/png', name: 'drawai-pilot-' + report.sha256.slice(0, 12) + '.png',
+        })
+        verify()
+        const payload = {
+          summary: (draft ? '已试制，未写入' : '已抽检原稿') + ' · ' + report.frames.length +
+            (args.compare ? ' 组前后对照' : ' 帧') + (attachment?.attachmentId ? '' : ' · 当前环境只返回画面数据'),
+          details: JSON.stringify({ projectId, revision, ...report, issues: creativeOverview(dir, video).issues,
+            ...(draft && { draftRevision: draft.revision, applied: draft.applied.length, warnings: draft.warnings }) }),
+        }
+        if (attachment?.attachmentId) payload.image = { attachmentId: String(attachment.attachmentId),
+          mediaType: 'image/png', bytes: image.length, width: report.sheet.width, height: report.sheet.height }
+        return payload
+      }
       const { backend, warning } = await prepareExportBackend(timeline, { operation: 'still', backend: args.backend }, exec)
       const requestedFrames = jsonArray(args.frames)
       const requested = requestedFrames.length ? requestedFrames.map(Number).filter((n) => Number.isFinite(n)).slice(0, 9) : []

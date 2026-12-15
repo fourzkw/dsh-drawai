@@ -17,6 +17,7 @@
     "agent": "node lib/studio/cli.js",
     "test:agent": "node tools/check-agent-bridge.mjs",
     "test:agent:scenes": "node tools/check-agent-scenes.mjs",
+    "test:agent:pilot": "node tools/check-agent-pilot.mjs",
     "demo:motion-field": "node tools/demo-motion-field.mjs --render",
     "test:agent:codex": "node tools/check-codex-mcp.mjs",
     "pack:studio:windows": "node tools/pack-studio-windows.mjs",
