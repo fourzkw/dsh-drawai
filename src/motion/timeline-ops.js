@@ -997,6 +997,58 @@ export function splitClipAt(timeline, clipId, frame, rightClipId = '') {
  * edge='left'：保持右端不动，start/inOffset 一起右移（可回到更早的源帧）；
  * edge='right'：保持左端不动，只改长度。
  */
+// Shortening a master is opt-in. Do not discard complete clips/cues or
+// move protected beats. The caller can preview this exact plan before edit.
+export function trimProjectTail(timeline, end) {
+  const next = normalizeTimeline(timeline)
+  if (!Number.isSafeInteger(end) || end < 1 || end >= next.durationInFrames)
+    throw Error('裁短片尾需要早于当前片尾的正整数结束帧')
+  const changes = { clips: [], audio: [], subtitles: [], scenes: [], placeholders: [] }
+  const anchors = [...(next.sync?.anchors || []), ...(next.sync?.resolved || [])]
+  if (anchors.some((r) => r.frame >= end)) throw Error('片尾包含卡点绑定，请先调整绑定')
+  const sfx = new Set(anchors.flatMap((r) => (r.sfx || []).map((v) => v.cueId)))
+  const transitions = new Set(transitionRowsOf(next).filter((v) => !v.problem).map((v) => v.id))
+  const keeps = (id, start, min = 1) => {
+    if (end - start < min) throw Error('片尾将整段移除或只剩一帧，请先处理 ' + id)
+  }
+  for (const track of next.tracks) for (const clip of track.clips) {
+    if (clipEnd(clip) <= end) continue
+    assertTrackUnlocked(track, '裁短片尾')
+    keeps(clip.id, clip.startFrame, VIDEO_MIN_DURATION)
+    const length = end - clip.startFrame
+    clip.durationFrames = length
+    assignKeyframes(clip, keyframesForRange(clip.keyframes, 0, length))
+    assignElementKeyframes(clip, elementKeyframesForRange(clip.elementKeyframes, 0, length))
+    changes.clips.push(clip.id)
+  }
+  for (const cue of next.audio || []) {
+    if (cue.from + cue.durationInFrames <= end) continue
+    keeps(cue.id, cue.from)
+    if (sfx.has(cue.id)) throw Error('片尾包含绑定的音效，请先调整绑定 ' + cue.id)
+    cue.durationInFrames = end - cue.from
+    for (const k of ['fadeIn','fadeOut']) if (cue[k] > cue.durationInFrames) cue[k] = cue.durationInFrames
+    changes.audio.push(cue.id)
+  }
+  for (const kind of ['subtitles', 'scenes', 'placeholders']) {
+    for (const row of next[kind] || []) {
+      if (row.endFrame <= end) continue
+      keeps(row.id, row.startFrame)
+      row.endFrame = end
+      if (kind === 'subtitles' && row.words?.length) {
+        const length = end - row.startFrame
+        row.words = row.words.filter((v) => v.offsetFrames < length)
+          .map((v) => ({ ...v, durationFrames: Math.min(v.durationFrames, length - v.offsetFrames) }))
+      }
+      changes[kind].push(row.id)
+    }
+  }
+  next.durationInFrames = end
+  const result = normalizeTimeline(next)
+  for (const row of transitionRowsOf(result)) if (row.problem && transitions.has(row.id))
+    throw Error('片尾会切断已有转场 ' + row.id + '，请先缩短转场')
+  return { timeline: result, changes }
+}
+
 export function trimClipAt(timeline, clipId, edge, frame, options = {}) {
   const next = normalizeTimeline(timeline)
   const hit = clipById(next, clipId)

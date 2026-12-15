@@ -25,11 +25,13 @@ const id = (row) => row.property + '@' + row.frame
 const point = ({ property, frame }) => ({ property, frame })
 const signed = (n) => n > 0 ? '+' + n : String(n)
 
-export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, seek }) {
+export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, seek, effects = [] }) {
   const [selection, setSelection] = React.useState([])
   const [detail, setDetail] = React.useState(false)
   const viewport = React.useRef(null)
   const focusAfterMove = React.useRef(null)
+  const [sound, setSound] = React.useState('')
+  const cue = effects.find((item) => item.id === sound)
   const [offset, setOffset] = React.useState('1')
   const [error, setError] = React.useState('')
   const [preview, setPreview] = React.useState(0)
@@ -57,7 +59,7 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
     try {
       const command = { points: group.map(point), deltaFrames, copy }
       shiftKeyframes(rows, command, duration)
-      move(command)
+      move(command, cue?.id)
       setSelection(group.map((v) => id({ ...v, frame: v.frame + deltaFrames })))
       const first = Math.min(...group.map((v) => v.frame)) + deltaFrames
       anchor.current = first
@@ -155,12 +157,19 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
     </div>
     </div>
     {picked.length > 0 && !disabled && <div className="wb-kf-options">
+      {!!effects.length && <label style={{ display:'flex', width:'100%', alignItems:'center', gap:5 }}>
+        同时移动音效
+        <select aria-label="同时移动音效" style={{ flex:1, minWidth:0 }} value={cue?.id || ''} onChange={(e) => setSound(e.target.value)}>
+          <option value="">仅移动关键帧</option>
+          {effects.map((v) => <option key={v.id} value={v.id}>{v.name || v.file || v.id} · 第 {v.from} 帧</option>)}
+        </select>
+      </label>}
       <span>偏移</span>
       <input type="number" aria-label="关键帧偏移帧数" step="1" value={offset} onChange={(e) => setOffset(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); change(picked, Number(offset)) } }} />
       <span>帧</span>
       <button type="button" className="wb-btn" onClick={() => change(picked, Number(offset))}>平移</button>
-      <button type="button" className="wb-btn" onClick={() => change(picked, Number(offset), true)}>复制</button>
+      <button type="button" className="wb-btn" disabled={!!cue} onClick={() => change(picked, Number(offset), true)}>复制</button>
     </div>}
     <small className="wb-mini">Ctrl 多选 · Shift 连选 · 方向键微调</small>
     {error && <div role="alert">{error}</div>}

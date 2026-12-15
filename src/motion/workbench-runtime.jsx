@@ -2575,13 +2575,22 @@ const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部
 function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
   const values = { width: timeline.width, height: timeline.height, fps: timeline.fps,
     duration: timeline.durationInFrames / timeline.fps }
+  const [duration, setDuration] = React.useState(String(values.duration))
+  const shorter = Number(duration) > 0 && Math.round(Number(duration) * timeline.fps) < timeline.durationInFrames
+  const trim = React.useMemo(() => {
+    if (!shorter) return null
+    try {
+      const { changes } = OPS.trimProjectTail(timeline, Math.round(Number(duration) * timeline.fps))
+      return { count: Object.values(changes).reduce((n, rows) => n + rows.length, 0), changes }
+    } catch (error) { return { reason:error.message } }
+  }, [duration, shorter, timeline])
   const fields = [['width', '宽度（像素）'], ['height', '高度（像素）'], ['fps', '帧率'], ['duration', '时长（秒）']]
   const submit = (event) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const spec = Object.fromEntries(fields.map(([key]) => [key, Number(form.get(key))])
       .filter(([key, value]) => value !== values[key]))
-    if (Object.keys(spec).length) onCommand({ op: 'set_project_spec', spec })
+    if (Object.keys(spec).length) onCommand({ op: 'set_project_spec', spec, ...(shorter && form.get('trimTail') && { trimTail:true }) })
   }
   return (
     <form onSubmit={submit}>
@@ -2589,9 +2598,16 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
       {fields.map(([key, label]) => (
         <label key={key} className="wb-field">{label}
           <input type="number" name={key} defaultValue={values[key]} step={key === 'duration' ? 'any' : 1}
+            onChange={key === 'duration' ? (event) => setDuration(event.target.value) : undefined}
             required disabled={readOnly} />
         </label>
       ))}
+      {trim?.reason && <p className="wb-hint" role="alert">{trim.reason}</p>}
+      {trim?.count > 0 && <div className="wb-field">
+        <label><input type="checkbox" aria-label="同步裁短片尾" name="trimTail" disabled={readOnly} /> 同步裁短片尾</label>
+        <small>只裁右侧，起点不动。涉及 {trim.changes.clips.length} 个片段、{trim.changes.audio.length} 条音轨、{trim.changes.subtitles.length} 条字幕。
+          {trim.changes.scenes.length + trim.changes.placeholders.length > 0 && '场景与占位一起收尾。'}可一次撤销。</small>
+      </div>}
       <button type="submit" className="wb-btn" disabled={readOnly}>应用规格</button>
     </form>
   )
@@ -3007,7 +3023,17 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
           <div className="wb-keyframe-list">
             <KeyframeRuler key={JSON.stringify([clip.id, elementId])} rows={keyframes} labels={keyframeLabels}
               duration={clip.durationFrames} frame={localFrame} disabled={locked || readOnly}
-              move={(operation) => { begin(); edit({ op: 'shift_keyframes', clipId: clip.id, ...(elementId ? { elementId } : {}), ...operation }) }}
+              effects={onScopedEdit ? [] : (timeline.audio || []).filter((v) => v.role === 'sfx' &&
+                !resolution.sfxIds.has(v.id) && resolution.musicCueId !== v.id && !timeline.subtitles?.some((s) => s.audioCueId === v.id))}
+              move={(operation, cueId) => {
+                const cmd = { op:'shift_keyframes', clipId:clip.id, ...(elementId ? { elementId } : {}), ...operation }
+                if (!cueId) { begin(); edit(cmd); return }
+                const commands = COMMANDS.withSoundShift(timeline, cmd, cueId)
+                const result = COMMANDS.applyTimelineCommands(timeline, commands)
+                begin()
+                LIVE_COMMAND_JOURNAL?.push(...commands)
+                onApply(result.timeline)
+              }}
               seek={(f) => onSeek?.(clip.startFrame + f)} />
             {keyframes.map((row) => (
               <React.Fragment key={row.property + '@' + row.frame}>

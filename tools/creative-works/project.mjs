@@ -150,7 +150,7 @@ export async function openProject(out, opts) {
     const { width, height, fps, duration } = opts
     await edit([{ op: 'set_project_spec', spec: { width, height, fps, duration } }])
   } catch (err) { await f.close(); throw err }
-  return { dir, base, assetDir, get, raw, call, edit, rev, save, image, audio, creative, render, backup, decoded, stills,
+  return { dir, base, open: a.open, assetDir, get, raw, call, edit, rev, save, image, audio, creative, render, backup, decoded, stills,
     timeline: () => readTimeline(dir), close: f.close }
 }
 

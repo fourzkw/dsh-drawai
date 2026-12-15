@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
+import { decodePcm } from '../../lib/motion/beats.js'
+import { matchTransient } from '../../lib/motion/sync.js'
 import { projectHost } from '../project-test-host.mjs'
 import { assertCreativeDelivery } from '../../lib/motion/creative-guard.js'
 import { readTimeline } from '../../lib/motion/project.js'
 import { renderProject } from '../../lib/motion/render.js'
 import { hash, inspectAudio, json, contact } from './project.mjs'
 
+async function locateSwitch(source, output, fps) {
+  const decode=async file=>{
+    const {pcm,sampleRate}=await decodePcm(file)
+    const samples=Float64Array.from({length:pcm.length/2},(_,i)=>pcm.readInt16LE(i*2)/32768)
+    return {samples,sampleRate}
+  }
+  const a=await decode(source), b=await decode(output)
+  assert.equal(a.sampleRate,b.sampleRate)
+  // Same search interval for both edits, including their two candidate times.
+  const hit=matchTransient(a.samples,b.samples,0,3.1,a.sampleRate,.4)
+  assert.ok(hit,'switch signal missing or ambiguous')
+  return {...hit, frame:hit.at*fps}
+}
+
 async function verify(out) {
   const report = JSON.parse(readFileSync(join(out,'production.json'),'utf8'))
   const { options, backups, renders, assets } = report
+  const handoff = report.kind === 'handoff'
   assert.equal(backups.length, 2)
   mkdirSync('.tmp', { recursive:true })
   const root = mkdtempSync(resolve('.tmp','works-verify-'))
@@ -29,13 +46,23 @@ async function verify(out) {
         assert.ok(Math.abs(report.pilot.globalFrame-options.cue)<=1)
       } else {
         film.decodedAudio = sound
-        if (options.cue != null) assert.ok(Math.abs(sound.frame-options.cue)<=1)
+        if (options.cue != null) {
+          const shift = handoff && film.filename==='revised.mp4' ? 6 : 0
+          const cue=handoff ? await locateSwitch(join(out,'sources','switch.wav'),movie,options.fps) : sound
+          if(handoff) film.switch=cue
+          assert.ok(Math.abs(cue.frame-options.cue-shift)<=1)
+        }
       }
       console.log(film.filename, 'dBTP',sound.truePeakDb,'LUFS',sound.integratedLufs,'peak at',sound.frame)
     }
-    assert.equal(renders.at(-2).decodedAudio.sha256,renders.at(-1).decodedAudio.sha256)
+    assert.equal(renders.at(-2).decodedAudio.sha256===renders.at(-1).decodedAudio.sha256,!handoff)
+    if (handoff) {
+      const delta=renders[1].switch.frame-renders[0].switch.frame
+      console.log('Sound alignment',renders.map(v=>v.switch),'shift',delta)
+      assert.ok(Math.abs(delta-6)<.05)
+    }
     const pictures = []
-    const frames = [options.cue ?? Math.floor(options.start*.7), options.duration*options.fps-1]
+    const frames = handoff ? [0,29,90,96,164,224] : [options.cue ?? Math.floor(options.start*.7), options.duration*options.fps-1]
     for (const [i,item] of backups.entries()) {
       const base = join(root, 'copy-' + i)
       const host = projectHost(base)
@@ -57,18 +84,18 @@ async function verify(out) {
         const { dir } = await post('workbench-session',{ path: restored.path })
         const timeline = readTimeline(dir)
         assertCreativeDelivery(dir,timeline)
-        assert.equal(timeline.durationInFrames,options.duration*options.fps)
+        assert.equal(timeline.durationInFrames,options.duration*options.fps - (handoff && i===1 ? 15 : 0))
         const result = await renderProject(dir,{ operation:'still', backend:'drawai', isolatedScenes:true, frames }).promise
         pictures.push(new Map(result.frames.map((row,j)=>[frames[j],{png: readFileSync(join(dir,'.out','qa',row.filename))}])))
         console.log('Restored',name,check.files,'files',result.frames.map(row=>row.sha256.slice(0,10)))
       } finally { host.dispose() }
     }
     const same = frames.map(frame=>hash(pictures[0].get(frame).png)===hash(pictures[1].get(frame).png))
-    assert.deepEqual(same,[true,false])
-    contact(join(out,'restored.png'),pictures[1],options.fps,692,2,pictures[0])
+    assert.deepEqual(same,handoff ? [true,false,false,false,false,false] : [true,false])
+    contact(join(out,'restored.png'),pictures[1],options.fps,handoff ? 470 : 692,handoff ? 3 : 2,pictures[0])
     report.restore = { frames, same, sha256:pictures.map(group=>[...group.values()].map(row=>hash(row.png))) }
     json(join(out,'production.json'),report)
-    console.log('PASS',report.kind,'original and title replacement, isolated restoration, raw frames and stereo PCM')
+    console.log('PASS',report.kind,'isolated restoration, raw frames and stereo PCM')
   } finally { rmSync(root,{recursive:true,force:true,maxRetries:5}) }
 }
 
