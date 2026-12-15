@@ -29,7 +29,7 @@ async function inspectBrowser(allowProbe) {
     const source = '<html><body><script>window.drawFrame = (i) => {' +
       'document.body.style.background = i ? "#da6725" : "#0c5677"; return i }</script></body></html>'
     stage = await openStage('data:text/html,' + encodeURIComponent(source), { width: 160, height: 90, durationFrames: 2 },
-      { cwd, signal: AbortSignal.timeout(14000) })
+      { cwd, signal: AbortSignal.timeout(30000) })
     const first = await stage.capture(0)
     const last = await stage.capture(1)
     if (first.bytes.equals(last.bytes)) throw new Error('两张检测帧内容相同')

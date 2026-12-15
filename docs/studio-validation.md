@@ -76,6 +76,8 @@
 
 ## 复现要点
 
+在便携版与全量测试并行时，首选浏览器有一次超过 5.5 秒没有响应，备用浏览器在握手前退出。现在有备用程序时，首选浏览器握手的所有步骤共用 12 秒，离线诊断的总等待上限为 30 秒。用 `node tools/check-studio-cold-start.mjs` 延迟第一条真实浏览器请求 6.4 秒，检查首选进程仍然可以取帧。在发现两个浏览器路径时可再加 `--stall-attach` 模拟连接停滞。后者用第二个全新 Chrome 进程替代备用程序，不能据此判断本机 Edge 能正常使用。
+
 可在检出目录运行下列专项。使用 `--reference` 时通过 `DRAWAI_GSAP_PATH` 指向本地 GSAP 3.15.0 的 `gsap.min.js`。外部对照还需要 `DRAWAI_HYPERFRAMES_CLI` 指向实际 CLI 入口，`HYPERFRAMES_BROWSER_PATH` 指向同一浏览器。
 
 ~~~powershell
