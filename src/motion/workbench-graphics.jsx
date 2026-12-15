@@ -171,7 +171,7 @@ function TypographyInspector({ value, disabled, begin, apply }) {
   </details>
 }
 
-export function GraphicInspector({ source, clip, disabled, begin, update }) {
+export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek }) {
   const graphic = graphicOptions(source.graphic, clip.parameters)
   const model = graphic.glb && glbSummary(graphic.glb)
   const content = graphic.scene && webSceneContents(graphic.scene)
@@ -213,7 +213,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update }) {
       </div>
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
       {graphic.scene?.motion && <TweenInspector source={source} clip={clip} graphic={graphic} elements={content.elements}
-        begin={begin} update={update} disabled={disabled} />}
+        begin={begin} update={update} disabled={disabled} fps={fps} onSeek={onSeek} />}
       {content && Object.hasOwn(content.fields, 'subtitle') && text('subtitle', '副标题')}
       {Object.entries(graphic.texts || {}).map(([field, value]) =>
         <label key={field} className="wb-field">{content.elements.find((row) => row.field === field)?.label || field}

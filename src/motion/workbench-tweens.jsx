@@ -1,6 +1,6 @@
 import React from 'react'
 import { graphicOptions } from './graphics.js'
-import { tweenSpan, webEaseAt, webEaseNames, webEaseOptions } from './web-tweens.js'
+import { tweenFrames, tweenSpan, webEaseAt, webEaseNames, webEaseOptions } from './web-tweens.js'
 
 const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放',
   xPercent: '水平位移 %', yPercent: '垂直位移 %', rotationX: '绕 X 轴旋转', rotationY: '绕 Y 轴旋转',
@@ -71,7 +71,7 @@ function EaseField({ value }) {
 
 // Changes to a converted segment form one undoable operation. Incomplete
 // numeric input never reaches the renderer and can be corrected in place.
-export function TweenInspector({ source, clip, graphic, elements, begin, update, disabled }) {
+export function TweenInspector({ source, clip, graphic, elements, begin, update, disabled, fps, onSeek }) {
   const [selection, select] = React.useState()
   const [warning, message] = React.useState('')
   const tracks = graphic.scene.motion
@@ -79,6 +79,7 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
   if (first < 0) return null
   const index = tracks[selection]?.duration ? selection : first
   const track = tracks[index]
+  const positions = onSeek && tweenFrames(track, graphic, clip, fps)
   const base = source.graphic.scene.motion[index]
   const local = clip.parameters?.tweens || {}
   function commit(patch) {
@@ -125,6 +126,11 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
         </option>)}
       </select>
     </label>
+    {onSeek && (positions ? <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+      {['开头', '中间', '结尾'].map((name, i) => <button type="button" className="wb-btn" key={name}
+        style={{ flex: 1 }} aria-label={'定位动画段' + name} title={'定位到第 ' + positions[i] + ' 帧'}
+        onClick={() => onSeek(positions[i])}>{name}</button>)}
+    </div> : <p className="wb-mini">这段动画在当前片段的可见时间以外</p>)}
     <form key={index + ':' + JSON.stringify(track)} onSubmit={submit} onInput={() => message('')}>
       <fieldset disabled={disabled}>
         <div className="wb-tween-pair">

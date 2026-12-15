@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { parseFragment } from 'parse5'
 import { compileWebScene, validateWebScene } from '../src/motion/web-scene.js'
 import { graphicOptions } from '../src/motion/graphics.js'
-import { tweenSpan, webEaseAt, webEaseNames, webTweenPose } from '../src/motion/web-tweens.js'
+import { tweenFrames, tweenSpan, webEaseAt, webEaseNames, webTweenPose } from '../src/motion/web-tweens.js'
 
 const compile = (html) => compileWebScene(parseFragment(html))
 const html = readFileSync(new URL('../examples/motion/refraction.html', import.meta.url), 'utf8')
@@ -55,6 +55,19 @@ assert.deepEqual(round.motion[1].groupGap, [.1, .3])
 assert.equal(round.motion[5].start, 1.8)
 assert.ok(Math.abs(tweenSpan(round.motion[0]) - 1.8) < 1e-10)
 assert.ok(Math.abs(tweenSpan(round.motion[4]) - 1) < 1e-10)
+const locate = (clip, graphic = {}, track = { start: 1, duration: 1 }) =>
+  tweenFrames(track, { rate: 1, scene: { duration: 5 }, ...graphic }, { startFrame: 100, durationFrames: 100, ...clip }, 20)
+assert.deepEqual(locate({}), [120, 130, 140])
+assert.deepEqual(locate({}, { reverse: true }), [159, 169, 179])
+assert.deepEqual(locate({ inOffset: 31 }), [100, 105, 109])
+assert.deepEqual(locate({ durationFrames: 28 }), [120, 124, 127])
+assert.deepEqual(locate({ inOffset: 90 }, { loop: true }), [130, 140, 150])
+assert.deepEqual(locate({}, { rate: 2 }), [110, 115, 120])
+assert.deepEqual(locate({ inOffset: 5, speed: 2 }, { rate: 2 }), [103, 106, 108])
+assert.equal(locate({ inOffset: 60 }), null)
+assert.equal(locate({ durationFrames: 19 }), null)
+assert.deepEqual(locate({ inOffset: 10 }, { loop: true, scene: { duration: 1e-12 } }, { start: 0, duration: 1 }), [100, 100, 100])
+console.log('PASS 动画段定位按切分、倍速、循环、反向与时间线边界取可见范围')
 for (const t of [0, .14, .25, .3, .4, .75, .86, .9]) {
   for (const row of round.motion.slice(0, 5)) assert.ok(Math.abs(webTweenPose([row], t).x - webTweenPose([row], 1.8 - t).x) < .00001)
 }
@@ -162,6 +175,13 @@ if (process.argv.includes('--ui')) {
       const select = one('[aria-label="选择动画段"]')
       change(select, '14')
       await until(() => field('to-rotationY')?.value === '0' && field('ease').value === 'sine.out', '光圈 09')
+      const jump = async (label, frame) => {
+        one('[aria-label="定位动画段' + label + '"]').click()
+        await until(() => one('.wb-transport .wb-mini').textContent.trim() === '帧 ' + frame, label + ' ' + frame)
+      }
+      await jump('开头', 2)
+      await jump('中间', 14)
+      await jump('结尾', 26)
       change(field('ease'), 'elastic.out')
       await until(() => field('curve-1'), '弹性参数')
       change(field('curve-0'), '1.4')
