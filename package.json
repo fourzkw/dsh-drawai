@@ -23,6 +23,7 @@
     "demo:motion-field": "node tools/demo-motion-field.mjs --render",
     "test:agent:codex": "node tools/check-codex-mcp.mjs",
     "pack:studio:windows": "node tools/pack-studio-windows.mjs",
+    "test:studio:gallery": "node tools/check-studio-gallery.mjs",
     "test:studio:handoff": "node tools/check-studio-handoff.mjs",
     "test:studio:windows": "node tools/check-studio-windows.mjs",
     "test:studio:dsh": "node tools/check-studio-dsh.mjs",

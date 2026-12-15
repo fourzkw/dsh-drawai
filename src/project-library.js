@@ -7,7 +7,7 @@ import { confirmLibraryChoice, libraryChoices, libraryLocation } from './library
 import { dirname, isAbsolute, join } from 'node:path'
 import { parseCanvas } from './canvas-format.js'
 import { canvasProjectDir } from './motion/canvas-project.js'
-import { radioStudy, studyRoot } from './studio/study.js'
+import { bundledStudies, presentStudy } from './studio/study.js'
 import { rememberProjectVersion } from './project-versions.js'
 import { withFileLease } from './motion/file-lease.js'
 import { availableBytes, checkedPath, fingerprint, inside, inspectTransfer, pathKey, publishProject } from './project-transfer.js'
@@ -217,12 +217,11 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     if (previous?.session === scope.session) ticket.value = previous.value
     tickets.set(sessionId, ticket)
     const projects = entries()
-    let sampleId
-    if (!scope.readOnly) {
-      try { sampleId = radioStudy()?.id } catch { /* A damaged optional example must not block real projects. */ }
-    }
+    const samples = scope.readOnly ? [] : bundledStudies()
+      .filter((v) => !projects.some((p) => p.id === v.id)).map(presentStudy)
+    const sampleId = samples.find((v) => v.key === 'radio')?.id
     return { enabled: true, ticket: ticket.value, readOnly: scope.readOnly, projects,
-      ...(sampleId && !projects.some((item) => item.id === sampleId) && { sampleId }) }
+      ...(samples.length && { samples }), ...(sampleId && { sampleId }) }
   }
   function checkTicket(sessionId, token, write = false) {
     const scope = localScope(sessionId, write)
@@ -350,10 +349,10 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
   // sample is accepted, and its stable ID reopens existing work as-is.
   async function example(sessionId, ticket, id) {
     checkTicket(sessionId, ticket, true)
-    const study = radioStudy()
-    if (!study || study.id !== id) throw new Error('示例不可用，请刷新工程列表')
+    const study = bundledStudies().find((v) => v.id === id)
+    if (!study) throw new Error('示例不可用，请刷新工程列表')
     if (registered(id)) return select(sessionId, ticket, id)
-    const source = { id, root: studyRoot, canvas: join(studyRoot, 'Motion.drawai'), motion: canvasProjectDir(studyRoot, id) }
+    const source = { id, root: study.root, canvas: join(study.root, 'Motion.drawai'), motion: canvasProjectDir(study.root, id) }
     const { summary } = inspectTransfer(source)
     if (!summary.timelineRevision) throw new Error('示例工程不完整')
     try {

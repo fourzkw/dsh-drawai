@@ -9,7 +9,7 @@ import { readdirSync, mkdtempSync, readFileSync, existsSync, cpSync, mkdirSync, 
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { exerciseSample } from './check-studio-example.mjs'
-import { radioId } from '../lib/studio/study.js'
+import { radioId, studies } from '../lib/studio/study.js'
 
 const exec = promisify(execFile)
 export const temporaryWindows = () => mkdtempSync(join(tmpdir(), 'drawai-win-'))
@@ -170,11 +170,26 @@ async function run() {
     await portable.openSample()
     const revision = await portable.edit()
     if (process.argv.includes('--render')) await portable.render(revision)
+    const gallery = process.argv.includes('--gallery')
+    if (gallery) {
+      assert.deepEqual((await portable.cli('examples')).examples, studies)
+      for (const { id, key, seconds } of studies.filter((s) => s.key !== 'radio')) {
+        const result = await portable.cli('example', '--sample', key)
+        assert.deepEqual(result, { id, created: true })
+        const image = join(env.TEMP, key + '.png')
+        await portable.cli('frame', '--project', id, '--frame', String(seconds * 16), '--out', image)
+        const bytes = readFileSync(image)
+        assert.equal(bytes.toString('ascii', 1, 4), 'PNG')
+        assert.ok(bytes.length > 25000)
+      }
+      console.log('PASS 离线加载四个示例，分别用随包运行时和字体输出画面')
+    }
     const projects = (await portable.cli('projects')).projects
-    assert.equal(projects.length, 1)
+    assert.equal(projects.length, gallery ? 4 : 1)
     await uninstall()
     assert.ok(existsSync(join(env.DRAWAI_HOME, 'library.json')))
     await install()
+    if (gallery) assert.equal((await portable.cli('projects')).projects.length, 4)
     assert.equal((await portable.cli('inspect', '--project', radioId)).revision, revision)
     await uninstall()
     console.log('PASS 移除后重新安装，原工程 ID、编辑版本保持一致')

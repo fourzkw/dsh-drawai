@@ -168,7 +168,9 @@ function CreatorPage({ sessionId }) {
     return () => { mounted = false; window.removeEventListener('focus', reload) }
   }, [sessionId, tab])
   const previous = recent.filter((v) => !v.projectId)
-  const projects = (library?.projects || []).filter((v) => v.title.toLowerCase().includes(filter.toLowerCase().trim()))
+  const matchesProject = (v) => v.title.toLowerCase().includes(filter.toLowerCase().trim())
+  const projects = (library?.projects || []).filter(matchesProject)
+  const samples = (library?.samples || []).filter(matchesProject)
   const page = React.useRef(null)
   const welcome = useCreatorWelcome(page, !detail && !busy)
   const alive = React.useRef(true)
@@ -263,18 +265,21 @@ function CreatorPage({ sessionId }) {
             h('label', { className: 'dc-search' }, creatorIcon('search', 16),
               h('input', { value: filter, type: 'search', placeholder: '搜索工程名称', 'aria-label': '搜索全局工程',
                 onChange: (e) => setFilter(e.target.value) }))),
-          library.sampleId && !filter && h('button', { className: 'dc-row', disabled: busy,
-            'aria-label': '打开示例《拾音》', onClick: () => launch(null, null, { sampleId: library.sampleId }) },
-            creatorIcon('play', 21), h('div', null, h('strong', null, '示例工程 · 拾音'),
-              h('span', null, '12 秒 · 三维收音机、关键帧和声音均可编辑。首次打开时添加到工程库。')), creatorIcon('next')),
-          projects.length ? projects.map((project) => {
+          projects.map((project) => {
             const record = recent.find((v) => v.projectId === project.id)
             return h('button', { key: project.id, className: 'dc-row', disabled: busy || project.offline,
               'aria-label': '打开全局工程 ' + project.title, onClick: () => resume(record || { projectId: project.id }) },
               creatorIcon('file', 21), h('div', null, h('strong', null, project.title),
                 h('span', null, project.offline ? '工程离线' : (project.lastOpened || '').slice(0, 10) +
                   (record?.lessonId ? ' · 继续练习' : ''))), creatorIcon('next'))
-          }) : h('p', { className: 'dc-empty' }, filter ? '没有匹配的工程。' : '在这里新建画布后，所有本机工作区都可以直接打开。')),
+          }),
+          !projects.length && !samples.length && h('p', { className: 'dc-empty' }, filter ? '没有匹配的工程。' : '在这里新建画布后，所有本机工作区都可以直接打开。'),
+          samples.length > 0 && section('可编辑的示例'),
+          samples.map((s) =>
+            h('button', { key: s.id, className: 'dc-row', disabled: busy,
+              'aria-label': '打开示例《' + s.name + '》', onClick: () => launch(null, null, { sampleId: s.id }) },
+              creatorIcon('play', 21), h('div', null, h('strong', null, '示例工程 · ' + s.name),
+                h('span', null, s.seconds + ' 秒 · ' + s.detail + ' 首次打开加入工程库。')), creatorIcon('next')))),
         (!library?.enabled || previous.length > 0) && section('工作区文件'),
         previous.length ? previous.map((record) => {
           const lesson = creatorExercise(record.lessonId)

@@ -141,13 +141,17 @@ function play(t, side) {
   }, 0)
 }
 
-try {
+async function produce() {
   mkdirSync(assets)
   writeFileSync(join(dir, 'ridge.html'), html)
   writePcm(assets, 'ridge.wav', 6, play)
   const audio = { op: 'add_audio', cueId: 'evening', file: 'ridge.wav', role: 'bgm', from: 0, durationInFrames: length,
     gainDb: -1, fadeIn: 1, fadeOut: 18 }
   const timeline = applyTimelineCommands(divided, [audio]).timeline
+  if (process.argv.includes('--studio')) {
+    const { stageStudy } = await import('./stage-studio-study.mjs')
+    return stageStudy('ridge', timeline, dir)
+  }
   writeTimeline(dir, timeline)
   const saved = readTimeline(dir)
   const native = await stills('drawai', saved)
@@ -185,6 +189,7 @@ try {
     assert.ok(error < .2, String(error))
     console.log('PASS 兼容导出 9 帧最大帧均差', error)
   }
-} finally {
+}
+try { await produce() } finally {
   if (!keep) await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
 }

@@ -96,7 +96,7 @@ function diff(a, b) {
   for (let i = 0; i < a.data.length; i++) if (i % 4 !== 3) total += Math.abs(a.data[i] - b.data[i])
   return total / (a.data.length * .75)
 }
-try {
+async function produce() {
   mkdirSync(assets)
   writeFileSync(join(dir, 'flora.glb'), bytes)
   writeFileSync(join(dir, 'clock.html'), html)
@@ -106,6 +106,10 @@ try {
     { op: 'add_audio', cueId: 'bells', file: 'bells.wav', role: 'bgm', from: 0, durationInFrames: length,
       gainDb: -2, fadeIn: 1, fadeOut: 8 },
   ]).timeline
+  if (process.argv.includes('--studio')) {
+    const { stageStudy } = await import('./stage-studio-study.mjs')
+    return stageStudy('bloom', cuts, dir)
+  }
   writeTimeline(dir, cuts)
   const reopened = readTimeline(dir)
   const native = await stills('drawai', reopened)
@@ -143,6 +147,7 @@ try {
     assert.equal((await job.promise).frames, length)
     console.log('PASS 带配乐的《花时》', job.output)
   }
-} finally {
+}
+try { await produce() } finally {
   if (!keep) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
 }

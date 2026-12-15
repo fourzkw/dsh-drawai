@@ -19,7 +19,7 @@ import { isolatedEnv, runIsolated, temporaryWindows, windowsKit } from './check-
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  cli: string, plugin: string, desktop: string, codex: string, manager: flag, render: flag, capture: flag, 'desktop-first': flag, offline: flag,
+  cli: string, plugin: string, desktop: string, codex: string, manager: flag, render: flag, capture: flag, gallery: flag, 'desktop-first': flag, offline: flag,
 } })
 assert.ok(values.cli && values.plugin, '请提供 --cli <dsh.cmd> 和 --plugin <dsh-drawai.tgz>')
 const app = resolve(dirname(values.cli), '../../../..')
@@ -94,7 +94,7 @@ function installDesktop() {
   const { stage } = JSON.parse(fs.readFileSync(join(resolve(values.desktop), 'result.json')))
   fs.cpSync(stage, kit, { recursive: true, errorOnExist: true, force: false, filter: () => true })
 }
-async function session(label, { radio = false, study = false, render = false, revision } = {}) {
+async function session(label, { radio = false, study = false, bloom = false, render = false, revision } = {}) {
   const cwd = join(workspaceUser, label)
   for (const path of [env.LOCALAPPDATA, env.APPDATA]) await mkdir(path, { recursive: true })
   await mkdir(cwd, { recursive: true })
@@ -146,7 +146,7 @@ async function session(label, { radio = false, study = false, render = false, re
     })
     assert.deepEqual(report, [21, 0, 0])
     console.log('PASS', label, '真实 DSH 注册 21 个工具')
-    await page.evaluate(async ({ radio, study }) => {
+    await page.evaluate(async ({ radio, study, bloom }) => {
       for (let i = 0; i < 30 && !look('继续') && !document.body.innerText.includes('新会话'); i++) {
         await new Promise((r) => setTimeout(r, 100))
       }
@@ -180,7 +180,7 @@ async function session(label, { radio = false, study = false, render = false, re
       await awaitUi(() => [...document.querySelectorAll('.dc-heading h2')].some((v) => v.innerText.includes('全局工程')), '全局库')
       const projects = () => [...document.querySelectorAll('button[aria-label^="打开全局工程"]')]
       if (radio && !study && look('打开示例《拾音》')) throw Error('已有工程不应重复添加示例')
-      const ready = await awaitUi(() => study ? look('打开示例《拾音》') : radio ? projects().find((v) => v.ariaLabel.includes('拾音')) :
+      const ready = await awaitUi(() => bloom ? look('打开示例《花时》') : study ? look('打开示例《拾音》') : radio ? projects().find((v) => v.ariaLabel.includes('拾音')) :
         (projects()[0] || look('新建画布')), '工程卡片')
       ready.click()
       const work = await awaitUi(() => document.querySelector('.drawai-workbench-entry:not([disabled])'), '画布授权')
@@ -189,12 +189,14 @@ async function session(label, { radio = false, study = false, render = false, re
       work.click()
       window.wb = () => document.querySelector('iframe[title="DrawAI 剪辑工作台"]')?.contentDocument
       await awaitUi(() => wb()?.querySelector('.wb-save'), '工作台', 28000)
-      if (radio) {
-        await awaitUi(() => wb()?.querySelectorAll('.wb-clip').length >= 8, '拾音时间线')
+      if (radio || bloom) {
+        if (bloom && !document.querySelector('.drawai-path')?.innerText.includes('花时') &&
+            !wb().body.innerText.includes('花时')) throw Error('未切换到花时')
+        await awaitUi(() => wb()?.querySelectorAll('.wb-clip').length >= (radio ? 8 : 3), '示例时间线')
         await awaitUi(() => wb()?.querySelector('.wb-stage iframe.active'), '独立环境预览', 30000)
       }
-    }, { radio, study })
-    console.log('PASS 全局画布与内嵌剪辑工作台', radio ? '《拾音》' : '空白工程')
+    }, { radio, study, bloom })
+    console.log('PASS 全局画布与内嵌剪辑工作台', bloom ? '《花时》' : radio ? '《拾音》' : '空白工程')
     await wait(900)
     if (values.capture) await capture('dsh-' + label)
     if (radio && render) {
@@ -268,12 +270,16 @@ try {
     await session('plugin-only')
     if (values.offline) {
       await session('plugin-study', { radio: true, study: true })
+      if (values.gallery) await session('plugin-bloom', { bloom: true })
       assert.ok(!fs.existsSync(kit))
       console.log('PASS 仅插件即可首次导入并预览可编辑的《拾音》')
     }
     if (values.desktop) {
       installDesktop()
-      assert.equal((await desktop.cli('projects')).projects.length, values.offline ? 2 : 1)
+      const count = values.offline ? (values.gallery ? 3 : 2) : 1
+      assert.equal((await desktop.cli('projects')).projects.length, count)
+      if (values.offline && values.gallery)
+        assert.equal((await desktop.cli('example', '--sample', 'bloom')).created, false)
       assert.equal((await desktop.cli('example')).created, !values.offline)
       const revision = values.codex
         ? await (await import('./check-studio-handoff.mjs')).handoff(kit, clean, desktop, resolve(values.codex))

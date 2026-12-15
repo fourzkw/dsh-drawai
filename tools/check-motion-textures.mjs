@@ -174,7 +174,7 @@ function play(t, channel) {
   const low = .19 * oscillator(i >= 8 && i < 16 ? 73.4 : 65.4) * Math.exp(-13 * u)
   return Math.min(1, u * 300, (step - u) * 300) * (pop * (i % 2 === channel ? .8 : 1) + chord + (i % 2 ? 0 : low))
 }
-try {
+async function produce() {
   mkdirSync(assets)
   writeFileSync(join(dir, 'citrus.glb'), bytes)
   writeFileSync(join(dir, 'citrus.html'), html)
@@ -184,6 +184,10 @@ try {
     { op: 'add_audio', cueId: 'fizz', file: 'fizz.wav', role: 'bgm', from: 0, durationInFrames: length,
       gainDb: -2, fadeIn: 1, fadeOut: 9 },
   ]).timeline
+  if (process.argv.includes('--studio')) {
+    const { stageStudy } = await import('./stage-studio-study.mjs')
+    return stageStudy('citrus', cuts, dir)
+  }
   writeTimeline(dir, cuts)
   const reopened = readTimeline(dir)
   const native = await stills('drawai', reopened)
@@ -227,6 +231,7 @@ try {
     assert.equal((await job.promise).frames, length)
     console.log('PASS 带配乐的罐身旋转与镜头动画', job.output)
   }
-} finally {
+}
+try { await produce() } finally {
   if (!keep) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
 }

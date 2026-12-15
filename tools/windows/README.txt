@@ -5,7 +5,7 @@ DrawAI Studio · Windows x64 本机预览版
 在测试机上，项目构建目录内运行时曾遇到临时目录权限或浏览器提前退出，解压到普通目录后检测通过。
 可以先运行下方 doctor 检测两帧合成。遇到 EPERM 时请先检查临时目录和数据目录权限。
 如需指定浏览器，请将 DRAWAI_CHROME_PATH 设为本机浏览器可执行文件的完整路径。
-本包附带 Node.js、FFmpeg、字体、素材和可编辑的《拾音》示例，不依赖 DSH。
+本包附带 Node.js、FFmpeg、字体、素材和四个可编辑示例，不依赖 DSH。
 基础画布、原生剪辑、预览与 MP4 导出可离线使用。React / TSX 兼容渲染及可选资源需要首次联网准备。
 本版本使用本机浏览器窗口，关闭窗口后服务随之退出。请先保存草稿并等导出结束。
 
@@ -14,6 +14,12 @@ DrawAI Studio · Windows x64 本机预览版
   2. 点击“剪辑工作台”。在 3 秒至 6 秒间选择“三维 · 拾音 AIR 01”。
   3. 在属性中展开“灯光与表面”，调整主光方位。也可以在关键帧目标中选择调频旋钮。
   4. 保存后选择“DrawAI 合成”并导出。工程库只保留同一份示例，再次打开不会重置你的修改。
+
+其他可编辑的示例
+  《花时》选择花瓣片段，切换模型内置动作或为动作进度打关键帧。
+  《暮山》试着单改一段的文字、图层与路径动画。
+  《一口柚》调整饮料罐旋转、包装材质和相机视角。
+  封面展示示例原片。第一次打开会加入工程库，之后可以按改过的工程名搜索。
 
 数据与连接
   独立版与 DSH 插件共享工程库。打开“本机设置”查看本机路径。
@@ -26,7 +32,8 @@ DrawAI Studio · Windows x64 本机预览版
 在当前目录的 PowerShell 中运行
   .\drawai.cmd doctor
   .\drawai.cmd projects
-  .\drawai.cmd example
+  .\drawai.cmd examples
+  .\drawai.cmd example --sample bloom
   .\drawai.cmd help
 
 本地测试包，未签名，尚未公开发行。运行时说明、来源和第三方许可见 app、app\runtime 与 app\licenses。

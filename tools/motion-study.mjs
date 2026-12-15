@@ -21,7 +21,7 @@ export const zoom = (pairs) => key('transform.scale', pairs)
 export const layer = (id, clips) => ({ id, role: id === 'main' ? 'main' : 'overlay', clips })
 export const clip = (id, shotId, startFrame, durationFrames, extra) => ({ id, shotId, startFrame, durationFrames, ...extra })
 
-export async function createStudy(chapters, { prefix, hint, sampleId }) {
+export async function createStudy(chapters, { prefix, hint, sampleId, seconds = 12 }) {
   const tmp = resolve('.tmp')
   mkdirSync(tmp, { recursive: true })
   const workspace = mkdtempSync(join(tmp, prefix))
@@ -37,13 +37,13 @@ export async function createStudy(chapters, { prefix, hint, sampleId }) {
   const nodes = [
     node('board', '', 40, 40, 1140, 434, 'rounded=1;arcSize=5;strokeColor=none;fillColor=' + ink),
     node('brand', 'DrawAI    /    MOTION STUDIES', 84, 77, 650, 40, labelStyle(24, white, true)),
-    node('format', '12 秒    ·    24 fps    ·    1280 × 720', 888, 78, 271, 40, labelStyle(16, muted)),
+    node('format', seconds + ' 秒    ·    24 fps    ·    1280 × 720', 888, 78, 271, 40, labelStyle(16, muted)),
   ]
-  for (const [i, [title, latin, line, color, , bg]] of chapters.entries()) {
+  for (const [i, [title, latin, line, color, time, bg]] of chapters.entries()) {
     const left = 84 + 267 * i
     nodes.push(
       node('card-' + i, '', left, 146, 250, 225, 'rounded=1;arcSize=5;strokeColor=none;fillColor=' + bg),
-      node('time-' + i, '0' + i * 3 + ' s      /      ' + latin, left + 21, 168, 212, 28, labelStyle(15, color, true)),
+      node('time-' + i, (seconds === 12 ? '0' + i * 3 : time) + ' s      /      ' + latin, left + 21, 168, 212, 28, labelStyle(15, color, true)),
       node('title-' + i, title, left + 19, 212, 210, 82, labelStyle(46, white, true)),
       node('line-' + i, line, left + 21, 309, 218, 36, labelStyle(15, white)),
     )
@@ -55,7 +55,7 @@ export async function createStudy(chapters, { prefix, hint, sampleId }) {
   const projectId = project.id
   writeFileSync(join(workspace, 'Motion.drawai'), sampleId ? JSON.stringify(project, null, 2) : canvas.text)
   const dir = canvasProjectDir(workspace, projectId)
-  await ensureCanvasProject(dir, { projectId, width, height, fps, durationInFrames: duration })
+  await ensureCanvasProject(dir, { projectId, width, height, fps, durationInFrames: seconds * fps })
   const assets = join(dir, 'assets')
   console.log('Workspace', workspace)
   console.log('Project', dir)

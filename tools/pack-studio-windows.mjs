@@ -9,9 +9,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { Resvg } from '@resvg/resvg-js'
-import { canvasProjectDir } from '../lib/motion/canvas-project.js'
-import { inspectTransfer } from '../lib/project-transfer.js'
-import { radioId } from '../lib/studio/study.js'
+import { packageStudies } from './windows/study-package.mjs'
 import { probeFfmpeg } from '../lib/ffmpeg-manager.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -112,27 +110,7 @@ cpSync(deps, join(app, 'node_modules'), { recursive: true,
   filter: (path) => !/^(?:\.bin|\.package-lock\.json)$/.test(relative(deps, path).split(sep).at(-1)) })
 put(join(app, 'package.json'), JSON.stringify({ name: 'drawai-studio', private: true, version: version.version,
   type: 'module', revision, dependencies: version.dependencies }, null, 2))
-let sample = values.sample && resolve(values.sample)
-if (!sample) {
-  const result = run(node, ['tools/demo-motion-radio.mjs', '--studio'], { timeout: 180000 })
-  sample = JSON.parse(result.match(/^Study (.*)$/m)?.[1] || '{}').workspace
-}
-const canvas = join(sample, 'Motion.drawai')
-const motion = canvasProjectDir(sample, radioId)
-const inventory = inspectTransfer({ root: sample, id: radioId, canvas, motion })
-assert.deepEqual(inventory.summary.missing, [])
-assert.ok(inventory.summary.timelineRevision)
-const example = join(app, 'examples', 'radio')
-copy(canvas, join(example, 'Motion.drawai'))
-copy(join(sample, 'poster.png'), join(example, 'poster.png'))
-copy(join(motion, 'canvas-project.json'), join(canvasProjectDir(example, radioId), 'canvas-project.json'))
-for (const { from } of inventory.files) {
-  const rel = normalize(relative(motion, from))
-  if (!/^(canvas-project\.json|timeline\.json|assets\/[a-z0-9_-]+\.(wav|svg)|assets\/fonts\/(DRAWAI-NOTICES\.txt|Noto(Sans|Serif)SC-VF\.ttf))$/i.test(rel))
-    throw Error('示例含有未登记的文件 ' + rel)
-  copy(from, safe(example, relative(sample, from)))
-}
-console.log('已盘点《拾音》', inventory.summary.files, '个文件')
+packageStudies(app, values.sample ? { radio: resolve(values.sample) } : {})
 
 function icon() {
   const buffers = [16, 24, 32, 48, 64, 128, 256].map((size) => ({

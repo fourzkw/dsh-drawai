@@ -111,7 +111,7 @@ function Library({ info, request, open, active, LibraryPicker }) {
       const scope = await request('list')
       if (!scope.enabled) throw new Error(scope.reason)
       if (action === 'example') {
-        const response = await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': info.sampleId } })
+        const response = await fetch('/studio/example', { method: 'POST', headers: { 'x-drawai-study': id || info.sampleId } })
         const value = await response.json()
         if (!response.ok) throw new Error(value.error)
         id = value.id
@@ -135,8 +135,13 @@ function Library({ info, request, open, active, LibraryPicker }) {
   }
   const disabled = busy || !data?.enabled || !!data?.readOnly
   const all = data?.projects || []
-  const offerStudy = info.sampleId && !info.readOnly && !all.some((item) => item.id === info.sampleId)
-  const list = all.filter((v) => v.title.toLowerCase().includes(query.trim().toLowerCase()))
+  const term = query.trim().toLowerCase()
+  const studyFor = new Map((info.studies || []).map((s) => [s.id, s]))
+  const matching = (info.studies || []).filter((s) => !info.readOnly &&
+    !all.some((item) => item.id === s.id) && s.title.toLowerCase().includes(term))
+  const offerStudy = matching.some((s) => s.key === 'radio')
+  const extraStudies = matching.filter((s) => s.key !== 'radio')
+  const list = all.filter((v) => v.title.toLowerCase().includes(term))
   const when = (v) => v && !isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('zh-CN',
     { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '尚未打开'
   return <section className="ds-library">
@@ -169,17 +174,17 @@ function Library({ info, request, open, active, LibraryPicker }) {
         </div>
         <img className="ds-poster" src="/studio/radio.png" alt="拾音原片画面"/>
       </div>}
-      {data?.enabled && !all.length && !offerStudy && <div className="ds-first">
+      {data?.enabled && !all.length && !offerStudy && !term && <div className="ds-first">
         <div><h2>开始第一份作品</h2>
           <p>在画布上组织想法和素材，进入剪辑工作台，把它们做成一段视频。</p>
           <button disabled={disabled} onClick={create}>创建空白画布 <Icon name="arrow" /></button>
         </div><Poster/>
       </div>}
-      {!!all.length && !list.length && <p>没有找到匹配的工程。</p>}
+      {!!term && !list.length && !matching.length && <p>没有找到匹配的工程。</p>}
       <div className="ds-grid">{list.map((item) => <article key={item.id} className={active?.id === item.id ? 'ds-current' : ''}>
         <button className="ds-card" aria-label={'打开 ' + item.title} disabled={busy || item.offline}
           onClick={() => act('open', item.id)}>
-          {info.sampleId === item.id ? <img className="ds-poster" src="/studio/radio.png" alt="示例原片"/> :
+          {studyFor.has(item.id) ? <img className="ds-poster" src={'/studio/' + studyFor.get(item.id).key + '.png'} alt="示例原片"/> :
             <Poster seed={Array.from(item.id).reduce((acc, v) => acc + v.charCodeAt(0), 0)} />}
           <span><strong>{item.title}</strong><small>{item.offline ? '工程离线' :
             (active?.id === item.id ? '正在编辑  ·  ' : '') + when(item.lastOpened)}</small></span>
@@ -187,6 +192,18 @@ function Library({ info, request, open, active, LibraryPicker }) {
         <button className="ds-rename" aria-label={'重命名 ' + item.title} title="重命名" disabled={disabled || item.offline}
           onClick={() => { setError(''); setName(item.title); setForm({ action: 'rename', id: item.id }) }}><Icon name="pen" size={16}/></button>
       </article>)}</div>
+      {data?.enabled && !!extraStudies.length && <section className="ds-collection" aria-label="可编辑的示例">
+        <div className="ds-collection-head">
+          <h2>试试这些镜头</h2>
+          <span>首次打开加入工程库，所有工作区共用</span>
+        </div>
+        <div className="ds-studies">{extraStudies.map((s) => <button key={s.id}
+          className="ds-example" aria-label={'添加并打开《' + s.name + '》'} disabled={disabled} onClick={() => act('example', s.id)}>
+          <img alt={s.name + '原片画面'} src={'/studio/' + s.key + '.png'}/>
+          <span className="ds-cap">{s.seconds} 秒</span>
+          <span className="ds-caption"><strong>{s.title}<Icon name="arrow" size={17}/></strong><small>{s.detail}</small></span>
+        </button>)}</div>
+      </section>}
       {form && <Dialog title={form.action === 'create' ? '新建工程' : '重命名工程'} dismiss={() => { if (!busy) setForm(null) }}>
         <form onSubmit={(e) => { e.preventDefault(); act(form.action, form.id) }}>
           <label>工程名称<input aria-label="工程名称" value={name} maxLength={100} autoFocus
