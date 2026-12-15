@@ -7,7 +7,7 @@ import { changeTitle, contact, hash, json, openProject } from './project.mjs'
 import { decodePng } from '../../lib/raster.js'
 
 const kind = process.argv[2]
-if (!['paper','editorial','product'].includes(kind)) throw Error('choose paper | editorial | product')
+if (!['paper','editorial','product','orbit'].includes(kind)) throw Error('choose paper | editorial | product | orbit')
 const { create, options } = await import('./' + kind + '.mjs')
 const dest = resolve(process.argv[3] || '.tmp/work-' + kind + '-' + Date.now())
 if (existsSync(dest) && readdirSync(dest).length) throw Error('output directory must be empty')
@@ -24,6 +24,7 @@ function sampleDiff(a, b) {
 }
 try {
   const brief = await create(p)
+  assert.equal(p.timeline().durationInFrames,options.fps*options.duration,'unexpected material after intended out point')
   await p.creative(brief(options.title))
   if (process.argv.includes('--look')) {
     await p.stills('look', options.frames)

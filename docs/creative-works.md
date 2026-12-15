@@ -46,3 +46,14 @@ node tools/creative-works/verify.mjs .tmp/films/handoff
 5. 在“工程规格”将时长从 8 改为 7.5 秒，勾选“同步裁短片尾”。核对影响数量再应用。只裁右侧，保留素材、起点和已有曲线。遇到锁定、整段删除、无效转场或绑定冲突会拒绝。模型可用 `{ "op":"set_project_spec", "spec":{"duration":7.5}, "trimTail":true }` 显式执行。
 
 `production.json` 记录控件自动化时间，不代表真人找到控件所需的时间。两版的配乐峰值与旋钮事件不重合。核验脚本在相同搜索区间内用原始音效波形匹配两版解码声音，检查事件相差 6 帧，再分别恢复工程核对焦点、旋钮和片尾画面。两个版本的主音轨长度和音效位置按上述操作变化。
+
+## 多引擎同屏 · 相位
+
+在 1280 × 720、24 fps、6 秒的同一画面中合成 H.264 流动色域、GLSL 干涉环、PixiJS 粒子、GSAP 轨迹、Three.js 三叶结、可改色的 Lottie 图标、TSX 帧码、HTML 双行标题和原生字幕。第 88 帧可以同时看到全部画面来源。振幅条是按时间设计的装饰动画，不表示音频的实时测量值。
+
+```powershell
+node tools/creative-works/make.mjs orbit .tmp/films/orbit
+node tools/creative-works/verify.mjs .tmp/films/orbit
+```
+
+第 39 帧开始显示独立标题层。把首行 Phase 换成 Light，保留第二行 Shift，验证变更之前的无损帧和双声道声音相同。两次导出的 `frameReuse` 可在 `production.json` 查看。恢复后的首个检查点取第 27 帧，第二个取第 143 帧。编码过程中整个 GOP 的码率分配可能变化，因此分开记录原始帧和解码后的差值。
