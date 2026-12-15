@@ -871,6 +871,7 @@ function App() {
   const [expanded, expand] = React.useState(false)
   const [segments, setSegments] = React.useState([])
   const [caching, setCaching] = React.useState(false)
+  const cacheRequest = React.useRef(null)
   const [exportEngine, chooseExportEngine] = React.useState(BOOT.nativeOnly ? 'drawai' : 'remotion')
   const [backend, chooseBackend] = React.useState(() => {
     if (BOOT.nativeOnly) return 'media'
@@ -981,17 +982,23 @@ function App() {
     segments.filter((s) => s.key === activeBundleKey && s.end <= visiblePlan.durationFrames && s.signature === cacheSignature(visiblePlan, s))
       .map(({ file, start, end }) => ({ file, start, end })),
     [segments, visiblePlan, draftPose, bundleStale, conflict, activeBundleKey])
+  React.useEffect(() => () => cacheRequest.current?.abort(), [timeline, bundleStale, conflict, resourceProfile])
   const cacheHere = async () => {
-    if (caching || dirty || !visiblePlan) return
+    if (cacheRequest.current) { cacheRequest.current.abort(); return }
+    if (dirty || !visiblePlan) return
+    const task = cacheRequest.current = new AbortController()
     const key = activeBundleKey
     setCaching(true)
     try {
-      const { segment } = await request('cache-preview', { baseRevision: revisionRef.current, frame: playheadStore.getFrame() })
+      const { segment } = await request('cache-preview', {
+        baseRevision: revisionRef.current, frame: playheadStore.getFrame(), resourceProfile,
+      }, task.signal)
+      task.signal.throwIfAborted()
       const row = { ...segment, key, signature: cacheSignature(visiblePlan, segment) }
       setSegments((list) => [...list.filter((s) => s.start !== row.start).slice(-63), row])
       setMessage(segment.reused ? '已复用分段预览' : '分段预览已就绪')
-    } catch (error) { setMessage(error.message) }
-    finally { setCaching(false) }
+    } catch (error) { setMessage(task.signal.aborted ? '已取消分段缓存' : error.message) }
+    finally { cacheRequest.current = null; setCaching(false) }
   }
   const previewInputs = React.useMemo(() => visiblePlan && ({
     backend, proxyMode, resourceProfile, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
@@ -2317,9 +2324,9 @@ function App() {
             <ResourceMonitor label={backendLabel} playerRef={playerRef} profile={resourceProfile}
               choose={chooseBudget} playing={playing} request={request} readOnly={readOnly} />
             <button className="wb-btn" onClick={cacheHere}
-              disabled={readOnly || dirty || caching || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor}
+              disabled={!caching && (readOnly || dirty || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor)}
               title={dirty ? '保存时间线后可缓存' : '后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效'}>
-              {caching ? '缓存中…' : '缓存本段'}</button>
+              {caching ? '取消缓存' : '缓存本段'}</button>
             {segments.length > 0 && <button className="wb-btn" onClick={() => setSegments([])}>停用缓存</button>}
             <button className="wb-btn" disabled={readOnly || playing || !!sourceMonitor} aria-pressed={editingStage}
               onClick={() => { editStage(!editingStage); setDraftPose(null) }}>画面编辑</button>

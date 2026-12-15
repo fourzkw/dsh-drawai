@@ -8,6 +8,9 @@ export function registerBrowserMedia(registry, urlOf, { svgUrl } = {}) {
   for (const engine of ['video', 'image']) {
     registry.register(engine, {
       output: 'media',
+      fallback({ resource, clip }) {
+        if (clip.preview && (resource === clip.previewVideo || resource === clip.previewFile)) return clip.file
+      },
       create({ resource }, { fail, signal }) {
         const video = engine === 'video'
         const el = document.createElement(video ? 'video' : 'img')
@@ -46,7 +49,6 @@ export function registerBrowserMedia(registry, urlOf, { svgUrl } = {}) {
             } else release()
             if (proxy && !el.hasAttribute('src')) el.src = url
             if (broken) {
-              if (warm) return null
               throw new Error('浏览器无法解码素材 ' + resource)
             }
             if (!video) return el.complete && el.naturalWidth ? el : null

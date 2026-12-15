@@ -6,8 +6,8 @@ import { mixedPalette } from './layer-style.js'
 // Both the Remotion component and the hybrid compositor use this slice.
 // A cached segment contains the picture and clip sound, not independent
 // audio or subtitles. Preview-only sources must never reach final output.
-export function pictureFrame(graph, frame, preview, playingPreview = false) {
-  const segment = preview && graph.cachedAt(frame)[0]
+export function pictureFrame(graph, frame, preview, playingPreview = false, rejected) {
+  const segment = preview && graph.cachedAt(frame).find((entry) => !rejected?.has(entry.file))
   if (segment) {
     const clip = {
       id: 'cache:' + segment.file, recipeId: 'video', trackRole: 'main', file: segment.file,

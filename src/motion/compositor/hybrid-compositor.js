@@ -87,6 +87,9 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
   let limits, bytes = 0, limited = 0, activeGroups = 0
   let retryTimer, recovering = false, losses = 0, recoveries = 0
   const attempts = []
+  // A rejected texture is a property of a live input, not a context loss.
+  // Weak ownership allows a replaced decoder to try the GPU again.
+  let rejected = new WeakSet(), textureFailures = 0, refusedLayers = 0
   let pending = []
 
   // A newly painted nested stage can still be detached. Its parent calls
@@ -165,7 +168,13 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
   }
 
   function paint(surfaces, subtitles, frame) {
-    const planned = groupSurfaces(surfaces, disabled ? 0 : maxGpuGroups)
+    refusedLayers = 0
+    const candidates = surfaces.map((surface) => {
+      if (!rejected.has(surface.element)) return surface
+      refusedLayers++
+      return { ...surface, output: 'dom' }
+    })
+    const planned = groupSurfaces(candidates, disabled ? 0 : maxGpuGroups)
     const admission = limits ? budgetSurfaces(planned, plan, limits) : null
     const groups = admission?.groups || planned
     bytes = admission?.bytes || 0
@@ -180,7 +189,10 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
           count++
         } catch (error) {
           // Keep the same decoder instances and the same transport.
-          disableGpu(error.message || 'GPU 不可用', slots.some(({ gpu }) => gpu.isLost()))
+          if (error.texture && !rejected.has(error.texture) && refusedLayers < 8) {
+            rejected.add(error.texture)
+            textureFailures++
+          } else disableGpu(error.message || 'GPU 不可用', slots.some(({ gpu }) => gpu.isLost()))
           return paint(surfaces, subtitles, frame)
         }
       } else {
@@ -220,6 +232,7 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
     const engines = [['three', 'Three.js'], ['lottie', 'Lottie'], ['html', 'HTML']].filter(([id, display]) =>
       surfaces.some(({ row, element }) => row.engine === id || element.dataset?.drawaiChildBackend?.includes(display)))
     const label = [base, ...engines.map(([, display]) => display), decoder, limited ? '纹理预算' : '',
+      refusedLayers ? '局部 DOM 回退' : '', surfaces.some((s) => s.fault) ? '图层异常' : '',
       unavailable ? '需视频运行时' : embedded ? 'Remotion' : ''].filter(Boolean).join(' · ')
     if (lastLabel !== label) { lastLabel = label; onBackend?.(label) }
   }
@@ -232,7 +245,8 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
       resize()
     },
     stats: () => ({ bytes, limit: limits?.gpuBytes, groups: activeGroups, contexts: slots.length, limited,
-      losses, recoveries, pending: retryTimer != null || recovering }),
+      textureFailures, refusedLayers, losses, recoveries, pending: retryTimer != null || recovering }),
+    retryLayers() { rejected = new WeakSet() },
     clearIdle() { releaseGpu(activeGroups) },
     present,
     paint,

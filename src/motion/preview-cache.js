@@ -12,12 +12,21 @@ import { pictureNeedsFonts } from './sequences.js'
 import { timelineStyleFontFamilies } from './style-resolver.js'
 import { assetsHash } from './assets.js'
 import { previewVideoDirectory, PREVIEW_VIDEO_PREFIX } from './preview-media.js'
-import { cacheWindow, cacheSignature } from './cache-window.js'
+import { inspectPreviewStorage } from './preview-storage.js'
+import { cacheWindow, cacheSignature, rangeBudgetBytes } from './cache-window.js'
 
 const running = new Set()
 
-export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, nativeOnly = false }, render, ensureFonts) {
+export async function cachePreviewRange(dir, options, render, ensureFonts) {
+  options.signal?.throwIfAborted()
   if (running.has(dir)) throw new Error('该工程正在预渲染')
+  // Also reserve the slot during asynchronous font setup.
+  running.add(dir)
+  try { return await renderRange(dir, options, render, ensureFonts) }
+  finally { running.delete(dir) }
+}
+
+async function renderRange(dir, { baseRevision, bundleKey, frame, nativeOnly = false, resourceProfile, signal }, render, ensureFonts) {
   const timeline = readTimeline(dir)
   const keyOf = (value) => nativeOnly ? nativePreviewKey() : workbenchBundleKey(dir, value)
   if (timelineRevision(timeline) !== baseRevision || keyOf(timeline) !== bundleKey)
@@ -39,6 +48,7 @@ export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, n
       writeBundledFonts(dir)
     }
   }
+  signal?.throwIfAborted()
   const range = cacheWindow(plan, frame)
   const folder = previewVideoDirectory(dir)
   const stamp = assetsHash(dir)
@@ -47,22 +57,29 @@ export async function cachePreviewRange(dir, { baseRevision, bundleKey, frame, n
   const output = join(folder, name)
   const file = PREVIEW_VIDEO_PREFIX + name
   if (existsSync(output) && statSync(output).size) return { ...range, file, reused: true }
+  const budget = rangeBudgetBytes(resourceProfile)
+  function checkBudget(extra) {
+    if (inspectPreviewStorage(dir, timeline).ranges + extra > budget)
+      throw new Error('分段缓存已达到本工程预算 ' + budget / 1048576 + ' MiB，请清理闲置预览或选择更大的预算')
+  }
+  checkBudget(1)
   mkdirSync(folder, { recursive: true })
   const tmp = join(folder, '.' + randomUUID() + '.mp4')
-  running.add(dir)
   try {
-    await render(dir, { timeline, composition: { ...plan, audio: [], subtitles: [], bundledFonts: !nativeOnly },
+    await render(dir, { signal, timeline, composition: { ...plan, audio: [], subtitles: [], bundledFonts: !nativeOnly },
       ...(nativeOnly ? { backend: 'drawai', render: renderSettings } : {}),
       operation: 'cache', frameRange: [range.start, range.end - 1], output: tmp,
       sessionBundle: join(dir, '.out', 'workbench', 'cache', 'bundle') }).promise
+    signal?.throwIfAborted()
     const current = readTimeline(dir)
     if (keyOf(current) !== bundleKey || timelineRevision(current) !== baseRevision ||
         assetsHash(dir) !== stamp) throw new Error('预渲染时工程已变动，忽略旧结果')
-    if (!statSync(tmp).size) throw new Error('没有生成有效预览')
+    const size = statSync(tmp).size
+    if (!size) throw new Error('没有生成有效预览')
+    checkBudget(size)
     renameSync(tmp, output)
     return { ...range, file, reused: false }
   } finally {
-    running.delete(dir)
     rmSync(tmp, { force: true })
   }
 }

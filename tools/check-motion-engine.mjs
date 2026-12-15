@@ -6,7 +6,7 @@ import { timelineRevision, normalizeTimeline, workbenchPlanOf } from '../src/mot
 import { buildComposition, readTimeline, writeTimeline } from '../src/motion/project.js'
 import { createSeekScheduler, fitViewport, transformCommand } from '../src/motion/playback.js'
 import { buildRenderGraph, evaluateFrame } from '../src/motion/render-graph.js'
-import { cacheSignature, cacheWindow } from '../src/motion/cache-window.js'
+import { cacheSignature, cacheWindow, rangeBudgetBytes } from '../src/motion/cache-window.js'
 import { cachePreviewRange } from '../src/motion/preview-cache.js'
 import { workbenchBundleKey } from '../src/motion/workbench.js'
 import { cueGain, duckWindows } from '../src/motion/audio-plan.js'
@@ -179,6 +179,21 @@ try {
     return { promise: Promise.resolve() }
   }
   await assert.rejects(cachePreviewRange(dir, { ...opts, baseRevision: 'old' }, render))
+  assert.equal(rangeBudgetBytes('compact'), 256 * 1048576)
+  assert.equal(rangeBudgetBytes('extended'), 4096 * 1048576)
+  assert.equal(rangeBudgetBytes('constructor'), 1024 * 1048576)
+  const controller = new AbortController()
+  let cancelledTmp
+  const cancelled = cachePreviewRange(dir, { ...opts, signal: controller.signal }, (_, req) => {
+    assert.equal(req.signal, controller.signal)
+    writeFileSync(cancelledTmp = req.output, 'not a valid result')
+    return { promise: new Promise((ok) => req.signal.addEventListener('abort', ok)) }
+  })
+  await assert.rejects(cachePreviewRange(dir, opts, render), /正在预渲染/)
+  controller.abort(new Error('stop preview'))
+  await assert.rejects(cancelled, /stop preview/)
+  assert.throws(() => readFileSync(cancelledTmp), /ENOENT/)
+  await assert.rejects(cachePreviewRange(dir, { ...opts, signal: controller.signal }, render), /stop preview/)
   assert.equal((await cachePreviewRange(dir, opts, render)).reused, false)
   assert.equal((await cachePreviewRange(dir, opts, render)).reused, true)
   assert.equal(count, 1)

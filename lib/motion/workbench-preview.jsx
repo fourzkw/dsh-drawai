@@ -156,6 +156,7 @@ export function registerWorkbenchPreview(scenes) {
     getCurrentFrame: () => backend.getCurrentFrame(),
     proxyStats: () => backend.proxyStats?.() ?? null,
     resourceStats: () => backend.resourceStats?.() ?? null,
+    retryLayers: () => backend.retryLayers?.(),
     clearIdleCache: () => backend.clearIdleCache?.() ?? 0,
     isPlaying: () => backend.isPlaying(),
     play: (event) => backend.play(event),

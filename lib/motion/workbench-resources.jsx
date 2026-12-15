@@ -1,4 +1,5 @@
 import React from 'react'
+import { rangeBudgetBytes } from './cache-window.js'
 import { resourceProfile } from './core/preview-resources.js'
 
 const preferenceKey = 'drawai.workbench.preview-budget'
@@ -39,7 +40,7 @@ function LiveResources({ playerRef, profile, choose, playing }) {
     return () => clearInterval(interval)
   }, [playerRef, profile])
   if (!stats) return <p>选择混合预览并加载画面后，可查看缓存和纹理用量。</p>
-  const { memory, proxy, audio, gpu, transport } = stats
+  const { memory, proxy, audio, gpu, layers, transport } = stats
   const switchTo = (value) => {
     choose(value)
     announce('')
@@ -55,7 +56,8 @@ function LiveResources({ playerRef, profile, choose, playing }) {
       {choices.map(([value, name]) => <button key={value} type="button" className="wb-btn"
         disabled={playing} aria-pressed={profile === value} onClick={() => switchTo(value)}>{name}</button>)}
     </div>
-    <p>{playing ? '暂停后可调整资源预算。' : '设置保存在本机，只影响混合预览。切换时会重建预览缓存。'}</p>
+    <p>{playing ? '暂停后可调整资源预算。' : '设置保存在本机。切换时会重建预览缓存。'}</p>
+    <p>本工程分段缓存上限 {display(rangeBudgetBytes(profile))}。达到上限后可复用旧分段，已有内容会保留。</p>
     {transport && (playing || transport.audioHolds > 0) && <p>
       {transport.holding ? '正在等待音频设备恢复' : transport.clock === 'audio' ? '音频时钟' :
         transport.clock === 'wall' ? '系统时钟' : '播放头已暂停'}
@@ -67,6 +69,15 @@ function LiveResources({ playerRef, profile, choose, playing }) {
         准备图层最长 {transport.timing.worst.prepareMs} ms，提交合成 {transport.timing.worst.paintMs} ms。</p>
       <p>该段等素材 {transport.timing.worst.retries} 次，耗时 {transport.timing.worst.waitMs} ms。
         {transport.timing.worst.held ? '音频设备曾暂停。' : ''}各项时间可能重叠。手动跳转和暂停不计入。</p>
+    </details>}
+    {layers && <details className="wb-res-timing" open={layers.errors.length > 0 || undefined}>
+      <summary>图层 {layers.visible} · 等待 {layers.pending} · 预热 {layers.warm}/{layers.warmLimit}
+        {layers.errors.length > 0 && ' · 图层异常 ' + layers.errors.length}</summary>
+      <p>本帧预热估算 {display(layers.warmBytes)} / {display(layers.warmBytesLimit)}，
+        跳过 {layers.skipped} 个预热。当前纹理转 DOM {gpu.refusedLayers || 0} 层。</p>
+      <p>累计取消 {layers.cancellations} 个任务，代理回退 {layers.fallbacks} 次，重试 {layers.retries} 层。</p>
+      {layers.errors.map((issue, i) => <p key={i}>{issue.id} · {issue.engine} · {issue.message}</p>)}
+      <button type="button" className="wb-btn" onClick={() => playerRef.current?.retryLayers?.()}>重试异常图层</button>
     </details>}
     <Usage label="共享内存缓存" bytes={memory.bytes} limit={memory.limit}>
       <span>代理帧 {display(proxy?.bytes)}</span>
