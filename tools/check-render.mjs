@@ -2706,14 +2706,14 @@ console.log('\n缩放手柄：4 个角 + 整条边热区，尺寸按屏幕像素
   handles100[0].props.onPointerDown({})
   ok(resizedCalls.join(',') === 'r:n,r:nw', '边热区与角手柄都接到 resize（' + resizedCalls.join(',') + '）')
 
-  // 连线点：四个浅蓝小圆点，推在框外 20 屏幕像素，半径 5 屏幕像素。
+  // 连线点：四个浅蓝加号，推在框外 20 屏幕像素，半径 8 屏幕像素。
   const links100 = byClass(at100, 'drawai-handle').filter((n) => n.type === 'circle')
   const links400 = byClass(at400, 'drawai-handle').filter((n) => n.type === 'circle')
-  ok(links100.length === 4 && links100.every((h) => h.props.r === 5), '四面连线点：4 个、r=5（100%）')
-  ok(links100.every((h) => h.props.fill === '#b6caf9' && h.props.stroke === 'none'), '连线点改成浅蓝小圆点（#b6caf9、无描边）')
+  ok(links100.length === 4 && links100.every((h) => h.props.r === 8), '四面连线点：4 个、r=8（100%）')
+  ok(links100.every((h) => h.props.fill === '#edf4ff' && h.props.stroke === '#8eb7fb') && byClass(at100, 'drawai-link-symbol').length === 4, '连线点为浅蓝描边，四个加号可见')
   const east100 = links100.filter((h) => h.props.cx > 200)[0]
   ok(east100 !== undefined && east100.props.cx === 200 + 20, '连线点推在边框外 20px：cx=' + (east100 === undefined ? 'missing' : east100.props.cx))
-  ok(links400.length === 4 && links400.every((h) => Math.abs(h.props.r - 5 * pixel400) < 1e-6), '放大 400%：连线点半径同样折算')
+  ok(links400.length === 4 && links400.every((h) => Math.abs(h.props.r - 8 * pixel400) < 1e-6), '放大 400%：连线点半径同样折算')
 
   const dirsOf = (tree) => rectHandles(tree).map((n) => String(n.props.className).split(/\s+/).filter((c) => c.indexOf('drawai-rs-') === 0)[0])
   const textTree = renderDiagram(handleDoc, 'light', 'pxtext', { current: null }, uiFor('t'), { x: -100, y: -100, w: 800, h: 600 })
