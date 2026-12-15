@@ -64,20 +64,30 @@ picker(); inputElement.files = [mp4]; inputElement.onchange()
 assert.equal(pendingVideoRef.current, mp4)
 assert.equal(placement.at(-1), 'video', 'only file selection arms placement')
 assert.match(note, /点击画布/)
-const createEnv = { ...env, docRef: { current: { nodes: [], edges: [] } },
+const canvas = { nodes: [], edges: [] }
+const createEnv = { ...env, docRef: { current: canvas },
   openVideoFilePicker: picker, insertVideoFiles(files, x, y) { imported.push({ files, x, y }) },
-  nextNodeId: () => 'empty-video', freshNode: (id) => ({ id, data: motionNodeData() }), activeLayerId: null, sectionAtPoint: () => null, ensureDrawOrder() {},
-  applyLocal(mutate) { mutate(this.docRef.current) } }
-const createSource = clientSource.slice(clientSource.indexOf('  function createNodeAt('), clientSource.indexOf('  /**\n   * 在空白处新建一条'))
-createEnv.applyLocal = (mutate) => mutate(createEnv.docRef.current)
-const create = new Function(...Object.keys(createEnv), createSource + '\nreturn createNodeAt')(...Object.values(createEnv))
-create('video', '', 100, 200)
+  nextNodeId: () => 'empty-video', menuStyle: '', shapeFamilyOf: mod.exports.__routeInternals.shapeFamilyOf,
+  freshNode: (id, shape, style, x, y) => ({ id, x: x - 160, y: y - 90, w: 320, h: 180, data: motionNodeData() }),
+  activeLayerId: null, placementSection: () => null, ensureDrawOrder() {},
+  applyLocal(mutate) { mutate(canvas) } }
+const createSource = clientSource.slice(clientSource.indexOf('  function placementPlan('), clientSource.indexOf('  /**\n   * 在空白处新建一条'))
+const { placementPlan, createNodeAt } = new Function(...Object.keys(createEnv),
+  createSource + '\nreturn { placementPlan, createNodeAt }')(...Object.values(createEnv))
+const preview = placementPlan('video', { x: 100, y: 200 })
+assert.equal(canvas.nodes.length, 0, 'hover does not insert a video node')
+assert.equal(imported.length, 0, 'preview cannot start an upload')
+assert.equal(pendingVideoRef.current, mp4)
+createNodeAt(preview)
 assert.deepEqual(imported, [{ files: [mp4], x: 100, y: 200 }])
+assert.equal(canvas.nodes.length, 0, 'file placement never adds an extra empty node')
 assert.equal(pendingVideoRef.current, null)
-create('video', '', 0, 0)
+const empty = placementPlan('video', { x: 0, y: 0 })
+createNodeAt(empty)
 assert.equal(imported.length, 1, 'empty video creation does not import a file')
-assert.equal(createEnv.docRef.current.nodes[0].data.drawaiMotion, '1')
-assert.equal(createEnv.docRef.current.nodes[0].data.mediaClip, undefined, 'empty video has no pretend media file')
+assert.deepEqual(canvas.nodes[0], { ...empty.node, id: 'empty-video' })
+assert.equal(canvas.nodes[0].data.drawaiMotion, '1')
+assert.equal(canvas.nodes[0].data.mediaClip, undefined, 'empty video has no pretend media file')
 picker(); const staleInput = inputElement
 for (const control of videoImportsRef.current) control.abort()
 staleInput.files = [mp4]; staleInput.onchange()
