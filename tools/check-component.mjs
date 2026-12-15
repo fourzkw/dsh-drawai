@@ -846,8 +846,8 @@ console.log('\n右键菜单：几类只显示当前值，并排成一行')
   ok(/\.drawai-rail\{/.test(src), '有 .drawai-rail 样式（右侧竖条）')
   ok(/\.drawai-rail-cap\{/.test(src), '条顶有细分隔线（飞书侧栏顶部细线）')
   ok(/placeShape: typeof placeTool === 'string'/.test(src), '空白按下会记下 placeTool，松手落下')
-  ok(/createNodeAt\(drag\.placeShape, menuStyle, drag\.x0, drag\.y0\)/.test(src), '放置工具武装时点空白 = createNodeAt')
-  ok(/setPlaceTool\(null\)/.test(src) && /落下\*\*一个\*\*节点/.test(src), '放置是单次（放完卸工具）')
+  ok(/createNodeAt\(drag\.plan\)/.test(src) && /drag\.plan = placementPlan\(/.test(src), '松手提交按下时预览的图形和落点')
+  ok(/createNodeAt\(drag\.plan\)\s+setPlaceTool\(null\)/.test(src), '放置是单次（放完卸工具）')
   ok(/function shapeFamilyOf\(/.test(src), '有 shapeFamilyOf（同族换形）')
   ok(/shape === 'text'/.test(src) && /shape === 'svg'/.test(src), '文字与 SVG 各自成族（不算图形同族）')
   ok(/shape === 'image'/.test(src) && /family: 'image'/.test(src), '图片也自成一族（侧栏入口 + 粘贴/拖入）')
@@ -896,7 +896,7 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   // 需求："添加可独立放置的文字"。实现上它是**一个节点**，只是形状是 drawio 的 text
   // （没有边框、没有底色），于是拖动/缩放/改字/进图层/复制粘贴全都免费复用节点那一套。
   // 入口是右侧元素条的「文字」—— 点它武装放置，再点画布走 createNodeAt。
-  ok(/createNodeAt\(drag\.placeShape, menuStyle, drag\.x0, drag\.y0\)/.test(src), '放置工具点空白 = createNodeAt(形状, 配色, 点的位置)（「文字」也走这一条）')
+  ok(/node: textDraftAt\(x, y, width\)/.test(src) && /freshNode\(undefined, shape, menuStyle, point\.x, point\.y\)/.test(src), '文字和图形先用放置工具、配色和落点生成草稿')
   ok(/\{ shape: 'text', label: '文字' \}/.test(src), '形状面板里有「文字」（点它就是放一段独立文字）')
   // 直接验证新建结果，避免增加视频分支后旧的源码正则误报。
   const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 0L10 10z"/></svg>'
@@ -920,7 +920,7 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   ok(!/成为一组/.test(src) && !/取消组合/.test(src), '不再用编辑菜单「成为一组/取消组合」')
   ok(/解散分区/.test(src), '分区右键可解散（删框留内容）')
   ok(styleKernel.svgMarkupFromStyle(svgNode.style) === placeholder, '放 svg 节点时带上一张占位图（否则拿到的是看不见的空框）')
-  ok(/if \(shape === 'text'\) \{ startTextAt\(userX, userY\); return \}/.test(src) && /openNodeEditor\(id, \{ draft: fitEditedNode\(node\) \}\)/.test(src), '放下文字先编辑草稿，确认后才入文档')
+  ok(/if \(shape === 'text'\) \{ startTextAt\(userX, userY, width\); return \}/.test(src) && /openNodeEditor\(id, \{ draft: node \}\)/.test(src), '放下文字先编辑草稿，确认后才入文档')
   ok(
     /labelOnlyColor \? styleWithTextColorName\(nodeStyle, color\) : styleWithColorName/.test(src),
     '文字元素的调色板改 fontColor 而不是填充/描边（否则点一圈颜色毫无变化）',

@@ -116,7 +116,7 @@
     "test:canvas": "npm run test:canvas-text && npm run test:canvas-navigation && npm run test:canvas-manipulation && npm run test:canvas-connections && npm run test:canvas-layout && npm run test:canvas-performance",
     "test:canvas-layout": "node tools/check-canvas-layout-review.mjs",
     "test:canvas-connections": "node tools/check-canvas-connections-ui.mjs",
-    "test:canvas-manipulation": "node tools/check-canvas-manipulation-ui.mjs",
+    "test:canvas-manipulation": "node tools/check-canvas-manipulation-ui.mjs && node tools/check-canvas-placement-ui.mjs",
     "test:canvas-navigation": "node tools/check-canvas-navigation-ui.mjs",
     "test:canvas-performance": "node tools/check-canvas-performance-ui.mjs",
     "test:canvas-text": "node tools/check-text-layout.mjs && node tools/check-canvas-text-ui.mjs && node tools/check-canvas-paste-ui.mjs && node tools/check-canvas-edge-text-ui.mjs && node tools/check-text-geometry-ui.mjs && node tools/check-rich-text-ui.mjs && node tools/check-unified-text-toolbar-ui.mjs",

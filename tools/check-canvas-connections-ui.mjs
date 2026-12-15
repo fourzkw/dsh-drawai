@@ -12,7 +12,7 @@ const nodes = [a, b, c]
 const handle = side => '[data-direction="' + side + '"] .drawai-link'
 const source = 'g[data-node-id="a"]'
 const menu = '.drawai-connect-menu'
-await withCanvas({ nodes }, async ({ click, drag, box, key, shot, evaluate, tick, insert, viewport }) => {
+await withCanvas({ nodes }, async ({ click, drag, box, key, shot, evaluate, tick, insert, viewport, mouse }) => {
   const state = () => evaluate(() => window.testDoc)
   const active = () => evaluate(() => document.activeElement?.matches('.drawai-rich-edit'))
   const pending = () => evaluate(() => document.querySelector('.drawai-connect-menu') !== null)
@@ -72,7 +72,12 @@ await withCanvas({ nodes }, async ({ click, drag, box, key, shot, evaluate, tick
   assert.equal(await pending(), false)
   assert.equal((await state()).edges.length, 0)
   await drop()
-  await click(menu + ' [aria-label="判定"]')
+  const choice = menu + ' [aria-label="判定"]'
+  await mouse('mouseMoved', await box(choice), { button: 'none' })
+  await tick()
+  assert.ok(await box('.drawai-placement-preview[data-preview-shape="diamond"]'))
+  assert.equal((await state()).nodes.length, 3)
+  await click(choice)
   assert.equal(await active(), true)
   await insert('确认通过？')
   await key('Enter', 2)
