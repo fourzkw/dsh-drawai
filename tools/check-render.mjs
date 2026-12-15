@@ -2276,7 +2276,7 @@ console.log('\n悬空端：能拖回来、也能拖出去（预览与落盘同�
   const src = composeClientBody()
   ok(/function finishDanglingEdge\(point\)/.test(src), '有 finishDanglingEdge（落在空白处建悬空边）')
   ok(/next\.edges\.push\(\{ id: 'e' \+ \(max \+ 1\), from: link\.from, targetPoint:/.test(src), '建出来的边写的是 targetPoint（没有 to）')
-  ok(/delete e\.to\n            e\.targetPoint =/.test(src) || /delete e\.to/.test(src), '端点拖到空处会删掉那一端的顶点、只留自由点')
+  ok(/delete edge\[kind\]/.test(src) && /edge\[freeKey\] = \{ \.\.\.free \}/.test(src), '端点拖到空处会删掉那一端的顶点、只留自由点')
   ok(/这一端已脱离形状/.test(src), '落空时有状态提示（不然用户以为没反应）')
 }
 

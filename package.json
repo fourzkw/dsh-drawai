@@ -115,7 +115,7 @@
     "bench:canvas": "node tools/bench-canvas.mjs",
     "test:canvas": "npm run test:canvas-text && npm run test:canvas-navigation && npm run test:canvas-manipulation && npm run test:canvas-connections && npm run test:canvas-layout && npm run test:canvas-performance",
     "test:canvas-layout": "node tools/check-canvas-layout-review.mjs",
-    "test:canvas-connections": "node tools/check-canvas-connections-ui.mjs",
+    "test:canvas-connections": "node tools/check-canvas-connections-ui.mjs && node tools/check-canvas-endpoints-ui.mjs",
     "test:canvas-manipulation": "node tools/check-canvas-manipulation-ui.mjs && node tools/check-canvas-placement-ui.mjs",
     "test:canvas-navigation": "node tools/check-canvas-navigation-ui.mjs",
     "test:canvas-performance": "node tools/check-canvas-performance-ui.mjs",
