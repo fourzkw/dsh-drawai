@@ -971,7 +971,7 @@ function imageGenCaptionHeight(node, text, width) {
  */
 // Imported draw.io markup is untrusted. Copy only text and a small, inert set of
 // formatting elements; never insert the source HTML into the live document.
-function sanitizeLabelHtml(html) {
+function sanitizeLabelHtml(html, pasted = false) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return ''
   const template = document.createElement('template')
   template.innerHTML = String(html || '')
@@ -981,9 +981,12 @@ function sanitizeLabelHtml(html) {
   const color = (value) => /^(?:#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{1,20})$/i.test(value || '') ? value : ''
   const fontFamily = (value) => /^[\p{L}\p{N}\s,'"_-]{1,160}$/u.test(value || '') ? value : ''
   function copy(source, target) {
+    let ordinal = pasted && source.tagName === 'OL' ? source.start : null
     for (const child of Array.from(source.childNodes || [])) {
+      if (pasted && child.nodeType === 3 && source.tagName !== 'PRE' && /^\s*\n\s*$/.test(child.nodeValue)) continue
+      if (pasted && child.nodeType === 1 && (child.hidden || child.getAttribute('aria-hidden') === 'true' || child.style?.display === 'none' || child.style?.visibility === 'hidden')) continue
       if (child.nodeType === 3) { target.appendChild(document.createTextNode(child.nodeValue || '')); continue }
-      if (child.nodeType !== 1 || discard.has(child.tagName)) continue
+      if (child.nodeType !== 1 || discard.has(child.tagName.toUpperCase())) continue
       if (!allowed.has(child.tagName)) { copy(child, target); continue }
       const element = document.createElement(child.tagName.toLowerCase())
       const css = child.style
@@ -993,7 +996,8 @@ function sanitizeLabelHtml(html) {
         if (bg) element.style.backgroundColor = bg
         if (/^(?:normal|bold|[1-9]00)$/.test(css.fontWeight)) element.style.fontWeight = css.fontWeight
         if (/^(?:normal|italic|oblique)$/.test(css.fontStyle)) element.style.fontStyle = css.fontStyle
-        if (/^(?:none|underline|line-through|underline line-through|line-through underline)$/.test(css.textDecoration)) element.style.textDecoration = css.textDecoration
+        const decoration = css.textDecorationLine || css.textDecoration
+        if (/^(?:none|underline|line-through|underline line-through|line-through underline)$/.test(decoration)) element.style.textDecoration = decoration
         if (/^(?:left|right|center|justify)$/.test(css.textAlign)) element.style.textAlign = css.textAlign
         if (/^\d{1,3}(?:\.\d+)?(?:px|pt|em|%)$/.test(css.fontSize)) element.style.fontSize = css.fontSize
         const family = fontFamily(css.fontFamily)
@@ -1018,6 +1022,12 @@ function sanitizeLabelHtml(html) {
         }
       }
       copy(child, element)
+      if (pasted && child.tagName === 'LI') {
+        const first = element.firstElementChild
+        const line = first && first === element.firstChild && /^(DIV|P)$/.test(first.tagName) ? first : element
+        line.prepend(document.createTextNode(ordinal === null ? '• ' : ordinal++ + '. '))
+      }
+      if (pasted && /^H[1-6]$/.test(child.tagName) && !element.style.fontWeight) element.style.fontWeight = 'bold'
       target.appendChild(element)
     }
   }
@@ -1066,6 +1076,54 @@ function clearRichLabelFormatting(cell, options, editor) {
     }
   }
   if (changed && !editor) cell.labelHtml = template.innerHTML
+}
+
+// Never insert incoming markup into a live editor. Convert an inert fragment
+// to the same inline runs used by SVG and rebuild only typography and breaks.
+function clipboardTypography(data, style) {
+  let html = data?.getData('text/html')
+  if (!html) return null
+  const fragment = /<!--\s*StartFragment\s*-->([\s\S]*?)<!--\s*EndFragment\s*-->/i.exec(html)
+  if (fragment) html = fragment[1]
+  const template = document.createElement('template')
+  template.innerHTML = sanitizeLabelHtml(html, true)
+  const base = textEngine.typography(style)
+  const runs = textEngine.richRuns(template.content, base)
+  const text = runs.map(run => run.text).join('')
+  if (!text.trim()) return null
+  const out = document.createElement('div')
+  let formatted = false
+  for (const { text: value, face } of runs) {
+    const span = document.createElement('span')
+    const css = span.style
+    if (face.fontWeight !== base.fontWeight) css.fontWeight = face.fontWeight
+    if (face.fontStyle !== base.fontStyle) css.fontStyle = face.fontStyle
+    if (face.textDecoration !== base.textDecoration) css.textDecoration = face.textDecoration
+    if (face.fontSize !== base.fontSize) css.fontSize = Math.max(6, Math.min(256, face.fontSize)) + 'px'
+    if (face.color) css.color = face.color
+    if (face.backgroundColor) css.backgroundColor = face.backgroundColor
+    if (face.fontFamily !== base.fontFamily) {
+      const suffix = ', ' + textEngine.typography('').fontFamily
+      css.fontFamily = face.fontFamily.endsWith(suffix) ? face.fontFamily.slice(0, -suffix.length) : face.fontFamily
+    }
+    const decorated = !!css.length || !!face.baselineShift
+    if (decorated) formatted = true
+    const lines = value.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (i) out.append(document.createElement('br'))
+      if (!lines[i]) continue
+      if (!decorated) { out.append(document.createTextNode(lines[i])); continue }
+      const run = span.cloneNode(false)
+      run.textContent = lines[i]
+      if (face.baselineShift) {
+        const shift = document.createElement(face.baselineShift === 'super' ? 'sup' : 'sub')
+        if (face.fontSize === base.fontSize * .75) run.style.removeProperty('font-size')
+        shift.append(run)
+        out.append(shift)
+      } else out.append(run)
+    }
+  }
+  return { text, html: formatted ? out.innerHTML : null }
 }
 
 function labelHtmlText(html, editableRoot) {
@@ -8671,6 +8729,7 @@ function CanvasView(props) {
   const cellEditorRef = React.useRef(null)
   const richDirtyRef = React.useRef(false)
   const richFormatRef = React.useRef(false)
+  const plainPasteRef = React.useRef(0)
   const richSelectionRef = React.useRef(null)
   // Keep the browser in charge of the editable DOM (including native undo and IME).
   // Opening changes the DOM once. Subsequent renders only move/resize the overlay.
@@ -11038,7 +11097,7 @@ function CanvasView(props) {
     return node
   }
 
-  function startTextAt(x, y, width, initialText = '') {
+  function startTextAt(x, y, width, initialText = '', initialHtml = null) {
     const current = docRef.current
     if (!current || activeLayerLocked()) {
       setSaveNote('当前图层已锁定，请先解锁或切换图层')
@@ -11046,6 +11105,7 @@ function CanvasView(props) {
     }
     const id = nextNodeId(current)
     const node = freshNode(id, 'text', menuStyle, x, y, initialText)
+    if (initialHtml) node.labelHtml = initialHtml
     node.style = stylePatch(node.style, {
       fontSize: '18', lineHeight: '1.4', align: 'left', verticalAlign: 'top',
       spacing: '0', drawaiTextFit: width ? 'wrap' : 'auto',
@@ -13078,6 +13138,29 @@ function CanvasView(props) {
     setEditing(editSession.current)
   }
 
+  function pasteAsPlainText() {
+    const plain = Date.now() - plainPasteRef.current < 1200
+    plainPasteRef.current = 0
+    return plain
+  }
+
+  function pasteIntoEditor(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    const session = editSession.current
+    if (!session?.rich) return
+    const data = event.clipboardData
+    const rich = !pasteAsPlainText() && clipboardTypography(data, session.cell.style)
+    const text = rich?.text || data?.getData('text/plain')?.replace(/\r\n?/g, '\n')
+    if (!text) return
+    // Use an editing command to preserve the caret and native Ctrl+Z history.
+    if (rich?.html) richFormatRef.current = true
+    if (!rich?.html || !document.execCommand('insertHTML', false, rich.html)) {
+      document.execCommand('insertText', false, text)
+    }
+    rememberRichSelection()
+  }
+
   function onRichInput(event) {
     if (!editSession.current?.rich) return
     richDirtyRef.current = true
@@ -13728,6 +13811,7 @@ function CanvasView(props) {
       // 于是输入框里按退格会删掉画布里的选中内容、Ctrl+C/V 也被吞掉。
       if (!canvasOwnsKeyboard(event, rootRef.current, document.activeElement)) return
       const accel = event.ctrlKey === true || event.metaKey === true
+      if (accel && accelLetter(event, 'v')) plainPasteRef.current = event.shiftKey ? Date.now() : 0
       if (event.isComposing || event.keyCode === 229 || editing) return
       if (connectionChoice && event.key !== 'Escape' && event.code !== 'Escape') {
         if (event.target?.closest?.('.drawai-connect-menu')) return
@@ -13978,13 +14062,16 @@ function CanvasView(props) {
         return
       }
       const text = event.clipboardData?.getData('text/plain')?.replace(/\r\n?/g, '\n') || ''
-      if (clipboard !== null && (!text || clipboardLabelText(clipboard).replace(/\r\n?/g, '\n') === text)) {
+      const plain = pasteAsPlainText()
+      if (!plain && clipboard !== null && (!text || clipboardLabelText(clipboard).replace(/\r\n?/g, '\n') === text)) {
         event.preventDefault()
         pasteClipboard()
-      } else if (text.trim() && !hasTextSelectionOutside(rootRef.current)) {
+      } else if (!hasTextSelectionOutside(rootRef.current)) {
+        const rich = !plain && clipboardTypography(event.clipboardData, 'fontSize=18;')
+        if (!(rich?.text || text).trim()) return
         event.preventDefault()
         const at = viewportCenterUser()
-        startTextAt(at.x, at.y, null, text)
+        startTextAt(at.x, at.y, null, rich?.text || text, rich?.html)
         commitEdit()
       }
     }
@@ -17368,10 +17455,11 @@ function CanvasView(props) {
           onInput: onRichInput, onCompositionEnd: () => onRichInput(), onBlur: onEditorBlur,
           onMouseUp: rememberRichSelection, onKeyUp: rememberRichSelection,
           onDrop: (event) => event.preventDefault(),
-          onPaste: (event) => { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); richDirtyRef.current = true },
+          onPaste: pasteIntoEditor,
           onKeyDown: (event) => {
             event.stopPropagation()
             if (event.nativeEvent.isComposing || event.isComposing || event.keyCode === 229) return
+            if ((event.ctrlKey || event.metaKey) && accelLetter(event, 'v')) plainPasteRef.current = event.shiftKey ? Date.now() : 0
             if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[biu]$/i.test(event.key)) {
               event.preventDefault()
               rememberRichSelection()
