@@ -55,3 +55,21 @@
 模板规则同时给出母版 `sourceId` 和实例 `clipId`。例如 `slots:[{clipId:"headline",field:"title",maxLength:12},{clipId:"cover",field:"shotId",allowed:["photo-b"]}]`。标题槽支持标题与信息条的 title、subtitle。图片槽只接受已登记的图片。通过 `edit_sequence` 的 `instancePath` 单独调整，第一次编辑时原版保留在素材库，后续继续改实例。更多用法见 [子场景编辑](editing-sequences.md)。
 
 工程设置为准。保存时同步 `STYLE.md` 的摘要。手写批注放在生成区外，生成区中有手改时也会保留原文。`npm run test:motion-brief` 和 `npm run test:motion-creative:ui` 分别检查 DSH 工具与工作台。
+
+## 从原件分析参考
+
+先用 `motion_project` 的 `import_image`（PNG、JPEG，最多 16 MiB、32 兆像素）或 `import_video` 登记工作区内文件，也可选素材库已有来源。`analyze_reference` 只接收登记的 `sourceId`。需要可写 DSH 会话，沿用原工作区与工程授权。不会执行参考中的脚本，也不会自动改写工程。
+
+```json
+{
+  "action": "analyze_reference",
+  "sourceId": "<素材 ID>",
+  "analysis": { "startFrame": 0, "endFrame": 90, "frames": [0, 45, 89], "area": [0, 0, 1, 1] }
+}
+```
+
+- 图片省略时间参数。取样颜色、透明度、边缘密度可量化。主体位置与负空间从透明度或与边缘色的差异估计。实拍、渐变、遮挡或多个主体可能让估计失准。
+- 视频帧号按来源标称帧率换算，默认取前 20 秒。单次最多 60 秒，至多分析 360 个时间点并返回 9 帧。先放用户指定的锚点，再取出入点、明显切点两侧、峰值与段中。步长大于 1 时看返回的实际帧号。闪光、变帧率和叠化需要单独核实。
+- 自定义代码、三维和子序列返回静态清单，包含可用节点、控件、片段键和建议替换位置。未知代码的内部布局与运动保留为待看。建议替换位置需要结合用户要求确认。
+- 附件可用时返回选帧拼图。`attached` 仅表示附件服务接收了图像。`binding` 分别用 unbound、pinned、changed 表示未绑定、与已记录原件一致和内容变化。
+- 结果缓存在工程的 `.out/creative/references`。最多 16 份、24 MiB，按内容、参考选择、时间范围、画幅和版本区分。`npm run test:motion-reference` 覆盖切点、位置、附件、缓存和失效。
