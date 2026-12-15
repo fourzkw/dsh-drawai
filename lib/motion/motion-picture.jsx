@@ -16,7 +16,7 @@ function GraphicPicture({ clip, frame, localFrame, previewQuality }) {
   const { width, height, fps } = useVideoConfig()
   const { isRendering } = useRemotionEnvironment()
   React.useLayoutEffect(() => {
-    const instance = player.current = mountGraphic(canvas.current, engine)
+    const instance = player.current = mountGraphic(canvas.current, engine, staticFile)
     return () => instance.dispose()
   }, [engine])
   React.useLayoutEffect(() => {

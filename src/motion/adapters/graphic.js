@@ -1,6 +1,7 @@
 import { easeProgress } from '../keyframes.js'
 import { animatedTypography, layoutGraphicText } from '../type-layout.js'
 import { particleSurface } from './particles.js'
+import { createCodePlayer } from './code-scene.js'
 import { createWebPlayer } from './web-scene.js'
 import { pictureDensity } from '../source-adapters.js'
 
@@ -273,6 +274,7 @@ const players = {
   } },
   three: { output: 'canvas', load: async () => (await import('./three-player.js')).createPlayer },
   lottie: { output: 'canvas', load: async () => (await import('./lottie-player.js')).createPlayer },
+  code: { output: 'canvas', load: async () => createCodePlayer },
   html: { output: 'dom', load: async () => { await loadGraphicFonts(); return createWebPlayer } },
 }
 
@@ -280,14 +282,15 @@ export const graphicTag = (engine) => players[engine].output === 'dom' ? 'div' :
 
 // All entry points, including thumbnails and the compatibility renderer,
 // share these factories. Pending imports cannot resurrect a discarded clip.
-export function mountGraphic(element, engine) {
+export function mountGraphic(element, engine, urlOf) {
   let player, closed = false
   const ready = players[engine].load().then((factory) => {
-    if (!closed) player = factory(element)
+    if (!closed) player = factory(element, urlOf)
   })
   return {
     ready,
     present() { player?.present?.() },
+    cancel() { player?.cancel?.() },
     // Single-frame consumers have no playback tick to retry an async
     // resource. Keep the caller's render barrier until its own frame paints.
     async paintStill(active, ...args) {
@@ -299,9 +302,9 @@ export function mountGraphic(element, engine) {
       }
       return false
     },
-    paint(clip, frame, plan, localFrame = frame, playbackSignal, prewarm) {
+    paint(clip, frame, plan, localFrame = frame, playbackSignal, prewarm, playing) {
       if (!player || closed) return null
-      if (player.paint(clip, frame, plan, localFrame, playbackSignal, prewarm) === false) return null
+      if (player.paint(clip, frame, plan, localFrame, playbackSignal, prewarm, playing) === false) return null
       return element
     },
     dispose() {
@@ -313,17 +316,18 @@ export function mountGraphic(element, engine) {
   }
 }
 
-export function registerGraphicSource(registry) {
+export function registerGraphicSource(registry, urlOf) {
   for (const [engine, { output }] of Object.entries(players)) registry.register(engine, {
     output,
     create() {
       const element = document.createElement(graphicTag(engine))
-      const instance = mountGraphic(element, engine)
+      const instance = mountGraphic(element, engine, urlOf)
       let primed, loadError
       instance.ready.catch((error) => { loadError = error })
       return {
+        cancel: engine === 'code' ? instance.cancel : undefined,
         present: output === 'dom' ? instance.present : undefined,
-        renderFrame({ clip, state, prewarmFrame }, { plan, playbackSignal }) {
+        renderFrame({ clip, state, prewarmFrame }, { plan, playbackSignal, playing }) {
           // A speculative import must never stop the current shot. Do not
           // re-render a hidden mesh on every tick of the previous shot.
           if (loadError) {
@@ -333,7 +337,7 @@ export function registerGraphicSource(registry) {
           if (primed?.clip === clip && primed.plan === plan && primed.frame === state.frame) return element
           primed = null
           try {
-            const result = instance.paint(clip, state.sourceFrame, plan, state.frame, playbackSignal, prewarmFrame != null)
+            const result = instance.paint(clip, state.sourceFrame, plan, state.frame, playbackSignal, prewarmFrame != null, playing)
             if (result && prewarmFrame != null) primed = { clip, plan, frame: state.frame }
             return result
           } catch (error) {

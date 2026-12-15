@@ -25,12 +25,12 @@ async function start() {
   }
   const registry = createEngineRegistry()
   registerSequenceSource(registry)
-  registerGraphicSource(registry)
   const urls = new Map(resources)
   const urlOf = (file) => {
     if (!urls.has(file)) throw new Error('未登记的导出素材 ' + file)
     return urls.get(file)
   }
+  registerGraphicSource(registry, urlOf)
   registerBrowserMedia(registry, urlOf, { svgUrl: staticSvgUrl })
   registerDrawingSources(registry, urlOf)
   const graph = buildRenderGraph(plan)

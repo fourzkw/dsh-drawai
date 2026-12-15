@@ -18,17 +18,22 @@ export async function workbenchAssets() {
   const files = {}
   // Small projects only load the media player. Keep heavier animation
   // engines in separately cacheable, local modules for all three outputs.
-  for (const { file, dependency, license: licenseName = 'LICENSE' } of animationModules) {
+  for (const { file, dependency, worker, license: licenseName = 'LICENSE' } of animationModules) {
     const root = resolve('node_modules', dependency)
     const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
-    const notice = readFileSync(resolve(root, licenseName), 'utf8').replace(/\r\n/g, '\n').trim()
+    const raw = readFileSync(resolve(root, licenseName), 'utf8').replace(/\r\n/g, '\n').trim()
+    const notice = dependency === 'gsap' ? raw.slice(raw.lastIndexOf('### License')) : raw
     const built = await build({
       entryPoints: [resolve(folder, 'adapters', file)], bundle: true, write: false,
-      platform: 'browser', format: 'esm', target: 'chrome110', minify: true,
+      platform: 'browser', format: worker ? 'iife' : 'esm', target: 'chrome110', minify: true,
       supported: { 'template-literal': false }, legalComments: 'inline', charset: 'utf8',
       define: { 'process.env.NODE_ENV': '"production"' },
     })
-    files['lib/workbench/' + file] = '/*! ' + dependency + ' ' + version + '\n' + notice + '\n*/\n' + built.outputFiles[0].text
+    const body = built.outputFiles[0].text
+    // Return inert text for private worker runtimes. The main thread never
+    // evaluates the library or the project-authored program.
+    files['lib/workbench/' + file] = '/*! ' + dependency + ' ' + version + '\n' + notice + '\n*/\n' +
+      (worker ? 'export const source=' + JSON.stringify(body) + '\n' : body)
   }
   for (const [name, contents] of Object.entries(entries)) {
     const result = await build({

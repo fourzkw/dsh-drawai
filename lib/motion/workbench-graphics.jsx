@@ -1,5 +1,6 @@
 import React from 'react'
 import { graphicOptions, graphicPresets, labelPlacements } from './graphics.js'
+import { defaultCodeGraphic } from './code-scene.js'
 import { typographyOptions } from './type-layout.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
@@ -17,6 +18,9 @@ export function GraphicThumbnail({ source, fps }) {
   const Surface = graphicTag(engine)
   const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
+    // A bin may contain hundreds of programs. Allocate workers only for
+    // visible timeline instances, never for dormant library thumbnails.
+    if (engine === 'code') return
     const node = canvas.current
     let cancelled = false
     const image = mountGraphic(node, engine)
@@ -28,6 +32,7 @@ export function GraphicThumbnail({ source, fps }) {
     }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (Surface === 'canvas') image.dispose() })
     return () => { cancelled = true; image.dispose() }
   }, [fps, graphic, sourceDurationFrames, engine, Surface])
+  if (engine === 'code') return <span className="placeholder">{graphic.program.runtime} · JS</span>
   return <>
     <Surface ref={canvas} aria-hidden style={{ display: 'block', position: 'relative', width: '100%', height: '100%', background: '#0e1731' }} />
     {failed && <span className="placeholder">缩略图不可用</span>}
@@ -84,6 +89,7 @@ export function GraphicPicker({ disabled, onSelect, message }) {
       value="" disabled={disabled} onChange={(event) => {
         if (event.target.value === 'lottie') input.current.click()
         else if (event.target.value === 'glb') model.current.click()
+        else if (event.target.value === 'code') onSelect('code', defaultCodeGraphic())
         else if (event.target.value === 'html') html.current.click()
         else onSelect(event.target.value)
       }}>
@@ -171,11 +177,68 @@ function TypographyInspector({ value, disabled, begin, apply }) {
   </details>
 }
 
-export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead }) {
+function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses }) {
+  const { program, props } = graphic
+  const [draft, setDraft] = React.useState(null)
+  React.useEffect(() => {
+    if (draft && program.source === draft.source) setDraft(null)
+  }, [program.source, draft])
+  const stale = draft && draft.base !== program.source
+  const typed = draft?.source ?? program.source
+  const lines = typed.split('\n')
+  const original = program.source.split('\n')
+  const index = lines.findIndex((line, i) => line !== original[i])
+  const changed = index < 0 && lines.length !== original.length ? lines.length : index
+  const reset = () => { begin(); update({ parameters: null }) }
+  const set = (name, value) => update({ parameters: { props: { ...clip.parameters?.props, [name]: value } } })
+  return <section aria-label="代码场景属性" style={{ marginBlock: 12 }}>
+    <strong>{({ canvas: 'Canvas 2D', gsap: 'GSAP', three: 'Three.js', pixi: 'PixiJS', shader: 'GLSL' })[program.runtime]} · 代码场景</strong>
+    <p>实例参数只影响当前片段。◆ 可在关键帧面板记录。</p>
+    {program.controls.map((spec) => {
+      const { type, name, label, min, max, step } = spec
+      const value = props[name]
+      return <label className="wb-field" key={name}>{label}{spec.animatable ? ' ◆' : ''}
+        <input type={type === 'boolean' ? 'checkbox' : type} aria-label={'代码参数 ' + label}
+          min={min} max={max} step={step} maxLength={type === 'text' ? 2000 : undefined}
+          style={type === 'color' ? { padding: 2, height: 32 } : undefined}
+          disabled={disabled} onFocus={begin}
+          {...(type === 'boolean' ? { checked: value } : { value })}
+          onChange={({ target }) => {
+            if (type === 'number' && !Number.isFinite(target.valueAsNumber)) return
+            set(name, type === 'boolean' ? target.checked : type === 'number' ?
+              Math.min(max, Math.max(min, target.valueAsNumber)) : target.value)
+          }} />
+      </label>
+    })}
+    {program.controls.length > 0 && <button type="button" className="wb-btn" disabled={disabled || !clip.parameters}
+      onClick={reset}>恢复素材默认值</button>}
+    {Object.entries(program.assets).map(([alias, id]) => <p key={alias}>图片 {alias} · {id}</p>)}
+    <details style={{ marginTop: 10 }}>
+      <summary>场景源码 · {lines.length} 行</summary>
+      <p>母版 {source.id} · {uses} 处直接引用。修改源码会更新所有引用。</p>
+      <textarea rows={12} spellCheck={false} aria-label="代码场景源码" readOnly={disabled || !updateSource}
+        style={{ width: '100%', resize: 'vertical', font: '12px/1.6 monospace', tabSize: 2,
+          color: 'inherit', background: 'transparent', border: '1px solid currentColor', borderRadius: 5, padding: 6 }}
+        value={typed} onChange={(e) => setDraft({ base: draft?.base ?? program.source, source: e.target.value })} />
+      {!updateSource && <p>返回主时间线后可修改母版。</p>}
+      {draft && stale && <p role="alert">源码已更新，已保留输入。请先复制更改，再载入新版本。</p>}
+      {draft && changed >= 0 && !stale && <p>首次变化在第 {changed + 1} 行。原来是 {original[changed]?.slice(0, 90) || '空行'}。</p>}
+      {updateSource && <div style={{ display: 'flex', gap: 6 }}>
+        <button className="wb-btn" disabled={disabled || stale || !typed.trim() || typed === program.source}
+          onClick={() => updateSource({ op: 'update_code_scene', sourceId: source.id, source: typed })}>应用源码</button>
+        <button className="wb-btn" disabled={!draft} onClick={() => setDraft(null)}>{stale ? '载入新版本' : '放弃输入'}</button>
+      </div>}
+    </details>
+  </section>
+}
+
+export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead, updateSource, uses }) {
   const graphic = React.useMemo(() => graphicOptions(source.graphic, clip.parameters), [source.graphic, clip.parameters])
   const model = React.useMemo(() => graphic.glb && glbSummary(graphic.glb), [graphic.glb])
   const timed = clip.keyframes?.some((k) => k.property === 'model.progress')
   const content = React.useMemo(() => graphic.scene && webSceneContents(graphic.scene), [graphic.scene])
+  if (graphic.preset === 'code') return <CodeInspector graphic={graphic} clip={clip} source={source} update={update}
+    begin={begin} disabled={disabled} updateSource={updateSource} uses={uses} />
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
     <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}

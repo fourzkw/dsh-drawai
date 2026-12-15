@@ -80,6 +80,7 @@ export function rangeState(dir, timeline, range) {
     const source = sourceMap.get(sourceId)
     if (!source) throw new Error('缺少镜头源 ' + sourceId)
     for (const row of source.sequence?.tracks || []) for (const clip of row.clips) include(clip.shotId)
+    if (source.graphic?.preset === 'code') for (const id of Object.values(source.graphic.program.assets)) include(id)
   }
   const rows = tracks.flatMap((track) => {
     const clips = track.clips.filter((clip) => overlaps(clipInterval(clip), range))

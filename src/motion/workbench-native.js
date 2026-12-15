@@ -1,5 +1,5 @@
 // Standalone browser entry for installations without the React video
-// runtime. This page never runs project JavaScript or compiles scene files.
+// runtime. Explicit code graphics use opaque workers, never host scripts.
 import { createEngineRegistry } from './core/engine-registry.js'
 import { registerBrowserMedia } from './adapters/browser-media.js'
 import { registerSequenceSource } from './adapters/sequence.js'
@@ -13,7 +13,7 @@ const registry = createEngineRegistry()
 const urlOf = (file) => host.assetBase + '/' + file.split('/').map(encodeURIComponent).join('/')
 registerBrowserMedia(registry, urlOf)
 registerSequenceSource(registry)
-registerGraphicSource(registry)
+registerGraphicSource(registry, urlOf)
 registerDrawingSources(registry, urlOf)
 registry.register('remotion', {
   output: 'dom',

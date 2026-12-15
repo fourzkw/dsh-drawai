@@ -30,7 +30,7 @@ export function pictureDensity(plan) {
 }
 
 export function graphicEngine(graphic) {
-  return ['three', 'lottie', 'html'].includes(graphic?.preset) ? graphic.preset : 'graphic'
+  return ['three', 'lottie', 'html', 'code'].includes(graphic?.preset) ? graphic.preset : 'graphic'
 }
 
 export function structuredDrawing(clip) {

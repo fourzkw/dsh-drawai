@@ -14,6 +14,7 @@ import { SequenceEditor } from './workbench-sequence.jsx'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { gradeControls } from './source-adapters.js'
 import { initialBudget, ResourceMonitor } from './workbench-resources.jsx'
+import { codeParameters } from './code-scene.js'
 import { clipMarkerFrames, GraphicInspector, GraphicPicker, GraphicThumbnail } from './workbench-graphics.jsx'
 import { animationElements } from './graphics.js'
 import { glbSummary } from './glb.js'
@@ -2744,10 +2745,12 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const appearance = clip.appearance || {}
   const crop = appearance.crop || [0, 0, 0, 0]
   const adjust = (patch) => updateClip({ appearance: { ...appearance, ...patch } })
+  const parameterKeys = codeParameters(source?.graphic)
+  const keySpecs = { ...THREE_KEYS, ...parameterKeys }
   const keyframeLabels = {
     opacity: '透明度', 'transform.x': '位置 X', 'transform.y': '位置 Y',
     'transform.scale': '缩放', 'transform.rotation': '旋转',
-    ...Object.fromEntries(Object.entries(THREE_KEYS).map(([id, spec]) => [id, spec.label])),
+    ...Object.fromEntries(Object.entries(keySpecs).map(([id, spec]) => [id, spec.label])),
   }
   const keyframeFallback = (property) => {
     if (elementId) return property === 'opacity' || property === 'transform.scale' ? 1 : 0
@@ -2760,6 +2763,10 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       const duration = glbSummary(options.glb).animations?.[options.glbTake]?.duration
       const seconds = sourceFrameAt(clip, playhead) / timeline.fps
       return duration ? 100 * glbAnimationTime(options, duration, seconds) / duration : 0
+    }
+    if (parameterKeys[property]) {
+      const name = parameterKeys[property].name
+      return clip.parameters?.props?.[name] ?? source.graphic.props[name]
     }
     if (THREE_KEYS[property]) {
       const field = property.split('.')[1]
@@ -2797,7 +2804,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
     if (!Number.isFinite(number)) return
     const value = row.property === 'opacity' ? clamp(number, 0, 1)
       : row.property === 'transform.scale' ? Math.max(0.01, number)
-        : THREE_KEYS[row.property] ? clamp(number, THREE_KEYS[row.property].min, THREE_KEYS[row.property].max)
+        : keySpecs[row.property] ? clamp(number, keySpecs[row.property].min, keySpecs[row.property].max)
         : number
     setKeyframes(keyframes.map((item) => item === row ? { ...item, value } : item))
   }
@@ -2825,7 +2832,10 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip}
-        disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead} />}
+        disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead}
+        updateSource={onScopedEdit ? null : onCommand}
+        uses={source.graphic.preset === 'code' ? [...timeline.tracks, ...timeline.shots.flatMap((s) => s.sequence?.tracks || [])]
+          .reduce((n, track) => n + track.clips.filter((c) => c.shotId === source.id).length, 0) : 0} />}
       {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
         resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
         onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />}
@@ -2967,9 +2977,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
               <React.Fragment key={row.property + '@' + row.frame}>
                 <div className="wb-keyframe-row">
                   <span>{keyframeLabels[row.property] || row.property} @ {row.frame}</span>
-                  <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.min}
-                    max={row.property === 'opacity' ? 1 : THREE_KEYS[row.property]?.max}
-                    step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : THREE_KEYS[row.property]?.step ?? 1}
+                  <input className="value" type="number" min={row.property === 'opacity' ? 0 : row.property === 'transform.scale' ? 0.01 : keySpecs[row.property]?.min}
+                    max={row.property === 'opacity' ? 1 : keySpecs[row.property]?.max}
+                    step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : keySpecs[row.property]?.step ?? 1}
                     value={row.value} disabled={locked || readOnly} onFocus={begin}
                     onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
                   <EasingSelect label="关键帧缓动" value={row.easing || 'linear'} disabled={locked || readOnly}

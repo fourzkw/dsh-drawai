@@ -6,6 +6,7 @@ const formats = {
   'image-sequence': { editable: 'clip', alpha: true, seek: 'frame', cost: 'bitmap' },
   svg: { editable: 'element', alpha: true },
   'shared-svg': { editable: 'pair', alpha: true },
+  code: { editable: 'source+parameters', alpha: true, cost: 'worker', dependency: 'OffscreenCanvas' },
   graphic: { editable: 'properties', alpha: true },
   html: { editable: 'element', alpha: true },
   sequence: { editable: 'composition', alpha: true, cost: 'children' },

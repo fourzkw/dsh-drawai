@@ -1,4 +1,5 @@
 import { sequenceTimeline, validateSequences } from './sequences.js'
+import { codeAssetFiles, checkCodeKeys } from './code-scene.js'
 import { graphicOptions } from './graphics.js'
 import { frameImage, normalizeAppearance, sourceAdapter } from './source-adapters.js'
 import { readTrack } from './audio-plan.js'
@@ -127,6 +128,7 @@ function normalizeClip(raw, track, timeline, index) {
   const opacity = track.kind === 'video' ? Math.min(1, Math.max(0, Number(raw.opacity ?? 1))) : 1
   const properties = keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null)
   const keyframes = normalizeKeyframes(raw.keyframes, properties).filter((item) => item.frame <= durationFrames)
+  checkCodeKeys(source.graphic, keyframes)
   if (source.recipeId === 'graphic' && raw.parameters != null) graphicOptions(source.graphic, raw.parameters)
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newClipId('clip'),
@@ -258,6 +260,11 @@ export function normalizeTimeline(input) {
     if (!shot.anchors || typeof shot.anchors !== 'object') shot.anchors = {}
   }
 
+  const programs = timeline.shots.filter((shot) => shot.recipeId === 'graphic' && shot.graphic.preset === 'code')
+  if (programs.length) {
+    const byId = new Map(timeline.shots.map((s) => [s.id, s]))
+    for (const item of programs) codeAssetFiles(item.graphic.program, byId)
+  }
   let tracks = Array.isArray(timeline.tracks) && timeline.tracks.length
     ? timeline.tracks.map((track, index) => normalizeTrack(track, timeline, index))
     : [{ id: MAIN_TRACK_ID, name: '主镜头', kind: 'video', role: 'main', clips: clipsFromShots(timeline) }]
@@ -1123,6 +1130,7 @@ export function setClipKeyframesAt(timeline, clipId, keyframes) {
   assertTrackUnlocked(hit.track, '修改关键帧')
   const source = sourceOf(next, hit.clip.shotId)
   const rows = normalizeKeyframes(keyframes, keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null))
+  checkCodeKeys(source.graphic, rows)
   const outside = rows.find((item) => item.frame > hit.clip.durationFrames)
   if (outside) {
     throw new Error('关键帧 ' + outside.property + '@' + outside.frame + ' 超出片段长度 ' + hit.clip.durationFrames)
@@ -1678,7 +1686,8 @@ export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorat
       const recipeId = recipeOfSource(source)
       const fields = recipeId === 'sequence'
         ? { childPlan: compileTimeline(sequenceTimeline(timeline, source), { fontFaces, legacyTheme, decorate }) }
-        : recipeId === 'graphic' ? { graphic: graphicOptions(source.graphic, clip.parameters) }
+        : recipeId === 'graphic' ? { graphic: graphicOptions(source.graphic, clip.parameters),
+          ...(source.graphic.preset === 'code' && { codeAssets: codeAssetFiles(source.graphic.program, sources) }) }
         : decorate(source, recipeId)
       shots.push({
         ...fields,

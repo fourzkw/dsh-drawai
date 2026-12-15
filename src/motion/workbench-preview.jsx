@@ -28,7 +28,7 @@ export function registerWorkbenchPreview(scenes) {
   const registry = createEngineRegistry()
   registerBrowserMedia(registry, staticFile)
   registerSequenceSource(registry)
-  registerGraphicSource(registry)
+  registerGraphicSource(registry, staticFile)
   registerDrawingSources(registry, staticFile)
   registerRemotionSurface(registry, scenes)
   let player = null

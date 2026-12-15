@@ -18,6 +18,8 @@ function editSamples(timeline, previous, operations, range, max) {
   const before = index(previous), after = index(timeline)
   const clips = new Map(), keys = new Set()
   for (const op of operations) {
+    if (op.op === 'update_code_scene' || op.op === 'edit_sequence')
+      for (const item of after.values()) if (item.shotId === op.sourceId) clips.set(item.id, item)
     const clip = after.get(op.clipId) || before.get(op.clipId)
     if (!clip) continue
     clips.set(clip.id, clip)

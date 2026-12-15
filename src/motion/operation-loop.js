@@ -13,6 +13,7 @@ import {
 import { resolveTimelineStyles } from './style-resolver.js'
 import { transitionRowsOf } from './transitions.js'
 import { placeholderRowsOf } from './placeholders.js'
+import { codeSummary } from './code-scene.js'
 import { animationElements } from './graphics.js'
 
 const SELECTS = new Set([
@@ -20,6 +21,7 @@ const SELECTS = new Set([
   'tracks',
   'clips',
   'assets',
+  'code',
   'audio',
   'subtitles',
   'groups',
@@ -96,6 +98,7 @@ function clipView(timeline, track, clip) {
     trackRole: track.role,
     shotId: clip.shotId,
     label: labelsOf(source, clip.shotId),
+    ...(source?.graphic?.preset === 'code' && { parameters: clip.parameters || {} }),
     startFrame: clip.startFrame,
     endFrame: clipEnd(clip),
     durationFrames: clip.durationFrames,
@@ -225,6 +228,7 @@ function assetRows(timeline) {
       kind: source.kind || recipeOfSource(source),
       file: source.file || '',
       sourceDurationFrames: sourceDurationOf(source),
+      ...(source.graphic?.preset === 'code' && { graphic: codeSummary(source.graphic) }),
       usageCount: uses.length,
       clipIds,
       ...(range ? { range } : {}),
@@ -384,6 +388,13 @@ export function queryTimeline(input, query = {}, legacyTheme) {
   }
   if (select === 'tracks') return { select, range, project, ...page(tracks) }
   if (select === 'clips') return { select, range, project, ...page(clips) }
+  if (select === 'code') {
+    if (ids.size !== 1) throw new Error('查询代码需要在 ids 指定一个代码场景来源 ID')
+    const shot = timeline.shots.find((s) => ids.has(s.id) && s.graphic?.preset === 'code')
+    if (!shot) throw new Error('找不到代码场景来源')
+    const lines = shot.graphic.program.source.split('\n').map((text, index) => ({ line: index + 1, text }))
+    return { select, sourceId: shot.id, graphic: codeSummary(shot.graphic), ...page(lines) }
+  }
   if (select === 'assets') return { select, range, project, ...page(assets) }
   if (select === 'audio') return { select, range, project, ...page(audio) }
   if (select === 'subtitles') return { select, range, project, ...page(subtitles) }

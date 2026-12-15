@@ -54,13 +54,14 @@ import {
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
 import { captureSequence, sequenceTimeline } from './sequences.js'
+import { codeSummary, updateCodeScene } from './code-scene.js'
 import { animationElements, createGraphic } from './graphics.js'
 import { glbSummary } from './glb.js'
 import { readWorkbenchSpec } from './spec.js'
 import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
-  'create_graphic', 'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
+  'create_graphic', 'update_code_scene', 'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
   'set_project_spec',
   'add_placeholder',
   'update_placeholder',
@@ -207,6 +208,10 @@ function applyOne(timeline, raw, index) {
   const where = 'operations[' + index + '] ' + op
 
   switch (op) {
+    case 'update_code_scene': {
+      const sourceId = stringField(raw, 'sourceId', index)
+      return { timeline: normalizeTimeline(updateCodeScene(timeline, raw)), detail: { sourceId } }
+    }
     case 'create_graphic': {
       const sourceId = optionalIdField(raw, 'sourceId', index) || newClipId('graphic')
       return {
@@ -867,6 +872,7 @@ function sourceElementSummary(source) {
 }
 
 function graphicSummary(graphic) {
+  if (graphic.preset === 'code') return codeSummary(graphic)
   if (graphic.preset === 'three' && graphic.model === 'glb') {
     const { glb, ...options } = graphic
     return { ...options, geometry: glbSummary(glb) }
