@@ -23,6 +23,7 @@ import { KeyframeRuler } from './workbench-keyframes.jsx'
 import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
+import { TitleLayout } from './workbench-titles.jsx'
 import { creativeModes } from './creative-policy.js'
 import { ElementStagger } from './workbench-stagger.jsx'
 import { PathEditor } from './workbench-path.jsx'
@@ -230,9 +231,9 @@ function postToParent(message) {
   }
 }
 
-async function request(action, payload = {}) {
+async function request(action, payload = {}, signal) {
   const response = await fetch(API, {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'content-type': 'application/json', 'x-drawai-save': '1' },
     body: JSON.stringify({ token: BOOT.token, clientId: BOOT.clientId, action, bundleKey: activeBundleKey,
       bundleVersion: activeBundleVersion, ...payload }),
@@ -897,6 +898,7 @@ function App() {
   const [conflict, setConflict] = React.useState(() => RESTORED_UI && RESTORED_UI.revision !== BOOT.revision
     ? { revision: BOOT.revision, error: '已恢复未保存草稿，原工程已有新版本，请比较后保存' } : null)
   const [creativeOpen, setCreativeOpen] = React.useState(false)
+  const [titleLayout, setTitleLayout] = React.useState(null)
   const [candidatesOpen, showCandidates] = React.useState(false)
   const [candidateCount, setCandidateCount] = React.useState(0)
   const [candidateStamp, setCandidateStamp] = React.useState(BOOT.candidateRevision || '')
@@ -2151,6 +2153,33 @@ function App() {
       return next
     })
   }, [readOnly, playheadStore, run])
+  const showTitles = () => {
+    playerRef.current?.pause()
+    const clip = selected?.kind === 'clip' && clipInTimeline(timeline, selected.id)?.clip
+    const cue = selected?.kind === 'audio' && timeline.audio?.find((v) => v.id === selected.id)
+    const target = clip || cue
+    setTitleLayout({ at: playheadStore.getFrame(), revision, target: target && {
+      start: clip ? clip.startFrame : cue.from, frames: clip ? clip.durationFrames : cue.durationInFrames,
+      label: clip ? '所选片段' : '所选音频' } })
+  }
+  function adoptTitles(result) {
+    if (readOnly || conflict || saving || dirtyRef.current || result.revision !== revisionRef.current)
+      throw Error('工程状态已变化，请先保存或刷新后再试排')
+    const { operations, ranges } = result
+    const next = COMMANDS.applyTimelineCommands(timelineRef.current, operations).timeline
+    const clipId = operations.find((v) => v.clipId)?.clipId
+    snapshot()
+    commandJournalRef.current.push(...operations)
+    apply(next)
+    setTitleLayout(null)
+    showSource(null)
+    if (clipId) {
+      setSelected({ kind: 'clip', id: clipId })
+      setSelectedClipIds([clipId])
+      setInspectorOpen(true)
+    }
+    setMessage('已加入 ' + ranges.length + ' 段可编辑标题，可整体撤销')
+  }
   const openSequence = (source) => {
     playerRef.current?.pause()
     showSource(null)
@@ -2235,6 +2264,9 @@ function App() {
         onCount={setCandidateCount} onDecide={decideCandidate} onClose={() => showCandidates(false)} />}
       {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}
         readOnly={readOnly} revision={revision} request={request} onSave={saveCreative} onClose={() => setCreativeOpen(false)} />}
+      {titleLayout && <TitleLayout context={titleLayout} fps={fps} total={total} request={request}
+        blocked={dirty || readOnly || !!conflict || saving || revision !== titleLayout.revision}
+        onApply={adoptTitles} onClose={() => setTitleLayout(null)} />}
       {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
       {conflict && <div className="wb-banner wb-draft-conflict">
         <span>{conflict.error || '另一窗口已保存新版本，当前草稿已保留'}</span>
@@ -2387,7 +2419,7 @@ function App() {
       </div>
 
       {layout.handle('tracks', '调整时间轴高度')}
-      <TimelinePanel onCommand={editNative} onGraphic={addGraphic} previewSegments={previewSegments}
+      <TimelinePanel onCommand={editNative} onGraphic={addGraphic} onTitles={showTitles} previewSegments={previewSegments}
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
         onSelectClip={selectClip} onSelectAudio={selectAudio} onSelectCaption={selectCaption} onClearSelection={clearSelection}
@@ -3409,6 +3441,8 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
             clipIds: [...selectedClipIds], name: '子序列 ' + (timeline.shots.filter((s) => s.recipeId === 'sequence').length + 1) })}
           title="将选中的画面片段存入素材库，可重复上轨">存为子序列</button>
         <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
+        <button className="wb-btn" onClick={props.onTitles} disabled={readOnly}
+          title="按阅读时间排标题，先预览再加入时间线">标题试排</button>
         <GraphicPicker disabled={readOnly} onSelect={props.onGraphic} message={message} />
         <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
         <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>

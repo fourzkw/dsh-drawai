@@ -122,6 +122,16 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 ### 指定一组镜头的总时长
 
+手工制作时在工作台时间线工具栏选择“标题试排”。先保存正在编辑的内容，再输入 1 至 9 行，每行一段，可用竖线分隔主副标题。选择整片、从播放头到片尾、所选画面段、所选音频，或填入起点帧和总帧数。
+
+~~~text
+离岸｜DEPARTURE
+等一场日落｜DUSK
+归港｜RETURN
+~~~
+
+点“预览试排”查看实际帧区间，点击列表中的任意标题或使用方向键逐段查看中间帧。已有画面的时段加入可编辑的信息条，空白处生成标题镜头。预览时不改工程。修改输入会清除旧预览，点“加入时间线”时再校验工程版本，整组可以一次撤销。此入口需要原生引擎可抽帧的工程，不调用付费模型。
+
 整片连接可将下例传给 `drawai_assist`，DSH 可将同一对象放进 `motion_edit` 的 `assist` 字段，动作选 `assist`。在 30 fps 下，这段排期为四秒。
 
 ~~~json
@@ -169,6 +179,10 @@ npm.cmd run test:agent:codex
 npm.cmd run test:agent:scenes
 npm.cmd run test:motion-candidates:ui
 npm.cmd run test:motion-hybrid
+npm.cmd run test:motion-titles
+npm.cmd run test:motion-find
+npm.cmd run test:motion-handles
+npm.cmd run test:studio:gallery
 npm.cmd run bench:motion-uhd
 ~~~
 
@@ -186,12 +200,12 @@ node tools/pack-studio-windows.mjs --node-license $nodeLicense --nsis $makensis 
 
 ~~~powershell
 $release = Get-Content -LiteralPath (Join-Path $kit 'result.json') -Raw | ConvertFrom-Json
-node tools/check-studio-windows.mjs $kit --render
-node tools/check-studio-windows.mjs $kit --zip --render
+node tools/check-studio-windows.mjs $kit --render --gallery
+node tools/check-studio-windows.mjs $kit --zip --render --gallery
 $dsh = (Get-Command dsh.cmd).Source
 $codex = (Get-Command codex.exe).Source
-node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --codex $codex --render
-node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --desktop-first --render
+node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --codex $codex --render --gallery
+node tools/check-studio-dsh.mjs --cli $dsh --desktop $kit --plugin $release.dsh --offline --manager --desktop-first --render --gallery
 ~~~
 
 安装包自动化测试使用隔离的便携安装参数，覆盖程序文件校验、重装、保留非程序文件、预览和导出。开始菜单、真实用户注册表、重启后行为和全新系统仍需复核。正式分发前还需核验第三方再分发许可、签名、升级与回退。结果与剩余项见[本轮验收记录](studio-validation.md)。

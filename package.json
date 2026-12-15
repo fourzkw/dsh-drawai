@@ -84,6 +84,7 @@
     "test:motion-html": "node tools/check-motion-html.mjs",
     "test:motion-handles": "node tools/check-motion-handles.mjs",
     "test:motion-find": "node tools/check-motion-find.mjs",
+    "test:motion-titles": "node tools/check-motion-titles.mjs",
     "test:motion-echo": "node tools/check-motion-echo.mjs",
     "test:motion-geometry": "node tools/check-motion-geometry.mjs",
     "test:motion-tweens": "node tools/check-motion-tween-groups.mjs",

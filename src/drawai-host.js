@@ -46,7 +46,7 @@ import { cachePreviewRange } from './motion/preview-cache.js'
 import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
 import { describeRenderSettings } from './motion/render-settings.js'
 import { previewProject } from './motion/preview.js'
-import { capturePilotReview } from './motion/pilot-review.js'
+import { capturePilotReview, samplePixels } from './motion/pilot-review.js'
 import { inspectComposition, previewSamples } from './motion/review.js'
 import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
 import { assetsDirectory, captureAsset, cropAsset, fetchAsset, listAssets, colorsOf, probeAudio, MAX_VIDEO_BYTES, VIDEO_EXT } from './motion/assets.js'
@@ -7696,6 +7696,51 @@ function sanitizeNewName(raw) {
         const saved = result.timeline
         sendJson(res, 200, { ok: true, ...result, ...(saved && {
           timeline: workbenchTimelineView(session.dir, saved), bindings: workbenchBindingsOf(saved) }) })
+        return
+      }
+      if (action === 'title-layout') {
+        const verify = () => {
+          workbenchSession(body.token)
+          if (agentAccess || readOnly()) throw Error('当前会话不允许在工作台试排标题')
+          if (!body.baseRevision || timelineRevision(readTimeline(session.dir)) !== body.baseRevision)
+            throw Error('工程版本已变化，请刷新后重新试排')
+        }
+        verify()
+        if (body.checkOnly === true) {
+          sendJson(res, 200, { ok: true, revision: body.baseRevision })
+          return
+        }
+        const timeline = readTimeline(session.dir)
+        const { startFrame, totalFrames, lines, autoPlace } = body
+        if (!Number.isSafeInteger(startFrame) || startFrame < 0 || !Number.isSafeInteger(totalFrames) || totalFrames < 1)
+          throw Error('请用整数帧指定标题起点和时长')
+        if (!Array.isArray(lines) || !lines.length || lines.length > 9) throw Error('每次试排支持 1 至 9 行标题')
+        const sections = lines.map((line, i) => {
+          if (typeof line !== 'string' || /[\r\n]/.test(line) || line.length > 401)
+            throw Error('第 ' + (i + 1) + ' 行格式有误或过长')
+          const [title, ...rest] = line.split(/[|｜]/)
+          const subtitle = rest.join('｜').trim()
+          if (!title.trim() || title.trim().length > 200 || subtitle.length > 200)
+            throw Error('第 ' + (i + 1) + ' 行需要标题，主副标题各限 200 字')
+          return { title: title.trim(), subtitle }
+        })
+        const control = new AbortController()
+        const abort = () => control.abort()
+        res.once?.('close', abort)
+        try {
+          const options = { verify, signal: control.signal }
+          const result = await assistWithPlacement(session.dir, timeline, { startFrame, totalFrames, sections, autoPlace }, options)
+          verify()
+          const { operations, ranges, notes, placementReview } = result
+          const draft = applyTimelineCommands(timeline, operations).timeline
+          const frames = ranges.map(({ samples }) => samples[1])
+          const scale = Math.min(1, 768 / draft.width, 512 / draft.height)
+          const tile = { width: Math.max(1, Math.round(draft.width * scale)), height: Math.max(1, Math.round(draft.height * scale)) }
+          const images = await samplePixels(session.dir, draft, frames.map((frame) => ({ frame })), tile, options)
+          verify()
+          sendJson(res, 200, { ok: true, revision: body.baseRevision, operations, ranges, notes, frames,
+            measured: placementReview?.frames?.length || 0, images: frames.map((n) => images.get(n).png.toString('base64')) })
+        } finally { res.off?.('close', abort) }
         return
       }
       if (action === 'creative') {
