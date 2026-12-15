@@ -44,8 +44,13 @@ export function agentTools(scope) {
     '在内存中试制整组编辑，返回合成拼图、交付缺项和草稿版本。frame 取单帧，frames 自选多帧，compare=true 对照原稿。画面变化提示仅供复核。' + freeScene,
     { baseRevision: revision, operations, frame: integer, frames, compare }, ['baseRevision', 'operations']))
   if (scope.propose) tools.push(
+    definition('assignments', '查看授权范围内的镜头任务和审核结果。领取前核对任务的 clipId、brief 和 status。', {}),
+    definition('assignment', '对指定任务执行 claim 领取（30 分钟）、renew 续期或 release 归还。每次操作使用新 requestId，原样重试可取回结果。续期或归还需传领取时返回的 claimId。', {
+      taskAction: { type: 'string', enum: ['claim', 'renew', 'release'] }, assignmentId: string, claimId: string, requestId,
+    }, ['taskAction', 'assignmentId', 'requestId'], false),
     definition('propose', '提交同一片段的候选，不更改原稿。可用 set_motion_path，或 shift_keyframes、set_keyframes、set_element_keyframes、apply_animation_preset、transform_clip 和 update_clip 的外观、变换、透明度或参数。示例 {"op":"update_clip","clipId":"intro","patch":{"opacity":0.82}}。返回 candidate.id，可用 drawai_frame 对比，交由用户采用。', {
       baseRevision: revision, requestId, description: { type: 'string' }, operations,
+      assignmentId: { ...string, description: '交付领取的任务时与 claimId 一起传入' }, claimId: string,
     }, ['baseRevision', 'requestId', 'operations'], false),
     definition('proposals', '查看授权范围内的候选与处理状态。只有用户可在工作台采用或拒绝。', {}))
   if (scope.edit) tools.push(definition('edit',

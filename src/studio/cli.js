@@ -20,6 +20,7 @@ const help = [
   '  preview --project ID --allow-edit --input 试制.json [--frames 0,12,30] [--compare] --out 试制.png',
   '  frame --project ID [--frame 帧号 | --frames 0,12,30] --out 文件.png',
   '  assist | propose | proposals | edit | export  --project ID --input 参数.json [--allow-propose] [--allow-edit] [--allow-export]',
+  '  assignments | assignment --connection ID [--input 任务.json]  (claim / renew / release)',
   '  export_status --project ID --allow-export --json 参数  查询原 requestId 的导出结果',
   '  connect --project ID [--clip ID] [--allow-propose] [--allow-edit] [--allow-export] [--hours 8]',
   '  connections --project ID | revoke --project ID --connection 授权ID',
