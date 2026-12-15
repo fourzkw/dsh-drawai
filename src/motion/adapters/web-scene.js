@@ -1,6 +1,7 @@
 import { validateWebScene, webSceneTime } from '../web-scene.js'
 import { elementTransform } from '../keyframes.js'
 import { webTweenPose } from '../web-tweens.js'
+import { vectorChannels, vectorNamespace } from '../web-vector.js'
 
 // Use individual CSS transforms to keep the template's transform animation
 // running. Only take ownership of properties with a clip-local channel.
@@ -34,7 +35,10 @@ function paintTweens({ el, id, tracks }, clip, time) {
     rotationY = 0, skewX = 0, skewY = 0, scaleX = 1, scaleY = 1, opacity } = pose
   if (opacity !== undefined && !clip.elementKeyframes?.[id]?.some((k) => k.property === 'opacity'))
     el.style.opacity = String(opacity)
-  if (Object.keys(pose).some((field) => field !== 'opacity')) {
+  for (const field of vectorChannels) {
+    if (pose[field] !== undefined) el.style[field] = String(field === 'strokeWidth' ? Math.max(0, pose[field]) : pose[field])
+  }
+  if (Object.keys(pose).some((field) => field !== 'opacity' && !vectorChannels.includes(field))) {
     // Percent translation uses the target's own dimensions, not the stage.
     // Keep the 3-D rotations ahead of skew and scale even when seeking back.
     el.style.transform = (xPercent || yPercent ? 'translate(' + xPercent + '%,' + yPercent + '%) ' : '') +
@@ -72,9 +76,10 @@ export function createWebPlayer(element) {
     editable = []
     layers = []
     origins = new WeakMap()
-    function build(row, origin) {
+    function build(row, origin, insideSvg = false) {
       if (typeof row === 'string') return document.createTextNode(row)
-      const el = document.createElement(row.tag)
+      const svg = insideSvg || row.tag === 'svg'
+      const el = svg ? document.createElementNS(vectorNamespace, row.tag) : document.createElement(row.tag)
       for (const [attr, value] of Object.entries(row.attrs)) el.setAttribute(attr, value)
       const start = origin + Number(row.attrs['data-start'] || 0)
       const duration = Number(row.attrs['data-duration'] || 0)
@@ -84,7 +89,7 @@ export function createWebPlayer(element) {
       const id = row.attrs['data-layer'] || field
       if (id) layers.push({ id, el, saved: new Map(), tracks: scene.motion?.filter((track) => track.layer === id) })
       if (field) editable.push({ el, field })
-      else for (const child of row.children) el.appendChild(build(child, start))
+      else for (const child of row.children) el.appendChild(build(child, start, svg))
       return el
     }
     const styles = document.createElement('style')

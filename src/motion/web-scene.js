@@ -3,6 +3,7 @@
 // into a live document via innerHTML, script, iframe or a module URL.
 import { readTimelineNotation } from './timeline-notation.js'
 import { validateWebTweens } from './web-tweens.js'
+import { vectorChecks, vectorTag } from './web-vector.js'
 
 export const MAX_HTML_BYTES = 192 * 1024
 const tags = new Set('div span p b i em strong small h1 h2 h3 h4 h5 h6 header footer main section article aside figure figcaption ol ul li br hr code pre sub sup mark'.split(' '))
@@ -57,14 +58,24 @@ export function validateWebScene(scene) {
   checkCss(scene.css)
   const bindings = new Set()
   const counts = new Map()
+  const vector = vectorChecks()
+  const vectorLayers = new Set()
   let count = 0
-  function visit(node, depth) {
+  function visit(node, depth, parentVector, clipping = false) {
     if (++count > 700 || depth > 24) fail('元素数量或嵌套深度超限')
     if (typeof node === 'string') return
-    if (!node || !tags.has(node.tag) || !Array.isArray(node.children) || !node.attrs || typeof node.attrs !== 'object')
-      fail('只支持文字与布局元素')
+    if (!node || !Array.isArray(node.children) || !node.attrs || Array.isArray(node.attrs) || typeof node.attrs !== 'object')
+      fail('元素结构无效')
+    const svg = !!parentVector || node.tag === 'svg'
+    if (svg) vector.node(node.tag, parentVector, node.children, clipping)
+    else if (!tags.has(node.tag)) fail('只支持文字、布局和静态矢量元素')
+    vector.remember(node.attrs.id, node.tag)
     for (const [key, value] of Object.entries(node.attrs)) {
-      if (!attributes.has(key) || typeof value !== 'string') fail('不支持属性 ' + key)
+      if (typeof value !== 'string') fail('不支持属性 ' + key)
+      if (!attributes.has(key)) {
+        if (!svg) fail('不支持属性 ' + key)
+        vector.attribute(node.tag, key, value, clipping)
+      }
       if (key === 'style') checkCss(value)
       if (key === 'data-start' && (!Number.isFinite(+value) || +value < 0 || +value > 600)) fail('起始时间无效')
       if (key === 'data-duration' && !bounded(+value, 600)) fail('持续时间无效')
@@ -73,16 +84,19 @@ export function validateWebScene(scene) {
         if (!validName(value)) fail('图层与字段需要 1 到 64 个字符的有效名称 ' + value.slice(0, 64))
         if (bindings.add(value).size > 128) fail('图层与字段名称合计不能超过 128 个')
       }
-      if (key === 'data-editable' && (node.children.some((part) => typeof part !== 'string') || node.children.join('').trim().length > 200))
+      if (key === 'data-editable' && ((svg && !['text', 'tspan'].includes(node.tag)) ||
+        node.children.some((part) => typeof part !== 'string') || node.children.join('').trim().length > 200))
         fail('可编辑字段只支持不超过 200 个字符的纯文字')
     }
     const id = node.attrs['data-layer'] || node.attrs['data-editable']
     if (id && scene.motion !== undefined) counts.set(id, (counts.get(id) || 0) + 1)
-    for (const child of node.children) visit(child, depth + 1)
+    if (id && svg) vectorLayers.add(id)
+    for (const child of node.children) visit(child, depth + 1, svg ? node.tag : undefined, clipping || node.tag === 'clipPath')
   }
   if (typeof scene.root === 'string') fail('需要一个外层容器')
   visit(scene.root, 0)
-  if (scene.motion !== undefined) validateWebTweens(scene.motion, counts)
+  vector.finish()
+  if (scene.motion !== undefined) validateWebTweens(scene.motion, counts, vectorLayers)
   if (new TextEncoder().encode(JSON.stringify(scene)).length > MAX_HTML_BYTES) fail('不能超过 192 KiB')
   return scene
 }
@@ -92,11 +106,14 @@ export function validateWebScene(scene) {
 export function compileWebScene(fragment) {
   const sheets = []
   let declaration, library = false
-  function parse(node, depth) {
+  function parse(node, depth, parentVector = false) {
     if (depth > 24) fail('元素嵌套过深')
     if (node.nodeName === '#comment') return null
     if (node.nodeName === '#text') return node.value ?? node.nodeValue
-    const tag = String(node.tagName || '').toLowerCase()
+    const lower = String(node.tagName || '').toLowerCase()
+    const svg = parentVector || lower === 'svg'
+    const tag = svg ? vectorTag(lower) : lower
+    if (!tag) fail('SVG 不支持 <' + lower + '>')
     if (tag === 'script') {
       const fields = [...(node.attrs || node.attributes)]
       const text = [...node.childNodes].map((child) => child.value ?? child.nodeValue).join('').trim()
@@ -114,9 +131,12 @@ export function compileWebScene(fragment) {
       return null
     }
     if (tag === 'meta' || tag === 'title') return null
-    if (!tags.has(tag)) fail('不支持 <' + tag + '>，脚本场景可先用 HyperFrames 渲染')
-    const attrs = Object.fromEntries([...(node.attrs || node.attributes)].map((field) => [field.name, field.value]))
-    const children = [...node.childNodes].map((child) => parse(child, depth + 1)).filter((child) => child !== null)
+    if (!svg && !tags.has(tag)) fail('不支持 <' + tag + '>，脚本场景可先用 HyperFrames 渲染')
+    const attrs = Object.fromEntries([...(node.attrs || node.attributes)].map((field) => {
+      if (field.prefix) fail('不支持带命名空间的属性')
+      return [field.name, field.value]
+    }))
+    const children = [...node.childNodes].map((child) => parse(child, depth + 1, svg)).filter((child) => child !== null)
     return { tag, attrs, children }
   }
   const roots = [...fragment.childNodes].map((node) => parse(node, 0))

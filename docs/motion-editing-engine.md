@@ -90,7 +90,15 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 {"tool":"motion_project","action":"import_html","file":"examples/motion/studio-title.html","name":"字卡"}
 ```
 
-单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。导入和播放时都检查场景树。只接受文字与布局元素、自包含样式和下述可静态读取的时间线。不会执行项目脚本或加载外部资源。
+单个文件和编译后的场景各限 192 KiB，画布边长最多 8192，最长 600 秒。导入和播放时都检查场景树。接受文字、布局、内联矢量图形、自包含样式和下述可静态读取的时间线。不会执行项目脚本或加载外部资源。
+
+### 在画面里画矢量路径
+
+可直接写内联 `<svg viewBox="0 0 1280 720">`，也可用 SVG 作为带时长和尺寸的根元素。支持分组、几何图形、路径、文字、线性与径向渐变、几何裁剪。渐变和裁剪请在同一场景中定义，通过属性 `fill="url(#sky)"`、`stroke="url(#ink)"` 或 `clip-path="url(#disk)"` 引用唯一 ID。使用 `text` 或 `tspan` 的 `data-editable` 保留可改文案。外链图片、复用节点、脚本、SMIL 和嵌入其他文档均不支持。
+
+在 `path` 上设置 `pathLength="100" stroke-dasharray="100 100"`，从 100 到 0 改变 `strokeDashoffset` 就能依路径长度逐步描画。还可编辑 `strokeWidth`、`fillOpacity` 和 `strokeOpacity`。工作台选择「＋ 动效 → 导入 HTML 动画」，选中片段后在属性栏展开「编辑动画段」。
+
+运行 `npm run test:motion-vectors -- --film --ui` 生成[《暮山》](../examples/motion/ridge.mjs)的独立 HTML 和带立体声配乐的 6 秒影片。样例的静态几何由生成器预先写好，导入和回放都不需要运行生成器。加 `--remotion` 可在已具备兼容运行时的机器上对照 9 帧成像。
 
 ### 导入 GSAP 时间线
 

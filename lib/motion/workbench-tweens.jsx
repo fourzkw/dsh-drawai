@@ -4,7 +4,8 @@ import { tweenSpan, webEaseNames } from './web-tweens.js'
 
 const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放',
   xPercent: '水平位移 %', yPercent: '垂直位移 %', rotationX: '绕 X 轴旋转', rotationY: '绕 Y 轴旋转',
-  skewX: '水平倾斜', skewY: '垂直倾斜' }
+  skewX: '水平倾斜', skewY: '垂直倾斜', strokeDashoffset: '描边偏移', strokeWidth: '描边宽度',
+  fillOpacity: '填充透明度', strokeOpacity: '描边透明度' }
 
 function easeLabel(value) {
   const [family, direction = 'out'] = value.split('.')

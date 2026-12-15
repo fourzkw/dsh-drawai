@@ -6,7 +6,7 @@ const string = { type: 'string', minLength: 1 }
 const integer = { type: 'integer', minimum: 0 }
 const revision = { ...string, description: '最新一次 drawai_inspect 返回的 revision' }
 const requestId = { ...string, description: '每次提交的唯一值。重试原请求时复用该值', pattern: '^[A-Za-z0-9_-]{1,96}$' }
-const freeScene = '可自行编写 HTML 画面与 CSS 动画。示例 {"op":"create_web_scene","sourceId":"art","clipId":"intro","startFrame":0,"role":"overlay","html":"<section data-width=1280 data-height=720 data-duration=3><h1 data-editable=title>片名</h1></section>"}。以秒计，需单一外层元素。支持 data-layer、data-editable、@keyframes 及 GSAP 的 set/fromTo/to 声明，不执行脚本或外链。主轨插入可顺延后续画面。'
+const freeScene = '可自行编写 HTML 画面、内联 SVG 和 CSS 动画。示例 {"op":"create_web_scene","sourceId":"art","clipId":"intro","startFrame":0,"role":"overlay","html":"<section data-width=1280 data-height=720 data-duration=3><h1 data-editable=title>片名</h1></section>"}。以秒计，需单一外层元素。支持 data-layer、data-editable、@keyframes、SVG 路径与同画面渐变和裁剪。可将 GSAP 的 set/fromTo/to、stagger、addLabel、repeatDelay 和 strokeDashoffset 转为可编辑动画，不执行脚本或外链。主轨插入可顺延后续画面。'
 const operations = { type: 'array', minItems: 1, maxItems: 200,
   items: { type: 'object', properties: { op: string }, required: ['op'], additionalProperties: true } }
 function definition(name, description, properties, required = [], readOnly = true) {
