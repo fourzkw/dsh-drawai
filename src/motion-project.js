@@ -42,7 +42,7 @@ export const motionRuntimeFiles = [
     'core/engine-registry.js', 'adapters/browser-media.js', 'adapters/sequence.js', 'adapters/remotion.jsx',
     'adapters/image-sequence.js',
     'code-scene.js', 'adapters/code-scene.js', 'adapters/code-worker.js',
-    'adapters/graphic.js', 'adapters/particles.js', 'graphics.js', 'lottie.js', 'glb.js', 'glb-animation.js', 'adapters/web-scene.js', 'web-scene.js',
+    'adapters/graphic.js', 'adapters/particles.js', 'graphics.js', 'bitmap-info.js', 'lottie.js', 'glb.js', 'glb-animation.js', 'adapters/web-scene.js', 'web-scene.js',
     'web-tweens.js', 'web-vector.js', 'vector-attributes.js', 'timeline-notation.js', 'type-layout.js',
     'adapters/structured-svg.js', 'compositor/svg-model.js',
     'compositor/composition-planner.js', 'compositor/layer-style.js', 'compositor/gpu-compositor.js',

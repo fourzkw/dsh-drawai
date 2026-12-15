@@ -7,7 +7,8 @@ import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
 import { importGlb, glbSummary, MAX_GLB_BYTES } from './glb.js'
 import { graphicTag, mountGraphic } from './adapters/graphic.js'
 import { graphicEngine } from './source-adapters.js'
-import { validateLottie, MAX_LOTTIE_BYTES } from './lottie.js'
+import { readDotLottie, MAX_DOTLOTTIE_BYTES } from './lottie-import.js'
+import { validateLottie, MAX_LOTTIE_BYTES, lottieSummary } from './lottie.js'
 import { compileWebScene, MAX_HTML_BYTES, webSceneContents } from './web-scene.js'
 import { TweenInspector } from './workbench-tweens.jsx'
 
@@ -71,6 +72,14 @@ export function GraphicPicker({ disabled, onSelect, message }) {
     event.target.value = ''
     if (!file || disabled) return
     try {
+      if (/\.lottie$/i.test(file.name)) {
+        if (file.size > MAX_DOTLOTTIE_BYTES) throw new Error('dotLottie 文件不能超过 2 MiB')
+        const pack = await readDotLottie(new Uint8Array(await file.arrayBuffer()))
+        onSelect('lottie', { animation: pack.animation }, pack.selected)
+        if (pack.ids.length > 1 || pack.omitted.length)
+          message('已读取动画 ' + pack.selected + '，共 ' + pack.ids.length + ' 段。可用 import_lottie 指定其他动画，未导入主题与状态机。')
+        return
+      }
       if (file.size > MAX_LOTTIE_BYTES) throw new Error('Lottie JSON 不能超过 512 KiB')
       const data = validateLottie(JSON.parse((await file.text()).replace(/^\uFEFF/, '')))
       onSelect('lottie', { animation: data }, file.name.replace(/\.json$/i, '').slice(0, 100))
@@ -83,7 +92,7 @@ export function GraphicPicker({ disabled, onSelect, message }) {
       disabled={disabled} onChange={importModel} />
     <input type="file" ref={html} accept=".html,.htm,text/html" aria-label="导入 HTML 动画" hidden
       disabled={disabled} onChange={importHtml} />
-    <input type="file" ref={input} accept=".json,application/json" aria-label="导入 Lottie JSON" hidden
+    <input type="file" ref={input} accept=".json,.lottie,application/json,application/zip+dotlottie" aria-label="导入 Lottie JSON" hidden
       disabled={disabled} onChange={importLottie} />
     <select aria-label="添加动态图形" title="在播放头添加可编辑的动态图形" className="wb-btn"
       value="" disabled={disabled} onChange={(event) => {
@@ -95,7 +104,7 @@ export function GraphicPicker({ disabled, onSelect, message }) {
       }}>
       <option value="" disabled>＋ 动效</option>
       {Object.entries(graphicPresets).map(([value, preset]) =>
-        <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON…' : value === 'html' ? '导入 HTML 动画…' : preset.label}</option>)}
+        <option key={value} value={value}>{value === 'lottie' ? '导入 Lottie JSON / .lottie…' : value === 'html' ? '导入 HTML 动画…' : preset.label}</option>)}
       <option value="glb">导入 GLB 模型…</option>
     </select>
   </>
@@ -174,6 +183,48 @@ function TypographyInspector({ value, disabled, begin, apply }) {
           onChange={(e) => { begin(); patch({ rule: e.target.checked }) }} />装饰线
       </label>
     </>}
+  </details>
+}
+
+function LottieInspector({ graphic, disabled, begin, change }) {
+  const report = React.useMemo(() => lottieSummary(graphic.animation), [graphic.animation])
+  const [id, choose] = React.useState('')
+  const row = report.layers.find((item) => item.id === id) || report.layers[0]
+  const edits = graphic.layerEdits || {}
+  const values = edits[row.id] || {}
+  const set = (field, value) => change('layerEdits', { ...edits, [row.id]: { ...values, [field]: value } })
+  return <details>
+    <summary>图层 · {report.layers.length} 层 · {report.precomps} 个预合成 · {report.images} 张图片 · {report.masks} 个遮罩</summary>
+    <label className="wb-field">选择内部图层
+      <select aria-label="Lottie 内部图层" value={row.id} disabled={disabled} onChange={(event) => choose(event.target.value)}>
+        {report.layers.map((v) => <option key={v.id} value={v.id}>
+          {v.parent && v.parent + ' / '}{v.label} · {v.kind}
+        </option>)}
+      </select>
+    </label>
+    <p className="wb-mini">只改本片段。{row.parent ? '修改预合成会影响片段中该预合成的全部引用。' : ''}偏移使用原动画像素。</p>
+    <label className="wb-field">隐藏这一层
+      <input type="checkbox" checked={values.hidden ?? row.hidden} disabled={disabled}
+        onChange={(event) => { begin(); set('hidden', event.target.checked) }} />
+    </label>
+    {row.fields.includes('color') && <label className="wb-field">统一纯色填充和描边
+      <input type="color" disabled={disabled} value={values.color ?? row.color} onFocus={begin}
+        onChange={(event) => set('color', event.target.value)} />
+    </label>}
+    {['opacity', 'x', 'y'].filter((key) => row.fields.includes(key)).map((key) => {
+      const opacity = key === 'opacity'
+      const min = opacity ? 0 : -16384, max = opacity ? 100 : 16384
+      return <label key={key} className="wb-field">{opacity ? '保留原透明度 (%)' : '偏移 ' + key.toUpperCase()}
+        <input type="number" min={min} max={max} disabled={disabled} value={values[key] ?? (opacity ? 100 : 0)}
+          onFocus={begin} onChange={(e) => set(key, Math.max(min, Math.min(max, Number(e.target.value))))} />
+      </label>
+    })}
+    <button type="button" className="wb-btn" disabled={disabled || !edits[row.id]} onClick={() => {
+      begin()
+      const next = { ...edits }
+      delete next[row.id]
+      change('layerEdits', next)
+    }}>重置此层</button>
   </details>
 }
 
@@ -275,6 +326,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
             {graphic.scene.motion && <div aria-label="静态时间线">已转换 {graphic.scene.motion.length} 段动画 · {new Set(graphic.scene.motion.map((t) => t.layer)).size} 个目标</div>}</>
           : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
+      {graphic.animation && <LottieInspector graphic={graphic} change={change} begin={begin} disabled={disabled} />}
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
       {graphic.scene?.motion && <TweenInspector source={source} clip={clip} graphic={graphic} elements={content.elements}
         begin={begin} update={update} disabled={disabled} fps={fps} onSeek={onSeek} playhead={playhead} />}
