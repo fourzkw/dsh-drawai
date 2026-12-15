@@ -17,7 +17,8 @@ import { renderProject } from '../src/motion/render.js'
 const executable = process.env.DRAWAI_HYPERFRAMES_CLI
 const require = createRequire(executable ? resolve(executable) : import.meta.url)
 const gsap = process.env.DRAWAI_GSAP_PATH || require.resolve('gsap/dist/gsap.min.js')
-const width = 960, height = 540, fps = 24, durationInFrames = 72
+const refraction = process.argv.includes('--refraction')
+const width = 960, height = 540, fps = 24, durationInFrames = refraction ? 96 : 72
 const temp = resolve('.tmp')
 mkdirSync(temp, { recursive: true })
 const project = mkdtempSync(join(temp, 'drawai-compare-'))
@@ -34,8 +35,8 @@ for (const f of fonts) copyFileSync(join(project, 'assets', 'fonts', f.file), jo
 const faces = fonts.map((f) => `@font-face{font-family:"Noto Sans SC";font-style:${f.style || 'normal'};font-weight:${f.weight};src:url("./${f.file}")}`).join('\n')
 
 // The structure, paint, fonts, timing and cubic/quadratic curves are shared.
-// The marker spans 792 pixels in 72 frames, exactly 11 pixels per frame.
-const example = readFileSync(new URL('../examples/motion/on-air.html', import.meta.url), 'utf8')
+// Both designs have a 792-pixel reference movement measured independently.
+const example = readFileSync(new URL('../examples/motion/' + (refraction ? 'refraction' : 'on-air') + '.html', import.meta.url), 'utf8')
 const [, styling, body, gsapKeys] = example.match(/<style>([\s\S]+?)<\/style>\s*(<section[\s\S]+?<\/section>)\s*<script type="text\/plain">([\s\S]+?)<\/script>/)
 const nativeKeys = `
   .wheel{animation:spin 3s linear both}
@@ -50,7 +51,7 @@ const nativeKeys = `
   @keyframes bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
   @keyframes pulse{from{transform:scale(.84)}to{transform:scale(1.08)}}
   @keyframes move{from{transform:translateX(0)}to{transform:translateX(792px)}}`
-const convert = process.argv.includes('--import-gsap')
+const convert = refraction || process.argv.includes('--import-gsap')
 const notation = `<script src="./gsap.min.js"></script><script>${gsapKeys}</script>`
 const native = convert ? `<style>${styling}</style>${body}${notation}` : `<style>${styling}${nativeKeys}</style>${body}`
 writeFileSync(join(project, 'drawai.html'), native)
@@ -62,11 +63,11 @@ const timeline = normalizeTimeline({ version: 2, width, height, fps, durationInF
   tracks: [{ id: 'main', role: 'main', clips: [] }] })
 const graphic = compileWebScene(parseFragment(native))
 if (convert) {
-  assert.equal(graphic.scene.motion.length, 6)
+  assert.equal(graphic.scene.motion.length, refraction ? 43 : 6)
   assert.equal(JSON.stringify(graphic).includes('gsap'), false)
 }
 const result = applyTimelineCommands(timeline, [
-  { op: 'create_graphic', sourceId: 'html', name: 'On air', graphic, durationFrames: durationInFrames },
+  { op: 'create_graphic', sourceId: 'html', name: refraction ? '折光' : 'On air', graphic, durationFrames: durationInFrames },
   { op: 'insert_clip', clipId: 'card', role: 'main', shotId: 'html', startFrame: 0, durationFrames: durationInFrames },
 ])
 writeTimeline(project, result.timeline)
@@ -88,7 +89,8 @@ function marker(frame) {
   let sum = 0, pixels = 0
   for (let y = 472; y < 488; y++) for (let x = 50; x < 910; x++) {
     const p = (width * y + x) * 3
-    if (frame[p] < 115 && frame[p + 1] > 205 && frame[p + 2] > 130) { sum += x + .5; pixels++ }
+    if (refraction ? frame[p] > 188 && frame[p + 1] < 125 && frame[p + 2] < 104 :
+      frame[p] < 115 && frame[p + 1] > 205 && frame[p + 2] > 130) { sum += x + .5; pixels++ }
   }
   assert.ok(pixels > 240, '缺少定位色块')
   return sum / pixels
@@ -113,9 +115,10 @@ try {
       assert.equal(readSync(descriptors[i], buffers[i], 0, bytes, frame * bytes), bytes)
     }
     const [a, b] = buffers
-    const target = 84 + 11 * frame
+    const target = 84 + 792 * frame / durationInFrames
     report.push({ frame, target, drawai: marker(a), hyperframes: marker(b),
-      whole: rgb(a, b, 0, 0, width, height), type: rgb(a, b, 50, 137, 460, 266), dial: rgb(a, b, 540, 102, 340, 340) })
+      whole: rgb(a, b, 0, 0, width, height), type: rgb(a, b, 50, 137, refraction ? 330 : 460, 266),
+      [refraction ? 'lens' : 'dial']: refraction ? rgb(a, b, 390, 85, 520, 380) : rgb(a, b, 540, 102, 340, 340) })
   }
 } finally {
   for (const fd of descriptors) closeSync(fd)
@@ -127,13 +130,14 @@ function stats(values) {
   return { mean: round(values.reduce((a, b) => a + b, 0) / values.length),
     p95: round(values[Math.ceil(.95 * values.length) - 1]), max: round(values.at(-1)) }
 }
+const subject = refraction ? 'lens' : 'dial'
 const summary = {
   width, height, fps, frames: report.length, drawaiSource: convert ? 'converted-timeline' : 'css',
-  rgbMAE: Object.fromEntries(['whole', 'type', 'dial'].map((k) => [k, stats(report.map((r) => r[k]))])),
+  rgbMAE: Object.fromEntries(['whole', 'type', subject].map((k) => [k, stats(report.map((r) => r[k]))])),
   markerPixelError: Object.fromEntries(['drawai', 'hyperframes'].map((k) => [k, stats(report.map((r) => Math.abs(r[k] - r.target)))])),
 }
 writeFileSync(join(project, 'comparison.json'), JSON.stringify({ summary, report }, null, 2))
 console.log('Comparison', JSON.stringify(summary))
 assert.ok(summary.markerPixelError.drawai.max < 1 && summary.markerPixelError.hyperframes.max < 1)
-assert.ok(summary.rgbMAE.whole.max < 4 && summary.rgbMAE.type.max < 7 && summary.rgbMAE.dial.max < 7)
-console.log('PASS frame count, whole frame, title, dial and 72 marker positions')
+assert.ok(summary.rgbMAE.whole.max < 4 && summary.rgbMAE.type.max < 7 && summary.rgbMAE[subject].max < 7)
+console.log('PASS frame count, whole frame, title,', subject, 'and', durationInFrames, 'marker positions')

@@ -1,13 +1,15 @@
 import React from 'react'
 import { graphicOptions } from './graphics.js'
+import { tweenSpan, webEaseNames } from './web-tweens.js'
 
-const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放' }
-const eases = ['none', 'linear', 'power0', ...['power1', 'power2', 'power3', 'power4', 'sine']
-  .flatMap((kind) => [kind, kind + '.in', kind + '.out', kind + '.inOut'])]
+const labels = { x: '水平位移', y: '垂直位移', opacity: '透明度', rotation: '旋转', scaleX: '水平缩放', scaleY: '垂直缩放',
+  xPercent: '水平位移 %', yPercent: '垂直位移 %', rotationX: '绕 X 轴旋转', rotationY: '绕 Y 轴旋转',
+  skewX: '水平倾斜', skewY: '垂直倾斜' }
 
 function easeLabel(value) {
   const [family, direction = 'out'] = value.split('.')
-  const curve = { power1: '二次', power2: '三次', power3: '四次', power4: '五次', sine: '正弦' }[family]
+  const curve = { power1: '二次', power2: '三次', power3: '四次', power4: '五次', sine: '正弦',
+    back: '回弹', elastic: '弹性', bounce: '弹跳', circ: '圆形', expo: '指数' }[family]
   const label = curve ? curve + { in: '缓入', out: '缓出', inOut: '缓入缓出' }[direction] : '线性'
   return label + ' · ' + value
 }
@@ -44,6 +46,8 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
     const data = new FormData(event.currentTarget)
     const values = { start: Number(data.get('start')), duration: Number(data.get('duration')), ease: data.get('ease'),
       repeat: Number(data.get('repeat')), yoyo: data.has('yoyo') }
+    const pause = Number(data.get('repeatDelay'))
+    if (pause || base.repeatDelay) values.repeatDelay = pause
     const patch = {}
     for (const [key, value] of Object.entries(values)) if (base[key] !== value) patch[key] = value
     for (const field of ['from', 'to']) for (const [key, value] of Object.entries(base[field])) {
@@ -61,7 +65,7 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
       <select value={index} aria-label="选择动画段" onChange={(e) => { select(Number(e.target.value)); message('') }}>
         {tracks.map((item, i) => item.duration > 0 && <option key={i} value={i}>
           {(elements.find((el) => el.id === item.layer)?.label || item.layer) + ' · ' +
-            +item.start.toFixed(3) + '–' + +(item.start + item.duration * (item.repeat + 1)).toFixed(3) + ' 秒' +
+            +item.start.toFixed(3) + '–' + +(item.start + tweenSpan(item)).toFixed(3) + ' 秒' +
             (local[i] ? ' ◆' : '')}
         </option>)}
       </select>
@@ -74,7 +78,7 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
         </div>
         <label className="wb-field">缓动
           <select name="ease" aria-label="动画段缓动" defaultValue={track.ease}>
-            {eases.map((ease) => <option key={ease} value={ease}>{easeLabel(ease)}</option>)}
+            {webEaseNames.map((ease) => <option key={ease} value={ease}>{easeLabel(ease)}</option>)}
           </select>
         </label>
         {Object.keys(track.from).map((key) => <div key={key} className="wb-tween-pair">
@@ -83,8 +87,9 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
         </div>)}
         <div className="wb-tween-pair">
           {numeric('repeat', '重复次数', track.repeat, { min: 0, max: 100, step: 1 })}
-          <label className="wb-tween-option"><input type="checkbox" name="yoyo" defaultChecked={track.yoyo} />往返</label>
+          {numeric('repeatDelay', '重复间隔（秒）', track.repeatDelay || 0, { min: 0, max: 600 })}
         </div>
+        <label className="wb-tween-option"><input type="checkbox" name="yoyo" defaultChecked={track.yoyo} />往返</label>
         {warning && <div role="alert">{warning}</div>}
         <div className="wb-tween-pair">
           <button type="submit" className="wb-btn primary">应用此段</button>

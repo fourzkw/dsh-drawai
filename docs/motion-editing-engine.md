@@ -115,8 +115,10 @@ AI 可以通过 `motion_project` 的 `import_lottie` 操作直接登记工作区
 ```
 
 - 支持一个时间线变量、一个声明块、最多 256 段。接受普通 `<script>` 或纯文本声明。可识别本地 `gsap.min.js` 引用及对应 `data-composition-id` 的 `window.__timelines` 登记，导入时不会读取所引用的文件。
-- 目标为唯一匹配的标签、`.class` 或 `#id`。使用 `fromTo` 明确给出相同的起止属性，或在零秒用 `set` 设初值再用 `to`。同一属性的动画按时间顺序排列，不能重叠。省略位置时从当前时间线末尾追加。时间以秒计，独立于元素的 CSS 延迟。
-- 可用 `x`、`y`、`rotation`、`scale`、`scaleX`、`scaleY` 和 `opacity`。位移用像素，旋转用度。支持 `duration`、`repeat`（0–100）、`yoyo` 和 `ease`。缓动支持 `none`、`linear`、`power0`、`power1` 至 `power4` 和 `sine` 的 in、out、inOut 形式。变换会占用目标的 transform，原有装饰变换可放到父层。
+- 目标可用标签、`.class` 或 `#id`。多个元素用同一类名和明确的 `stagger`，每个元素将获得独立图层。可填秒数或 `{amount:.8, from:'center', ease:'sine.out'}`。支持 `each` 或 `amount` 二选一，方向可为 start、end、center、edges。设置组内 ease 会同时改变分布与单个元素的缓动。展开后最多 128 个图层与字段、256 段动画。循环整个错峰组请用片段循环。
+- 用 `fromTo` 明确给出相同的起止属性，或在零秒用 `set` 设初值再用 `to`。终点也可填写 `'+=20'` 或 `'-=5'`。同一属性按时间顺序排列，不能重叠。支持初始等待 `delay`、时长 `duration`、重复 `repeat`（0–100）、间隔 `repeatDelay` 和往返 `yoyo`。时间以秒计。
+- 不填位置时从当前时间线末尾追加。可用 `addLabel('turn',1.75)` 声明时间点，再填 `'turn'`、`'turn+=.2'`、`'<.1'`（上一组起点后 0.1 秒）或 `'>-.2'`（上一组终点前 0.2 秒）。导入时换算为可独立编辑的绝对时间。
+- 可用 `x`、`y`、`xPercent`、`yPercent`、`rotation`、`rotationX`、`rotationY`、`skewX`、`skewY`、`scale`、`scaleX`、`scaleY` 和 `opacity`。百分比参照目标自身宽高，旋转用度，透视距离可在父层 CSS 指定。缓动支持线性、power1 至 power4、sine、expo、circ、back、elastic 和 bounce 的默认形式及 in、out、inOut。变换会占用目标的 transform，原有装饰变换可放到父层。
 - 不解析循环语句、函数、插件、动态表达式、外部依赖或自定义载入逻辑。需要这些能力的可信工程可用下文的 HyperFrames 命令离线生成透明视频。
 
 ### 给场景内的元素加关键帧
@@ -356,6 +358,8 @@ npm run motion:generate -- --project D:\film --engine hyperframes --input scenes
 程序解码两份成片的每一帧并生成 `comparison.json`。其中 `markerPixelError` 是色块中心相对设计位置的绝对像素误差，`rgbMAE` 是全画面、标题区和表盘区的逐通道平均绝对误差，每通道范围为 0–255。验收要求每份成片有 72 帧，每帧定位误差小于 1 像素，全画面误差小于 4，标题和表盘各小于 7。测量包含压缩、色度采样和字体栅格化差异。该例只覆盖一组确定性排版、旋转、缩放、位移与透明度动画。
 
 加 `-- --import-gsap` 后，DrawAI 直接转换供 HyperFrames 使用的相同 6 段声明，HyperFrames 执行 GSAP，双方仍分别加载相同字体。运行 `npm run test:motion-html -- --timeline` 验证分割、嵌套、时间位置、倒序定位、双预览与两种导出。
+
+加 `-- --refraction` 对照[折光](../examples/motion/refraction.html)的 96 帧。该片头把 17 个光圈、光源、标题、轨道等展开为 43 段，涵盖时间标签、群组错峰、轴向翻转、相对位置和带停顿的往返。运行 `npm run test:motion-tweens -- --ui` 验证只修改第 9 个光圈与光源，撤销重做后用另一工作区重开。设置 `DRAWAI_GSAP_PATH` 后加 `--reference`，可独立对照每种缓动及多组乱序采样值。
 
 时间轴在装入或替换合成计划时建立区间索引。跳到任意帧时，只处理当前生效的片段、缓存、字幕和独立音轨。旁白避让查找包含两端的音量渐变。重叠字幕保持原有层序，重叠的缓存沿用原来先匹配的条目。导出时忽略预览缓存。
 

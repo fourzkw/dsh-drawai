@@ -1,0 +1,74 @@
+<style>
+  #main,#print{position:relative;width:960px;height:540px;overflow:hidden}
+  #print{background:#f3efdf;color:#12172a;font-family:"Noto Sans SC",sans-serif;font-weight:700}
+  #print *{position:absolute;box-sizing:border-box;margin:0}
+  .header{top:46px;left:72px;line-height:18px;letter-spacing:2px;font-size:13px}
+  .header b{width:11px;height:11px;top:3px;left:0;background:#ff491a}
+  .header b+b{left:14px;background:#1934d6}
+  .header span{left:39px;white-space:nowrap}
+  .edition{top:46px;right:72px;font-size:13px;line-height:18px;letter-spacing:1.3px}
+  .spine{top:83px;left:72px;width:816px;height:1.5px;background:#141b32;transform-origin:0 50%}
+  .mask{top:157px;left:62px;height:145px;width:348px;overflow:hidden}
+  h1{letter-spacing:-.06em;font-size:139px;line-height:139px;white-space:nowrap}
+  h2{left:71px;top:327px;line-height:31px;letter-spacing:.13em;font-size:25px;color:#162cc4}
+  .legend{top:408px;left:73px;font-size:12px;letter-spacing:.24em;white-space:nowrap}
+  .disc{top:137px;left:499px;width:270px;height:270px;border-radius:50%;overflow:hidden;background:linear-gradient(117deg,#ff3916 2%,#fc4e15 62%,#ff813b 100%)}
+  .disc:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#f3efdf4a 0 1px,transparent 1px 4px)}
+  .orbit{left:413px;top:100px;width:458px;height:334px;perspective:740px}
+  .lens{width:126px;height:300px;transform-origin:50% 50%;border:3px solid #102ccf;border-radius:50%;background:linear-gradient(90deg,#2547f636,transparent 42%,#2441ef0b)}
+  .halo{top:106px;left:484px;width:332px;height:332px}
+  .halo i{left:155px;top:0;width:24px;height:24px;border-radius:50%;background:#111935}
+  .axis{width:816px;height:1px;left:72px;top:480px;background:#172044}
+  .ticks{left:72px;width:817px;height:6px;top:477px;background:repeating-linear-gradient(to right,#141b32 0 1px,transparent 1px 20.4px)}
+  #tracker{left:72px;top:470px;width:24px;height:20px;background:#ff491a}
+</style>
+<section id="main" data-composition-id="main" data-start="0" data-duration="4" data-width="960" data-height="540">
+  <div id="print" class="clip" data-track-index="0" data-start="0" data-duration="4">
+    <div class="header"><b></b><b></b><span>OPTICAL STUDIES</span></div>
+    <div class="edition" data-editable="edition">N° 02 &nbsp; / &nbsp; 17</div>
+    <div class="spine"></div>
+    <div class="mask"><h1 data-editable="title">折光</h1></div>
+    <h2 data-editable="subtitle">REFRACTION</h2>
+    <div class="legend" data-editable="series">光学练习 &nbsp;·&nbsp; 第二号</div>
+    <div class="disc" data-label="光源"></div>
+    <div class="orbit" data-label="透镜组">
+        <i class="lens" style="left:48px;top:-13.3px" data-label="光圈 01"></i>
+        <i class="lens" style="left:63px;top:-20px" data-label="光圈 02"></i>
+        <i class="lens" style="left:78px;top:-23.5px" data-label="光圈 03"></i>
+        <i class="lens" style="left:93px;top:-23.6px" data-label="光圈 04"></i>
+        <i class="lens" style="left:108px;top:-20.3px" data-label="光圈 05"></i>
+        <i class="lens" style="left:123px;top:-13.9px" data-label="光圈 06"></i>
+        <i class="lens" style="left:138px;top:-4.8px" data-label="光圈 07"></i>
+        <i class="lens" style="left:153px;top:6.1px" data-label="光圈 08"></i>
+        <i class="lens" style="left:168px;top:18px" data-label="光圈 09"></i>
+        <i class="lens" style="left:183px;top:29.9px" data-label="光圈 10"></i>
+        <i class="lens" style="left:198px;top:40.8px" data-label="光圈 11"></i>
+        <i class="lens" style="left:213px;top:49.9px" data-label="光圈 12"></i>
+        <i class="lens" style="left:228px;top:56.3px" data-label="光圈 13"></i>
+        <i class="lens" style="left:243px;top:59.6px" data-label="光圈 14"></i>
+        <i class="lens" style="left:258px;top:59.5px" data-label="光圈 15"></i>
+        <i class="lens" style="left:273px;top:56px" data-label="光圈 16"></i>
+        <i class="lens" style="left:288px;top:49.3px" data-label="光圈 17"></i>
+    </div>
+    <div class="halo" data-label="轨道"><i></i></div>
+    <div class="axis"></div><div class="ticks"></div><div id="tracker" data-label="时间标记"></div>
+  </div>
+</section>
+<script type="text/plain">
+  const tl = gsap.timeline({paused:true,defaults:{ease:'power3.out',force3D:false}})
+  tl.addLabel('open',0)
+    .fromTo('.spine',{scaleX:0},{scaleX:1,duration:.75},'open')
+    .fromTo('.disc',{scale:.05,x:-106},{scale:1,x:0,duration:1.05,ease:'back.out'},'<')
+    .fromTo('h1',{yPercent:117,skewX:-12},{yPercent:0,skewX:0,duration:.8,ease:'expo.out'},'open+=.08')
+    .fromTo('h2',{x:-44,opacity:0},{x:0,opacity:1,duration:.86,delay:.1},'<.16')
+    .fromTo('.legend',{y:16,opacity:0},{y:0,opacity:1,duration:.8},'<.14')
+    .fromTo('.orbit',{rotation:34,scale:.9},{rotation:152,scale:.9,duration:4,ease:'sine.inOut'},'open')
+    .fromTo('.lens',{rotationY:92,scaleY:.1,opacity:0},
+      {rotationY:0,scaleY:1,opacity:1,duration:.83,stagger:{amount:.83,from:'center',ease:'sine.out'}},'open+=.05')
+    .fromTo('.halo',{rotation:42},{rotation:402,duration:4,ease:'none'},'open')
+    .addLabel('turn',1.75)
+    .to('.disc',{x:'+=65',duration:.86,repeat:1,repeatDelay:.24,yoyo:true,ease:'sine.inOut'},'turn')
+    .to('.lens',{rotationY:162,duration:1.1,stagger:{each:.048,from:'end'},ease:'power2.inOut'},'turn')
+    .fromTo('#tracker',{x:0},{x:792,duration:4,ease:'none'},0)
+  window.__timelines = {main:tl}
+</script>
