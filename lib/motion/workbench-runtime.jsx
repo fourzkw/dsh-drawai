@@ -2867,7 +2867,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       {onOpenSequence && source?.recipeId === 'sequence' &&
         <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source, clip)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
-      {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip}
+      {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip} sources={timeline.shots}
         disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead}
         updateSource={onScopedEdit ? null : onCommand}
         uses={source.graphic.preset === 'code' ? [...timeline.tracks, ...timeline.shots.flatMap((s) => s.sequence?.tracks || [])]

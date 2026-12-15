@@ -61,7 +61,7 @@ export function identityOf(dir, timeline, sourceId, seen = new Map()) {
   const source = timeline.shots.find((s) => s.id === sourceId)
   if (!source) fail('找不到来源 ' + sourceId)
   seen.set(sourceId, null)
-  const children = source.sequence ? source.sequence.tracks.flatMap((t) => t.clips.map((c) => c.shotId)) :
+  const children = source.sequence ? source.sequence.tracks.flatMap((t) => t.clips.flatMap((c) => [c.shotId, ...Object.values(c.parameters?.assets || {})])) :
     [...(source.referenceIds || []), ...Object.values(source.graphic?.program?.assets || {})]
   const media = source.sequence ? { sequence: source.sequence } : sourceIdentity(dir, source)
   const digest = decisionHash(children.length ? { media, children: [...new Set(children)].map((id) =>

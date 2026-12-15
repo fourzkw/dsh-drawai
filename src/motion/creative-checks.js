@@ -203,7 +203,7 @@ export function checkBrief(dir, timeline, frames = new Map()) {
       const source = sources.get(rule.sourceId)
       const hash = pin(rule.sourceId)
       const actual = totalFrames(rows.filter((v) => v.source.id === rule.sourceId || (rule.usage === 'dependency' &&
-        [...(v.source.referenceIds || []), ...Object.values(v.source.graphic?.program?.assets || {})].includes(rule.sourceId))).map((v) => v.range))
+        [...(v.source.referenceIds || []), ...Object.values(visual(v)?.program?.assets || {})].includes(rule.sourceId))).map((v) => v.range))
       const { width, height } = source
       const pass = hash === rule.hash && actual >= (rule.minFrames ?? 1) && (!rule.minWidth || width >= rule.minWidth) &&
         (!rule.minHeight || height >= rule.minHeight)

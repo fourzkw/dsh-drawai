@@ -1,6 +1,6 @@
 import React from 'react'
 import { graphicOptions, graphicPresets, labelPlacements } from './graphics.js'
-import { defaultCodeGraphic } from './code-scene.js'
+import { defaultCodeGraphic, isCodeImage } from './code-scene.js'
 import { typographyOptions } from './type-layout.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
@@ -228,7 +228,7 @@ function LottieInspector({ graphic, disabled, begin, change }) {
   </details>
 }
 
-function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses }) {
+function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses, sources }) {
   const { program, props } = graphic
   const [draft, setDraft] = React.useState(null)
   React.useEffect(() => {
@@ -241,6 +241,14 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
   const index = lines.findIndex((line, i) => line !== original[i])
   const changed = index < 0 && lines.length !== original.length ? lines.length : index
   const reset = () => { begin(); update({ parameters: null }) }
+  const images = React.useMemo(() => sources.filter(isCodeImage), [sources])
+  function replaceImage(alias, id) {
+    const assets = { ...clip.parameters?.assets }
+    if (id === source.graphic.program.assets[alias]) delete assets[alias]
+    else assets[alias] = id
+    begin()
+    update({ parameters: { assets } })
+  }
   const set = (name, value) => update({ parameters: { props: { ...clip.parameters?.props, [name]: value } } })
   return <section aria-label="代码场景属性" style={{ marginBlock: 12 }}>
     <strong>{({ canvas: 'Canvas 2D', gsap: 'GSAP', three: 'Three.js', pixi: 'PixiJS', shader: 'GLSL' })[program.runtime]} · 代码场景</strong>
@@ -261,9 +269,18 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
           }} />
       </label>
     })}
-    {program.controls.length > 0 && <button type="button" className="wb-btn" disabled={disabled || !clip.parameters}
-      onClick={reset}>恢复素材默认值</button>}
-    {Object.entries(program.assets).map(([alias, id]) => <p key={alias}>图片 {alias} · {id}</p>)}
+    {Object.entries(program.assets).map(([alias, id]) => <label key={alias} className="wb-field">
+      图片 {alias} · 仅当前片段
+      <select aria-label={'场景图片 ' + alias} disabled={disabled} value={id}
+        onChange={(event) => replaceImage(alias, event.target.value)}>
+        {images.map((item) => <option key={item.id} value={item.id}>
+          {item.id === source.graphic.program.assets[alias] ? '默认 · ' : ''}{item.name || item.file} · {item.id}
+        </option>)}
+      </select>
+    </label>)}
+    {(program.controls.length > 0 || Object.keys(program.assets).length > 0) &&
+      <button type="button" className="wb-btn" disabled={disabled || !clip.parameters}
+        onClick={reset}>恢复素材默认值</button>}
     <details style={{ marginTop: 10 }}>
       <summary>场景源码 · {lines.length} 行</summary>
       <p>母版 {source.id} · {uses} 处直接引用。修改源码会更新所有引用。</p>
@@ -283,13 +300,13 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
   </section>
 }
 
-export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead, updateSource, uses }) {
+export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead, updateSource, uses, sources = [] }) {
   const graphic = React.useMemo(() => graphicOptions(source.graphic, clip.parameters), [source.graphic, clip.parameters])
   const model = React.useMemo(() => graphic.glb && glbSummary(graphic.glb), [graphic.glb])
   const timed = clip.keyframes?.some((k) => k.property === 'model.progress')
   const content = React.useMemo(() => graphic.scene && webSceneContents(graphic.scene), [graphic.scene])
   if (graphic.preset === 'code') return <CodeInspector graphic={graphic} clip={clip} source={source} update={update}
-    begin={begin} disabled={disabled} updateSource={updateSource} uses={uses} />
+    begin={begin} disabled={disabled} updateSource={updateSource} uses={uses} sources={sources} />
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
     <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}

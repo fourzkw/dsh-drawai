@@ -129,7 +129,11 @@ function normalizeClip(raw, track, timeline, index) {
   const properties = keyframeProperties(source.recipeId === 'graphic' ? source.graphic : null)
   const keyframes = normalizeKeyframes(raw.keyframes, properties).filter((item) => item.frame <= durationFrames)
   checkCodeKeys(source.graphic, keyframes)
-  if (source.recipeId === 'graphic' && raw.parameters != null) graphicOptions(source.graphic, raw.parameters)
+  if (source.recipeId === 'graphic' && raw.parameters != null) {
+    const effective = graphicOptions(source.graphic, raw.parameters)
+    if (effective.preset === 'code' && raw.parameters.assets)
+      codeAssetFiles(effective.program, new Map(timeline.shots.map((shot) => [shot.id, shot])))
+  }
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newClipId('clip'),
     shotId,
@@ -1101,7 +1105,12 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
   }
   if (patch.parameters !== undefined) {
     if (patch.parameters == null) delete hit.clip.parameters
-    else hit.clip.parameters = structuredClone(patch.parameters)
+    else if (source.graphic?.preset === 'code') {
+      // Patch the two independent sets separately. Each supplied set replaces
+      // that set, so {} explicitly resets its overrides to the master values.
+      graphicOptions(source.graphic, patch.parameters)
+      hit.clip.parameters = { ...hit.clip.parameters, ...structuredClone(patch.parameters) }
+    } else hit.clip.parameters = structuredClone(patch.parameters)
   }
   if (patch.transform !== undefined) hit.clip.transform = clipTransformOf({ ...hit.clip.transform, ...patch.transform })
   if (patch.referenceSourceId !== undefined) hit.clip.referenceSourceId = String(patch.referenceSourceId || '')
@@ -1684,10 +1693,11 @@ export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorat
       const source = sources.get(clip.shotId)
       if (!source) throw new Error('片段引用了不存在的场景来源：' + clip.shotId)
       const recipeId = recipeOfSource(source)
+      const effective = recipeId === 'graphic' ? graphicOptions(source.graphic, clip.parameters) : null
       const fields = recipeId === 'sequence'
         ? { childPlan: compileTimeline(sequenceTimeline(timeline, source), { fontFaces, legacyTheme, decorate }) }
-        : recipeId === 'graphic' ? { graphic: graphicOptions(source.graphic, clip.parameters),
-          ...(source.graphic.preset === 'code' && { codeAssets: codeAssetFiles(source.graphic.program, sources) }) }
+        : effective ? { graphic: effective,
+          ...(effective.preset === 'code' && { codeAssets: codeAssetFiles(effective.program, sources) }) }
         : decorate(source, recipeId)
       shots.push({
         ...fields,

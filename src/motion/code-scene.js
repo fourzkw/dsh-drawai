@@ -44,9 +44,7 @@ export function validateProgram(program) {
     return { ...spec, default: checkValue(spec, input.default) }
   })
   if (!object(assets) || Object.keys(assets).length > 8) throw new Error('单场景最多绑定 8 张工程图片')
-  for (const [name, id] of Object.entries(assets))
-    if (!goodName(name) || typeof id !== 'string' || !id || id.length > 160 || /[\\/:]|^\.\.?$/.test(id))
-      throw new Error('图片需要名称和工程内的图片来源 ID ' + name)
+  for (const [name, id] of Object.entries(assets)) checkImageId(name, id)
   return { version, runtime, source, seed, controls: specs, assets: { ...assets } }
 }
 
@@ -55,7 +53,15 @@ export function codeGraphic(input, overrides) {
   const program = validateProgram(input.program)
   const specs = new Map(program.controls.map((spec) => [spec.name, spec]))
   const props = Object.fromEntries(program.controls.map((spec) => [spec.name, spec.default]))
-  if (overrides != null) only(overrides, ['props'], '代码实例')
+  if (overrides != null) only(overrides, ['props', 'assets'], '代码实例')
+  if (overrides?.assets !== undefined) {
+    if (!object(overrides.assets)) throw new Error('实例图片需要名称与来源 ID 的映射')
+    for (const [name, id] of Object.entries(overrides.assets)) {
+      if (!Object.hasOwn(program.assets, name)) throw new Error('代码没有声明图片 ' + name)
+      checkImageId(name, id)
+      program.assets[name] = id
+    }
+  }
   for (const values of [input.props, overrides?.props]) {
     if (values === undefined) continue
     if (!object(values)) throw new Error('代码实例 props 必须为对象')
@@ -67,14 +73,22 @@ export function codeGraphic(input, overrides) {
   return { preset: 'code', program, props }
 }
 
+function checkImageId(name, id) {
+  if (!goodName(name) || typeof id !== 'string' || !id || id.length > 160 || /[\\/:]|^\.\.?$/.test(id))
+    throw new Error('图片需要名称和工程内的图片来源 ID ' + name)
+}
+
+export function isCodeImage(source) {
+  const file = source?.file
+  return source?.recipeId === 'image' && !!source.id && typeof file === 'string' && /\.(png|jpe?g|webp)$/i.test(file) &&
+    !/[\\:?#%\u0000-\u001f]/.test(file) && !file.split('/').some((part) => !part || ['.', '..'].includes(part))
+}
+
 export function codeAssetFiles(program, sources) {
   return Object.fromEntries(Object.entries(program.assets).map(([name, id]) => {
     const source = sources.get(id)
-    const file = source?.file
-    if (source?.recipeId !== 'image' || !source.id || typeof file !== 'string' || !/\.(png|jpe?g|webp)$/i.test(file) ||
-        /[\\:?#%\u0000-\u001f]/.test(file) || file.split('/').some((part) => !part || ['.', '..'].includes(part)))
-      throw new Error('代码场景只能引用已登记的 PNG、JPEG 或 WebP 图片 ' + id)
-    return [name, file]
+    if (!isCodeImage(source)) throw new Error('代码场景只能引用已登记的 PNG、JPEG 或 WebP 图片 ' + id)
+    return [name, source.file]
   }))
 }
 
@@ -107,7 +121,7 @@ export function updateCodeScene(timeline, edit) {
 export function codeSummary(graphic) {
   const { source, ...description } = graphic.program
   return { preset: 'code', ...description, props: graphic.props, sourceBytes: new TextEncoder().encode(source).length,
-    editable: ['source', 'props', ...Object.keys(codeParameters(graphic))], isolated: true }
+    editable: ['source', 'props', ...Object.keys(description.assets).map((key) => 'assets.' + key), ...Object.keys(codeParameters(graphic))], isolated: true }
 }
 
 export function defaultCodeGraphic() {
