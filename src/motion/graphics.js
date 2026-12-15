@@ -46,7 +46,9 @@ export function graphicOptions(input, overrides) {
   if (input.preset === 'particles') defaults.form = 'cycle'
   if (input.preset === 'three') {
     Object.assign(defaults, { model: 'knot', surface: 'satin', turns: 1, tilt: 22 })
-    for (const [field, spec] of Object.entries(CAMERA_FIELDS)) defaults[field] = spec.initial
+    // Legacy snapshots and locked ranges hash these properties. New lens
+    // controls are optional and get their defaults at evaluation time only.
+    for (const field of ['zoom', 'centerX', 'centerY']) defaults[field] = CAMERA_FIELDS[field].initial
   }
   const glb = input.preset === 'three' && input.model === 'glb'
   const takes = glb && glbSummary(input.glb).animations

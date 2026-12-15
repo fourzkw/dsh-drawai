@@ -456,9 +456,9 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
       <details className="wb-field">
         <summary>三维取景 · {graphic.zoom}×</summary>
         {Object.entries(CAMERA_FIELDS).map(([field, spec]) =>
-          <label key={field} className="wb-field">{spec.label} {graphic[field]}{spec.unit}
+          <label key={field} className="wb-field">{spec.label} {graphic[field] ?? spec.initial}{spec.unit}
             <input type="range" aria-label={spec.label} min={spec.min} max={spec.max} step={spec.step}
-              value={graphic[field]} disabled={disabled} onPointerDown={begin} onKeyDown={begin}
+              value={graphic[field] ?? spec.initial} disabled={disabled} onPointerDown={begin} onKeyDown={begin}
               onChange={(event) => change(field, Number(event.target.value))} />
           </label>)}
         <div className="wb-mini">取景中心相对原画面中心偏移，向右和向下为正。对焦距离从相机量到物体，横屏模型中心约为 5.95。弥散半径按 1080 高度折算，0 关闭景深。</div>

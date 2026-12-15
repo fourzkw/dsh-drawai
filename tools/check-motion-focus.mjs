@@ -18,7 +18,12 @@ const model = importGlb(glbFixture((doc) => {
 }))
 for (const change of [{ focusBlur: 17 }, { focusDistance: 0 }, { focusBlur: -.1 }, { focusDistance: 41 }])
   assert.throws(() => graphicOptions(model, change))
-assert.equal(graphicOptions(model).focusBlur, 0)
+const legacy = graphicOptions(model)
+assert.equal(Object.hasOwn(legacy, 'focusBlur'), false)
+assert.equal(Object.hasOwn(legacy, 'focusDistance'), false)
+assert.equal(graphicOptions(legacy, { focusBlur: 0 }).focusBlur, 0)
+assert.equal(graphicOptions(legacy, { focusDistance: 5.5 }).focusDistance, 5.5)
+assert.deepEqual(graphicOptions(legacy), legacy)
 const width = 640, height = 360, dz = .55 * 3.25 / Math.hypot(1.9, .9, 1.1)
 const timeline = normalizeTimeline({ version: 2, width, height, fps: 30, durationInFrames: 30,
   shots: [{ id: 'model', recipeId: 'graphic', graphic: { ...model, turns: 0, focusBlur: 16, background: 'transparent' },
