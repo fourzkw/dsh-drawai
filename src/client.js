@@ -8810,6 +8810,7 @@ function CanvasView(props) {
   const labelDragRef = React.useRef(null) // 拖连线标签：保存抓取点，避免一次点击就改位置。
   const [gesturePreview, setGesturePreview] = React.useState(null)
   const previewRef = React.useRef(null)
+  const edgePanRef = React.useRef(null)
   const pointerFrame = React.useRef(null)
   if (!pointerFrame.current) pointerFrame.current = frameQueue()
   React.useEffect(() => () => pointerFrame.current.clear(), [])
@@ -8944,6 +8945,7 @@ function CanvasView(props) {
   /** 多页：当前页下标与总页数（来自宿主读回的 pageCount / pageIndex）。 */
   const pageIndexState = React.useState(() => canvasSessions.workspace(sessionId).pages[target] || 0)
   const pageIndex = pageIndexState[0]
+  React.useEffect(() => stopEdgePan, [active, target, pageIndex])
   const setPageIndex = pageIndexState[1]
   React.useEffect(() => { canvasSessions.workspace(sessionId).pages[target] = pageIndex }, [sessionId, target, pageIndex])
   const handledPageRequest = React.useRef(null)
@@ -11208,12 +11210,11 @@ function CanvasView(props) {
    * 拖线过程中的每一帧：算吸附目标 + 用真实路由算预览折线。
    * 两者必须一起更新 —— 吸附目标就是路由的目标，分开算会出现"环亮了但线还指着空白处"。
    */
-  function setConnectCursor(clientX, clientY) {
+  function setConnectCursor(clientX, clientY, point = toUserSpace({ clientX, clientY })) {
     const current = docRef.current
     const link = linkRef.current
     const svg = svgRef.current
     if (current === null || link === null || svg === null) return
-    const point = toUserSpace({ clientX, clientY })
     if (!point) return
     const geometry = sceneRef.current?.source === current ? sceneRef.current.geometry : buildGeometry(current)
     const fromBox = geometry.byId[link.from]
@@ -11449,6 +11450,7 @@ function CanvasView(props) {
   }
 
   function cancelGesture() {
+    stopEdgePan()
     pointerFrame.current.clear()
     pendingCaptureRef.current = null
     dragRef.current = null
@@ -11466,9 +11468,7 @@ function CanvasView(props) {
     stageGeometry(null)
   }
 
-  function previewMovement(event) {
-    const point = toUserSpace(event)
-    if (!point) return
+  function previewMovement(event, point) {
     const label = labelDragRef.current
     if (label) {
       const distance = Math.abs(point.x - label.originX) + Math.abs(point.y - label.originY)
@@ -11514,6 +11514,70 @@ function CanvasView(props) {
     }
   }
 
+  // Once a drag enters the edge band, keep the object under the pointer even
+  // without new browser events. All motion stays in the original undo gesture.
+  function stopEdgePan() {
+    const pan = edgePanRef.current
+    if (pan?.frame != null) cancelAnimationFrame(pan.frame)
+    edgePanRef.current = null
+  }
+
+  function edgeGesture() {
+    return dragRef.current || resizeRef.current || marqueeRef.current || linkRef.current || edgeDragRef.current
+  }
+
+  function trackEdgePan(event) {
+    const gesture = edgeGesture()
+    if (!gesture || pendingCaptureRef.current || !canvasRef.current || !viewRef.current) return
+    let pan = edgePanRef.current
+    if (!pan || pan.gesture !== gesture) {
+      stopEdgePan()
+      const rect = canvasRef.current.getBoundingClientRect()
+      if (!rect.width || !rect.height) return
+      pan = edgePanRef.current = { gesture, rect, frame: null, doc: docRef.current }
+    }
+    const { clientX, clientY, shiftKey, altKey } = event
+    const { left, top, width, height } = pan.rect
+    const speed = (pos, length) => {
+      const band = Math.min(44, length / 5)
+      const distance = Math.min(pos, length - pos)
+      if (distance >= band) return 0
+      const pressure = Math.min(1, (band - distance) / band)
+      return (pos < band ? -1 : 1) * pressure * pressure * 0.72
+    }
+    pan.dx = speed(clientX - left, width)
+    pan.dy = speed(clientY - top, height)
+    pan.event = { clientX, clientY, shiftKey, altKey }
+    if (!pan.dx && !pan.dy) {
+      if (pan.frame != null) cancelAnimationFrame(pan.frame)
+      pan.frame = null
+    } else if (pan.frame == null && typeof requestAnimationFrame === 'function') {
+      pan.last = performance.now() + 110
+      pan.frame = requestAnimationFrame(stepEdgePan)
+    }
+  }
+
+  function stepEdgePan(now) {
+    const pan = edgePanRef.current
+    if (!pan) return
+    const view = pendingCamera.current || viewRef.current
+    if (!view || pan.doc !== docRef.current || pan.gesture !== edgeGesture() || !canvasRef.current) {
+      stopEdgePan()
+      return
+    }
+    const dt = Math.min(34, now - pan.last)
+    if (dt > 0) {
+      pan.last = now
+      const { rect, event } = pan
+      const next = { ...view, x: view.x + pan.dx * dt * view.w / rect.width, y: view.y + pan.dy * dt * view.h / rect.height }
+      const point = cameraAnchor(next, rect, event.clientX, event.clientY)
+      pointerFrame.current.clear()
+      replaceCamera(next)
+      previewPointer(event, point)
+    }
+    pan.frame = requestAnimationFrame(stepEdgePan)
+  }
+
   function onCanvasPointerMove(event) {
     // 第一件事：真的动起来了才把 pointer capture 抢下来（见 requestCapture 的注释 ——
     // 按下就抢会让 click/dblclick 的目标变成画布容器，节点双击改标签会失灵）。
@@ -11527,15 +11591,21 @@ function CanvasView(props) {
       return
     }
     // 拖边标签：越过 3px 才算"拖"（否则按住不放也点选一下，不该改文档）。
+    if (!edgeGesture() && !labelDragRef.current) return
+    const { clientX, clientY, shiftKey, altKey } = event
+    if (linkRef.current && !linkRef.current.moved && Math.hypot(clientX - linkRef.current.clientX, clientY - linkRef.current.clientY) < 4) return
+    trackEdgePan(event)
+    pointerFrame.current.schedule(() => previewPointer({ clientX, clientY, shiftKey, altKey }))
+  }
+
+  function previewPointer(event, point = toUserSpace(event)) {
+    if (!point) return
     if (dragRef.current || resizeRef.current || labelDragRef.current || edgeDragRef.current?.kind === 'segment') {
-      const { clientX, clientY, shiftKey, altKey } = event
-      pointerFrame.current.schedule(() => previewMovement({ clientX, clientY, shiftKey, altKey }))
+      previewMovement(event, point)
       return
     }
     const marqueeDrag = marqueeRef.current
     if (marqueeDrag !== null) {
-      const point = toUserSpace(event)
-      if (point === null) return
       const pixel = viewRef.current && size.w > 0 ? viewRef.current.w / size.w : 1
       if (Math.hypot(point.x - marqueeDrag.x0, point.y - marqueeDrag.y0) > 3 * pixel) marqueeDrag.moved = true
       if (marqueeDrag.placeShape && marqueeDrag.moved && ['shape', 'section'].includes(shapeFamilyOf(marqueeDrag.placeShape)) && marqueeDrag.placeShape !== 'audio') {
@@ -11554,22 +11624,16 @@ function CanvasView(props) {
       return
     }
     if (linkRef.current !== null) {
-      // 预览要跟着指针走：这里不能只更新 connectTo —— 吸附目标与路由折线都要同一帧算出来。
-      const { clientX, clientY } = event
-      const link = linkRef.current
-      if (!link.moved && Math.hypot(clientX - link.clientX, clientY - link.clientY) < 4) return
-      link.moved = true
-      pointerFrame.current.schedule(() => setConnectCursor(clientX, clientY))
+      linkRef.current.moved = true
+      setConnectCursor(event.clientX, event.clientY, point)
       return
     }
     const edgeDrag = edgeDragRef.current
     if (edgeDrag !== null) {
       const current = docRef.current
       if (current === null) return
-      const point = toUserSpace(event)
-      if (point === null) return
       const dragged = edgeById(edgeDrag.edgeId)
-      const geometry = buildGeometry(current)
+      const geometry = sceneRef.current?.source === current ? sceneRef.current.geometry : buildGeometry(current)
       const routed =
         dragged === null
           ? null
@@ -11582,6 +11646,7 @@ function CanvasView(props) {
   }
 
   function onCanvasPointerUp(event) {
+    stopEdgePan()
     // 手势结束：还没抢下来的捕获登记也一起作废（这一轮没拖动 = 就是一次点击，
     // 不该在后面的某次 move 里突然抢捕获）。
     pendingCaptureRef.current = null
