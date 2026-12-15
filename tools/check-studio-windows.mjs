@@ -3,7 +3,7 @@ import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { rm } from 'node:fs/promises'
+import { cp, rm } from 'node:fs/promises'
 import { join, dirname, resolve, relative, sep } from 'node:path'
 import { readdirSync, mkdtempSync, readFileSync, existsSync, cpSync, mkdirSync, rmSync, writeFileSync, lstatSync, copyFileSync } from 'node:fs'
 import { promisify } from 'node:util'
@@ -183,6 +183,16 @@ async function run() {
         assert.ok(bytes.length > 25000)
       }
       console.log('PASS 离线加载四个示例，分别用随包运行时和字体输出画面')
+      const backup = await portable.cli('backup', '--project', radioId)
+      const clone = windowsKit(kit, { ...env, DRAWAI_HOME: join(home, '离线恢复用户') })
+      const { directory } = await clone.cli('backups')
+      await cp(backup.path, join(directory, backup.name), { recursive: true, errorOnExist: true, force: false })
+      const checked = await clone.cli('backup-check', '--backup', backup.name)
+      assert.equal(checked.digest, backup.digest)
+      const recovered = await clone.cli('backup-restore', '--backup', backup.name)
+      assert.equal(recovered.id, radioId)
+      assert.equal((await clone.cli('inspect', '--project', radioId)).revision, revision)
+      console.log('PASS 安装版跨中文目录备份恢复，保持原工程 ID 与调频关键帧编辑')
     }
     const projects = (await portable.cli('projects')).projects
     assert.equal(projects.length, gallery ? 4 : 1)

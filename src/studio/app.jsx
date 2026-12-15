@@ -77,7 +77,9 @@ function Controls({ info, dismiss }) {
     <footer><button className="ds-main" onClick={dismiss}>完成</button></footer>
   </Dialog>
 }
-function Library({ info, request, open, active, LibraryPicker }) {
+function Library({ info, request, open, active, LibraryPicker, ProjectBackups }) {
+  const [backups, setBackups] = useState(false)
+  const [backupBusy, setBackupBusy] = useState(false)
   const [data, setData] = useState(null)
   const [query, setQuery] = useState('')
   const [form, setForm] = useState(null)
@@ -156,6 +158,7 @@ function Library({ info, request, open, active, LibraryPicker }) {
       </div>
       <div className="ds-count"><span>最近打开 <b>{list.length}</b></span>
         <div className="ds-actions">
+          {data?.enabled && !data.readOnly && <button disabled={disabled} onClick={() => setBackups(true)}>工程备份</button>}
           {offerStudy && !!all.length && <button disabled={disabled} onClick={() => act('example')}>添加示例《拾音》</button>}
           <button disabled={busy} onClick={refresh} aria-label="刷新工程列表" title="刷新工程列表"><Icon name="refresh" size={16}/></button>
         </div></div>
@@ -204,6 +207,14 @@ function Library({ info, request, open, active, LibraryPicker }) {
           <span className="ds-caption"><strong>{s.title}<Icon name="arrow" size={17}/></strong><small>{s.detail}</small></span>
         </button>)}</div>
       </section>}
+      {backups && <Dialog title="工程备份" dismiss={(e) => {
+        if (backupBusy) { e.preventDefault(); return }
+        setBackups(false)
+        refresh()
+      }}>
+        <ProjectBackups sessionId={info.sessionId} current={active} onBusy={setBackupBusy}
+          onRestored={(result) => { setBackups(false); open(result) }}/>
+      </Dialog>}
       {form && <Dialog title={form.action === 'create' ? '新建工程' : '重命名工程'} dismiss={() => { if (!busy) setForm(null) }}>
         <form onSubmit={(e) => { e.preventDefault(); act(form.action, form.id) }}>
           <label>工程名称<input aria-label="工程名称" value={name} maxLength={100} autoFocus
@@ -223,7 +234,7 @@ function start(plugin, info) {
     connect(open) { bridge.open = open; return () => { bridge.open = null } },
     active(project) { bridge.onActive?.(project) },
   }
-  const { CanvasBody, projectRequest, AgentConnections, LibraryPicker } = plugin.createCanvasEditor({
+  const { CanvasBody, projectRequest, AgentConnections, LibraryPicker, ProjectBackups } = plugin.createCanvasEditor({
     remote: {}, get() {},
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     interval(fn, ms) { const id = setInterval(fn, ms); return () => clearInterval(id) },
@@ -280,7 +291,7 @@ function start(plugin, info) {
       <div className="ds-editor" hidden={home} inert={home || undefined}>
         <CanvasBody sessionId={info.sessionId}/>
       </div>
-      {home && <Library LibraryPicker={LibraryPicker} info={info} request={request} open={open} active={active}/>}
+      {home && <Library LibraryPicker={LibraryPicker} ProjectBackups={ProjectBackups} info={info} request={request} open={open} active={active}/>}
       {connections && active?.id && <Dialog title="连接 Agent" dismiss={() => connect(false)}>
         <AgentConnections key={active.id} sessionId={info.sessionId} project={active}/>
       </Dialog>}

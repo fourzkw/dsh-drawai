@@ -5609,6 +5609,8 @@ function sanitizeNewName(raw) {
         result = await library.select(sessionId, ticket, body.id, action, body.title)
       } else if (action === 'example') {
         result = await library.example(sessionId, ticket, body.id)
+      } else if (['backups', 'backup-plan', 'backup', 'backup-check', 'backup-restore'].includes(action)) {
+        result = await library.backup(sessionId, ticket, action, body)
       } else if (action === 'create') {
         result = await library.publish(sessionId, ticket, { title: body.title })
       } else if (action === 'connections') {

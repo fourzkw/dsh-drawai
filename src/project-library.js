@@ -8,6 +8,8 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { parseCanvas } from './canvas-format.js'
 import { canvasProjectDir } from './motion/canvas-project.js'
 import { bundledStudies, presentStudy } from './studio/study.js'
+import { dataHome } from './drawai-paths.js'
+import { backupPlan, listBackups, readBackup, saveBackup } from './project-backup.js'
 import { rememberProjectVersion } from './project-versions.js'
 import { withFileLease } from './motion/file-lease.js'
 import { availableBytes, checkedPath, fingerprint, inside, inspectTransfer, pathKey, publishProject } from './project-transfer.js'
@@ -362,7 +364,40 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
       throw error
     }
   }
-  async function publishSource(sessionId, ticket, { title, source, version, signal }) {
+  // Human-only, local catalog requests. Neither a workspace path nor an
+  // arbitrary destination is accepted. The same folder survives uninstall.
+  async function backup(sessionId, ticket, action, { id, name, version } = {}) {
+    const verify = () => checkTicket(sessionId, ticket, true)
+    verify()
+    const home = dataHome(userData)
+    const directory = checkedPath(home, join(home, 'backups'), true)
+    if (inside(directory, library) || inside(projects, directory)) throw Error('备份目录与工程库重叠，请检查工程库设置')
+    if (action === 'backups') {
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
+      return { directory, backups: listBackups(directory).map((item) =>
+        item.damaged ? item : { ...item, registered: registered(item.id) }) }
+    }
+    if (action === 'backup-plan' || action === 'backup') {
+      const project = locate(id, { verifyCanvas: true })
+      if (action === 'backup-plan') return backupPlan(project, directory)
+      return saveBackup({ directory, project, version, verify: (final) => {
+        verify()
+        if (final) {
+          const latest = locate(id)
+          if (latest.title !== project.title || latest.manifest.createdAt !== project.manifest.createdAt)
+            throw Error('工程在备份期间已变化，请重试')
+        }
+      } })
+    }
+    const archive = readBackup(directory, name)
+    if (action === 'backup-check') return archive.check({ verify })
+    if (action !== 'backup-restore') throw Error('未知的备份操作')
+    const { entry, source, confirm } = archive
+    assertIndependent(entry.id)
+    return publishSource(sessionId, ticket, { title: entry.title, source, version: archive.version, confirm })
+  }
+
+  async function publishSource(sessionId, ticket, { title, source, version, signal, confirm }) {
     const scope = checkTicket(sessionId, ticket, true)
     if (source) assertIndependent(source.id)
     await binding.bind()
@@ -373,7 +408,10 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
       if (source) assertIndependent(source.id)
     }
     const manifest = await publishProject({ parent: projects, destination: projectPath, title: projectTitle(title),
-      source, signal, expectedVersion: version, verify, beforePublish: (entry) => assertIndependent(entry.id) })
+      source, signal, expectedVersion: version, verify, beforePublish: (entry, hashes) => {
+        assertIndependent(entry.id)
+        confirm?.(hashes)
+      } })
     return select(scope.sessionId, ticket, manifest.id)
   }
 
@@ -401,6 +439,6 @@ export function createProjectLibrary({ sessionOf, policyFor, directory, userData
     })
   }
 
-  return { show, choose, example, checkTicket, select, inventory, publish, access, owns, checkSelected, registered, assertIndependent,
+  return { show, choose, example, backup, checkTicket, select, inventory, publish, access, owns, checkSelected, registered, assertIndependent,
     location, writeCanvas, dispose, sweep, validate }
 }

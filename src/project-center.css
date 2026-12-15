@@ -1,3 +1,32 @@
+.dai-backups {
+  --bp-border: var(--drawai-border, #dfe0ed);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: inherit;
+  overflow: auto;
+  min-width: 0;
+  max-height: min(66vh, 720px);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.dai-backups .dai-brow { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px }
+.dai-backups > .dai-brow > button:last-child { margin-left: auto }
+.dai-backups .dai-bcard { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); padding: 13px; border: 1px solid var(--bp-border); border-radius: 12px }
+.dai-backups p, .dai-backups summary, .dai-backups .dai-brow > span { color: inherit; font-size: 13px; margin: 0; opacity: .76 }
+.dai-backups summary { cursor: pointer }
+.dai-backups code { display: block; user-select: text; margin: 5px 0; font: 12px/1.5 Consolas, monospace; overflow-wrap: anywhere }
+.dai-backups select { display: block; margin-top: 7px; background: var(--drawai-surface, white); width: 100%; border: 1px solid var(--bp-border); border-radius: 7px; padding: 7px; color: inherit; font: inherit }
+.dai-backups [role=status] { padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, var(--drawai-accent, #6553db) 9%, transparent) }
+.dai-backups .dai-bdir { border-top: 1px solid var(--bp-border); padding-top: 7px }
+.dai-backups .dai-bdir .dai-brow { justify-content: space-between }
+.ds-dialog:has(.dai-backups) { width: min(506px, calc(100vw - 80px)) }
+.ds-dialog .dai-backups { color: #25263e; padding-right: 4px }
+.ds-dialog .dai-backups .drawai-btn { background: #f2f2f8; font-size: 13px; color: #292a45; padding: 7px 12px }
+.ds-dialog .dai-backups .drawai-btn.ds-main { color: white; background: #634ee2 }
+.ds-dialog .dai-backups .drawai-btn:hover { filter: brightness(.96) }
+
 .dai-library-picker {
   --picker-border: var(--drawai-border, #dedfea);
   --picker-color: var(--drawai-accent, #6553db);

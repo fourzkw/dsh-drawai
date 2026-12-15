@@ -128,6 +128,124 @@ function LibraryPicker({ sessionId, catalog, onChange }) {
         onClick: () => submit(false) }, '使用所选工程库')))
 }
 
+// Shared by the DSH project center and the standalone library. This screen
+// only asks for saved revisions, so it never discards an unsaved editor.
+function ProjectBackups({ sessionId, current, onBack, onBusy, onRestored }) {
+  const h = React.createElement
+  const [state, setState] = React.useState(null)
+  const [pick, select] = React.useState(current?.id || '')
+  const [dialog, show] = React.useState(null)
+  const [error, fail] = React.useState('')
+  const [notice, notify] = React.useState('')
+  const [busy, working] = React.useState('')
+  const [count, more] = React.useState(8)
+  const locked = React.useRef(false)
+  const pane = React.useRef(null)
+  const alive = React.useRef(true)
+  const size = (v) => v >= 1024 ** 3 ? (v / 1024 ** 3).toFixed(2) + ' GiB'
+    : v >= 1024 ** 2 ? (v / 1024 ** 2).toFixed(1) + ' MiB' : Math.ceil(v / 1024) + ' KiB'
+  const request = async (action, args) => {
+    const data = await projectRequest(sessionId, 'list')
+    if (!data.enabled || data.readOnly) throw Error(data.reason || '请在可编辑会话中使用工程备份')
+    const value = await projectRequest(sessionId, action, { ...args, ticket: data.ticket })
+    return { ...value, availableProjects: data.projects.filter((v) => !v.offline) }
+  }
+  async function run(message, fn) {
+    if (locked.current) return
+    locked.current = true
+    fail(''); notify(''); working(message); onBusy?.(true)
+    try { await fn() } catch (err) { if (alive.current) fail(err.message) }
+    finally {
+      locked.current = false
+      if (alive.current) { working(''); onBusy?.(false) }
+    }
+  }
+  React.useEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [busy, dialog])
+  const refresh = async () => {
+    const result = await request('backups')
+    if (!alive.current) return
+    setState(result)
+    select((old) => result.availableProjects.some((item) => item.id === old) ? old : result.availableProjects[0]?.id || '')
+    show(null)
+  }
+  React.useEffect(() => {
+    alive.current = true
+    run('正在查找备份…', refresh)
+    return () => { alive.current = false }
+  }, [sessionId])
+  const button = (text, onClick, primary, disabled, label) => h('button', { type: 'button',
+    className: 'drawai-btn' + (primary ? ' dai-project-primary ds-main' : ''), disabled: !!busy || !!disabled,
+    onClick, 'aria-label': label }, text)
+  const row = (...items) => h('div', { className: 'dai-brow' }, ...items)
+  const note = (message) => h('p', null, message)
+  const summary = (v) => v.pages + ' 页 · ' + v.shots + ' 个镜头源 · ' + v.files + ' 个文件 · ' + size(v.bytes)
+  const plan = () => run('正在核对已保存的画布、素材和时间线…', async () => {
+    const data = await request('backup-plan', { id: pick })
+    if (alive.current) show({ create: true, data })
+  })
+  const check = (item) => run('正在逐个文件校验…', async () => {
+    const result = await request('backup-check', { name: item.name })
+    if (alive.current && result.verified) notify('《' + result.title + '》校验通过，' + result.files + ' 个文件完整。')
+  })
+  const confirm = () => run(dialog.create ? '正在写入并校验备份…' : '正在校验并恢复工程…', async () => {
+    const v = dialog.data
+    const result = dialog.create
+      ? await request('backup', { id: v.id, version: v.version })
+      : await request('backup-restore', { name: v.name })
+    if (!alive.current) return
+    if (dialog.create) {
+      await refresh()
+      notify('备份完成，' + result.files + ' 个文件。请完整保留文件夹 ' + result.name)
+    } else onRestored(result)
+  })
+  const copy = () => run('正在复制位置…', async () => {
+    if (!navigator.clipboard?.writeText) throw Error('当前窗口不能自动复制，请选择下方路径手动复制。')
+    await navigator.clipboard.writeText(state.directory)
+    notify('已复制备份目录路径。')
+  })
+  const v = dialog?.data
+  const list = state?.backups || []
+  return h('div', { className: 'dai-backups', ref: pane, 'aria-busy': !!busy },
+    onBack && row(button('返回', onBack), h('strong', null, '工程备份')),
+    (busy || notice) && h('div', { role: 'status' }, busy || notice),
+    error && h('div', { role: 'alert' }, error),
+    !state && error && button('重试', () => run('正在刷新…', refresh)),
+    v ? h('div', { className: 'dai-bcard' },
+      h('strong', null, (dialog.create ? '备份' : '恢复') + '《' + v.title + '》'),
+      note(summary(v)),
+      dialog.create ? h(React.Fragment, null,
+        note('将保存画布、媒体、时间线和创作文件。当前备份位置可用 ' + size(v.available) + '。'),
+        note('请先保存修改。历史、候选、任务、授权、外部依赖与已导出成片不随行。'),
+        v.missing.length > 0 && h('div', { role: 'alert' }, '请先找回缺失的素材 ' + v.missing.slice(0, 3).join('、')),
+        v.bytes > v.available && h('div', { role: 'alert' }, '备份目录可用空间不足。'))
+        : h(React.Fragment, null, note(new Date(v.createdAt).toLocaleString()),
+          note('将按原 ID 加入全局库，并核验所有文件。只恢复来源可信的工程，库中已有相同 ID 时会停止。')),
+      row(button('取消', () => { show(null); fail('') }),
+        button(dialog.create ? '确认备份' : '恢复并打开', confirm, true,
+          dialog.create && (v.missing.length || v.bytes > v.available))))
+      : state && h(React.Fragment, null,
+        pick && h('div', { className: 'dai-bcard' },
+          h('label', null, '选择要备份的工程', h('select', { 'aria-label': '要备份的工程', value: pick,
+            onChange: (e) => select(e.target.value), disabled: !!busy },
+            state.availableProjects.map((p) => h('option', { key: p.id, value: p.id }, p.title)))),
+          row(button('查看备份范围', plan, true), h('span', null, '仅包含已保存的修改'))),
+        row(h('strong', null, '本机备份 · ' + list.length),
+          button('刷新', () => run('正在刷新…', refresh), false, false, '刷新备份列表')),
+        !list.length && note('还没有备份。换机时可将完整备份文件夹放入下方目录，再点刷新。'),
+        list.slice(0, count).map((item) => h('div', { className: 'dai-bcard', key: item.name },
+          item.damaged ? note('无法读取此备份，请检查文件夹名和清单。' + item.name) :
+            h(React.Fragment, null,
+              h('strong', null, item.title),
+              note(new Date(item.createdAt).toLocaleString() + ' · ' + size(item.bytes)),
+              row(button('校验', () => check(item), false, false, '校验备份 ' + item.title),
+                item.registered ? h('span', null, '库中已有原工程') :
+                  button('恢复', () => { show({ data: item }); fail(''); notify('') }, false, false, '恢复工程 ' + item.title)),
+              h('details', null, h('summary', null, '文件夹名称'), h('code', null, item.name))))),
+        count < list.length && button('查看更多', () => more(count + 8))),
+    state && h('div', { className: 'dai-bdir' }, row(h('strong', null, '备份目录'), button('复制路径', copy)),
+      h('code', null, state.directory), note('换机时复制整个 .drawai-backup 文件夹，请勿改名。')))
+}
+
 function ProjectCenter(props) {
   const h = React.createElement
   const { sessionId, current, path, onOpen, onClose, onLocal, onRefresh, beforeTransfer } = props
@@ -138,6 +256,7 @@ function ProjectCenter(props) {
   const [error, setError] = React.useState('')
   const [busy, setBusy] = React.useState('')
   const running = React.useRef(false)
+  const [backupBusy, blockBack] = React.useState(false)
   const mounted = React.useRef(true)
   const input = React.useRef(null)
   const scope = { ticket: catalog?.ticket }
@@ -259,6 +378,9 @@ function ProjectCenter(props) {
       sessionId, project: { ...current, path }, onBack: () => change(null),
     })
     if (form.action === 'history') return renderHistory()
+    if (form.action === 'backups') return h(ProjectBackups, {
+      sessionId, current, onBack: () => change(null), onRestored: onOpen, onBusy: blockBack,
+    })
     const info = form.info
     const disabled = !title.trim() || (info && (info.missing.length > 0 || info.available < info.bytes))
     const label = { rename: '更改工程名', create: '新建全局工程', import: '迁入工程库' }[action]
@@ -285,6 +407,7 @@ function ProjectCenter(props) {
       row(button('新建工程', () => startCreate(catalog.projects), { primary: true, disabled: catalog.readOnly }),
         !current && path && /\.drawai$/i.test(path) && button('迁入当前画布', () => inspect(catalog.ticket), { disabled: catalog.readOnly }),
         current && path && button('版本历史', history),
+        !catalog.readOnly && button('工程备份', () => change({ action: 'backups' })),
         current && path && !catalog.readOnly && button('连接 Agent', () => change({ action: 'connections' })),
         button('刷新', () => perform('正在刷新…', refresh))),
       h('input', { type: 'search', ref: input, className: 'drawai-panel-input', placeholder: '搜索工程名称', value: query,
@@ -308,10 +431,13 @@ function ProjectCenter(props) {
   return h('section', { className: 'drawai-menu drawai-docmenu drawai-special-panel dai-project-center', role: 'dialog',
     'aria-label': '工程中心', 'aria-busy': !!busy,
     onKeyDown(event) {
-      if (event.key === 'Escape' && !busy) { event.stopPropagation(); form ? change(null) : onClose() }
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        if (!busy && !backupBusy) form ? change(null) : onClose()
+      }
     } },
     h('div', { className: 'dai-project-heading' },
-      h('strong', null, '工程中心'), button('关闭', onClose, { name: '关闭工程中心' })),
+      h('strong', null, '工程中心'), button('关闭', onClose, { name: '关闭工程中心', disabled: backupBusy })),
     !catalog ? (!error && note('正在读取本机工程库…')) :
       catalog.choices ? h('div', { className: 'dai-project-body' }, h(LibraryPicker, {
         sessionId, catalog, onChange(data) { setCatalog(data); onRefresh?.(data.projects); change(null) },
