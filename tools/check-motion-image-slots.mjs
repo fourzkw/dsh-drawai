@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { Resvg } from '@resvg/resvg-js'
 import { motionProjectBrowser } from './motion-project-browser.mjs'
 import { applyTimelineCommands } from '../src/motion/commands.js'
+import { expandSceneEdits } from '../src/motion/web-authoring.js'
+import { validateWebScene } from '../src/motion/web-scene.js'
 import { compileTimeline } from '../src/motion/timeline-ops.js'
 import { decisionHash, guardCreativeCommit, reviseCreative, rangeState } from '../src/motion/creative-guard.js'
 import { checkBrief } from '../src/motion/creative-checks.js'
@@ -27,6 +29,19 @@ try {
     files.push(JSON.parse(data.details).sourceId)
   }
   const [red, blue] = files
+  const web = (attrs) => expandSceneEdits([{ op:'create_web_scene',clipId:'tile',sourceId:'web',role:'main',
+    newTrackId:'sheet',durationFrames:30, html:'<div data-height="360" data-width="640" data-duration="1">' +
+    '<img '+attrs+' style="width:640px;height:360px"><b data-editable="title">原件</b></div>' }],30)
+  for (const attr of ['src="https://example.invalid/ext.png"', 'src="../not-allowed.png"', 'src="data:x"',
+    'src="/x"', 'src="a" srcset="other"', 'src="file" onload="noop()"','src="x" data-slot="constructor"',
+    'src="a" data-source-id="b"', 'src="x" data-editable="title"'])
+    assert.throws(()=>web(attr), /HTML 动画/)
+  const standalone=web('data-source-id="'+red+'" data-slot="paper"')
+  assert.deepEqual(standalone[0].graphic,web('src="'+red+'" data-slot="paper"')[0].graphic)
+  assert.ok(!Object.hasOwn(standalone[0].graphic.scene.root.children[0].attrs,'src'))
+  const tampered=structuredClone(standalone[0].graphic.scene)
+  tampered.root.children[0].attrs.src='https://example.invalid/remote.png'
+  assert.throws(()=>validateWebScene(tampered), /HTML 动画/)
   const baseRevision = (await a.edit({ action:'get' })).revision
   await a.edit({ action:'apply', baseRevision, operations:[
     {op:'set_project_spec',spec:{width:640,height:360,duration:2,fps:30}},
@@ -38,6 +53,27 @@ try {
     patch({props:{x:12}}),
   ] })
   const original = readTimeline(a.dir)
+  const plain = { ...original, tracks:[{id:'main',role:'main',kind:'video',clips:[]}], shots:original.shots.filter(v=>v.recipeId==='image') }
+  const html = command(plain,...standalone, {op:'insert_clip',role:'main',shotId:'web',clipId:'copy',startFrame:30,durationFrames:30})
+  const webPatch = assets=>({op:'update_clip',clipId:'tile',patch:{parameters:{assets,title:'新文案'}}})
+  const alt = command(html,webPatch({paper:blue}))
+  assert.equal(compileTimeline(alt).shots[0].graphic.title,'新文案')
+  const textOnly=command(alt,{op:'update_clip',clipId:'tile',patch:{parameters:{title:'再修改'}}})
+  assert.equal(compileTimeline(textOnly).shots[0].graphic.assets.paper,blue)
+  assert.equal(compileTimeline(alt).shots[0].codeAssets.paper,plain.shots.find(s=>s.id===blue).file)
+  assert.equal(compileTimeline(alt).shots[1].graphic.assets.paper,red)
+  assert.throws(()=>command(html,webPatch({x:blue})),/未声明/)
+  assert.throws(()=>command(html,webPatch({paper:'missing'})),/已登记/)
+  assert.throws(()=>command(html,webPatch({paper:'web'})),/已登记/)
+  assert.throws(()=>command(html,webPatch({paper:'../x'})),/来源 ID/)
+  assert.notEqual(stamp(html,0),stamp(alt,0))
+  assert.equal(stamp(html,30),stamp(alt,30))
+  const material = reviseCreative(a.dir,html,{brief:{rules:[
+    {id:'hero',description:'透明原件',check:'asset',usage:'dependency',clipId:'tile',sourceId:red,origin:'user',level:'required'},
+  ]}})
+  assert.equal(checkBrief(a.dir,material).results[0].status,'pass')
+  assert.equal(checkBrief(a.dir,command(material,webPatch({paper:blue}))).results[0].status,'fail')
+  console.log('PASS HTML binding by slot, scoped references, instance replacement and missing or external image rejection')
   const changed = command(original,patch({assets:{pack:blue}}))
   assert.deepEqual(compileTimeline(changed).shots.map(v=>v.graphic.program.assets.pack),[blue,red])
   assert.equal(compileTimeline(changed).shots[0].graphic.props.x,12)
@@ -64,6 +100,16 @@ try {
   } finally { writeFileSync(file,bytes) }
   console.log('PASS instance image slots, independent props and keys, range identity, explicit lock and pinned material')
   if (!process.argv.includes('--unit')) {
+    const probe = []
+    await renderProject(a.dir,{timeline:alt,operation:'still',backend:'drawai',frames:[8,38,8],
+      onStill:(_frame,bytes)=>{
+        const {data,width,height}=decodePng(bytes)
+        const i=4*(width*(height/2)+width/2)
+        probe.push([...data.slice(i,i+3)])
+      }
+    }).promise
+    assert.deepEqual(probe,[[17,68,238],[221,17,0],[17,68,238]])
+    console.log('PASS HTML image decode on first capture, reverse seek and shared second instance',probe)
     const { page,stop } = await a.open()
     try {
       const timings = await page.evaluate(async ({red,blue})=>{

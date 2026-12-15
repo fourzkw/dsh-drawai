@@ -319,6 +319,10 @@ function applyOne(timeline, raw, index) {
 
     case 'insert_clip': {
       const shotId = stringField(raw, 'shotId', index)
+      if (shotId === raw.clipId && !timeline.shots.some(v => v.id === shotId)) {
+        const recent = timeline.shots.slice(-6).map(s => s.id).join('、').slice(0, 320)
+        throw Error('找不到素材来源：' + shotId + '。insert_clip.shotId 应填创建素材时的 sourceId，clipId 只用来命名新片段。近期来源 ' + recent)
+      }
       const role = raw.role === undefined ? 'overlay' : raw.role
       if (!['main', 'overlay'].includes(role)) throw new Error(where + '.role 只能是 main 或 overlay')
       const opacity = raw.opacity === undefined ? 1 : Number(raw.opacity)

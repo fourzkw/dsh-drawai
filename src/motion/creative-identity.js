@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { audibleInterval, clipInterval, overlaps } from './creative-policy.js'
+import { graphicImages } from './graphics.js'
 import { stableStringify } from './timeline.js'
 
 export const decisionHash = (value) => createHash('sha256').update(stableStringify(value)).digest('hex')
@@ -72,8 +73,8 @@ export function rangeState(dir, timeline, range) {
   const sourceMap = new Map(shots.map((s) => [s.id, s]))
   function includeClip(clip) {
     include(clip.shotId)
-    const program = sourceMap.get(clip.shotId)?.graphic?.program
-    if (program) for (const [alias, id] of Object.entries(program.assets))
+    const images = graphicImages(sourceMap.get(clip.shotId)?.graphic)
+    if (images) for (const [alias, id] of Object.entries(images))
       include(clip.parameters?.assets?.[alias] ?? id)
   }
   function include(sourceId) {

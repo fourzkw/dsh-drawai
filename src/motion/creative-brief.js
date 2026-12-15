@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fontFaces } from './fonts.js'
 import { decisionHash, sourceIdentity, fileHash } from './creative-identity.js'
 import { KEYFRAME_PROPERTIES, isKeyframeProperty } from './keyframes.js'
-import { graphicPresets } from './graphics.js'
+import { graphicPresets, graphicImages } from './graphics.js'
 
 export const dimensions = Object.freeze({ visual: '视觉', elements: '元素', assets: '素材', motion: '动态' })
 export const checkDimensions = Object.freeze({
@@ -62,7 +62,7 @@ export function identityOf(dir, timeline, sourceId, seen = new Map()) {
   if (!source) fail('找不到来源 ' + sourceId)
   seen.set(sourceId, null)
   const children = source.sequence ? source.sequence.tracks.flatMap((t) => t.clips.flatMap((c) => [c.shotId, ...Object.values(c.parameters?.assets || {})])) :
-    [...(source.referenceIds || []), ...Object.values(source.graphic?.program?.assets || {})]
+    [...(source.referenceIds || []), ...Object.values(graphicImages(source.graphic) || {})]
   const media = source.sequence ? { sequence: source.sequence } : sourceIdentity(dir, source)
   const digest = decisionHash(children.length ? { media, children: [...new Set(children)].map((id) =>
     [id, identityOf(dir, timeline, id, seen)]) } : media)

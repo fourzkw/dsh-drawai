@@ -54,7 +54,7 @@ function paintTweens({ el, id, tracks }, clip, time) {
 
 // CSS animations need layout to exist. Set their local times in the same
 // synchronous presentation step that attached the ordered compositor layers.
-export function createWebPlayer(element) {
+export function createWebPlayer(element, urlOf) {
   const host = document.createElement('div')
   host.style.cssText = 'all:initial;display:block;position:absolute;overflow:hidden;contain:strict;isolation:isolate;transform-origin:0 0;pointer-events:none;font-family:"Noto Sans SC",sans-serif'
   const shadow = host.attachShadow({ mode: 'closed' })
@@ -69,8 +69,19 @@ export function createWebPlayer(element) {
   const resize = new ResizeObserver(layout)
   resize.observe(element)
 
-  function mount(next) {
-    scene = validateWebScene(next)
+  let images = [], pending, imageError, mountedAssets, generation = 0
+  function release() {
+    ++generation
+    for (const img of images) img.removeAttribute('src')
+    pending = imageError = mountedAssets = scene = undefined
+    images = []
+  }
+  function mount(next, files) {
+    release()
+    const token = generation
+    const parsed = validateWebScene(next)
+    scene = parsed
+    mountedAssets = files
     host.style.width = scene.width + 'px'
     host.style.height = scene.height + 'px'
     animations = []
@@ -83,6 +94,14 @@ export function createWebPlayer(element) {
       const svg = insideSvg || row.tag === 'svg'
       const el = svg ? document.createElementNS(vectorNamespace, row.tag) : document.createElement(row.tag)
       for (const [attr, value] of Object.entries(row.attrs)) el.setAttribute(attr, value)
+      if (row.tag === 'img') {
+        const slot = row.attrs['data-slot']
+        if (!urlOf || !files || !Object.hasOwn(files, slot)) throw Error('HTML 图片未登记 ' + slot)
+        // No HTML attribute can name a URL. Only the compiled plan maps
+        // these slots to validated project files via the host resolver.
+        el.src = urlOf(files[slot])
+        images.push(el)
+      }
       const start = origin + Number(row.attrs['data-start'] || 0)
       const duration = Number(row.attrs['data-duration'] || 0)
       origins.set(el, start)
@@ -99,13 +118,28 @@ export function createWebPlayer(element) {
       ':where(:is(span,b,i,em,strong,small,code,sub,sup,mark)[data-drawai-motion]){display:inline-block}\n' +
       scene.css + '\n* , *::before, *::after{animation-play-state:paused!important;transition:none!important}' +
       '[data-drawai-off],[data-drawai-off] *{visibility:hidden!important}'
-    root = build(scene.root, 0)
-    shadow.replaceChildren(styles, root)
+    try {
+      root = build(scene.root, 0)
+      shadow.replaceChildren(styles, root)
+      if (!images.length) return
+      const decoded = images.map((el) => el.decode().catch(() => {
+        if (generation === token) throw Error('HTML 图片解码失败 ' + el.getAttribute('data-slot'))
+      }))
+      pending = Promise.all(decoded).then(() => {
+        if (generation === token) pending = undefined
+      }, (err) => {
+        if (generation === token) { imageError = err; pending = undefined }
+      })
+    } catch (err) { release(); throw err }
   }
   return {
+    get pending() { return pending },
+    cancel() { if (pending) release() },
     paint(clip, frame, plan, localFrame = frame) {
       const graphic = clip.graphic
-      if (scene !== graphic.scene) mount(graphic.scene)
+      if (scene !== graphic.scene || mountedAssets !== clip.codeAssets) mount(graphic.scene, clip.codeAssets)
+      if (imageError) throw imageError
+      if (pending) return false
       width = plan.width
       height = plan.height
       host.style.color = graphic.color
@@ -124,6 +158,7 @@ export function createWebPlayer(element) {
       for (const { el, start, end } of timed) el.toggleAttribute('data-drawai-off', time < start || time >= end)
     },
     present() {
+      if (!scene || pending || imageError) return
       layout()
       // Reparenting (e.g. switching to the DOM fallback) can cancel CSS
       // animations. Refresh their handles after reattachment.
@@ -137,6 +172,7 @@ export function createWebPlayer(element) {
     },
     dispose() {
       disposed = true
+      release()
       resize.disconnect()
       for (const { animation } of animations || []) animation.cancel()
       host.remove()

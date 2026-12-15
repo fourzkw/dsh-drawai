@@ -21,7 +21,7 @@ export function GraphicThumbnail({ source, fps }) {
   React.useEffect(() => {
     // A bin may contain hundreds of programs. Allocate workers only for
     // visible timeline instances, never for dormant library thumbnails.
-    if (engine === 'code') return
+    if (engine === 'code' || graphic.assets) return
     const node = canvas.current
     let cancelled = false
     const image = mountGraphic(node, engine)
@@ -33,6 +33,7 @@ export function GraphicThumbnail({ source, fps }) {
     }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (Surface === 'canvas') image.dispose() })
     return () => { cancelled = true; image.dispose() }
   }, [fps, graphic, sourceDurationFrames, engine, Surface])
+  if (graphic.assets) return <span className="placeholder">HTML · {Object.keys(graphic.assets).length} 张图片</span>
   if (engine === 'code') return <span className="placeholder">{graphic.program.runtime} · JS</span>
   return <>
     <Surface ref={canvas} aria-hidden style={{ display: 'block', position: 'relative', width: '100%', height: '100%', background: '#0e1731' }} />
@@ -228,6 +229,28 @@ function LottieInspector({ graphic, disabled, begin, change }) {
   </details>
 }
 
+function SceneImages({ bindings, defaults, clip, sources, disabled, begin, update }) {
+  const images = React.useMemo(() => sources.filter(isCodeImage), [sources])
+  function replaceImage(alias, id) {
+    const assets = { ...clip.parameters?.assets }
+    if (id === defaults[alias]) delete assets[alias]
+    else assets[alias] = id
+    begin()
+    update({ parameters: { ...clip.parameters, assets } })
+  }
+  return <>
+    {Object.entries(bindings).map(([alias, id]) => <label key={alias} className="wb-field">
+      图片 {alias} · 仅当前片段
+      <select aria-label={'场景图片 ' + alias} disabled={disabled} value={id}
+        onChange={(event) => replaceImage(alias, event.target.value)}>
+        {images.map((item) => <option key={item.id} value={item.id}>
+          {item.id === defaults[alias] ? '默认 · ' : ''}{item.name || item.file} · {item.id}
+        </option>)}
+      </select>
+    </label>)}
+  </>
+}
+
 function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses, sources }) {
   const { program, props } = graphic
   const [draft, setDraft] = React.useState(null)
@@ -241,14 +264,6 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
   const index = lines.findIndex((line, i) => line !== original[i])
   const changed = index < 0 && lines.length !== original.length ? lines.length : index
   const reset = () => { begin(); update({ parameters: null }) }
-  const images = React.useMemo(() => sources.filter(isCodeImage), [sources])
-  function replaceImage(alias, id) {
-    const assets = { ...clip.parameters?.assets }
-    if (id === source.graphic.program.assets[alias]) delete assets[alias]
-    else assets[alias] = id
-    begin()
-    update({ parameters: { assets } })
-  }
   const set = (name, value) => update({ parameters: { props: { ...clip.parameters?.props, [name]: value } } })
   return <section aria-label="代码场景属性" style={{ marginBlock: 12 }}>
     <strong>{({ canvas: 'Canvas 2D', gsap: 'GSAP', three: 'Three.js', pixi: 'PixiJS', shader: 'GLSL' })[program.runtime]} · 代码场景</strong>
@@ -269,15 +284,7 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
           }} />
       </label>
     })}
-    {Object.entries(program.assets).map(([alias, id]) => <label key={alias} className="wb-field">
-      图片 {alias} · 仅当前片段
-      <select aria-label={'场景图片 ' + alias} disabled={disabled} value={id}
-        onChange={(event) => replaceImage(alias, event.target.value)}>
-        {images.map((item) => <option key={item.id} value={item.id}>
-          {item.id === source.graphic.program.assets[alias] ? '默认 · ' : ''}{item.name || item.file} · {item.id}
-        </option>)}
-      </select>
-    </label>)}
+    <SceneImages bindings={program.assets} defaults={source.graphic.program.assets} {...{ clip, sources, disabled, begin, update }} />
     {(program.controls.length > 0 || Object.keys(program.assets).length > 0) &&
       <button type="button" className="wb-btn" disabled={disabled || !clip.parameters}
         onClick={reset}>恢复素材默认值</button>}
@@ -343,6 +350,8 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
             {graphic.scene.motion && <div aria-label="静态时间线">已转换 {graphic.scene.motion.length} 段动画 · {new Set(graphic.scene.motion.map((t) => t.layer)).size} 个目标</div>}</>
           : <>{graphic.animation.w} × {graphic.animation.h} · {graphic.animation.fr} fps · {graphic.animation.layers.length} 层</>}
       </div>
+      {graphic.assets && <SceneImages bindings={graphic.assets} defaults={source.graphic.assets}
+        {...{ clip, sources, disabled, begin, update }} />}
       {graphic.animation && <LottieInspector graphic={graphic} change={change} begin={begin} disabled={disabled} />}
       {content && Object.hasOwn(content.fields, 'title') && text('title', '标题')}
       {graphic.scene?.motion && <TweenInspector source={source} clip={clip} graphic={graphic} elements={content.elements}

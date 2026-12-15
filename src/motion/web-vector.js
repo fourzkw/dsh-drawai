@@ -3,7 +3,7 @@
 export const vectorNamespace = 'http://www.w3.org/2000/svg'
 const geometry = new Set(['rect', 'circle', 'ellipse', 'path', 'line', 'polygon', 'polyline'])
 const paints = new Set(['linearGradient', 'radialGradient'])
-const vectors = [...geometry, ...paints, 'svg', 'g', 'defs', 'clipPath', 'stop', 'text', 'tspan']
+const vectors = [...geometry, ...paints, 'pattern', 'svg', 'g', 'defs', 'clipPath', 'stop', 'text', 'tspan']
 const names = new Map(vectors.map((tag) => [tag.toLowerCase(), tag]))
 export function vectorTag(tag) { return names.get(tag) }
 export const vectorChannels = Object.freeze(['strokeDashoffset', 'strokeWidth', 'fillOpacity', 'strokeOpacity'])
@@ -21,6 +21,7 @@ const attrs = {
   path: ['d'], line: ['x1', 'x2', 'y1', 'y2'], polygon: ['points'], polyline: ['points'],
   linearGradient: ['x1', 'x2', 'y1', 'y2', 'gradientUnits', 'gradientTransform', 'spreadMethod'],
   radialGradient: ['cx', 'cy', 'r', 'fx', 'fy', 'fr', 'gradientUnits', 'gradientTransform', 'spreadMethod'],
+  pattern: ['x', 'y', 'width', 'height', 'patternUnits'],
   stop: ['offset', 'stop-color', 'stop-opacity'], clipPath: ['clipPathUnits'],
   text: ['x', 'y', 'dx', 'dy', 'textLength', 'lengthAdjust'], tspan: ['x', 'y', 'dx', 'dy'],
 }
@@ -35,6 +36,7 @@ const isText = (tag) => tag === 'text' || tag === 'tspan'
 export function vectorChecks() {
   const references = []
   const ids = new Map()
+  let patterns = 0
   function remember(id, type) {
     if (id) ids.set(id, ids.has(id) ? null : type)
   }
@@ -43,6 +45,10 @@ export function vectorChecks() {
     if (parent && (geometry.has(parent) || parent === 'stop' ||
       (paints.has(parent) && tag !== 'stop') || (isText(parent) && tag !== 'tspan')))
       fail('不允许在 ' + parent + ' 中插入 ' + tag)
+    // Resolve only small, non-recursive paint tiles with local geometry.
+    if (tag === 'pattern' && (parent !== 'defs' || ++patterns > 16 || children.length > 64 ||
+        children.some((child) => typeof child !== 'string' && !geometry.has(child?.tag))))
+      fail('pattern 只能在 defs 内使用且只能包含简单几何图形')
     if (tag === 'stop' && !paints.has(parent)) fail('stop 只能在渐变内使用')
     if (tag === 'tspan' && !isText(parent)) fail('tspan 只能在文字内使用')
     if (clipping && !geometry.has(tag) && tag !== 'g') fail('裁剪形状仅接受几何图形与分组')
@@ -50,6 +56,9 @@ export function vectorChecks() {
       fail('文字需要放入 text 元素')
   }
   function attribute(tag, key, value, clipping) {
+    if (tag === 'pattern' && key === 'patternUnits' && value !== 'userSpaceOnUse') fail('pattern 仅支持 userSpaceOnUse')
+    if (tag === 'pattern' && ['width','height'].includes(key) && (!size(value) || !(+value >= 1 && +value <= 2048)))
+      fail('pattern 宽高需在 1–2048 之间')
     if (key === 'pathLength' && geometry.has(tag) && size(value) && Number(value) > 0) return
     if (!common.has(key) && !attrs[tag]?.includes(key)) fail('不支持属性 ' + key)
     if (key === 'xmlns' && value !== vectorNamespace) fail('命名空间无效')
@@ -68,15 +77,15 @@ export function vectorChecks() {
     if (['fill', 'stroke', 'stop-color', 'clip-path'].includes(key)) {
       if (value === 'none' || (key !== 'clip-path' && color.test(value))) return
       const id = /^url\(#([a-zA-Z_][\w.-]{0,63})\)$/.exec(value)?.[1]
-      if (!id || clipping || key === 'stop-color' || tag === 'clipPath' || paints.has(tag))
-        fail('只允许引用同一画面里的渐变和裁剪路径')
+      if (!id || clipping || key === 'stop-color' || tag === 'clipPath' || tag === 'pattern' || paints.has(tag))
+        fail('只允许引用同一画面里的渐变、图案和裁剪路径')
       references.push([id, key])
     }
   }
   function finish() {
     for (const [id, key] of references) {
       const target = ids.get(id)
-      if (!(key === 'clip-path' ? target === 'clipPath' : paints.has(target))) fail('找不到唯一的对应定义 #' + id)
+      if (!(key === 'clip-path' ? target === 'clipPath' : paints.has(target) || target === 'pattern')) fail('找不到唯一的对应定义 #' + id)
     }
   }
   return { remember, node, attribute, finish }

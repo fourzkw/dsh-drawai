@@ -1,6 +1,6 @@
 import { sequenceTimeline, validateSequences } from './sequences.js'
 import { codeAssetFiles, checkCodeKeys } from './code-scene.js'
-import { graphicOptions } from './graphics.js'
+import { graphicOptions, graphicImages } from './graphics.js'
 import { frameImage, normalizeAppearance, sourceAdapter } from './source-adapters.js'
 import { readTrack } from './audio-plan.js'
 // 多轨时间轴：工程数据模型与纯函数编辑操作。
@@ -131,8 +131,8 @@ function normalizeClip(raw, track, timeline, index) {
   checkCodeKeys(source.graphic, keyframes)
   if (source.recipeId === 'graphic' && raw.parameters != null) {
     const effective = graphicOptions(source.graphic, raw.parameters)
-    if (effective.preset === 'code' && raw.parameters.assets)
-      codeAssetFiles(effective.program, new Map(timeline.shots.map((shot) => [shot.id, shot])))
+    if (graphicImages(effective) && raw.parameters.assets)
+      codeAssetFiles({ assets: graphicImages(effective) }, new Map(timeline.shots.map((shot) => [shot.id, shot])))
   }
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newClipId('clip'),
@@ -264,10 +264,10 @@ export function normalizeTimeline(input) {
     if (!shot.anchors || typeof shot.anchors !== 'object') shot.anchors = {}
   }
 
-  const programs = timeline.shots.filter((shot) => shot.recipeId === 'graphic' && shot.graphic.preset === 'code')
+  const programs = timeline.shots.filter((shot) => shot.recipeId === 'graphic' && graphicImages(shot.graphic))
   if (programs.length) {
     const byId = new Map(timeline.shots.map((s) => [s.id, s]))
-    for (const item of programs) codeAssetFiles(item.graphic.program, byId)
+    for (const item of programs) codeAssetFiles({ assets: graphicImages(item.graphic) }, byId)
   }
   let tracks = Array.isArray(timeline.tracks) && timeline.tracks.length
     ? timeline.tracks.map((track, index) => normalizeTrack(track, timeline, index))
@@ -1105,7 +1105,7 @@ export function updateClipAt(timeline, clipId, patch = {}, options = {}) {
   }
   if (patch.parameters !== undefined) {
     if (patch.parameters == null) delete hit.clip.parameters
-    else if (source.graphic?.preset === 'code') {
+    else if (source.graphic?.preset === 'code' || (source.graphic?.preset === 'html' && source.graphic.assets)) {
       // Patch the two independent sets separately. Each supplied set replaces
       // that set, so {} explicitly resets its overrides to the master values.
       graphicOptions(source.graphic, patch.parameters)
@@ -1697,7 +1697,7 @@ export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorat
       const fields = recipeId === 'sequence'
         ? { childPlan: compileTimeline(sequenceTimeline(timeline, source), { fontFaces, legacyTheme, decorate }) }
         : effective ? { graphic: effective,
-          ...(effective.preset === 'code' && { codeAssets: codeAssetFiles(effective.program, sources) }) }
+          ...(graphicImages(effective) && { codeAssets: codeAssetFiles({ assets: graphicImages(effective) }, sources) }) }
         : decorate(source, recipeId)
       shots.push({
         ...fields,

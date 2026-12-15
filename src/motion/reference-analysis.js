@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { decodePng } from '../raster.js'
-import { animationElements } from './graphics.js'
+import { animationElements, graphicImages } from './graphics.js'
 import { glbSummary } from './glb.js'
 import { lottieSummary } from './lottie.js'
 import { identityOf, referenceInput } from './creative-brief.js'
@@ -28,7 +28,7 @@ function inventory(timeline, source) {
     seen.add(s.id)
     const g = s.graphic
     const controls = g?.program?.controls || []
-    const dependencies = [...(s.referenceIds || []), ...Object.values(g?.program?.assets || {})]
+    const dependencies = [...(s.referenceIds || []), ...Object.values(graphicImages(g) || {})]
     const clips = s.sequence?.tracks.flatMap((t) => t.clips.map((c) => ({
       track: t.id, role: t.role, clipId: c.id, sourceId: c.shotId, startFrame: c.startFrame,
       durationFrames: c.durationFrames, inOffset: c.inOffset, transform: c.transform,

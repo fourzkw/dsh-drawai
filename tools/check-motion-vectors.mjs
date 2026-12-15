@@ -40,6 +40,23 @@ for (const bad of [
   '<section data-width="40" data-height="40" data-duration="1"></section>' +
     '<script>const t=gsap.timeline();t.fromTo("section",{strokeWidth:1},{strokeWidth:0})</script>',
 ]) assert.throws(() => compile(bad), /HTML 动画/)
+const tile = '<pattern id="grain" patternUnits="userSpaceOnUse" width="14" height="14"><circle cx="3" cy="3" r="2" fill="#d2c2aa"/></pattern>'
+const panel = vector('<defs>' + tile + '</defs><rect width="480" height="270" fill="url(#grain)"/>')
+const panelEdit = { op: 'create_web_scene', sourceId: 'art', clipId: 'card', html: panel, durationFrames: 15, newTrackId: 'paper' }
+const [master, instance] = expandSceneEdits([panelEdit], 30)
+assert.equal(master.durationFrames, 30)
+assert.equal(instance.durationFrames, 15)
+assert.equal(instance.newTrackId, 'paper')
+assert.deepEqual(expandSceneEdits([{ op: 'create_graphic', sourceId: 'art', graphic: { preset: 'html', html: panel } }], 30)[0].graphic, master.graphic)
+for (const payload of [tile.replace('width="14"', 'width="0"'), tile.replace('width="14"', 'width="4096"'),
+  tile.replace('userSpaceOnUse', 'objectBoundingBox'), tile.replace('#d2c2aa', 'url(#grain)'),
+  tile.replace('circle', 'image'), tile.replace('circle', 'pattern')])
+  assert.throws(() => compile(panel.replace(tile,payload)), /HTML 动画/)
+assert.throws(() => expandSceneEdits([{ ...panelEdit, newTrackId: '../invalid' }], 30), /newTrackId/)
+assert.throws(() => expandSceneEdits([{ ...panelEdit, unknownInput: true }], 30), /unknownInput.*durationFrames/)
+assert.throws(() => expandSceneEdits([{ ...panelEdit, durationFrames: -1 }], 30), /durationFrames/)
+assert.throws(() => expandSceneEdits([{ op:'create_graphic', graphic:{preset:'html',html:panel,scene:graphic.scene} }], 30), /同时/)
+console.log('PASS SVG dot screens, explicit HTML masters, track ids and trim lengths')
 const edited = structuredClone(graphic.scene)
 const svg = edited.root.children.find((part) => part.tag === 'svg')
 svg.children.push({ tag: 'image', attrs: { href: 'remote' }, children: [] })

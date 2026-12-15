@@ -325,7 +325,7 @@ export function registerGraphicSource(registry, urlOf) {
       let primed, loadError
       instance.ready.catch((error) => { loadError = error })
       return {
-        cancel: engine === 'code' ? instance.cancel : undefined,
+        cancel: ['code', 'html'].includes(engine) ? instance.cancel : undefined,
         present: output === 'dom' ? instance.present : undefined,
         renderFrame({ clip, state, prewarmFrame }, { plan, playbackSignal, playing }) {
           // A speculative import must never stop the current shot. Do not
