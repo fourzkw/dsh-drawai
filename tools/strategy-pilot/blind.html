@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>拾音 · 双片盲评</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:light;--bg:#f5f2e9;--ink:#1a3937;--red:#ba3e24;--line:#ccc9bd}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 'Segoe UI','Microsoft YaHei',sans-serif}
+main{width:min(1450px,94vw);margin:auto;padding:24px 0 60px}
+header,.line,.actions,.jump,footer,.choice,.band{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-top:3px solid;padding-top:17px}
+.brand{font-family:Consolas,monospace;letter-spacing:.22em;font-weight:bold;font-size:13px;color:var(--red)}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(25px,3vw,35px);letter-spacing:-.03em}
+h2{font-size:21px}p{color:#526863}a{color:var(--ink);text-underline-offset:4px}
+select,input,button{font:inherit;color:inherit;border-radius:5px;border:1px solid var(--line);background:#fffdf6;min-height:36px;padding:6px 12px}
+button,select,input[type=range],summary{cursor:pointer}button:hover,select:hover{border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #d86737;outline-offset:2px}
+button[disabled]{opacity:.5;cursor:default}button.primary,button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+#go{min-width:105px}#submit{padding:10px 24px}.actions{justify-content:space-between}.line{margin:12px 0 10px;justify-content:space-between}
+details{border-block:1px solid var(--line);padding:9px 0 10px;margin:12px 0}
+details img{width:min(100%,1100px);display:block;margin:12px auto}
+summary{font-weight:600}summary span{font-weight:400;color:#60716c}
+#board{display:grid;grid-template-columns:1fr 1fr;gap:clamp(8px,1.25vw,22px)}
+figure{position:relative;min-width:0}video{width:100%;aspect-ratio:16/9;display:block;background:#182725;border-radius:6px}
+figcaption{display:flex;align-items:center;margin:5px 0 10px;font-size:13px;gap:16px}
+figcaption strong{font:700 14px/26px Consolas,monospace;color:var(--red);margin-right:auto}
+.track{display:flex;gap:12px;align-items:center;padding:6px 0 12px}
+#frame{flex:1;min-width:50px;accent-color:var(--red);margin:0;padding:0}
+output{font:600 14px/1.6 Consolas,monospace;font-variant-numeric:tabular-nums}
+#audio{min-width:85px}section{margin-top:20px;border-top:2px solid var(--ink);padding-top:12px}
+.row{display:grid;grid-template-columns:minmax(130px,1fr) 335px minmax(110px,.8fr) 3fr;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}
+.choice{gap:5px}.choice button{min-width:61px;padding:5px 11px}
+.selected{font-weight:600}.reason{width:100%}.pin{font-size:13px}
+footer{margin-top:18px;justify-content:flex-end}footer p{margin-right:auto}
+#notice{color:var(--red);min-height:1.2em}#count{font-weight:600}.rule{color:#59726c;font-size:14px}
+@media(max-width:940px){.row{grid-template-columns:1fr auto}.row .reason{width:100%}.choice{justify-content:flex-end}}
+@media(max-width:700px){#board{grid-template-columns:1fr}.row{grid-template-columns:1fr}.choice{justify-content:flex-start}.jump{gap:5px}
+input,button,select{font-size:14px}main{padding-top:14px}summary span{display:block}.choice button{flex:1 0 auto}}
+</style>
+</head>
+<body><main>
+<header><div><div class="brand">AIR 01　/　A × B</div><h1>拾音 · 双片盲评</h1></div>
+<div class="band"><label for="reviewer">独立评阅人</label><select id="reviewer"><option value="1">01</option><option value="2">02</option></select></div></header>
+<div class="line"><p>看纸层怎样揭开，听第 165 帧附近的旋钮声，检查片尾“把声音带回家”能否看清。</p><output>12 s　·　30 FPS</output></div>
+<details><summary>查看参考分镜　<span>允许改变构图、配色分配、标题入场和运镜</span></summary>
+<img src="reference.png" alt="参考片的真实分镜，重点观察撕纸边缘、纸纹和产品层次" loading="lazy"></details>
+<div id="board"></div>
+<div class="actions"><div class="band">
+<button class="primary" id="go">同步播放</button><button id="prev">− 1 帧</button><button id="next">+ 1 帧</button>
+<label for="audio">声音</label><select id="audio"><option value="left">左片</option><option value="right">右片</option><option value="mute">静音</option></select>
+</div><div class="jump"><button data-at="0">开场</button><button data-at="89">纸层</button><button data-at="165">旋钮</button><button data-at="315">片尾</button><button data-at="359">末帧</button></div></div>
+<div class="track"><input type="range" id="frame" min="0" max="359" step="1" value="0" aria-label="共同播放头"><output id="clock">000 / 359</output></div>
+<div id="notice" role="alert"></div>
+<section>
+<div class="line"><h2>记录可见差异</h2><output id="count">0 / 5</output></div>
+<p class="rule">请单独填写。两位评阅人的左右顺序相反。固定播放头后可把当前帧写入某一行。页面不保存或上传内容，请在关闭前导出。</p>
+<div id="sheet"></div>
+<footer><p>可用空格播放或暂停，左右键逐帧定位。浏览器播放有误差，精确帧请参考两片的实帧图。</p>
+<button id="submit" class="primary" disabled>导出评阅表 CSV</button></footer>
+</section>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const dims=['纸感和层次','元素统一','构图和清晰度','动作与节奏','原创处理']
+const fmt=n=>String(n).padStart(3,'0')
+const fps=30
+let videos=[], pair=[], index=0, tick, playing=false, epoch=0
+function message(s){$('notice').textContent=s}
+function sound(){videos.forEach((v,i)=>{v.muted=$('audio').value!==(i===0?'left':'right')})}
+function pause(){
+  epoch++; playing=false;cancelAnimationFrame(tick)
+  for(const v of videos)v.pause()
+  $('go').textContent='同步播放'
+}
+function display(n){
+  index=Math.max(0,Math.min(359,n));$('frame').value=index
+  $('clock').textContent=fmt(index)+' / 359    '+(index/fps).toFixed(3)+' s'
+}
+function seek(n){
+  pause(); display(n)
+  for(const v of videos)v.currentTime=(index+.25)/fps
+}
+function cycle(){
+  if(!playing)return
+  const [a,b]=videos
+  if(a.ended||b.ended){seek(359);return}
+  if(Math.abs(a.currentTime-b.currentTime)>.075 && !b.seeking)b.currentTime=a.currentTime
+  display(Math.floor(a.currentTime*fps))
+  tick=requestAnimationFrame(cycle)
+}
+async function toggle(){
+  if(playing){pause();return}
+  if(index>=359)seek(0)
+  sound(); message('');playing=true
+  const request=++epoch
+  try{
+    await Promise.all(videos.map(v=>v.play()))
+    if(request!==epoch)return
+    $('go').textContent='暂停';cycle()
+  }catch(e){if(request===epoch){pause();message('无法同时播放，请将整个匿名目录解压后用本地浏览器打开。')}}
+}
+function mount(){
+  pause()
+  $('board').replaceChildren()
+  pair=$('reviewer').value==='1'?['A','B']:['B','A']
+  videos=pair.map((letter,i)=>{
+    const pane=document.createElement('figure')
+    const side=i?'右片':'左片'
+    pane.innerHTML='<video playsinline preload="auto" aria-label="'+side+'" src="'+letter+'.mp4"></video><figcaption><strong>'+side+'　/　'+letter+'</strong><a target="_blank" rel="noopener" href="'+letter+'.png">实帧图</a><a target="_blank" rel="noopener" href="'+letter+'-action.mp4">调谐片段</a></figcaption>'
+    $('board').appendChild(pane)
+    const v=pane.querySelector('video')
+    v.addEventListener('error',()=>message('未能读取视频。请先解压匿名包并保留文件名。'))
+    return v
+  })
+  sound(); display(0)
+}
+const rows=dims.map(dim=>{
+  const row=document.createElement('div')
+  row.className='row'
+  const title=document.createElement('strong');title.textContent=dim
+  const group=document.createElement('div')
+  group.className='choice';group.setAttribute('role','group');group.setAttribute('aria-label',dim)
+  const item={dim,vote:'',frame:''}
+  for(const [name,value] of [['左片','左'],['右片','右'],['持平','平局'],['无法判断','无法判断']]){
+    const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed','false')
+    b.onclick=()=>{
+      item.vote=item.vote===value?'':value
+      for(const other of group.children)other.setAttribute('aria-pressed',String(other===b&&!!item.vote))
+      update()
+    }
+    group.appendChild(b)
+  }
+  const pin=document.createElement('button');pin.className='pin';pin.textContent='标记当前帧'
+  pin.onclick=()=>{
+    item.frame=item.frame===index?'':index
+    pin.textContent=item.frame===''?'标记当前帧':'#'+fmt(item.frame)+' · 更新'
+    update()
+  }
+  const reason=document.createElement('input');reason.type='text';reason.maxLength=800
+  reason.className='reason';reason.setAttribute('aria-label',dim+'理由');reason.placeholder='可见差异或无法判断的原因'
+  reason.oninput=update;item.reason=reason
+  row.append(title,group,pin,reason);$('sheet').appendChild(row)
+  return item
+})
+function update(){
+  const n=rows.filter(v=>v.vote).length
+  $('count').textContent=n+' / 5'
+  $('submit').disabled=n!==5
+  $('reviewer').disabled=rows.some(v=>v.vote||v.frame!==''||v.reason.value)
+}
+function field(v){
+  const text=String(v).replace(/[\r\n]+/g,' ')
+  return '"'+(/^\s*[=+\-@]/.test(text)?"'":"")+text.replace(/"/g,'""')+'"'
+}
+function sheet(){
+  const out=[['左','右','维度','判断（左或右或平局或无法判断）','帧号','具体原因']]
+  rows.forEach(r=>out.push([...pair,r.dim,r.vote,r.frame,r.reason.value]))
+  return '\ufeff'+out.map(line=>line.map(field).join(',')).join('\r\n')+'\r\n'
+}
+$('submit').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([sheet()],{type:'text/csv;charset=utf-8'}))
+  a.download='air01-reviewer-'+$('reviewer').value+'.csv';a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+$('reviewer').onchange=mount
+$('audio').onchange=sound
+$('go').onclick=toggle
+$('frame').oninput=e=>seek(+e.target.value)
+$('next').onclick=()=>seek(index+1)
+$('prev').onclick=()=>seek(index-1)
+document.querySelectorAll('[data-at]').forEach(b=>b.onclick=()=>seek(+b.dataset.at))
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.closest('input,button,select,summary'))return
+  if(['ArrowLeft','ArrowRight',' '].includes(e.key)){
+    e.preventDefault()
+    if(e.key===' ')toggle()
+    else seek(index+(e.key==='ArrowRight'?1:-1))
+  }
+}
+mount()
+</script>
+</body></html>

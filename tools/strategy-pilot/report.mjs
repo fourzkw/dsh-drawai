@@ -96,6 +96,7 @@ for(const [letter,arm] of Object.entries(key)){
     utimesSync(path,1704067200,1704067200)
   }
 }
+if(Object.keys(key).length===2)copyFileSync(new URL('./blind.html',import.meta.url),join(blind,'index.html'))
 const reference=join(dir,'..','paper','original.mp4.creative.png')
 assert.equal(hash(readFileSync(reference)),first.imageHash)
 copyFileSync(reference,join(blind,'reference.png'))
