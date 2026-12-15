@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { dialBrief, submitDial } from './codex-dial-task.mjs'
 import { agentFixture } from './check-agent-bridge.mjs'
 import { testCodex } from './codex-test-client.mjs'
 import { codexConfig, revokeConnection } from '../lib/studio/connections.js'
@@ -38,6 +39,18 @@ if (electron !== -1) {
   console.log('PASS Electron 宿主生成本机连接配置')
 }
 try {
+  const { url } = await test.post('workbench-session', { path: test.path })
+  const token = new URL(url, 'http://localhost').searchParams.get('token')
+  const manage = async (fields) => {
+    const { payload } = await test.host.workbench(token, 'agent-assignments', fields)
+    assert.ok(payload.ok, payload.error)
+    return payload
+  }
+  const route = (await manage()).routes.find((v) => v.label === 'Codex').id
+  await manage({ verb: 'create', requestId: 'assign-dial', baseRevision: revision, items: [
+    { clipId: 'radio-1', route, brief: dialBrief },
+    { clipId: 'radio-2', route: 'dsh', brief: '片尾单独处理' },
+  ] })
   await testCodex({ home, config, env, workspace, server, command: process.env.DRAWAI_CODEX_PATH || 'codex' }, async (tool, match, listSkills) => {
     const { data } = await listSkills()
     const found = data.flatMap((row) => row.skills).find((item) => item.name === skill)
@@ -52,9 +65,11 @@ try {
     assert.equal(preview.content[1]?.type, 'image', preview.content?.[0]?.text)
     assert.equal(Buffer.from(preview.content[1].data, 'base64').toString('ascii', 1, 4), 'PNG')
     assert.equal((await tool('edit', restricted)).isError, true)
-    const proposal = await tool('propose', { ...move, requestId: 'try-knob', description: '试制旋钮延后 12 帧' })
-    assert.ok(!proposal.isError, proposal.content?.[0]?.text)
-    const candidateId = JSON.parse(proposal.content[0].text).candidate.id
+    const proposal = { ...move, requestId: 'try-knob', description: '试制旋钮延后 12 帧' }
+    const candidateId = await submitDial(tool, match, proposal, [40, 55, 60, 72], 'codex-comparison')
+    const ledger = (await manage()).tasks
+    assert.equal(ledger.find((v) => v.clipId === 'radio-1').candidateId, candidateId)
+    assert.equal(ledger.find((v) => v.clipId === 'radio-2').status, 'open')
     assert.equal((await test.read()).revision, revision)
     const alternate = await tool('frame', { frame: 60, candidateId })
     assert.equal(alternate.content[1]?.type, 'image', alternate.content?.[0]?.text)

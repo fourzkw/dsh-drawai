@@ -10,7 +10,7 @@ import { startStudio } from '../lib/studio/server.js'
 import { radioId, openRadio } from '../lib/studio/study.js'
 import { createLocalEditor } from '../lib/studio/local.js'
 
-export async function exerciseSample(url, { capture = false, review = false } = {}) {
+export async function exerciseSample(url, { capture = false, review = false, assign = '' } = {}) {
   const browser = await openBrowser('chrome', headlessBrowserOptions(browserExecutable(), { logLevel: 'error' }))
   const page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
     onBrowserLog: null, onLog: () => {} })
@@ -38,8 +38,8 @@ export async function exerciseSample(url, { capture = false, review = false } = 
       if (review) await waitFor(() => hasButton('打开 拾音 · 便携收音机'), '已有的拾音工程')
       else await waitFor(() => document.querySelector('.ds-study img')?.naturalWidth === 1280, '示例封面')
       if ((await fetch('/studio/example', { method: 'POST' })).status !== 403) throw Error('缺少导入意图')
-    }, review)
-    if (capture && !review) await snap('studio-study')
+    }, !!(review || assign))
+    if (capture && !review && !assign) await snap('studio-study')
     await page.evaluate(async (review) => {
       hasButton(review ? '打开 拾音 · 便携收音机' : '添加并打开《拾音》').click()
       const button = await waitFor(() => document.querySelector('.drawai-workbench-entry:not([disabled])'), '打开真实示例')
@@ -47,7 +47,36 @@ export async function exerciseSample(url, { capture = false, review = false } = 
       window.workbench = () => document.querySelector('iframe[title="DrawAI 剪辑工作台"]')?.contentDocument
       await waitFor(() => workbench()?.querySelectorAll('.wb-clip').length >= 8, '真实时间线')
       await waitFor(() => workbench().querySelector('.wb-stage iframe.active'), '原生预览')
-    }, review)
+    }, !!(review || assign))
+    if (assign) {
+      await page.evaluate(async (brief) => {
+        const doc = workbench(), w = doc.defaultView
+        const el = (selector) => doc.querySelector(selector)
+        const field = (name) => el('[aria-label="' + name + '"]')
+        const button = (label) => [...doc.querySelectorAll('.wb-candidates button')].find((b) =>
+          !b.disabled && b.textContent.trim() === label)
+        const set = async (name, value) => {
+          const target = field(name)
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value').set.call(target, value)
+          target.dispatchEvent(new w.Event(target.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+          await new Promise((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(r)))
+        }
+        el('.wb-candidate-toggle').click()
+        const tasks = await waitFor(() => button('镜头任务'), '镜头任务入口')
+        tasks.click()
+        await waitFor(() => field('接收任务的 Agent')?.options.length >= 2, '读取接收方')
+        await set('目标镜头', 'radio-1')
+        const codex = await waitFor(() => [...field('接收任务的 Agent').options].find((v) =>
+          v.textContent.includes('Codex')), '读取 Codex 连接')
+        await set('接收任务的 Agent', codex.value)
+        await set('镜头要求', brief)
+        const submit = await waitFor(() => button('派发 1 项任务'), '确认派发')
+        submit.click()
+        await waitFor(() => el('.wa-task')?.textContent.includes('Codex'), '派发给 Codex')
+      }, assign)
+      if (capture) await snap('studio-handoff-assign')
+      console.log('PASS 安装包用户界面指派第二镜给 Codex')
+    }
     if (review) {
       await page.evaluate(async () => {
         const doc = workbench()
@@ -84,7 +113,7 @@ export async function exerciseSample(url, { capture = false, review = false } = 
         await waitFor(ready, '保存重做')
       })
     }
-    if (capture && !review) {
+    if (capture && !review && !assign) {
       await new Promise((r) => setTimeout(r, 1100))
       await snap('studio-study-editor')
     }

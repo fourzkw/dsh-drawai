@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { isolatedEnv, temporaryWindows, windowsKit } from './check-studio-windows.mjs'
 import { join, resolve } from 'node:path'
 import { testCodex } from './codex-test-client.mjs'
+import { dialBrief, submitDial } from './codex-dial-task.mjs'
 import { radioId } from '../lib/studio/study.js'
 
 export async function handoff(kit, clean, desktop, command) {
@@ -23,6 +24,7 @@ export async function handoff(kit, clean, desktop, command) {
   const env = { ...clean, CODEX_HOME: home }
   const server = 'drawai_' + connection.id.slice(0, 8)
   let other, knob
+  await desktop.openSample({ assign: dialBrief })
   await testCodex({ home, config, command, env, workspace, server }, async (tool, match) => {
     assert.ok(match.tools.drawai_propose && !match.tools.drawai_edit && !match.tools.drawai_export)
     const result = await tool('inspect', {})
@@ -37,9 +39,7 @@ export async function handoff(kit, clean, desktop, command) {
     const proposal = { baseRevision: revision, requestId: 'dial-test', description: '调频旋钮晚 12 帧停下',
       operations: [{ op: 'shift_keyframes', clipId: 'radio-1', elementId: knob, deltaFrames: 12,
         points: [{ frame: 57, property: 'transform.rotation' }] }] }
-    const submitted = await tool('propose', proposal)
-    assert.ok(!submitted.isError, submitted.content[0].text)
-    const candidateId = JSON.parse(submitted.content[0].text).candidate.id
+    const candidateId = await submitDial(tool, match, proposal, [96, 124, 131, 140], 'studio-handoff-pair')
     const alternate = await tool('frame', { baseRevision: revision, frame: 131, candidateId })
     assert.equal(alternate.content[1]?.type, 'image', alternate.content[0].text)
     assert.notEqual(original.content[1].data, alternate.content[1].data)
