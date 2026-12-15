@@ -1,4 +1,5 @@
 import React from 'react'
+import { ShapeControls } from './workbench-shape.jsx'
 import { graphicOptions } from './graphics.js'
 import { tweenFrames, tweenSpan, webEaseAt, webEaseNames, webEaseOptions } from './web-tweens.js'
 
@@ -17,11 +18,12 @@ const vectorTitles = {
   'stroke-miterlimit': '斜接限制', d: '路径', points: '点列',
 }
 
-function Endpoints({ track, field, numeric }) {
+function Endpoints({ track, field, numeric, element }) {
   const name = field.slice(5)
   const label = labels[field] || vectorTitles[name] || name
   const shape = field === 'attr.d' || field === 'attr.points'
   return <div className={shape ? 'wb-tween-shapes' : 'wb-tween-pair'}>
+    {shape && <ShapeControls field={field} element={element}/>}
     {['from', 'to'].map((side, index) => {
       const title = label + (index ? '终点' : '起点')
       const id = side + '-' + field, value = track[side][field]
@@ -169,7 +171,8 @@ export function TweenInspector({ source, clip, graphic, elements, begin, update,
         </div>
         <EaseField value={track.ease}/>
         {track.groupGap && track.repeat > 0 && <p className="wb-mini">组内每轮前后各停留 {track.groupGap.map((v) => +v.toFixed(3)).join(' / ')} 秒</p>}
-        {Object.keys(track.from).map((key) => <Endpoints key={key} field={key} track={track} numeric={numeric}/>)}
+        {Object.keys(track.from).map((key) => <Endpoints key={key} field={key} track={track}
+          element={elements.find((v) => v.id === track.layer)} numeric={numeric}/>)}
         <div className="wb-tween-pair">
           {numeric('repeat', '重复次数', track.repeat, { min: 0, max: 100, step: 1 })}
           {numeric('repeatDelay', '重复间隔（秒）', track.repeatDelay || 0, { min: 0, max: 600 })}

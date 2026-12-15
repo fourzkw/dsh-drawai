@@ -26,7 +26,7 @@ function color(value) {
 
 // Each command group must match before blending coordinates. Arcs have
 // discontinuous boolean flags; they remain available for static paths.
-function shape(name, value) {
+export function vectorShape(name, value) {
   if (typeof value !== 'string' || !value.length || value.length > 8192) reject('路径或点列长度无效')
   const points = name === 'points'
   const token = /([mMlLcCqQtTsShHvVzZ])|([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/y
@@ -77,7 +77,7 @@ function shape(name, value) {
 function compile(name, from, to) {
   if (paint.has(name)) return { colors: true, a: color(from), b: color(to) }
   if (name === 'd' || name === 'points') {
-    const a = shape(name, from), b = shape(name, to)
+    const a = vectorShape(name, from), b = vectorShape(name, to)
     if (a.layout.length !== b.layout.length || a.layout.some((v, i) => v !== b.layout[i]))
       reject('形变两端的命令、大小写与坐标数量必须相同')
     return { layout: a.layout, a: a.values, b: b.values }
