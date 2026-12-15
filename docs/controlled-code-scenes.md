@@ -89,6 +89,8 @@ export default function Intro({ parameters, style }) {
 
 模型可以用 `update_clip` 传 `patch.parameters.assets = {hero: "图片来源ID"}`。只能覆盖已声明的名称。一次提交替换整个图片覆盖组，其他未列出的图片恢复默认。参数组 `props` 和图片组 `assets` 分开更新，传空组重置该组，`parameters: null` 重置两组。需要全部引用都变动时再使用 `update_code_scene`。切换图片后仍要核对 `usage: "dependency"` 的原件要求。
 
+在被动 HTML 场景里，普通图片和内联 SVG 共用同一套插槽。例如 `<img data-slot="paper" data-source-id="已登记图片ID">` 和 `<svg width="480" height="320"><image data-slot="paper" data-source-id="已登记图片ID" width="480" height="320" preserveAspectRatio="none"/></svg>`。同名插槽共享同一来源。导入时会清除模板留下的空 `src=""` 或空 `href=""`。不写文件路径、网址、xlink 属性或嵌套图片内容，复用时仅替换插槽。图片只能来自已登记的受支持位图。
+
 ## 成片局部重渲染
 
 DSH 的 DrawAI 样片与成片默认复用同一工程中完成过的无损合成帧。可以在“采样”中取消“导出复用未变动的无损帧”，或在 `motion_render` 启动时传 `reuseFrames:false` 重新绘制全部画面。该开关不改变交互预览、精确抽帧和生成画面证据的逻辑。

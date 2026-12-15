@@ -72,7 +72,7 @@ export function createWebPlayer(element, urlOf) {
   let images = [], pending, imageError, mountedAssets, generation = 0
   function release() {
     ++generation
-    for (const img of images) img.removeAttribute('src')
+    for (const img of images) img.removeAttribute(img.namespaceURI === vectorNamespace ? 'href' : 'src')
     pending = imageError = mountedAssets = scene = undefined
     images = []
   }
@@ -94,12 +94,14 @@ export function createWebPlayer(element, urlOf) {
       const svg = insideSvg || row.tag === 'svg'
       const el = svg ? document.createElementNS(vectorNamespace, row.tag) : document.createElement(row.tag)
       for (const [attr, value] of Object.entries(row.attrs)) el.setAttribute(attr, value)
-      if (row.tag === 'img') {
+      if (row.tag === 'img' || row.tag === 'image') {
         const slot = row.attrs['data-slot']
         if (!urlOf || !files || !Object.hasOwn(files, slot)) throw Error('HTML 图片未登记 ' + slot)
         // No HTML attribute can name a URL. Only the compiled plan maps
         // these slots to validated project files via the host resolver.
-        el.src = urlOf(files[slot])
+        const url = urlOf(files[slot])
+        if (svg) el.setAttribute('href', url)
+        else el.src = url
         images.push(el)
       }
       const start = origin + Number(row.attrs['data-start'] || 0)

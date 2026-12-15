@@ -39,6 +39,22 @@ try {
   const standalone=web('data-source-id="'+red+'" data-slot="paper"')
   assert.deepEqual(standalone[0].graphic,web('src="'+red+'" data-slot="paper"')[0].graphic)
   assert.ok(!Object.hasOwn(standalone[0].graphic.scene.root.children[0].attrs,'src'))
+  assert.deepEqual(standalone[0].graphic,web('src="" data-source-id="'+red+'" data-slot="paper"')[0].graphic)
+  const svgImage = (attrs,extra='')=>expandSceneEdits([{op:'create_web_scene',clipId:'tile',sourceId:'web',role:'main',
+    durationFrames:30,html:'<section data-width="640" data-height="360" data-duration="1">'+
+    '<svg width="640" height="360" viewBox="0 0 640 360"><g><image width="640" height="360" preserveAspectRatio="none" '+
+    attrs+' /></g>'+extra+'</svg></section>'}],30)
+  const svgAttrs='data-slot="paper" data-source-id="'+red+'"'
+  const svgOps=svgImage(svgAttrs)
+  assert.deepEqual(svgOps[0].graphic,svgImage(svgAttrs+' href=""')[0].graphic)
+  assert.equal(svgOps[0].graphic.assets.paper,red)
+  for(const bad of ['href="file.png"','href="https://example.invalid/file.png"','xlink:href="data:,x"','src="x"','onload="x"'])
+    assert.throws(()=>svgImage(svgAttrs+' '+bad),/HTML 动画/)
+  assert.throws(()=>svgImage('href="" data-slot="paper"'),/HTML 动画/)
+  assert.throws(()=>svgImage(svgAttrs,'<clipPath id="box"><image '+svgAttrs+'/></clipPath>'),/HTML 动画/)
+  const badSvg=structuredClone(svgOps[0].graphic.scene)
+  badSvg.root.children[0].children[0].children[0].attrs.href='x'
+  assert.throws(()=>validateWebScene(badSvg),/HTML 动画/)
   const tampered=structuredClone(standalone[0].graphic.scene)
   tampered.root.children[0].attrs.src='https://example.invalid/remote.png'
   assert.throws(()=>validateWebScene(tampered), /HTML 动画/)
@@ -57,6 +73,9 @@ try {
   const html = command(plain,...standalone, {op:'insert_clip',role:'main',shotId:'web',clipId:'copy',startFrame:30,durationFrames:30})
   const webPatch = assets=>({op:'update_clip',clipId:'tile',patch:{parameters:{assets,title:'新文案'}}})
   const alt = command(html,webPatch({paper:blue}))
+  const vector = command(plain,...svgOps,{op:'insert_clip',role:'main',shotId:'web',clipId:'copy',startFrame:30,durationFrames:30},
+    {op:'update_clip',clipId:'tile',patch:{parameters:{assets:{paper:blue}}}})
+  assert.deepEqual(compileTimeline(vector).shots.map(v=>v.graphic.assets.paper),[blue,red])
   assert.equal(compileTimeline(alt).shots[0].graphic.title,'新文案')
   const textOnly=command(alt,{op:'update_clip',clipId:'tile',patch:{parameters:{title:'再修改'}}})
   assert.equal(compileTimeline(textOnly).shots[0].graphic.assets.paper,blue)
@@ -100,16 +119,18 @@ try {
   } finally { writeFileSync(file,bytes) }
   console.log('PASS instance image slots, independent props and keys, range identity, explicit lock and pinned material')
   if (!process.argv.includes('--unit')) {
-    const probe = []
-    await renderProject(a.dir,{timeline:alt,operation:'still',backend:'drawai',frames:[8,38,8],
-      onStill:(_frame,bytes)=>{
-        const {data,width,height}=decodePng(bytes)
-        const i=4*(width*(height/2)+width/2)
-        probe.push([...data.slice(i,i+3)])
-      }
-    }).promise
-    assert.deepEqual(probe,[[17,68,238],[221,17,0],[17,68,238]])
-    console.log('PASS HTML image decode on first capture, reverse seek and shared second instance',probe)
+    for (const sample of [alt, vector]) {
+      const probe = []
+      await renderProject(a.dir,{timeline:sample,operation:'still',backend:'drawai',frames:[8,38,8],
+        onStill:(_frame,bytes)=>{
+          const {data,width,height}=decodePng(bytes)
+          const i=4*(width*(height/2)+width/2)
+          probe.push([...data.slice(i,i+3)])
+        }
+      }).promise
+      assert.deepEqual(probe,[[17,68,238],[221,17,0],[17,68,238]])
+      console.log('PASS',sample===alt?'HTML':'SVG','image decode on first capture, reverse seek and shared second instance',probe)
+    }
     const { page,stop } = await a.open()
     try {
       const timings = await page.evaluate(async ({red,blue})=>{
