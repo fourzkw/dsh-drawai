@@ -170,6 +170,8 @@ npm.cmd run test:motion-hybrid
 npm.cmd run bench:motion-uhd
 ~~~
 
+长时测试另跑 `npm.cmd run bench:motion-uhd:long`。先用 FFmpeg 生成 50 条 12 秒的 3840 × 2160 测试片，再用两路错开素材的轨道分别连播原片和 960 × 540 代理各 10 分钟。预览输出 1920 × 1080、24 帧每秒。每一段读回三次画面，核验两路素材的编号和时间标记，同时检查三维叠加、每秒音频脉冲、切点和资源释放。两份 `.tmp/source-playback-*.json` 还会记录每五段的页面堆和 DOM 计数。只在播放器释放后请求一次垃圾回收。堆数据不含完整显存和浏览器进程开销，浏览器不支持时会记录原因。测试时间还需计入素材生成和转码。
+
 独立版源码入口为 `node lib/studio/launch.js --native`。不打开窗口时加 `--no-open`，命令行入口为 `node lib/studio/cli.js help`。浏览器、兼容渲染和打包测试有各自的环境依赖。未打包的检出目录默认不含示例，`node tools/demo-motion-radio.mjs --studio` 可以先生成。
 
 在 Windows x64 准备对应版本的 Node 许可文件、FFmpeg 及相邻发行说明、.NET Framework 的 C# 编译器、tar 和 NSIS 编译器。以下两个变量对应本机工具路径，打包会读取当前提交 ID。先确认构建文件已提交。

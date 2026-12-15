@@ -171,9 +171,27 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
   const dual = variant.startsWith('4k-')
   const file = join(tmp, 'source-playback-' + Date.now() + '.json')
   const report = { nativeOnly, mixed, variant, width, height, fps, count, span, rows: [] }
+  // Take snapshots between cuts. Never force collection during real-time playback.
+  const snapshot = async (phase) => {
+    if (!dual || count <= 6) return
+    report.memory ??= []
+    const sample = { phase, completed: report.rows.length }
+    try {
+      const cdp = page._client()
+      if (phase === 'collected') await cdp.send('HeapProfiler.collectGarbage', {})
+      const heap = (await cdp.send('Runtime.getHeapUsage', {})).value
+      const dom = (await cdp.send('Memory.getDOMCounters', {})).value
+      Object.assign(sample, { usedSize: heap.usedSize, embedderHeapUsedSize: heap.embedderHeapUsedSize,
+        totalSize: heap.totalSize, nodes: dom.nodes, documents: dom.documents, listeners: dom.jsEventListeners })
+    } catch (error) {
+      sample.unavailable = error.message
+    }
+    report.memory.push(sample)
+  }
   console.log('Continuous source playback', file)
   if (mixed) await page.evaluate(installPulseProbe)
   await capturePreview(page, 0)
+  await snapshot('initial')
   await page.evaluate(begin, { count, span, fps, mixed, dual })
   for (;;) {
     const batch = await page.evaluate(async (seen) => {
@@ -189,6 +207,7 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
     if (!batch.done && !batch.rows.length) continue
     report.rows.push(...batch.rows)
     report.summary = batch.summary
+    if (report.rows.length % 5 === 0 || batch.done) await snapshot('playing')
     writeFileSync(file, JSON.stringify(report, null, 2))
     const n = report.rows.length
     if (n === 1 || n % 5 === 0 || batch.done) console.log('Completed sources', n, JSON.stringify(report.rows.at(-1)))
@@ -200,6 +219,8 @@ export async function runSourcePlayback(page, { count, span, width, height, fps,
     while (window.resources.gl && performance.now() - start < 3000) await new Promise(requestAnimationFrame)
     return { ...window.resources, decoded: window.decodedSizes, errors: window.test.errors }
   })
+  await snapshot('disposed')
+  await snapshot('collected')
   const { rows, summary } = report
   Object.assign(summary, end, { samples: rows.reduce((total, row) => total + row.samples.length, 0),
     maxCutGapMs: Math.max(...rows.slice(1).map((r) => r.gapMs)),

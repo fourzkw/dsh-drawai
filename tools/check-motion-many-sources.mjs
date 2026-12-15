@@ -12,11 +12,12 @@ import { inspectComposition } from '../src/motion/review.js'
 import { openMotionPreview, capturePreview } from './motion-preview-test.mjs'
 
 const uhd = process.argv.includes('--uhd')
+const extended = uhd && process.argv.includes('--long')
 const continuous = uhd || process.argv.includes('--continuous')
 const short = uhd || (continuous && process.argv.includes('--smoke'))
 const mixed = uhd || (continuous && process.argv.includes('--audio'))
 const width = continuous ? 1920 : 320, height = continuous ? 1080 : 180, fps = 24
-const count = short ? 6 : 100, seconds = short ? 4 : 18
+const count = extended ? 50 : short ? 6 : 100, seconds = extended ? 12 : short ? 4 : 18
 const span = seconds * fps, durationInFrames = count * span
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
@@ -38,7 +39,7 @@ async function fixture() {
   await runFfmpeg(['-f', 'lavfi', '-i', input + ':r=' + fps + ':d=' + count * seconds,
     '-vf', boxes.join(','), '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', continuous ? '30' : '23', '-g', String(fps),
     '-sc_threshold', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-f', 'segment', '-segment_time', String(seconds),
-    '-reset_timestamps', '1', 'assets/source-%03d.mp4'], { cwd: dir })
+    '-reset_timestamps', '1', 'assets/source-%03d.mp4'], { cwd: dir, timeoutMs: extended ? 1200000 : 300000 })
   const audio = [], subtitles = []
   if (mixed) {
     await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=800:duration=0.024:sample_rate=48000', 'assets/pulse.wav'], { cwd: dir })
