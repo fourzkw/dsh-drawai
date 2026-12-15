@@ -375,6 +375,7 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
     </> : graphic.preset === 'three' ? <>
       {model ? <p className="wb-mini" aria-label="GLB 信息">
         GLB · {model.meshes} 组网格 · {model.triangles.toLocaleString()} 个三角形 · {model.materials} 种材质
+        {model.skins && <span> · {model.skins} 副骨架 · {model.joints} 个关节</span>}
         {model.textures ? ' · ' + model.textures + ' 张纹理' : ''}
       </p> : <label className="wb-field">三维模型
         <select aria-label="三维模型" value={graphic.model} disabled={disabled}
