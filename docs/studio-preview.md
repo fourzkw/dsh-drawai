@@ -39,6 +39,22 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 - Windows 新用户默认在 `%LOCALAPPDATA%\DrawAI` 保存用户数据，工程库位置记录在 `library.json`。覆盖用户目录的 `DRAWAI_HOME` 与覆盖工程库的 `DRAWAI_PROJECT_LIBRARY` 含义不同。两个入口应使用一致的显式配置。常规卸载保留工程、历史、缓存与连接授权。不要把工程库放在程序安装目录内。
 - 工作台在回环地址启动，每次打开使用单独会话。临时启动地址与连接配置都只应留在本机。窗口关闭后当前实例的服务退出。需要长期保存的修改请明确保存到工程。
 
+## 分镜协作
+
+工作台打开“候选 → 镜头任务”。先在时间轴选中一个或多个片段，或在任务页直接选择镜头。为每一项填写要求、选择接收方，最多一次派发 24 项。可以给同一镜头派发多个不同要求。只有未锁定的轨道可选。接收方可选 DSH、特定有提案权限的连接或所有有提案权限的 Agent。限定片段的连接只看到自己片段的任务。
+
+点“复制指令”后把指令交给目标客户端。它不含连接凭据。DrawAI 本身不会启动外部模型，也不会为任务额外授权。在任务页可以看进度，交稿后点“比较候选”复核。重派会按当前镜头重新建立任务，并使之前的领取凭据失效。已交稿的任务先处理候选再决定是否重派。工作区里的同一个全局工程共用进度，界面草稿在派发前只属于当前窗口。
+
+| 操作 | MCP 工具 | DSH 的 motion_edit 动作和 CLI 子命令 |
+| --- | --- | --- |
+| 查任务与审核结果 | `drawai_assignments` | `assignments` |
+| 领取、续期、归还 | `drawai_assignment` | `assignment` |
+| 交单镜头候选 | `drawai_propose` | `propose` |
+
+领取传入 `taskAction: "claim"`、`assignmentId` 和新 `requestId`。领取后 30 分钟内有效。`renew`、`release` 或交稿需要同时带 `assignmentId` 和返回的 `claimId`。每次操作用新请求号，网络重试复用原请求。交稿还需最新 `baseRevision` 和单镜头 `operations`。同时间段画面、素材、声音或创作要求发生变化时请先核对并重派。领取互斥只针对这一项任务，不会锁住整个工程。已有直接编辑权限的连接仍能独立编辑，共同试稿建议只授权提案。
+
+进度保存在本地工程，最多 64 项活动任务与最近 50 项结束记录。任务说明和领取凭据不会跟随工程包导出。可用 `npm.cmd run test:agent:assignments` 和 `npm.cmd run test:agent:assignments:ui` 复查并发与界面。
+
 ## 让其他 Agent 接手一个镜头
 
 1. 打开工程。Studio 顶部点击“连接 Agent”，DSH 在当前工程的“文件 → 打开…”里进入“连接 Agent”。

@@ -2149,7 +2149,7 @@ function App() {
           title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
           创作 · {creativeModes[timeline.creative?.mode] || '自动选择'}
         </button>
-        <button type="button" className="wb-btn wb-candidate-toggle" title="比较 Agent 提交的镜头候选" aria-label="镜头候选"
+        <button type="button" className="wb-btn wb-candidate-toggle" title="派发镜头任务和比较 Agent 提交的候选" aria-label="镜头候选"
           disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
           候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
         </button>
@@ -2181,6 +2181,7 @@ function App() {
       </header>
 
       {candidatesOpen && <CandidateDialog request={request} revision={revision} dirty={dirty || !!conflict} readOnly={readOnly}
+        timeline={timeline} selectedClips={selectedClipIdSet}
         preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
           mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         onCount={setCandidateCount} onDecide={decideCandidate} onClose={() => showCandidates(false)} />}

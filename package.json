@@ -19,6 +19,7 @@
     "test:agent:scenes": "node tools/check-agent-scenes.mjs",
     "test:agent:pilot": "node tools/check-agent-pilot.mjs",
     "test:agent:assignments": "node tools/check-agent-assignments.mjs",
+    "test:agent:assignments:ui": "node tools/check-agent-assignments-ui.mjs",
     "demo:motion-field": "node tools/demo-motion-field.mjs --render",
     "test:agent:codex": "node tools/check-codex-mcp.mjs",
     "pack:studio:windows": "node tools/pack-studio-windows.mjs",

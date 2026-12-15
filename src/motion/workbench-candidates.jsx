@@ -1,6 +1,7 @@
 import React from 'react'
 import { workbenchPlanOf } from './timeline-ops.js'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
+import { AssignmentPanel } from './workbench-assignments.jsx'
 
 const css = `
 .wb-candidates{background:var(--wb-bg-panel);color:var(--wb-text);width:min(1120px,calc(100vw - 28px));max-height:calc(100vh - 26px);border:1px solid var(--wb-border);border-radius:15px;padding:0;overflow:hidden;box-shadow:0 24px 80px #0004}
@@ -130,7 +131,7 @@ function CompareMotion({ review, preview, setReady }) {
   </>
 }
 
-export function CandidateDialog({ request, preview, revision, dirty, readOnly, onDecide, onClose, onCount }) {
+export function CandidateDialog({ request, preview, revision, dirty, readOnly, onDecide, onClose, onCount, timeline, selectedClips }) {
   const dialog = React.useRef(null)
   const [data, setData] = React.useState(null)
   const [selected, select] = React.useState('')
@@ -140,8 +141,17 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
   const [busy, setBusy] = React.useState(false)
   const [refresh, reload] = React.useReducer((v) => v + 1, 0)
   const [confirmReject, setReject] = React.useState(false)
+  const [assignments, showAssignments] = React.useState(false)
+  const [hasDraft, markDraft] = React.useState(false)
+  const [confirmClose, askClose] = React.useState(false)
+  const close = () => {
+    if (!busy) hasDraft ? askClose(true) : onClose()
+  }
+  const showReview = (target = '') => {
+    select(target); showAssignments(false); reload()
+  }
   const queue = data?.filter(pending) || []
-  const row = queue.find((v) => v.id === selected) || queue[0]
+  const row = assignments ? null : selected ? queue.find((v) => v.id === selected) : queue[0]
   const id = row?.id
   React.useEffect(() => {
     const el = dialog.current
@@ -149,6 +159,7 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
     return () => el.close()
   }, [])
   React.useEffect(() => {
+    if (assignments) return
     let active = true
     setData(null); setError('')
     request('candidates').then((r) => {
@@ -157,7 +168,7 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
       onCount(r.candidates.filter(pending).length)
     }).catch((e) => { if (active) setError(e.message) })
     return () => { active = false }
-  }, [refresh])
+  }, [refresh, assignments])
   React.useEffect(() => {
     setReview(null); setReady(false); setReject(false)
     if (!id) return
@@ -175,19 +186,30 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
     setBusy(true); setError('')
     try {
       await onDecide(decision, id, review)
-      if (decision === 'reject') reload()
+      if (decision === 'reject') { select(''); reload() }
+      else if (hasDraft) showAssignments(true)
       else onClose()
     } catch (e) { setError(e.message) }
     finally { setBusy(false); setReject(false) }
   }
   return <dialog ref={dialog} className="wb-candidates" aria-label="镜头候选"
-    onCancel={(e) => { e.preventDefault(); if (!busy) onClose() }}>
+    onCancel={(e) => { e.preventDefault(); if (confirmClose) askClose(false); else close() }}>
     <style>{css}</style>
     <div>
-      <header><h2>镜头候选</h2><small>{queue.length} 份待审</small><div className="wb-spacer" />
-        <button className="wb-btn" disabled={busy} onClick={reload}>重新比较</button>
-        <button className="wb-btn" disabled={busy} onClick={onClose}>关闭</button>
+      <header>
+        <button className="wb-btn" aria-pressed={!assignments} disabled={busy} onClick={() => showReview()}>候选对比</button>
+        <button className="wb-btn" aria-pressed={assignments} disabled={busy} onClick={() => showAssignments(true)}>镜头任务</button>
+        {!assignments && <small>{queue.length} 份待审</small>}<div className="wb-spacer" />
+        <button className="wb-btn" disabled={busy} onClick={reload}>{assignments ? '刷新' : '重新比较'}</button>
+        <button className="wb-btn" disabled={busy} onClick={close}>关闭</button>
       </header>
+      {confirmClose && <footer role="alert"><small>还有未派发的镜头要求。关闭后将丢弃草稿。</small>
+        <button className="wb-btn" onClick={() => askClose(false)}>保留草稿</button>
+        <button className="wb-btn" disabled={busy} onClick={onClose}>丢弃并关闭</button></footer>}
+      {(assignments || hasDraft) && <AssignmentPanel open={assignments} request={request} timeline={timeline}
+        selected={selectedClips} revision={revision} readOnly={readOnly} dirty={dirty} busy={busy} setBusy={setBusy}
+        compare={showReview} refresh={refresh} onChanged={(value) => { markDraft(value); if (!value) askClose(false) }} />}
+      {!assignments && <>
       <main>
         <nav aria-label="待审方案">
           {queue.map((item) => <button key={item.id} className="wb-btn" aria-pressed={id === item.id}
@@ -208,7 +230,7 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
             review={review} preview={preview} setReady={setReady} />}
           {!error && (!data || (row && !review)) && <small>读取方案中…</small>}
           {!row && data && <>
-            <h3>当前没有待审方案</h3>
+            <h3>{selected ? '此候选已处理或不再可用' : '当前没有待审方案'}</h3>
             <small>在工程中心为 Agent 选择「只提交候选」，或让 DSH 使用 motion_edit 的 propose 提交镜头调整。原工程会保持不变。</small>
             {data.length > 0 && <b>最近处理</b>}
             {data.slice(0, 8).map((entry) => <small key={entry.id}>
@@ -228,6 +250,7 @@ export function CandidateDialog({ request, preview, revision, dirty, readOnly, o
         <button className="wb-btn primary" disabled={busy || readOnly || dirty || stale || !ready || !review ||
           review.candidate.id !== id || !!error || confirmReject} onClick={() => decide('accept')}>采用候选</button>
       </footer>}
+      </>}
     </div>
   </dialog>
 }
