@@ -305,6 +305,23 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
           <option value="cube">魔方</option><option value="crystal">晶体</option>
         </select>
       </label>}
+      {model?.morphs?.map((node) => <details key={node.id}>
+        <summary>{node.label} · {node.names.length} 个形变</summary>
+        {node.names.map((label, i) => {
+          const weights = graphic.morphWeights?.[node.id] || node.weights.map(() => null)
+          const set = (value) => change('morphWeights', { ...graphic.morphWeights,
+            [node.id]: weights.map((v, j) => i === j ? value : v) })
+          return <div key={i}>
+            <label className="wb-field">{label}
+              <input type="number" min="-32" max="32" step=".01" disabled={disabled} aria-label={'形变 ' + label}
+                value={weights[i] ?? ''} placeholder={'跟随动作 · 初值 ' + node.weights[i]}
+                onFocus={begin} onChange={(e) => set(e.target.value === '' ? null : Math.max(-32, Math.min(32, Number(e.target.value))))} />
+            </label>
+            {weights[i] != null && <button type="button" className="wb-btn" disabled={disabled}
+              onClick={() => { begin(); set(null) }}>跟随动作</button>}
+          </div>
+        })}
+      </details>)}
       {model?.animations && <>
         <label className="wb-field">模型内置动作
           <select aria-label="模型内置动作" value={graphic.glbTake} disabled={disabled}
@@ -315,7 +332,23 @@ export function GraphicInspector({ source, clip, disabled, begin, update, fps, o
             </option>)}
           </select>
         </label>
-        {graphic.glbTake >= 0 && <>
+        <details>
+          <summary>动作混合 · {graphic.blend || 0}%</summary>
+          <label className="wb-field">第二动作
+            <select aria-label="第二动作" value={graphic.blendTake ?? -1} disabled={disabled}
+              onChange={(e) => { begin(); change('blendTake', Number(e.target.value)) }}>
+              <option value={-1}>初始姿势</option>
+              {model.animations.map((v) => <option key={v.index} value={v.index}>{v.name}</option>)}
+            </select>
+          </label>
+          <label className="wb-field">混合比例
+            <input type="range" min="0" max="100" step=".1" aria-label="动作混合比例"
+              value={graphic.blend || 0} disabled={disabled} onFocus={begin}
+              onChange={(e) => change('blend', Number(e.target.value))} />
+          </label>
+          <p>可用「动作混合」关键帧控制切换。0% 使用第一动作，100% 使用第二动作。</p>
+        </details>
+        {(graphic.glbTake >= 0 || graphic.blendTake >= 0) && <>
           <div className="wb-mini">{timed ? '动作时间由进度关键帧控制。移除这些点可恢复倍速播放。' :
             '可在片段关键帧中调节「动作进度」，实现暂停、回放和变速。'}</div>
           {!timed && <>

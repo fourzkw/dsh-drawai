@@ -26,14 +26,15 @@ function validateTrack({ rotation, mode, times, output, width, path }, precision
       if (Math.abs(length4(output, at) - 1) > precision) fail('旋转四元数无效')
       continue
     }
-    for (let axis = 0; axis < 3; axis++) {
+    for (let axis = 0; axis < width; axis++) {
       bound = Math.max(bound, Math.abs(output[at + axis]))
       // The equivalent Bezier control hull bounds all intermediate samples,
       // not just the keys. Account for glTF's per-second tangent convention.
-      if (cubic && i > 0) bound = Math.max(bound, bezierBound(output, at + axis, -3, times[i] - times[i - 1]))
-      if (cubic && i + 1 < times.length) bound = Math.max(bound, bezierBound(output, at + axis, 3, times[i + 1] - times[i]))
+      if (cubic && i > 0) bound = Math.max(bound, bezierBound(output, at + axis, -width, times[i] - times[i - 1]))
+      if (cubic && i + 1 < times.length) bound = Math.max(bound, bezierBound(output, at + axis, width, times[i + 1] - times[i]))
     }
   }
+  if (path === 'weights' && bound > 32) fail('形变权重超限')
   if (bound > 1e6) fail('位移或缩放超限')
   return path === 'scale' ? bound : 0
 }
@@ -51,10 +52,11 @@ export function decodeGlbAnimations(doc, read, visited, roots) {
       const target = channel?.target
       if (!target || channel.extensions || target.extensions) fail('目标缺失或使用不支持的扩展')
       const { path, node } = target
-      if (!['translation', 'rotation', 'scale'].includes(path)) fail('只支持节点位移、旋转和缩放')
+      if (!['translation', 'rotation', 'scale', 'weights'].includes(path)) fail('只支持节点变换和形变权重')
       if (node === undefined) continue
       const source = ref(doc.nodes, node)
-      if (source.matrix !== undefined) fail('不能改变矩阵节点，请在导出前转换为位移、旋转和缩放')
+      const morph = path === 'weights'
+      if (!morph && source.matrix !== undefined) fail('不能改变矩阵节点，请在导出前转换为位移、旋转和缩放')
       const key = node + '/' + path
       if (used.has(key)) fail('同一节点属性重复')
       used.add(key)
@@ -70,7 +72,9 @@ export function decodeGlbAnimations(doc, read, visited, roots) {
       samples += times.length
       if (samples > 200000) fail('超过 20 万个关键帧')
       const rotation = path === 'rotation'
-      const { values: output, lanes: width } = read(sampler.output, rotation ? 'QUATERNION' : 'VECTOR')
+      const { values: output, lanes } = read(sampler.output, morph ? 'WEIGHTS' : rotation ? 'QUATERNION' : 'VECTOR')
+      const width = morph ? ref(doc.meshes, source.mesh).primitives[0].targets?.length : lanes
+      if (!width || width > 8) fail('形变通道需要对应网格目标')
       const track = { id: 'node-' + node, path, mode, times, output, width, rotation }
       const bound = validateTrack(track, doc.accessors[sampler.output].componentType <= 5121 ? .02 : .002)
       if (path === 'scale') scales.set(track.id, bound)
