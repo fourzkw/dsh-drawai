@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { decodePng } from '../src/raster.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { normalizeTimeline } from '../src/motion/timeline-ops.js'
@@ -18,6 +19,7 @@ const width = 320, height = 180, fps = 24
 const tmp = resolve('.tmp')
 mkdirSync(tmp, { recursive: true })
 const dir = mkdtempSync(join(tmp, 'drawai-export-'))
+const destination = mkdtempSync(join(tmpdir(), 'drawai-publish-'))
 const assets = join(dir, 'assets'), out = join(dir, '.out')
 process.env.DRAWAI_VIDEO_RUNTIME_DIR = join(dir, 'no-remotion')
 const ffmpeg = (args) => runFfmpeg(args, { cwd: dir })
@@ -151,11 +153,15 @@ try {
   assert.ok(amplitude(12, 960) < amplitude(17, 960) / 2 && amplitude(45, 960) < amplitude(39, 960) / 2, '独立音轨淡入淡出')
   assert.ok(amplitude(47, 960) < .005, '音效结束')
   console.log('PASS 48 decoded H.264 frames, BT.709, 48 kHz AAC, time-stretched original, trimmed loop and fades')
-  const pilot = renderProject(dir, { ...request, frameRange: [17, 29], output: join(out, 'pilot.mp4') })
+  const pilot = renderProject(dir, { ...request, frameRange: [17, 29], output: join(destination, 'pilot.mp4') })
   assert.equal((await pilot.promise).frames, 13)
   const sound = await readMovie(pilot.output, 17, 13)
   assert.ok(sound(19, 440) > .04 && sound(19, 960) > .035 && sound(28, 440) < .005 && sound(28, 960) > .035)
-  console.log('PASS inclusive pilot range with project-time sound and image')
+  assert.deepEqual(readdirSync(destination), ['pilot.mp4'])
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'qa', 'report.json'))).range, [17, 29])
+  for (const folder of [out, join(out, 'qa')])
+    assert.ok(!readdirSync(folder).some(name=>name.startsWith('.drawai-qa-')))
+  console.log('PASS external pilot with project-time sound, poster and review frames')
   const fine = renderProject(dir, { ...request, frameRange: [0, 29], render: { scale: 2 }, output: join(out, 'fine.mp4') })
   const fineResult = await fine.promise
   assert.equal(fineResult.backend, 'drawai')
@@ -201,6 +207,7 @@ try {
   assert.ok(!existsSync(join(out, 'bundle')) && !existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
   console.log('PASS cancellation, cleanup and preservation of existing film without Remotion or project code generation')
 } finally {
+  rmSync(destination, { recursive: true, force: true, maxRetries: 4 })
   if (process.env.DRAWAI_KEEP_TEST_OUTPUT) console.log(dir)
   else rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
 }
