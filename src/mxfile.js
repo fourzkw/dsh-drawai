@@ -890,7 +890,7 @@ export function parseMxfile(text, options) {
   }
   if (containers > 0) notes.push(containers + ' 个分组/容器：拖动容器会带走子节点；文件里的父子层级照旧保留')
   if (imageShapes > 0) notes.push(imageShapes + ' 个外链/相对路径图片按矩形显示（内嵌位图与 SVG 能画；单元原样保留）')
-  if (markupLabels > 0) notes.push(markupLabels + ' 个 HTML 标签：文字节点支持部分富文本，复杂格式可能简化；其他节点和连线按纯文本显示，修改后格式可能丢失')
+  if (markupLabels > 0) notes.push(markupLabels + ' 个 HTML 标签。文字、图形和连线标签支持常用富文本样式，复杂格式可能简化。')
   if (dangling > 0) notes.push(dangling + ' 条边是悬空端（用 sourcePoint/targetPoint 保留）')
   if (kept > 0) notes.push(kept + ' 条边的两端都找不到落点：不显示，但原样保留在文件里')
 

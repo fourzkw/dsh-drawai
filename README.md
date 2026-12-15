@@ -55,6 +55,8 @@ dsh plugin --profile web add dsh-drawai@latest
 | MG 动画、产品演示 | 先看分镜和关键帧，再调整某个镜头、节奏或风格 | MP4、剪映草稿 |
 | 实拍剪辑、录屏混剪 | 在多轨时间轴上调整剪点、字幕、旁白、配乐和转场 | MP4、剪映草稿 |
 
+双击画布空白处可以直接写字。按 T 后拖出文字框，按 Shift + 1 查看全图，按 `?` 查看快捷键。更多操作见[画布交互指南](docs/canvas-interactions.md)，包括连线、对齐、缩放和排版检查。
+
 | [可编辑画布](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg) | [剪辑工作台](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg) |
 | :---: | :---: |
 | [![海报的文字和插画可以单独修改](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg)](https://fourzkw.github.io/dsh-drawai/styles/guide/media/canvas.jpg) | [![素材、预览、属性与多轨时间轴](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg)](https://fourzkw.github.io/dsh-drawai/styles/guide/media/workbench.jpg) |

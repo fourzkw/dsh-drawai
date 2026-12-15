@@ -64,6 +64,28 @@
 - 可以只读一层（`layer`）或只看几个单元（`ids`）—— 大图上能省下不少上下文；过滤时会同时报 `totalNodes` / `totalEdges`，免得漏看。
 - `render:true` 会让画布把当前画面渲成 PNG 交给模型"看一眼"；图片走 DSH 的附件服务，**不在工作区落任何文件**。这条路要有人在右侧栏打开着画布 —— QQ / CLI 里没有人能开，见下面的 `diagram_export`。
 
+### 排版检查与预演
+
+`diagram_read({ path, checkLayout: true })` 在结果的 `layoutCheck` 中返回可见节点的文字溢出、文字重叠和图形重叠提示。指定图层或 ID 时，检查范围遵循读取过滤条件。结果包含 `measurement`、`checkedNodes`、`issues` 和 `limited`。当 `limited` 为真时，仍可能有未列出的提示。
+
+更新选区之前，可以先用相同版本和操作做一次预演。
+
+```js
+const before = await diagram_read({ path: '流程.drawai', checkLayout: true })
+const request = {
+  path: '流程.drawai',
+  expectRevision: before.revision,
+  layout: 'none',
+  ops: [{ op: 'setStyle', id: 'n1', fontSize: 20 }],
+}
+const preview = await diagram_apply({ ...request, dryRun: true })
+// 复核 preview.layoutCheck 后，使用相同 request 调用 diagram_apply(request) 写入。
+```
+
+把示例路径和节点 ID 换成实际文件与已有节点。预演返回原版本号，在副本上运行图形、连线、图层编辑和指定的布局操作，不写文件，也不增加历史。媒体操作、导出和高亮等有外部效果的操作不能混入预演。正式写入时仍会校验 `expectRevision`。如果版本已变，先重读再预演。
+
+正常改图时，有提示会附带 `layoutCheck`。显式传入 `checkLayout: true` 可以请求空结果，`false` 可以关闭正式写入时的检查。宿主标注 `measurement: "estimated"`。最终排版可在[画布交互指南](canvas-interactions.md#检查重叠与溢出)所述的浏览器检查面板中复核。
+
 ### `diagram_export` —— 没有画布也能出成品图
 
 `diagram_apply {op:"export"}` 与 `diagram_read {render:true}` 都要浏览器那一半：只有用户在右侧栏打开着画布，客户端才会接渲染 / 导出请求。纯对话通道（QQ、CLI、定时任务）里没人开得起来，成品图就断了。这个工具把那段路挪到**宿主**：
@@ -85,7 +107,7 @@ diagram_export({ path:"docs/登录流程.drawai", format:"png" })
 
 **它是重画，不是截图**：几何与画布同一套口径（形状、圆角、虚线、箭头、标签换行、文字撑高节点、正交走线的折点、连线标签落点与"字的位置不画线"），但：
 
-- 文字量宽按字符估算（中文 1em、其余 0.55em），长标签的换行位置可能与画布差一行；
+- 宿主和编辑器共享分行、字距、段距、文字样式与容器尺寸规则。宿主缺少浏览器字体度量时，会按中英文字符类别、字重和表情字素估算宽度，换行可能略有差异。
 - 视频 / 卡片 / 音频这类**有自己浏览器组件**的节点只画通用形状；
 - 自环（`from === to`）按客户端同一套形状画：从 `exitX/exitY` 那侧出去、绕到 `entryX/entryY` 那侧回来，存下来的折点照样穿过；
 - 隐藏图层里的单元、两端都找不到节点的连线**不画**，也不计入返回的 `nodes` / `edges`（`warnings` 里会说明跳过了哪条）；

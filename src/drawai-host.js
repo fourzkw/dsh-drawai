@@ -2631,11 +2631,11 @@ const SKILL_BODY_CANVAS = `# DrawAI 画布：怎么读、怎么改
 是另一套流程：加载技能 drawai-video。这里只讲怎么读写它们。
 
 ## 两个工具怎么配合
-1. **diagram_read(path?, layer?, ids?)** —— 先读。返回节点（id/label/shape/style/**x·y·w·h 坐标尺寸**）、
+1. **diagram_read(path?, layer?, ids?, checkLayout?)** —— 先读。返回节点（id/label/shape/style/**x·y·w·h 坐标尺寸**）、
    边（id/from/to/label/style/dash/arrow/折点/悬空端的自由点/标签位置 labelX·labelY）、
    revision（**文件内容指纹**，不是版本号）、page（**纸张尺寸**：文件里写了才有）、
    layers（**图层表**：顺序 = 叠放顺序，含 name/visible/locked）、每个单元的 layer（它在哪一层）、
-   notes（画布表示不了但会原样保留的东西：多页、分组、图片、HTML 标签）、
+   notes（多页、分组、图片及 HTML 标签的显示与兼容提示）、
    **selection（用户此刻选中的单元 id）**、highlight（AI 自己请求的高亮，见下）、
    canRevert / revertSteps（AI 的改动还能退回几步，见下）、export（导出状态）。
    fontColor（设过才有）是**字色**的派生名：命中调色板给名字（red/grey…），否则给十六进制。
@@ -2643,7 +2643,8 @@ const SKILL_BODY_CANVAS = `# DrawAI 画布：怎么读、怎么改
    想让人看见就提醒用户去「图层」菜单打开。
    **大图先过滤**：layer（层 id 或层名）只看一层、ids 只看几个单元 —— 过滤时返回体会带
    filtered 与 totalNodes/totalEdges（整张有多少），层表照旧整份回。别一上来就把几百个单元读完。
-2. **diagram_apply(path, ops, layout?, expectRevision?)** —— 再改。给一组结构化编辑，宿主**无损写回**：只改我们拥有的单元，
+   传 checkLayout:true 可查看可见节点的排版检查结果。layoutCheck.measurement 为 estimated 时，字体和换行按宿主估算，提示需要结合实际画布复核。
+2. **diagram_apply(path, ops, layout?, expectRevision?, dryRun?, checkLayout?)** —— 再改。给一组结构化编辑，宿主**无损写回**：只改我们拥有的单元，
    文件其余部分（别的页、未知单元、自定义属性）逐字节保留。打开后原样保存 = 文件一个字节都不变。
 
 写入必须显式传 path。用户说"这张图"时，先用 diagram_read 读取当前聚焦画布，再把返回的 path 传给 diagram_apply；无法确认目标时先打开画布。改完可以再 read 一次自查。
@@ -2873,9 +2874,9 @@ endArrow / startArrow / exitX·exitY·entryX·entryY / libavoidRouting …
 拖动过的边标签位置存在边几何的 x/y/offset 里（沿边比例 + 垂距 + 残余），read 会作为
 labelX/labelY 报出来，要改就用 setLabelPos（见上）。
 
-## 画布表示不了、但会原样保留的东西（notes 里会列出来）
-多页只显示第 1 页、分组/容器按绝对位置显示、位图/外链图片按矩形显示（内嵌 SVG 会真的画出来）、
-HTML 标签按纯文本显示、图层结构原样保留（画布把它们叠在一起显示）、drawio 的独立边标签单元（edgeLabel）只读显示。
+## 排版检查与文件兼容
+对图形、连线和图层的结构化编辑，可以先传 dryRun:true 在副本上预演并读取 layoutCheck。预演保留原 revision，不写文件和历史，不能混用媒体、导出或高亮。实际写入仍要带上 expectRevision。
+画布支持切换页面、分组和图层。内嵌位图与 SVG 可显示，外链图片可能显示为矩形。文字、图形和连线标签支持常用富文本样式，复杂 HTML 可能简化。draw.io 的独立边标签单元（edgeLabel）只读显示。
 **看到 notes 要如实告诉用户**：这份文件在 drawio 里打开时会和这里看到的略有差别。
 
 ## 别做这些
