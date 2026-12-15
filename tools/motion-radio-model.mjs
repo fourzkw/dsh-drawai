@@ -1,13 +1,13 @@
 // Original product mockup for the GLB importer. Every dial, grille slat,
 // switch and handle mount is geometry. Repeated parts share GLB meshes.
-import { Color, CylinderGeometry, Euler, Quaternion, TorusGeometry } from 'three'
+import { Color, CylinderGeometry, Euler, PlaneGeometry, Quaternion, TorusGeometry } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { packGlb } from './motion-glb-fixture.mjs'
 
 const pi = Math.PI
 
-export function radioModel() {
+export function radioModel({ imprint } = {}) {
   const doc = { asset: { version: '2.0', generator: 'DrawAI Studio' },
     scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'Air 01', children: [] }],
     accessors: [], bufferViews: [], buffers: [], meshes: [], materials: [] }
@@ -26,7 +26,7 @@ export function radioModel() {
   function geometry(key, make) {
     if (shapes.has(key)) return shapes.get(key)
     const raw = make()
-    raw.deleteAttribute('uv')
+    if (key !== 'label') raw.deleteAttribute('uv')
     const geo = mergeVertices(raw)
     geo.computeBoundingBox()
     const { position, normal } = geo.attributes
@@ -35,6 +35,11 @@ export function radioModel() {
     const NORMAL = accessor(normal.array, 'VEC3', normal.count)
     const indices = accessor(geo.index.array, 'SCALAR', geo.index.count)
     const shape = { attributes: { POSITION, NORMAL }, indices }
+    if (geo.attributes.uv) {
+      const uv = geo.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
+      shape.attributes.TEXCOORD_0 = accessor(uv.array, 'VEC2', uv.count)
+    }
     shapes.set(key, shape)
     raw.dispose()
     geo.dispose()
@@ -166,6 +171,17 @@ export function radioModel() {
   }
   add('Battery panel', box(2.38, .55, .04, .02), red, 0, -.515, -.715)
   add('Battery door', box(2.32, .49, .044, .02), enamel, 0, -.515, -.725)
+
+  if (imprint) {
+    const label = mat('Imprint', '#ffffff', .42, .08)
+    doc.materials[label].pbrMetallicRoughness.baseColorTexture = { index: 0 }
+    add('AIR 01 · 印刷铭牌', geometry('label', () => new PlaneGeometry(.67, .15)), label, 1.235, -.862, .612)
+    doc.images = [{ mimeType: 'image/png', bufferView: doc.bufferViews.length }]
+    doc.textures = [{ source: 0 }]
+    doc.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: imprint.length })
+    pieces.push(imprint)
+    offset += imprint.length
+  }
 
   doc.buffers.push({ byteLength: offset })
   return packGlb(doc, Buffer.concat(pieces))
