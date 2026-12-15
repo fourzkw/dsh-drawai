@@ -19,8 +19,9 @@ export const RENDER_DEFAULTS = {
   audioBitrate: '320k',
   sampleRate: 48000,
   timeoutMs: 30 * 60 * 1000,
-  // 下面两个是场景层参数：插件不执行它们，只记录并把它们交给 scene-kit。
-  samples: 1,              // 同帧子渲染次数（GPU 内累积）
+  // DrawAI 在合成全部图层后累积各个子帧。互动播放和代理仍使用单样本。
+  samples: 1,              // 每个输出帧的时间样本数
+  sampleCaptions: false,
   shutter: 0.5,            // 快门开角比例，1 = 360°
 }
 
@@ -52,6 +53,7 @@ export function resolveRenderSettings(timeline, overrides = {}) {
   for (const key of Object.keys(RENDER_DEFAULTS)) {
     const value = merged[key]
     const limit = LIMITS[key]
+    if (key === 'sampleCaptions') { settings[key] = value === true; continue }
     if (!limit) { settings[key] = value; continue }
     if (NUMERIC.has(key)) {
       const number = Number(value)
@@ -66,7 +68,8 @@ export function resolveRenderSettings(timeline, overrides = {}) {
         settings[key] = clamped
         continue
       }
-      settings[key] = Math.round(number * 1000) / 1000
+      if (key === 'samples' && !Number.isInteger(number)) warnings.push('samples 需要整数，已取整')
+      settings[key] = key === 'samples' ? Math.round(number) : Math.round(number * 1000) / 1000
       continue
     }
     if (!limit.includes(value)) {
@@ -106,7 +109,7 @@ export function describeRenderSettings(settings) {
   const s = settings || RENDER_DEFAULTS
   return [
     s.codec, 'crf=' + s.crf, 'preset=' + s.preset, s.pixelFormat, s.colorSpace,
-    'scale=' + s.scale, 'concurrency=' + s.concurrency,
+    'scale=' + s.scale, 'samples=' + s.samples, 'shutter=' + s.shutter, 'concurrency=' + s.concurrency,
     'audio=' + s.audioBitrate + '/' + Math.round(s.sampleRate / 1000) + 'k',
   ].join(' · ')
 }

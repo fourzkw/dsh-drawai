@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { applyTimelineCommands } from '../src/motion/commands.js'
 import { bezierPoints, easeProgress } from '../src/motion/keyframes.js'
@@ -39,6 +39,13 @@ const saves = []
 const exportsRequested = []
 const oldRange = join(previewVideoDirectory(dir), 'range-' + 'a'.repeat(64) + '.mp4')
 async function request(body) {
+  if (body.action === 'exposure-preview') {
+    assert.equal(body.baseRevision, timelineRevision(current))
+    assert.equal(body.samples, 8)
+    assert.equal(body.shutter, .5)
+    return { ok: true, image: readFileSync(join(dir, 'assets', 'picture.png')).toString('base64'),
+      exposure: { count: body.samples }, revision: body.baseRevision, frame: body.frame }
+  }
   if (body.action === 'render') {
     exportsRequested.push(body)
     return { ok: true, job: { id: 'fine', kind: 'film', backend: 'drawai', status: 'done' } }
@@ -539,6 +546,12 @@ try {
   await snapshot('curve')
   console.log('PASS Bézier graph, numeric controls, drag, single undo/redo, project save and browser timing', easing)
   await page.evaluate(async () => {
+    window.sel('button[aria-label="时间采样与精确抽帧"]').click()
+    await window.wait(() => document.querySelector('.wb-exposure[open]'), '时间采样')
+    window.btn('8', '.wb-exposure').click()
+    await window.wait(() => document.querySelector('.wb-proof img')?.naturalWidth === 640, '按快门抽帧')
+    window.btn('采用 8 次采样', '.wb-exposure').click()
+    await window.wait(() => !document.querySelector('.wb-exposure'), '关闭抽帧')
     const menu = window.sel('select[aria-label="成片导出引擎"]')
     menu.value = 'drawai-2x'
     menu.dispatchEvent(new Event('change', { bubbles: true }))
@@ -548,7 +561,10 @@ try {
   })
   assert.equal(exportsRequested.length, 1)
   assert.deepEqual([exportsRequested[0].backend, exportsRequested[0].scale], ['drawai', 2])
-  console.log('PASS workbench requests independent 2x film without changing the project')
+  assert.equal(exportsRequested[0].samples, 8)
+  assert.equal(exportsRequested[0].shutter, .5)
+  assert.equal(exportsRequested[0].sampleCaptions, false)
+  console.log('PASS workbench checks a still and requests 2x + 8 temporal samples without changing the project')
   if (nativeOnly) {
     assert.ok(!existsSync(join(dir, 'entry.gen.jsx')) && !existsSync(process.env.DRAWAI_VIDEO_RUNTIME_DIR))
     console.log('PASS prebuilt editor and standalone player without a video runtime')

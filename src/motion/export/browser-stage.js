@@ -47,8 +47,10 @@ async function start() {
   compositor.configure(plan)
   window.addEventListener('pagehide', () => { sources.dispose(); compositor.dispose() }, { once: true })
 
-  window.drawFrame = async (frame) => {
-    outputFrame(frame, plan.durationFrames)
+  window.drawFrame = async (index, offset = 0, sampleCaptions = false) => {
+    outputFrame(index, plan.durationFrames)
+    if (!Number.isFinite(offset) || offset < 0 || offset >= 1) throw new Error('无效的快门偏移')
+    const frame = index + offset
     const rows = frameRequests(pictureFrame(graph, frame, false))
     const time = { frame, playing: false, exact: true, plan, assets: {}, fps: plan.fps }
     const start = performance.now()
@@ -58,7 +60,7 @@ async function start() {
       const surfaces = sources.prepare(rows, time)
       if (!surfaces) { await nextPaint(); continue }
       invalidated = false
-      const captions = captionsAt(frame)
+      const captions = captionsAt(sampleCaptions ? frame : index)
       compositor.paint(surfaces, captions, frame)
       if (captions.length || fonts.length && document.querySelector('[data-drawai-surface="svg"],[data-drawai-surface="html"],[data-drawai-surface="tsx"]')) {
         // Trigger layout before waiting, so newly visible glyphs participate.

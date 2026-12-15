@@ -17,7 +17,7 @@ export function pictureAt(clip, frame) {
   }
   return {
     frame: local, sourceFrame: sourceFrameAt(clip, clip.startFrame + local,
-      { staticSource: clip.recipeId === 'image' && !frameImage(clip) }),
+      { subframe: true, staticSource: clip.recipeId === 'image' && !frameImage(clip) }),
     projectFrame: clip.startFrame + local, transform,
     opacity: Math.max(0, Math.min(1, clipKeyframeValue(clip, 'opacity', local, number(clip.opacity, 1)))),
   }

@@ -91,7 +91,7 @@ export async function previewProject(dir, options = {}) {
   const frames = options.frames
   if (!Array.isArray(frames) || !frames.length) throw new Error('frames 必填，例如 [0, 60, 120]')
   const signal = options.signal
-  const job = renderProject(dir, { operation: 'still', isolatedScenes: options.isolatedScenes === true, timeline: options.timeline, backend: options.backend, frames, onProgress: options.onProgress, signal })
+  const job = renderProject(dir, { operation: 'still', isolatedScenes: options.isolatedScenes === true, render: options.render, timeline: options.timeline, backend: options.backend, frames, onProgress: options.onProgress, signal })
   const result = await job.promise
   signal?.throwIfAborted()
   let rendered = (result.frames || []).map((item) => item.filename ? join(dir, '.out', 'qa', item.filename) : null).filter(Boolean)
@@ -105,7 +105,7 @@ export async function previewProject(dir, options = {}) {
     ? await attachments.saveImage({ data: bytes, mediaType: 'image/png', name: 'preview-' + Date.now() + '.png' })
     : undefined
   return {
-    backend: job.backend, warning: job.warning,
+    backend: job.backend, warning: job.warning, exposure: result.exposure,
     frames: rendered.map((file, index) => ({ frame: Number(frames[index]), file, bytes: statSync(file).size,
       ...(!crop && result.frames[index]?.sha256 && { sha256: result.frames[index].sha256, compositor: result.frames[index].compositor }) })),
     sheet,

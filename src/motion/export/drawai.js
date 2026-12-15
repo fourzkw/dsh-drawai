@@ -14,9 +14,9 @@ import { renderAudio } from './audio.js'
 export function drawaiExportIssue(plan, render, operation, isolatedScenes = false) {
   if (!['still', 'full', 'cache'].includes(operation)) return '该操作需要兼容渲染'
   if (!plan.shots?.length) return '未找到可合成的画面'
-  if (operation !== 'still' && (![1, 2].includes(render.scale) || render.samples !== 1 || render.codec !== 'h264' ||
+  if (operation !== 'still' && (![1, 2].includes(render.scale) || render.codec !== 'h264' ||
       render.pixelFormat !== 'yuv420p' || render.colorSpace !== 'bt709' || ![44100, 48000].includes(render.sampleRate) ||
-      plan.width % 2 || plan.height % 2)) return '成片规格超出单采样 H.264 / BT.709 的支持范围'
+      plan.width % 2 || plan.height % 2)) return '成片规格超出 H.264 / BT.709 的支持范围'
   for (const clip of plan.shots) {
     if (isolatedScenes && clip.recipeId === 'scene') continue
     if (clip.recipeId === 'graphic' && clip.graphic) continue
@@ -63,7 +63,7 @@ async function encode({ plan, stage, audio, render, range, signal, timeoutMs, cw
   const frames = last - first + 1
   const samples = qa ? samplesOf(plan, range) : new Map()
   const poster = plan.shots.find((shot) => shot.referenceIds?.length) || plan.shots[0]
-  const middle = Math.min(last, Math.max(first, poster.startFrame + Math.floor(poster.durationFrames / 2)))
+  const middle = poster ? Math.min(last, Math.max(first, poster.startFrame + Math.floor(poster.durationFrames / 2))) : first
   const backends = new Set(), hashes = new Map()
   async function *pictures() {
     for (let frame = first; frame <= last; frame++) {
@@ -85,7 +85,7 @@ async function encode({ plan, stage, audio, render, range, signal, timeoutMs, cw
       yield bytes
       const completed = frame - first + 1
       if (completed === frames || completed === 1 || completed % Math.ceil(frames / 200) === 0)
-        progress('rendering', 0.1 + 0.84 * completed / frames, 'DrawAI ' + backend + ' · ' + completed + '/' + frames)
+        progress('rendering', 0.1 + 0.84 * completed / frames, 'DrawAI ' + backend + ' · ' + stage.exposure.count + ' 采样 · ' + completed + '/' + frames)
     }
   }
   const movie = join(cwd, 'film.mp4')
@@ -131,7 +131,8 @@ export function renderDrawai(dir, plan, render, output, options) {
     let stage, movie
     const result = { backend: 'drawai', render, frames: still ? [] : range[1] - range[0] + 1 }
     try {
-      stage = await openStage(server.url, plan, { cwd, signal, scale: render.scale })
+      stage = await openStage(server.url, plan, { cwd, signal, scale: render.scale, render })
+      result.exposure = stage.exposure
       result.browser = stage.browser
       if (still) {
         for (const frame of frames) {
@@ -140,13 +141,13 @@ export function renderDrawai(dir, plan, render, output, options) {
           const filename = 'agent-frame-' + frame + '.png'
           if (options.onStill) options.onStill(frame, bytes)
           else writeFileSync(join(tempQa, filename), bytes)
-          result.frames.push({ frame, filename, sha256: hash(bytes), compositor: backend })
+          result.frames.push({ frame, filename, sha256: hash(bytes), compositor: backend, samples: stage.exposure.count })
           progress('reviewing', result.frames.length / frames.length, 'DrawAI · 第 ' + frame + ' 帧')
         }
       } else {
         if (!cache) result.qa = {
           status: 'render-checks-passed', visualReview: 'manual-required', audio: audio ? 'mixed' : 'silent',
-          frames: [], warnings: [], browser: stage.browser, backend: 'drawai', render, range,
+          frames: [], warnings: [...(render.warnings || [])], browser: stage.browser, backend: 'drawai', render, range, exposure: stage.exposure,
           colorTags: 'bt709（三标签齐全）',
         }
         movie = await encode({ plan, stage, audio, render, range, signal, timeoutMs, cwd, qa: result.qa, progress })

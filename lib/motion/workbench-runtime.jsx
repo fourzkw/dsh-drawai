@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { SamplingDialog } from './workbench-sampling.jsx'
 import { withScenePack } from './scene-pack.js'
 import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
@@ -587,6 +588,13 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-preview-status{position:absolute;z-index:2;top:8px;left:8px;right:8px;width:fit-content;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:var(--wb-bg-panel);color:var(--wb-muted);font-size:11px;pointer-events:none}
 .wb-preview-status.error{color:var(--wb-danger)}
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
+.wb-exposure{padding:0;color:inherit;margin:auto}
+.wb-exposure::backdrop{background:#000a}
+.wb-exposure .wb-proof{display:grid;place-items:center;background:#0c1014;min-height:140px;max-height:44vh;overflow:hidden;border-radius:7px}
+.wb-exposure .wb-proof img{display:block;max-width:100%;max-height:44vh;object-fit:contain}
+.wb-sampling-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.wb-sampling-row label{display:flex;align-items:center;gap:4px}
+.wb-sampling-row [aria-pressed=true]{color:#fff;border-color:var(--wb-accent);background:var(--wb-accent-bg)}
 .wb-picker-backdrop{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:center;justify-content:center;padding:24px}
 .wb-picker{width:min(720px,94vw);max-height:min(720px,88vh);display:flex;flex-direction:column;background:var(--wb-bg-panel);border:1px solid var(--wb-border-strong);border-radius:12px;box-shadow:var(--wb-shadow);overflow:hidden}
 .wb-picker-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--wb-border)}
@@ -874,6 +882,8 @@ function App() {
   const [segments, setSegments] = React.useState([])
   const [caching, setCaching] = React.useState(false)
   const cacheRequest = React.useRef(null)
+  const [sampling, setSampling] = React.useState(null)
+  const [proofFrame, setProofFrame] = React.useState(null)
   const [exportEngine, chooseExportEngine] = React.useState(BOOT.nativeOnly ? 'drawai' : 'remotion')
   const [backend, chooseBackend] = React.useState(() => {
     if (BOOT.nativeOnly) return 'media'
@@ -1673,7 +1683,7 @@ function App() {
         baseRevision = saved.revision
       }
       const quality = exportEngine === 'drawai-2x' ? { backend: 'drawai', scale: 2 } : { backend: exportEngine }
-      const result = await request('render', { baseRevision, format, ...quality })
+      const result = await request('render', { baseRevision, format, ...quality, ...(quality.backend === 'drawai' && sampling) })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
         return
@@ -1684,7 +1694,7 @@ function App() {
     } catch (error) {
       setMessage('渲染启动失败：' + error.message)
     } finally { setRenderBusy(false) }
-  }, [conflict, dirty, renderBusy, save, exportEngine])
+  }, [conflict, dirty, renderBusy, save, exportEngine, sampling])
 
   const cancelRender = React.useCallback(async () => {
     if (!renderJob?.id) return
@@ -2260,15 +2270,26 @@ function App() {
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
-          title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。TSX 场景需要标准渲染。">
+          title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。">
           <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
           <option value="auto">自动（优先 DrawAI）</option>
           <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
           <option value="ffmpeg">优先直剪</option>
         </select>
+        <button className="wb-btn" type="button" disabled={readOnly || !!conflict || renderBusy || playing || someActive}
+          aria-label="时间采样与精确抽帧" title="按当前时间采样检查画面。不会改变实时播放预算。"
+          onClick={() => setProofFrame(getPlayhead())}>{sampling && exportEngine.startsWith('drawai')
+            ? (sampling.shutter ? sampling.samples : 1) + ' 采样' : '采样'}</button>
         <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
       </header>
 
+      {proofFrame != null && <SamplingDialog frame={proofFrame} revision={revision} request={request}
+        sceneRevision={scenePack?.revision} initial={sampling || timeline.render} pending={dirty || !!conflict} save={save}
+        close={() => setProofFrame(null)} apply={(settings) => {
+          if (settings && !exportEngine.startsWith('drawai')) chooseExportEngine('drawai')
+          setSampling(settings)
+          setProofFrame(null)
+        }} />}
       {candidatesOpen && <CandidateDialog request={request} revision={revision} dirty={dirty || !!conflict} readOnly={readOnly}
         timeline={timeline} selectedClips={selectedClipIdSet}
         preview={{ url: previewUrl, fontFaces, scenePack, theme: projectTheme, backend, proxyMode, resourceProfile,

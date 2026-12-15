@@ -113,7 +113,7 @@ try {
   assert.equal(resolveExportBackend(timeline, request).backend, 'drawai')
   assert.equal(resolveExportBackend(timeline, { ...request, render: { scale: 2 } }).backend, 'drawai')
   assert.match(resolveExportBackend(timeline, { ...request, render: { scale: 1.5 } }).warning, /Remotion/)
-  assert.match(resolveExportBackend(timeline, { ...request, render: { samples: 2 } }).warning, /Remotion/)
+  assert.equal(resolveExportBackend(timeline, { ...request, render: { samples: 2 } }).backend, 'drawai')
   const unsupported = structuredClone(timeline)
   unsupported.shots[0].recipeId = 'scene'
   unsupported.shots[0].file = 'untrusted.tsx'
