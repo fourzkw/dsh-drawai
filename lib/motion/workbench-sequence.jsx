@@ -1,6 +1,7 @@
 import React from 'react'
 import { withScenePack } from './scene-pack.js'
 import * as OPS from './timeline-ops.js'
+import { globalSequenceFrame, localSequenceFrame, sequenceInstances, sequenceTrail } from './sequence-instances.js'
 import { sequenceTimeline } from './sequences.js'
 import { StageOverlay } from './workbench-stage.jsx'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
@@ -36,20 +37,37 @@ const css = `
 .wb-seq-lane button[aria-pressed=true]{background:var(--wb-accent-bg);color:#fff;border-color:var(--wb-accent-soft)}
 .wb-seq-head{position:absolute;top:0;bottom:0;width:2px;background:var(--wb-playhead);pointer-events:none}
 .wb-seq-error{color:var(--wb-warn);overflow-wrap:anywhere}
+.wb-seq-scope{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.wb-seq-scope select{max-width:min(280px,90%);text-overflow:ellipsis}
+.wb-seq-scope .wb-btn[aria-pressed=true]{color:var(--wb-accent-soft);border-color:var(--wb-accent);background:var(--wb-accent-bg)}
 .wb-seq-note{color:var(--wb-muted);line-height:1.55}
 .wb-seq-right fieldset{margin:0;padding:0;min-width:0;border:none}
 @media(max-width:760px){.wb-seq-body{display:flex;flex-direction:column;overflow:auto}.wb-seq-left{flex:none;overflow:visible}.wb-seq .wb-stage{height:36vh;flex:none}.wb-seq-right{overflow:visible;min-height:auto}.wb-seq-path{flex-basis:100%}}
 `
 
 export function SequenceEditor(props) {
-  const { timeline, sourceId, close, history } = props
+  const { timeline, sourceId, clipId, instancePath, projectFrame, close, history } = props
   const dialog = React.useRef(null)
-  const [path, setPath] = React.useState([sourceId])
+  const [nav, navigate] = React.useState(() => instancePath || clipId ? { ids: instancePath || [clipId], projectFrame, focusClip: props.focusClip } : { sources: [sourceId] })
+  const [single, onlyHere] = React.useState(!!(clipId || instancePath))
   const sources = React.useMemo(() => new Map(timeline.shots.map((source) => [source.id, source])), [timeline.shots])
+  const uses = React.useMemo(() => sequenceInstances(timeline), [timeline])
+  let trace
+  try { trace = nav.ids ? sequenceTrail(timeline, nav.ids) : [] }
+  catch { trace = [] }
+  const entry = trace.at(-1)
+  const path = nav.ids ? trace.map((row) => row.sourceId) : nav.sources
   const trail = path.map((id) => sources.get(id))
   const source = trail.at(-1)
-  const valid = trail.every((item) => item?.recipeId === 'sequence')
+  const valid = !!source && trail.every((item) => item?.recipeId === 'sequence')
   const positions = React.useRef(new Map())
+  const positionKey = JSON.stringify(nav.ids ? ['instance', ...nav.ids] : ['master', ...path])
+  const references = uses.filter((row) => row.sourceId === source?.id)
+  const chooseUse = (row) => {
+    if (!row) return
+    onlyHere(true)
+    navigate({ ids: row.instancePath, projectFrame: row.startFrame })
+  }
   React.useLayoutEffect(() => {
     const el = dialog.current
     el.showModal()
@@ -86,7 +104,7 @@ export function SequenceEditor(props) {
           {trail.map((item, index) => <React.Fragment key={item.id}>
             <span aria-hidden="true">›</span>
             {index === trail.length - 1 ? <strong>{label(item)}</strong>
-              : <button className="wb-btn" onClick={() => setPath(path.slice(0, index + 1))}>{label(item)}</button>}
+              : <button className="wb-btn" onClick={() => navigate(nav.ids ? { ids: nav.ids.slice(0, index + 1), projectFrame: nav.projectFrame } : { sources: path.slice(0, index + 1) })}>{label(item)}</button>}
           </React.Fragment>)}
         </nav>
         <button className="wb-btn" disabled={!history.canUndo} onClick={history.undo}>撤销</button>
@@ -94,31 +112,42 @@ export function SequenceEditor(props) {
         <button className="wb-btn primary" disabled={!history.canSave} onClick={save}>{history.saving ? '保存中…' : '保存工程'}</button>
         <button className="wb-btn" onClick={close}>返回主合成</button>
       </header>
-      <SequencePanel {...props} key={source.id} source={source} sources={sources} path={path} positions={positions.current}
-        open={(item) => setPath([...path, item.id])} message={message} setMessage={setMessage} />
+      <SequencePanel {...props} key={positionKey} positionKey={positionKey} source={source} sources={sources}
+        path={path} focusClip={nav.focusClip} positions={positions.current} references={references} chooseUse={chooseUse}
+        entry={entry} single={single && !!entry} onlyHere={onlyHere} initial={localSequenceFrame(entry, nav.projectFrame)}
+        deeper={entry ? (next, focusClip, frame) => navigate({
+          ids: [...nav.ids, ...next], focusClip, projectFrame: entry.origin + frame,
+        }) : null}
+        open={(item, clip, local) => navigate(entry ? { ids: [...nav.ids, clip.id], projectFrame: entry.origin + local }
+          : { sources: [...path, item.id] })} message={message} setMessage={setMessage} />
     </>}
   </dialog>
 }
 
 function SequencePanel({ timeline, source, sources, path, open, positions, makeStore, PlayheadContext, Inspector,
-  preview, history, commit, readOnly, message, setMessage }) {
+  preview, history, commit, readOnly, message, setMessage, entry, references, chooseUse, single, onlyHere, locate, positionKey, initial, focusClip, deeper }) {
   const local = React.useMemo(() => OPS.normalizeTimeline(sequenceTimeline(timeline, source)), [timeline, source])
   const total = local.durationInFrames
-  const [store] = React.useState(() => makeStore(Math.min(total - 1, positions.get(source.id) || 0)))
+  const [store] = React.useState(() => makeStore(Math.min(total - 1, positions.get(positionKey) ?? initial)))
   const frame = React.useSyncExternalStore(store.subscribeUi, store.getUiFrame)
   React.useEffect(() => () => {
-    positions.set(source.id, store.getFrame())
+    positions.set(positionKey, store.getFrame())
     store.dispose()
-  }, [positions, source.id, store])
+  }, [positions, positionKey, store])
   const [playing, setPlaying] = React.useState(false)
   const [ready, setReady] = React.useState(false)
   const [error, setError] = React.useState('')
   const [backend, setBackend] = React.useState('')
   const [pose, setPose] = React.useState(null)
   const [editing, setEditing] = React.useState(false)
-  const [selected, select] = React.useState('')
+  const [selected, select] = React.useState(focusClip || '')
   const [insertId, choose] = React.useState('')
-  const locked = readOnly || history.saving
+  const protectedUse = single ? entry?.locked : references.some((row) => row.locked)
+  const locked = readOnly || history.saving || protectedUse
+  const globalFrame = globalSequenceFrame(entry, frame)
+  const occurrence = references.findIndex((row) => entry && JSON.stringify(row.instancePath) === JSON.stringify(entry.instancePath))
+  const alternatives = references.slice(0, 160)
+  if (occurrence >= alternatives.length) alternatives.push(references[occurrence])
   const assets = local.shots.filter((shot) => OPS.isPlayableSource(shot) && !path.includes(shot.id))
   const assetId = assets.some((shot) => shot.id === insertId) ? insertId : assets[0]?.id
   const hit = local.tracks.flatMap((track) => track.clips.map((clip) => ({ track, clip })))
@@ -162,7 +191,7 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
     if (locked) return
     pause()
     try {
-      const prepared = commit(source.id, local, operation, record)
+      const prepared = commit(source.id, local, operation, record, single ? entry.instancePath : undefined)
       if (prepared.op === 'insert_clip') select(prepared.clipId)
       if (prepared.op === 'split_clip') select(prepared.rightClipId)
       setMessage('')
@@ -173,13 +202,30 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
   return <PlayheadContext.Provider value={store}>
     <div className="wb-seq-body">
       <section className="wb-seq-left" aria-label="子序列画面和轨道">
-        <div className="wb-seq-note">正在编辑共享子序列，修改会同步到所有引用。独立音轨和字幕保留在主合成。</div>
+        <div className="wb-seq-scope">
+          <button type="button" className="wb-btn" aria-pressed={!single} onClick={() => onlyHere(false)}>母版 · {references.length} 处引用</button>
+          {entry && <button type="button" className="wb-btn" aria-pressed={single} onClick={() => onlyHere(true)}>仅改此处</button>}
+          {references.length > 0 && <select className="wb-btn" aria-label="定位子序列实例" value={occurrence}
+            onChange={(event) => chooseUse(references[Number(event.target.value)])}>
+            {!entry && <option value={-1} disabled>选择一处引用</option>}
+            {alternatives.map((row, index) => <option key={JSON.stringify(row.instancePath)} value={index < 160 ? index : occurrence}>
+              {row.visible ? '主合成 ' + row.startFrame + '–' + (row.endFrame-1) + ' 帧' : '裁切范围外'} · {row.instancePath.join(' / ')}{row.locked ? ' · 已锁定' : ''}
+            </option>)}
+          </select>}
+          {entry && <button type="button" className="wb-btn" aria-label="定位到主合成对应帧" disabled={globalFrame == null}
+            onClick={() => { pause(); locate(globalFrame, entry.instancePath[0]) }}>
+            {globalFrame == null ? '当前帧已裁掉' : '主合成 ' + globalFrame + ' 帧 ↗'}</button>}
+        </div>
+        <div className="wb-seq-note" role="status">{protectedUse
+          ? '该范围有锁定轨道。请切换到未锁定的引用或先解锁。'
+          : single ? '只修改当前引用的片段与关键帧，素材仍在同一工程中。'
+            : '母版修改同步到全部引用。独立音轨和字幕保留在主合成。'}</div>
         <div className="wb-stage">
           <div className="wb-stage-frames" ref={stageRef} />
           {editing && !locked && !playing && ready && <StageOverlay
             plan={plan} store={store} selected={active?.clip.id} select={select} pause={pause}
             locked={new Set(local.tracks.filter((track) => track.locked).map((track) => track.id))}
-            preview={setPose} commit={dispatch} />}
+            enter={deeper ? (next, id) => deeper(next, id, store.getFrame()) : null} preview={setPose} commit={dispatch} />}
           {!ready && <div className="wb-stage-empty">{error || '正在加载子序列…'}</div>}
         </div>
         <div className="wb-seq-controls">
@@ -213,7 +259,7 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
                   style={{ left: 100 * clip.startFrame / total + '%', width: 100 * clip.durationFrames / total + '%' }}
                   title={label(item) + ' · ' + clip.startFrame + '–' + (clip.startFrame + clip.durationFrames - 1) + ' 帧'}
                   onClick={(event) => { event.stopPropagation(); chooseClip(clip) }}
-                  onDoubleClick={() => { if (item.recipeId === 'sequence') open(item) }}>
+                  onDoubleClick={() => { if (item.recipeId === 'sequence') open(item, clip, store.getFrame()) }}>
                   {label(item)} · {clip.durationFrames} 帧
                   {clipMarkerFrames(clip).map((at) => <span key={at} className="wb-keyframe-marker"
                     style={{ left: 100 * at / clip.durationFrames + '%' }} />)}
@@ -229,7 +275,7 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
         <h3>片段属性</h3>
         {active ? <>
           {sources.get(active.clip.shotId)?.recipeId === 'sequence' &&
-            <button className="wb-btn" onClick={() => open(sources.get(active.clip.shotId))}>进入下一级</button>}
+            <button className="wb-btn" onClick={() => open(sources.get(active.clip.shotId), active.clip, store.getFrame())}>进入下一级</button>}
           <fieldset disabled={locked}>
             <Inspector key={active.clip.id} timeline={local} track={active.track} clip={active.clip}
               source={sources.get(active.clip.shotId)} sources={assets} readOnly={locked}

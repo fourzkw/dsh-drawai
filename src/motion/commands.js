@@ -53,6 +53,7 @@ import {
   updateSubtitle,
 } from './native-production.js'
 import { changeTransition, deleteTransition, transitionRowsOf } from './transitions.js'
+import { prepareSequenceEdit } from './sequence-instances.js'
 import { captureSequence, sequenceTimeline } from './sequences.js'
 import { lottieSummary } from './lottie.js'
 import { codeSummary, updateCodeScene } from './code-scene.js'
@@ -227,7 +228,9 @@ function applyOne(timeline, raw, index) {
       return { timeline: captureSequence(timeline, { ...raw, sourceId, name: optionalIdField(raw, 'name', index) }), detail: { sourceId } }
     }
     case 'edit_sequence': {
-      const sourceId = stringField(raw, 'sourceId', index)
+      const prepared = prepareSequenceEdit(timeline, stringField(raw, 'sourceId', index), raw, newClipId)
+      timeline = prepared.timeline
+      const sourceId = prepared.sourceId
       const source = timeline.shots.find((s) => s.id === sourceId && s.recipeId === 'sequence')
       if (!source) throw new Error('找不到子序列 ' + sourceId)
       const allowed = ['insert_clip', 'delete_clip', 'split_clip', 'move_clip', 'trim_clip', 'update_clip', 'transform_clip', 'set_keyframes',
@@ -238,7 +241,8 @@ function applyOne(timeline, raw, index) {
       const local = applyTimelineCommands(sequenceTimeline(timeline, source), raw.operations).timeline
       const updated = { ...source, sourceDurationFrames: local.durationInFrames,
         sequence: { tracks: local.tracks, transitions: local.transitions || [] } }
-      return { timeline: { ...timeline, shots: timeline.shots.map((s) => s === source ? updated : s) }, detail: { sourceId } }
+      return { timeline: { ...timeline, shots: timeline.shots.map((s) => s === source ? updated : s) },
+        detail: { sourceId, ...(raw.instancePath && { instancePath: raw.instancePath, isolated: prepared.isolated }) } }
     }
     case 'arrange_sources': {
       if (!Array.isArray(raw.shotIds) || !raw.shotIds.length || raw.shotIds.length > 200) throw new Error('自动排布需要 1 到 200 个素材 ID')

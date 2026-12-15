@@ -14,7 +14,66 @@ export function SourceMonitor({ source, close, base }) {
   </div>
 }
 
-export function StageOverlay({ plan, store, selected, locked, select, pause, preview, commit }) {
+// Instances have local clip ids. Carry the full path through nested shots
+// so two uses of the same source can be opened independently.
+export function layersAtFrame(layers) {
+  const rows = []
+  function visit(items, path, names, inherited) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const { clip, state, prewarmFrame } = items[i]
+      if (prewarmFrame != null) continue
+      const name = clip.name || clip.label || clip.file || clip.sourceId || clip.id
+      const opacity = inherited * state.opacity
+      const route = [...path, clip.id]
+      rows.push({ id: clip.id, name, path, route, names, child: !!clip.childPlan,
+        local: state.sourceFrame, opacity, trackId: clip.trackId, type: clip.graphic?.preset || clip.recipeId })
+      if (clip.childPlan && path.length < 8) visit(evaluateFrame(buildRenderGraph(clip.childPlan), state.sourceFrame).layers,
+        route, [...names, name], opacity)
+    }
+  }
+  visit(layers, [], [], 1)
+  return rows
+}
+
+function LayerPicker({ layers, frame, selected, locked, select, enter, pause }) {
+  const [expanded, toggle] = React.useState(false)
+  const [filter, search] = React.useState('')
+  const [limit, more] = React.useState(48)
+  const matches = React.useMemo(() => !expanded ? [] : layersAtFrame(layers).filter((item) =>
+    [item.name, item.type, ...item.names, ...item.route].join(' ').toLowerCase().includes(filter.trim().toLowerCase())),
+    [layers, filter, expanded])
+  return <div className="wb-layer-picker" onKeyDown={(event) => {
+    event.stopPropagation()
+    if (event.key === 'Escape') { event.preventDefault(); toggle(false) }
+  }}>
+    <button className="wb-btn" aria-label="查找当前帧图层" aria-expanded={expanded} onClick={() => {
+      pause(); search(''); more(48); toggle(!expanded)
+    }} title="查找画面中的片段和子层，也可按 Alt 点击画面循环选择">图层 · {layers.length}</button>
+    {expanded && <div className="wb-layer-list">
+      <input type="search" autoFocus placeholder="名称、片段 ID、类型" aria-label="搜索当前帧图层" value={filter}
+        onChange={(e) => { search(e.target.value); more(48) }} />
+      <div className="wb-mini">第 {frame} 帧 · {matches.length} 项 · 从上到下</div>
+      {matches.slice(0,limit).map((row) => {
+        const nested = row.path.length !== 0
+        return <button key={JSON.stringify(row.route)} className="wb-layer-item" type="button"
+          title={[...row.names, row.name].join(' / ') + ' · ' + row.route.join(' / ')}
+          aria-pressed={!nested && selected === row.id} disabled={nested && !enter}
+          onClick={() => {
+            if (nested) enter(row.path, row.id)
+            else select(row.id)
+            toggle(false)
+          }}>
+          <span>{nested ? '↳ ' : ''}{row.name}</span>
+          <small>{row.type} · {Math.round(row.opacity*100)}% · {nested ? row.names.at(-1) : row.trackId}
+            {!nested && locked.has(row.trackId) ? ' · 锁定' : ''}</small>
+        </button>
+      })}
+      {matches.length > limit && <button type="button" className="wb-btn" onClick={() => more(limit+48)}>更多图层</button>}
+    </div>}
+  </div>
+}
+
+export function StageOverlay({ plan, store, selected, locked, select, pause, preview, commit, enter }) {
   const root = React.useRef(null)
   const drag = React.useRef(null)
   const [size, setSize] = React.useState({ width: 0, height: 0 })
@@ -26,7 +85,8 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
   const graph = React.useMemo(() => buildRenderGraph(plan), [plan])
   const frame = React.useSyncExternalStore(store.subscribeUi, store.getUiFrame)
   const { scale, left, top } = fitViewport(size.width, size.height, plan.width, plan.height)
-  const layers = evaluateFrame(graph, frame).layers.filter((row) => row.state.opacity > 0)
+  const active = React.useMemo(() => evaluateFrame(graph, frame).layers.filter((row) => row.prewarmFrame == null), [graph, frame])
+  const layers = active.filter((row) => row.state.opacity > 0)
   React.useEffect(() => () => preview(null), [preview])
   React.useEffect(() => {
     const cancel = (event) => {
@@ -47,6 +107,19 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
     event.stopPropagation()
     event.preventDefault()
     pause()
+    if (mode === 'move' && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+      select(hit.clip.id, true)
+      return
+    }
+    if (mode === 'move' && event.altKey) {
+      const stack = document.elementsFromPoint(event.clientX, event.clientY)
+        .filter((el) => el.parentElement === root.current && el.hasAttribute('data-layer-id'))
+        .map((el) => el.dataset.layerId)
+      if (stack.length > 1) {
+        select(stack[(stack.indexOf(selected) + 1) % stack.length])
+        return
+      }
+    }
     select(hit.clip.id)
     if (locked.has(hit.clip.trackId)) return
     const p = hit.state.transform
@@ -94,7 +167,7 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
   }
   return <div ref={root} className="wb-stage-tools" onClick={(e) => e.stopPropagation()} onPointerMove={move}
     onPointerUp={(e) => end(e, true)} onLostPointerCapture={(e) => end(e, false)} onPointerCancel={(e) => end(e, false)}>
-    {layers.map((row) => <div key={row.clip.id} className="wb-hit" style={box(row.state.transform)}
+    {layers.map((row) => <div key={row.clip.id} className="wb-hit" data-layer-id={row.clip.id} style={box(row.state.transform)}
       onPointerDown={(e) => start(e, 'move', row)} />)}
     {pose && <>
       <div className="wb-selection" style={box(pose)} onPointerDown={(e) => start(e, 'move', layer)} />
@@ -103,6 +176,7 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
         <button className="wb-grip rotate" style={corner(pose, false)} aria-label="拖动旋转" onPointerDown={(e) => start(e, 'rotate', layer)}>↻</button>
       </>}
     </>}
+    <LayerPicker layers={active} selected={selected} frame={frame} locked={locked} select={select} enter={enter} pause={pause} />
     {drag.current && pose?.x === 0 && <div className="wb-guide x" />}
     {drag.current && pose?.y === 0 && <div className="wb-guide y" />}
   </div>

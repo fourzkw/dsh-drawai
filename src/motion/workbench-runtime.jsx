@@ -131,6 +131,8 @@ let LIVE_COMMAND_JOURNAL = null
 /** 给会创建片段或轨道的命令预留稳定 ID，宿主重放时才能得到同一张时间线。 */
 function commandWithStableIds(timeline, operation) {
   const prepared = { ...operation }
+  if (prepared.op === 'edit_sequence' && prepared.instancePath && !prepared.instanceSourceIds)
+    prepared.instanceSourceIds = prepared.instancePath.map(() => OPS.newClipId('instance'))
   if (prepared.op === 'insert_clip' || prepared.op === 'overwrite_clip') {
     const role = prepared.op === 'overwrite_clip' ? (prepared.role || 'main') : prepared.role
     prepared.clipId = prepared.clipId || OPS.newClipId(role === 'main' ? 'clip' : 'overlay')
@@ -538,6 +540,13 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-source-monitor video,.wb-source-monitor img{min-height:0;flex:1;width:100%;object-fit:contain}
 .wb-monitor-head{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:var(--wb-bg-panel);gap:8px}
 .wb-monitor-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-layer-picker{position:absolute;z-index:4;left:8px;top:8px;max-width:calc(100% - 16px);touch-action:auto}
+.wb-layer-list{display:grid;margin-top:4px;padding:8px;gap:5px;background:var(--wb-bg-panel);border:1px solid var(--wb-border);border-radius:8px;box-shadow:var(--wb-shadow);width:min(270px,66vw);max-width:100%;max-height:min(38vh,330px);overflow:auto;overscroll-behavior:contain}
+.wb-layer-list input{min-width:0;width:100%;background:var(--wb-bg);border:1px solid var(--wb-border);color:inherit;border-radius:5px;padding:7px}
+.wb-layer-item{display:grid;text-align:left;min-width:0;gap:3px;padding:6px;background:transparent;color:inherit;border:0;border-radius:5px;cursor:pointer}
+.wb-layer-item:hover,.wb-layer-item[aria-pressed=true]{background:var(--wb-accent-bg);color:var(--wb-accent-soft)}
+.wb-layer-item :is(span,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-layer-item small{color:var(--wb-muted)}
 .wb-hit,.wb-selection{position:absolute;cursor:move}
 .wb-selection{outline:2px solid var(--wb-accent);outline-offset:-2px}
 .wb-grip{position:absolute;transform:translate(-50%,-50%);background:var(--wb-accent);border:2px solid white;color:white;padding:0;width:16px;height:16px;cursor:nwse-resize;border-radius:3px}
@@ -875,7 +884,7 @@ function App() {
   const rootRef = React.useRef(null)
   const layout = usePaneLayout(rootRef)
   const [sourceMonitor, showSource] = React.useState(null)
-  const [sequenceId, editSequence] = React.useState('')
+  const [sequenceView, editSequence] = React.useState(null)
   const [previewUrl, setPreviewUrl] = React.useState('')
   const [editingStage, editStage] = React.useState(false)
   const [expanded, expand] = React.useState(false)
@@ -2202,14 +2211,14 @@ function App() {
     }
     setMessage('已加入 ' + ranges.length + ' 段可编辑标题，可整体撤销')
   }
-  const openSequence = (source) => {
+  const openSequence = (source, clip) => {
     playerRef.current?.pause()
     showSource(null)
-    editSequence(source.id)
+    editSequence({ sourceId: source.id, clipId: clip?.id, projectFrame: getPlayhead() })
   }
-  const commitSequence = (sourceId, local, operation, record) => {
+  const commitSequence = (sourceId, local, operation, record, instancePath) => {
     const prepared = commandWithStableIds(local, operation)
-    const next = runCommand(timelineRef.current, { op: 'edit_sequence', sourceId, operations: [prepared] })
+    const next = runCommand(timelineRef.current, { op: 'edit_sequence', sourceId, ...(instancePath && { instancePath }), operations: [prepared] })
     if (record) snapshot()
     apply(next)
     return prepared
@@ -2365,6 +2374,7 @@ function App() {
             {editingStage && !readOnly && !playing && !sourceMonitor && visiblePlan && <StageOverlay
               plan={visiblePlan} store={playheadStore} selected={selectedClip?.clip.id} select={selectClip}
               locked={new Set(timeline.tracks.filter((track) => track.locked).map((track) => track.id))}
+              enter={(instancePath, focusClip) => editSequence({ instancePath, focusClip, projectFrame: getPlayhead() })}
               pause={() => playerRef.current?.pause()} preview={setDraftPose} commit={editNative} />}
             {!previewReady ? <div className="wb-stage-empty">
               {BOOT.bundleError || '正在加载视频预览…'}
@@ -2465,9 +2475,10 @@ function App() {
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
       />
       {message ? <div className="wb-toast" role="status">{message}</div> : null}
-      {sequenceId && <SequenceEditor timeline={timeline} sourceId={sequenceId} close={() => editSequence('')}
+      {sequenceView && <SequenceEditor timeline={timeline} {...sequenceView} close={() => editSequence(null)}
+        locate={(frame, clipId) => { editSequence(null); selectClip(clipId); seek(frame) }}
         readOnly={readOnly || !!conflict} commit={commitSequence} makeStore={createPlayheadStore} Inspector={ClipInspector} PlayheadContext={PlayheadContext}
-        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
+        preview={{ url: previewUrl, fontFaces, scenePack, theme: projectTheme, backend, proxyMode, resourceProfile, mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         history={{ snapshot, undo, redo, saving, save, canSave: dirty && !saving && !conflict && !readOnly,
           canUndo: !readOnly && !saving && past.length > 0, canRedo: !readOnly && !saving && future.length > 0 }} />}
       {canvasPicker ? (
@@ -2854,7 +2865,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
       {onOpenSequence && source?.recipeId === 'sequence' &&
-        <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source)}>编辑子序列</button>}
+        <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source, clip)}>编辑子序列</button>}
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip}
         disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead}

@@ -11,6 +11,7 @@ import {
   sourceDurationOf,
 } from './timeline.js'
 import { resolveTimelineStyles } from './style-resolver.js'
+import { sequenceInstances } from './sequence-instances.js'
 import { transitionRowsOf } from './transitions.js'
 import { placeholderRowsOf } from './placeholders.js'
 import { lottieSummary } from './lottie.js'
@@ -21,6 +22,7 @@ const SELECTS = new Set([
   'project',
   'tracks',
   'clips',
+  'instances',
   'assets',
   'code',
   'audio',
@@ -389,6 +391,11 @@ export function queryTimeline(input, query = {}, legacyTheme) {
     throw new Error('query.select 不支持：' + select + '（支持：' + [...SELECTS].join('、') + '）')
   }
   if (select === 'tracks') return { select, range, project, ...page(tracks) }
+  if (select === 'instances') {
+    const entries = sequenceInstances(timeline).filter((row) => (idMatches(row.sourceId) || idMatches(row.clipId)) &&
+      (!range || row.visible && overlaps(range, row.startFrame, row.endFrame)))
+    return { select, range, project, ...page(entries) }
+  }
   if (select === 'clips') return { select, range, project, ...page(clips) }
   if (select === 'code') {
     if (ids.size !== 1) throw new Error('查询代码需要在 ids 指定一个代码场景来源 ID')
