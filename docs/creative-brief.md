@@ -73,3 +73,37 @@
 - 自定义代码、三维和子序列返回静态清单，包含可用节点、控件、片段键和建议替换位置。未知代码的内部布局与运动保留为待看。建议替换位置需要结合用户要求确认。
 - 附件可用时返回选帧拼图。`attached` 仅表示附件服务接收了图像。`binding` 分别用 unbound、pinned、changed 表示未绑定、与已记录原件一致和内容变化。
 - 结果缓存在工程的 `.out/creative/references`。最多 16 份、24 MiB，按内容、参考选择、时间范围、画幅和版本区分。`npm run test:motion-reference` 覆盖切点、位置、附件、缓存和失效。
+
+## 在连续调用中保留证据
+
+普通 `motion_preview` 和带 `review:true` 的试制都能返回 `proof`。试制稿保留候选版本、取样帧和拼图，时间线保持原状。按下面顺序局部修改。
+
+```json
+{
+  "review": true,
+  "clipId": "tune",
+  "trial": { "id": "tune-light", "limit": 3, "maxMs": 180000 },
+  "frames": [42, 61, 64, 78],
+  "capabilities": { "code": true, "vision": true }
+}
+```
+
+- 同一轮使用固定 trial.id。第二、三次可传相同 baseRevision 及不同 operations 试制候选，compare=true 最多四组。重复请求复用已有拼图与结论。最多一次初稿、两次修正，时间上限按累计渲染时长检查。普通预览无需传 trial。调用费用由 DSH 所用服务控制。
+- 每次查询 `motion_project creative` 传相同 clipId。确知后端版本时可一并传相同的 `capabilities.modelVersion`。路由名称不能确定版本时保持未知。检查 `suggestion.byDimension` 和 `plan.tasks`，按失败维度修正。手动模式、工程锁与参考遵循保留。
+- `proof.attached` 只说明 DSH 附件服务收到了图片。模型确实能看到画面时，使用下面的 `motion_project` 调用给出复核结果。`detail` 只写所见，不写会话、密钥或无关信息。未看图用 unrated，缺资源或工具问题用 blocked。客观检查与审美意见分列。
+- `action:"evidence"` 和 evidenceId 可以重新取出已留存的画面。工作台「创作 → 视觉规范」可看历史版本并写入单帧反馈。不支持对已过期的画面记新结论。检查和反馈均无须为正常预览打开工作台。
+
+```json
+{
+  "action": "feedback",
+  "baseRevision": "<当前版本>",
+  "evidenceId": "<proof.evidenceId>",
+  "results": [
+    { "dimension": "elements", "frame": 64, "status": "fail", "observed": true, "detail": "旋钮遮住了橙色刻度，需将刻度上移" }
+  ]
+}
+```
+
+重复像素不累计失败。同一镜头同一维度出现一次未通过，自动模式先给局部建议。两份不同的失败画面会提高该维度的指导程度。复测通过后结束该次连续失败。变更参考、要求或受影响画面后，过期结论不能作为当前依据。保留的候选从不自动替换原稿。
+
+拼图与复核摘要仅保存在工程 `.out/creative/evidence`，最多 32 份，拼图合计至多 48 MiB。只记录作业标识、摘要、操作数、实际帧、耗时、检查值与主动提交的复核意见。关闭「在本工程保留试制拼图和反馈」可停用新增及读取，历史文件仍保留。受保留上限约束，久远试制可能需要重新生成。用 `npm run test:motion-evidence` 验证。

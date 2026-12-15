@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { audibleInterval, clipInterval, overlaps } from './creative-policy.js'
 import { stableStringify } from './timeline.js'
 
 export const decisionHash = (value) => createHash('sha256').update(stableStringify(value)).digest('hex')
@@ -59,4 +60,43 @@ export function sourceIdentity(dir, source) {
   if (source.graphic?.model === 'glb') return { glb: decisionHash(source.graphic.glb) }
   if (source.recipeId === 'graphic') return { graphic: decisionHash(source.graphic) }
   throw new Error('请指定可直接渲染的素材 ' + source.id)
+}
+
+export function audioState(dir, cue) {
+  return [cue, fileHash(dir, join('assets', cue.file))]
+}
+
+export function rangeState(dir, timeline, range) {
+  const { width, height, fps, tracks, shots, transitions = [], audio = [], subtitles = [], scenes = [] } = timeline
+  const ids = new Set(), used = new Set(), sceneIds = new Set()
+  const sourceMap = new Map(shots.map((s) => [s.id, s]))
+  function include(sourceId) {
+    if (used.has(sourceId)) return
+    used.add(sourceId)
+    const source = sourceMap.get(sourceId)
+    if (!source) throw new Error('缺少镜头源 ' + sourceId)
+    for (const row of source.sequence?.tracks || []) for (const clip of row.clips) include(clip.shotId)
+    for (const id of source.referenceIds || []) include(id)
+    if (source.graphic?.preset === 'code') for (const id of Object.values(source.graphic.program.assets)) include(id)
+  }
+  const rows = tracks.flatMap((track) => {
+    const clips = track.clips.filter((clip) => overlaps(clipInterval(clip), range))
+    for (const clip of clips) {
+      ids.add(clip.id)
+      include(clip.shotId)
+      if (clip.sceneId) sceneIds.add(clip.sceneId)
+    }
+    return clips.length ? [{ id: track.id, role: track.role, clips }] : []
+  })
+  const cuts = transitions.filter((t) => ids.has(t.fromClipId) || ids.has(t.toClipId))
+  const neighbors = new Set(cuts.flatMap((t) => [t.fromClipId, t.toClipId]))
+  const adjacent = tracks.flatMap((row) => row.clips.filter((v) => !ids.has(v.id) && neighbors.has(v.id)))
+  for (const clip of adjacent) include(clip.shotId)
+  const sources = [...used].sort().map((id) => {
+    const source = sourceMap.get(id)
+    return source.recipeId === 'sequence' ? [source] : [source, sourceIdentity(dir, source)]
+  })
+  return { range, width, height, fps, style: timeline.style, theme: timeline.theme, rows, sources, adjacent, cuts,
+    scenes: scenes.filter((s) => sceneIds.has(s.id)), subtitles: subtitles.filter((v) => overlaps(v, range)),
+    audio: audio.filter((v) => overlaps(audibleInterval(v, timeline.durationInFrames), range)).map((v) => audioState(dir, v)) }
 }

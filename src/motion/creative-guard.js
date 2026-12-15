@@ -1,54 +1,16 @@
 // Host-only checks for decisions that survive model, window and session changes.
 // No source-code keyword matching: a required media file is bound to its bytes.
-import { join } from 'node:path'
-import { decisionHash, sourceIdentity, fileHash } from './creative-identity.js'
-export { decisionHash, sourceIdentity } from './creative-identity.js'
+import { memoryOverview } from './creative-evidence.js'
+import { decisionHash, sourceIdentity, audioState, rangeState } from './creative-identity.js'
+export { decisionHash, sourceIdentity, rangeState } from './creative-identity.js'
 import { stableStringify } from './timeline.js'
 import { changeBrief, emptyBrief, identityOf } from './creative-brief.js'
 import { checkBrief, briefIssues, graphicTexts } from './creative-checks.js'
 import { creativeGuidance } from './creative-guidance.js'
 import { graphicOptions } from './graphics.js'
-import { audibleInterval, clipInterval, creativeModes, fidelityModes, creativePolicyOf, overlaps, recommendCreative, referenceModes, scheduledVisuals } from './creative-policy.js'
+import { audibleInterval, clipInterval, creativeModes, fidelityModes, creativePolicyOf, recommendCreative, referenceModes, scheduledVisuals } from './creative-policy.js'
 
 const conflict = (message) => Object.assign(new Error(message), { code: 'creative_lock' })
-
-function audioState(dir, cue) {
-  return [cue, fileHash(dir, join('assets', cue.file))]
-}
-
-export function rangeState(dir, timeline, range) {
-  const { width, height, fps, tracks, shots, transitions = [], audio = [], subtitles = [], scenes = [] } = timeline
-  const ids = new Set(), used = new Set(), sceneIds = new Set()
-  const sourceMap = new Map(shots.map((s) => [s.id, s]))
-  function include(sourceId) {
-    if (used.has(sourceId)) return
-    used.add(sourceId)
-    const source = sourceMap.get(sourceId)
-    if (!source) throw new Error('缺少镜头源 ' + sourceId)
-    for (const row of source.sequence?.tracks || []) for (const clip of row.clips) include(clip.shotId)
-    if (source.graphic?.preset === 'code') for (const id of Object.values(source.graphic.program.assets)) include(id)
-  }
-  const rows = tracks.flatMap((track) => {
-    const clips = track.clips.filter((clip) => overlaps(clipInterval(clip), range))
-    for (const clip of clips) {
-      ids.add(clip.id)
-      include(clip.shotId)
-      if (clip.sceneId) sceneIds.add(clip.sceneId)
-    }
-    return clips.length ? [{ id: track.id, role: track.role, clips }] : []
-  })
-  const cuts = transitions.filter((t) => ids.has(t.fromClipId) || ids.has(t.toClipId))
-  const neighbors = new Set(cuts.flatMap((t) => [t.fromClipId, t.toClipId]))
-  const adjacent = tracks.flatMap((row) => row.clips.filter((v) => !ids.has(v.id) && neighbors.has(v.id)))
-  for (const clip of adjacent) include(clip.shotId)
-  const sources = [...used].sort().map((id) => {
-    const source = sourceMap.get(id)
-    return source.recipeId === 'sequence' ? [source] : [source, sourceIdentity(dir, source)]
-  })
-  return { range, width, height, fps, style: timeline.style, theme: timeline.theme, rows, sources, adjacent, cuts,
-    scenes: scenes.filter((s) => sceneIds.has(s.id)), subtitles: subtitles.filter((v) => overlaps(v, range)),
-    audio: audio.filter((v) => overlaps(audibleInterval(v, timeline.durationInFrames), range)).map((v) => audioState(dir, v)) }
-}
 
 function lockState(dir, timeline, kind, id) {
   if (kind === 'clip') {
@@ -115,13 +77,17 @@ function changeRequirements(dir, timeline, current, patch, desktop) {
 }
 
 export function reviseCreative(dir, timeline, patch, { desktop = false } = {}) {
-  rejectUnknown(patch, ['direction', 'avoid', 'mode', 'reference', 'fidelity', 'brief', 'clips', 'requirements', 'lock', 'unlock'], '创作设置')
+  rejectUnknown(patch, ['direction', 'avoid', 'mode', 'reference', 'fidelity', 'brief', 'evidence', 'clips', 'requirements', 'lock', 'unlock'], '创作设置')
   const next = structuredClone(creativePolicyOf(timeline))
   for (const field of ['mode', 'reference']) {
     if (!Object.hasOwn(patch, field)) continue
     if (!desktop && next[field] !== patch[field] && ((field === 'reference' && next.reference === 'strict') ||
       (field === 'mode' && next.mode !== 'auto'))) throw conflict('已有明确偏好，请在工作台调整')
     next[field] = choice(field === 'mode' ? creativeModes : referenceModes, patch[field])
+  }
+  if (patch.evidence !== undefined) {
+    if (!desktop || typeof patch.evidence !== 'boolean') throw conflict('请在工作台选择是否保存试制记录')
+    next.evidence = patch.evidence
   }
   if (patch.fidelity !== undefined) {
     if (!desktop && next.fidelity && next.fidelity !== patch.fidelity) throw conflict('请在工作台修改已有参考遵循')
@@ -148,7 +114,7 @@ export function reviseCreative(dir, timeline, patch, { desktop = false } = {}) {
       if (entry.mode || entry.fidelity || (entry.direction && input.mode !== 'inherit')) next.clips.push(entry)
     }
   }
-  if (next.fidelity || next.brief || next.clips.some((v) => v.fidelity)) {
+  if (next.evidence !== undefined || next.fidelity || next.brief || next.clips.some((v) => v.fidelity)) {
     next.version = 2
     next.brief ??= emptyBrief()
   }
@@ -260,7 +226,8 @@ export function creativeOverview(dir, timeline, capabilities, clipId) {
   if (clipId && !timeline.tracks.some((v) => v.clips.some((c) => c.id === clipId))) throw new Error('找不到镜头 ' + clipId)
   const review = checkBrief(dir, timeline)
   const suggestion = recommendCreative(timeline, capabilities, clipId)
-  return { policy, legacy: !timeline.creative, suggestion, review,
+  const evidence = memoryOverview(dir, timeline, capabilities, clipId, suggestion)
+  return { policy, legacy: !timeline.creative, suggestion, review, evidence,
     plan: creativeGuidance(timeline, suggestion, clipId, review),
     issues: inspectCreativeDelivery(dir, timeline, review), checks: '结构检查只核对排期、素材和可编辑数据。请用实际帧与声音复核可见性、听感和美术方向。' }
 }

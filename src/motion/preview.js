@@ -4,7 +4,7 @@
 // 于是要花一整轮工具调用来"取图"，34 次就是 34 个回合。现在预览工具
 // 直接返回 {type:'image', attachment}，同一轮就能判断画面对不对。
 
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -96,10 +96,22 @@ export async function previewProject(dir, options = {}) {
   signal?.throwIfAborted()
   let rendered = (result.frames || []).map((item) => item.filename ? join(dir, '.out', 'qa', item.filename) : null).filter(Boolean)
   if (!rendered.length) throw new Error('没有渲染出可预览的帧')
+  const hashes = []
+  if (options.observe) {
+    for (const [i, file] of rendered.entries()) {
+      signal?.throwIfAborted()
+      const png = readFileSync(file)
+      const digest = createHash('sha256').update(png).digest('hex')
+      if (result.frames[i]?.sha256 && digest !== result.frames[i].sha256) throw new Error('预览帧已被替换，请重新试制')
+      hashes.push(digest)
+      options.observe(Number(frames[i]), png)
+    }
+  }
   const crop = normalizeCrop(options.crop, options.timeline || readTimeline(dir))
   if (crop) rendered = await Promise.all(rendered.map((file) => cropFile(file, crop, { signal })))
   const sheet = await contactSheet(rendered, { cols: options.cols, width: crop ? 0 : 640, signal })
   const bytes = await import('node:fs').then((fs) => fs.readFileSync(sheet))
+  options.onSheet?.(bytes)
   const attachments = options.attachments
   const attachment = attachments?.saveImage
     ? await attachments.saveImage({ data: bytes, mediaType: 'image/png', name: 'preview-' + Date.now() + '.png' })
@@ -108,6 +120,7 @@ export async function previewProject(dir, options = {}) {
     backend: job.backend, warning: job.warning, exposure: result.exposure,
     frames: rendered.map((file, index) => ({ frame: Number(frames[index]), file, bytes: statSync(file).size,
       ...(!crop && result.frames[index]?.sha256 && { sha256: result.frames[index].sha256, compositor: result.frames[index].compositor }) })),
+    ...(options.observe && { originals: hashes }),
     sheet,
     crop,
     attachment,

@@ -1,4 +1,5 @@
 import React from 'react'
+import { EvidencePanel } from './workbench-evidence.jsx'
 import { BriefPanel } from './workbench-brief.jsx'
 import { creativeModes, creativePolicyOf, referenceModes, fidelityModes, fidelityNotes } from './creative-policy.js'
 
@@ -81,7 +82,7 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
     const el = dialog.current
     el.showModal()
     let live = true
-    request('creative').then((r) => { if (live) setReport(r) }).catch((err) => { if (live) setError(err.message) })
+    request('creative', clipId && !dirty ? { clipId } : {}).then((r) => { if (live) setReport(r) }).catch((err) => { if (live) setError(err.message) })
     return () => { live = false; el.close() }
   }, [])
   function close() {
@@ -99,6 +100,7 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
       const { assets: omitted, ...requirements } = req
       const patch = { direction: value.direction, avoid: value.avoid, mode: value.mode, reference: value.reference,
         ...(value.fidelity && { fidelity: value.fidelity }),
+        ...(value.evidence !== undefined && { evidence: value.evidence }),
         ...(briefChanged && { brief: { ...brief, rules: brief.rules.filter((v) => v.description.trim()) } }),
         requirements: { ...requirements, texts: text.split('\n').map((s) => s.trim()).filter(Boolean), assetIds: assets },
         lock: locks.filter((v) => !initial.locks.some((old) => lockKey(v) === lockKey(old))),
@@ -145,8 +147,14 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
             {(local.mode !== 'inherit' || local.fidelity !== 'inherit') && <textarea rows={2} disabled={disabled} maxLength={1000} value={local.direction}
               aria-label="当前片段方向" placeholder="仅用于这个片段" onChange={(e) => setLocal({ ...local, direction: e.target.value })} />}
           </section> : <small>在时间线上选中片段后，可单独设置这个镜头的创作方式。</small>}
-        </> : tab === '视觉规范' ? <BriefPanel timeline={timeline} clipId={clipId} disabled={disabled} initial={initial.brief}
-          patch={brief} update={setBrief} report={report} /> : tab === '交付要求' ? <>
+        </> : tab === '视觉规范' ? <>
+          {check('在本工程保留试制拼图和反馈', value.evidence !== false, (v) => set('evidence', v))}
+          {value.evidence !== false && report?.evidence?.enabled !== false && <EvidencePanel report={report} request={request}
+            disabled={disabled || dirty} revision={startingRevision} onUpdate={setReport} />}
+          {value.evidence === false && <small>保存后停止新增与使用试制记录，已有记录仍保留在工程输出目录。</small>}
+          <BriefPanel timeline={timeline} clipId={clipId} disabled={disabled} initial={initial.brief}
+            patch={brief} update={setBrief} report={report} />
+        </> : tab === '交付要求' ? <>
           <small>只填写必须满足的项目。未达到时可以试制，完整导出前会提示核对。</small>
           <label className="wb-cr-label">必须保留的完整文案，每行一条
             <textarea rows={3} value={text} disabled={disabled} maxLength={12000} placeholder="从画面文字和字幕中检查"

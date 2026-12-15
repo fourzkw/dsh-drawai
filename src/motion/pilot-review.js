@@ -151,6 +151,7 @@ export async function samplePixels(dir, timeline, samples, tile, options) {
     frames: samples.map((v) => v.frame), signal: options.signal, onStill: (frame, bytes) => {
       options.signal?.throwIfAborted()
       if (!bytes?.length || bytes.length > 32 * 1024 * 1024) throw new Error('试制帧过大或未完成')
+      options.observe?.(frame, bytes)
       const { width, height } = tile
       // Only the renderer's PNG enters this SVG. No model-provided strings,
       // document text, file names or external references are interpolated.
@@ -212,7 +213,7 @@ export async function capturePilotReview(dir, timeline, options = {}) {
   if (compare) {
     const shared = previous.tracks.some((t) => t.clips.length)
       ? samples.filter(({ frame }) => within(frame, bounds(previous))) : []
-    before = shared.length ? await samplePixels(dir, previous, shared, tile, options) : new Map()
+    before = shared.length ? await samplePixels(dir, previous, shared, tile, { ...options, observe: undefined }) : new Map()
     await check()
   }
   const notes = []

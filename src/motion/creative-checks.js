@@ -159,7 +159,7 @@ export function checkBrief(dir, timeline, frames = new Map()) {
     if (frame != null && (frame >= timeline.durationInFrames || (clip && !contains(clipInterval(clip), frame))))
       return { pass: false, reason: '锚点不在目标区间内' }
     if (check === 'review') return { pass: null, reason: '需要看实际画面或听声音' }
-    if (check === 'color') return frames.has(frame) ? measureColor(frames.get(frame), rule) :
+    if (check === 'color') return frames.has(frame) ? (frames.get(frame).measurements?.get(rule.id) ?? measureColor(frames.get(frame), rule)) :
       { pass: null, reason: '请用 motion_preview 取第 ' + frame + ' 帧' }
     if (check === 'pose') return pose(rule, clip, sources.get(clip.shotId))
     if (check === 'timing') {
