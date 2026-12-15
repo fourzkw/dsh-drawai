@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { withScenePack } from './scene-pack.js'
 import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
 import { StageOverlay, usePaneLayout, useResponsivePane, SourceMonitor, SourceMonitorContext } from './workbench-stage.jsx'
@@ -935,6 +936,7 @@ function App() {
     const faces = BOOT.fontFaces || []
     return [...faces, ...(BOOT.graphicFonts || []).filter((face) => !faces.some((item) => item.file === face.file))]
   })
+  const [scenePack, setScenePack] = React.useState(BOOT.scenePack)
   const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
   const conflictRef = React.useRef(conflict)
@@ -967,11 +969,11 @@ function App() {
         return !shot.previewVideo && proxy && proxy.file === shot.file && proxy.sha256 === shot.sha256
           ? { ...shot, previewVideo: proxy.previewVideo } : shot
       }) } : timeline
-      return { plan: OPS.workbenchPlanOf(previewTimeline, fontFaces, projectTheme), error: '' }
+      return { plan: withScenePack(OPS.workbenchPlanOf(previewTimeline, fontFaces, projectTheme), scenePack), error: '' }
     } catch (error) {
       return { plan: null, error: error?.message || String(error) }
     }
-  }, [timeline, fontFaces, projectTheme, previewMedia.videos])
+  }, [timeline, fontFaces, projectTheme, previewMedia.videos, scenePack])
   const visiblePlan = React.useMemo(() => {
     const plan = planState.plan
     if (!draftPose || !plan) return plan
@@ -983,7 +985,7 @@ function App() {
     segments.filter((s) => s.key === activeBundleKey && s.end <= visiblePlan.durationFrames && s.signature === cacheSignature(visiblePlan, s))
       .map(({ file, start, end }) => ({ file, start, end })),
     [segments, visiblePlan, draftPose, bundleStale, conflict, activeBundleKey])
-  React.useEffect(() => () => cacheRequest.current?.abort(), [timeline, bundleStale, conflict, resourceProfile])
+  React.useEffect(() => () => cacheRequest.current?.abort(), [timeline, bundleStale, conflict, resourceProfile, scenePack])
   const cacheHere = async () => {
     if (cacheRequest.current) { cacheRequest.current.abort(); return }
     if (dirty || !visiblePlan) return
@@ -1587,6 +1589,7 @@ function App() {
         setPreviewRefresh({ status: 'idle', error: '' })
         return
       }
+      if (result.scenePack) setScenePack(result.scenePack)
       await activatePreview(result)
       if (!workbenchMounted.current) return
       setBundleStale(false)
@@ -1608,7 +1611,8 @@ function App() {
     if (readOnly || previewSuspended.current || previewCheckBusy.current || previewRefreshLock.current) return
     previewCheckBusy.current = true
     try {
-      const result = await request('preview-status')
+      const result = await request('preview-status', { sceneRevision: scenePack?.revision })
+      if (result.scenePack) setScenePack(result.scenePack)
       setProjectTheme((current) => JSON.stringify(result.projectTheme) === JSON.stringify(current) ? current : result.projectTheme)
       if (typeof result.candidateRevision === 'string') setCandidateStamp(result.candidateRevision)
       if (result.jobsRevision && result.jobsRevision !== jobsRevisionRef.current) {
@@ -1632,7 +1636,7 @@ function App() {
     finally {
       previewCheckBusy.current = false
     }
-  }, [readOnly])
+  }, [readOnly, scenePack])
 
   React.useEffect(() => {
     if (playing || !bundleStale || readOnly || conflict) return
@@ -2267,7 +2271,7 @@ function App() {
 
       {candidatesOpen && <CandidateDialog request={request} revision={revision} dirty={dirty || !!conflict} readOnly={readOnly}
         timeline={timeline} selectedClips={selectedClipIdSet}
-        preview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
+        preview={{ url: previewUrl, fontFaces, scenePack, theme: projectTheme, backend, proxyMode, resourceProfile,
           mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         onCount={setCandidateCount} onDecide={decideCandidate} onClose={() => showCandidates(false)} />}
       {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}

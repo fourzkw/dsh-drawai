@@ -74,6 +74,7 @@
     "test:motion-reconcile": "node tools/check-motion-reconcile.mjs",
     "test:motion-reconcile:ui": "node tools/check-motion-reconcile-ui.mjs",
     "test:motion-creative:ui": "node tools/check-motion-creative-ui.mjs",
+    "test:motion-mixed": "node tools/check-motion-mixed.mjs",
     "test:motion-code": "node tools/check-motion-code.mjs && node tools/check-dsh-code.mjs",
     "test:motion-engine:render": "node tools/check-motion-engine-render.mjs",
     "test:motion-engine": "node tools/check-motion-engine.mjs && node tools/check-motion-metrics.mjs && node tools/check-motion-transport.mjs && node tools/check-motion-mixer.mjs && node tools/check-motion-compositor.mjs && node tools/check-motion-code.mjs --unit && node tools/check-motion-sequences.mjs --unit && node tools/check-motion-graphics.mjs --unit && node tools/check-motion-drawing.mjs --unit && node tools/check-motion-images.mjs --unit && node tools/check-motion-proxies.mjs --unit && node tools/check-motion-resources.mjs --unit && node tools/check-motion-storage.mjs && node tools/check-motion-three.mjs --unit && node tools/check-motion-glb-animation.mjs && node tools/check-motion-morph.mjs --unit && node tools/check-motion-textures.mjs --unit && node tools/check-motion-lottie.mjs --unit && node tools/check-motion-dotlottie.mjs --unit && node tools/check-motion-html.mjs --unit && node tools/check-motion-tween-groups.mjs && node tools/check-motion-vectors.mjs --unit && node tools/check-motion-grade.mjs --unit && node tools/check-motion-review.mjs && node tools/check-motion-long-project.mjs",
@@ -185,7 +186,8 @@
     "@resvg/resvg-js": "^2.6.2",
     "npm": "10.9.4",
     "parse5": "7.3.0",
-    "postcss": "8.5.32"
+    "postcss": "8.5.32",
+    "sucrase": "3.35.1"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.1.0 || >=0.1.5-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"

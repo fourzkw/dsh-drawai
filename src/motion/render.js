@@ -14,6 +14,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { allPlanClips, pictureNeedsFonts } from './sequences.js'
+import { compileScenePack, hasProjectScenes } from './scene-compiler.js'
+import { pictureSlice, withScenePack } from './scene-pack.js'
 import { compileTimeline } from './timeline-ops.js'
 import { outputFrame, outputRange } from './core/transport-clock.js'
 import { buildComposition, readTimeline } from './project.js'
@@ -88,14 +90,29 @@ function prepare(dir, options, timeline) {
   return { composition, outDirectory, publicDir: existsSync(publicDir) ? publicDir : undefined }
 }
 
+function requestedPictures(plan, options) {
+  if (!options.isolatedScenes) return plan
+  if ((options.operation || 'still') === 'still' && options.frames?.length) {
+    return pictureSlice(plan, options.frames.map((frame) => {
+      const f = outputFrame(Math.round(Number(frame)), plan.durationFrames)
+      return [f, f + 1]
+    }))
+  }
+  const range = outputRange(options.frameRange, plan.durationFrames)
+  return range ? pictureSlice(plan, [[range[0], range[1] + 1]]) : plan
+}
+
 export function resolveExportBackend(timeline, options = {}) {
-  const { backend, operation = 'still' } = options
+  const { operation = 'still' } = options
+  const isolated = options.isolatedScenes === true && hasProjectScenes(timeline)
+  const backend = isolated ? 'drawai' : options.backend
   if (!['auto', 'drawai', 'ffmpeg'].includes(backend)) return { backend: 'remotion' }
-  const plan = options.composition || compileTimeline(timeline)
+  const plan = requestedPictures(options.composition || compileTimeline(timeline), options)
   const settings = resolveRenderSettings(timeline, options.render)
   const direct = () => operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)
   if (backend === 'drawai' || backend === 'auto') {
-    const issue = drawaiExportIssue(plan, settings, operation)
+    const issue = drawaiExportIssue(plan, settings, operation, isolated)
+    if (issue && isolated) throw new Error('隔离场景不能切换到宿主执行 · ' + issue)
     if (!issue) return { backend: 'drawai', needsFonts: pictureNeedsFonts(plan) }
     if (backend === 'auto' && direct()) return { backend: 'ffmpeg' }
     return { backend: 'remotion', warning: issue + '，已切换到 Remotion' }
@@ -122,9 +139,23 @@ export function renderProject(dir, options = {}) {
   const decision = resolveExportBackend(timeline, options)
   if (decision.backend !== 'remotion') {
     if (decision.needsFonts) writeBundledFonts(dir)
-    const composition = options.composition
+    let composition = options.composition
       ? decision.needsFonts ? { ...options.composition, fontFaces: availableBundledFontFaces(dir) } : options.composition
-      : buildComposition(dir, timeline)
+      : buildComposition(dir, timeline, { deferInputs: options.isolatedScenes === true })
+    if (options.isolatedScenes && decision.backend === 'drawai') {
+      composition = requestedPictures(composition, options)
+      const clips = [...allPlanClips(composition)].filter((clip) => clip.recipeId === 'scene')
+      if (clips.length) {
+        const pack = compileScenePack(dir, clips)
+        const verifyInputs = options.verifyInputs
+        options = { ...options, verifyInputs() {
+          verifyInputs?.()
+          if (compileScenePack(dir, clips).revision !== pack.revision) throw new Error('渲染期间场景代码或组件已变化，忽略旧结果')
+        } }
+        composition = withScenePack(composition, pack)
+      }
+      composition = { ...composition, render }
+    }
     const syncReceipt = timeline.sync && operation === 'full' && !options.frameRange
       ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
     const handle = decision.backend === 'drawai'

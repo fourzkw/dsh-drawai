@@ -49,3 +49,27 @@ ctx.fillRect(marker.x-12, marker.y-12, 24, 24)
 - 源码上限 128 KiB，最多 32 个参数。画面在不共享宿主源的受限 Worker 内绘制，禁止网络和脚本导入。单帧调用超过 1.25 秒终止，初始化单独限时。每个渲染页面最多 16 个并行场景、64M 输出像素，单层 16M。这里限制显式分配的画布，JS 堆和 GPU 驱动还受浏览器自身资源管理影响。
 - 预览失败时检查图层、帧号和行号，先局部修正，再按同帧重试。正式输出缺层会报错。消息中的版本、当前帧和引用资料随工程更新。GSAP 的使用范围见 [标准许可](https://gsap.com/community/standard-license/)。
 - `npm run test:motion-code` 覆盖受控环境、逐像素截图与 DSH 调用。`node tools/check-motion-code.mjs --bundle` 验证包含 React 视频运行时的预览。
+
+## DSH 里的 React 场景
+
+在工程根目录写 `scene-intro.tsx`，使用 `motion_project.register_scene` 登记后，以返回的 `sourceId` 作为 `insert_clip.shotId`。同一来源可上轨多次。改文件后工作台重读组件内容，再次登记会保留来源 ID、片段和剪辑点。引用图片时在登记参数 `referenceIds` 中列出已登记的 PNG、JPEG、WebP 来源 ID，通过 `<Img src={assets[id]} />` 引用。
+
+```tsx
+import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'
+
+export default function Intro({ parameters, style }) {
+  const frame = useCurrentFrame()
+  const { fps } = useVideoConfig()
+  const y = interpolate(frame, [0, fps * 0.45], [38, 0], { extrapolateRight: 'clamp' })
+  return <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center' }}>
+    <div style={{ color: style?.palette?.text ?? '#f1ece1', fontSize: 64, transform: 'translateY(' + y + 'px)' }}>
+      {parameters.title ?? '云的来信'}
+    </div>
+  </AbsoluteFill>
+}
+```
+
+- 使用真正的 React 静态渲染，每个采样点重建模块状态。提供 `useCurrentFrame`、`useVideoConfig`、`AbsoluteFill`、`Sequence`、`Freeze`、`interpolate`、`interpolateColors`、常用 `Easing`、`spring`、`random`、`Img` 兼容接口。弹簧、随机序列和颜色插值实现与 Remotion 存在区别，迁移作品时请按同帧复核。
+- 组件请写成由帧号和属性决定的纯函数。可导入工程内 `components/`、`theme.ts`、`scene-kit/det`、`scene-kit/grow`。不运行需要 DOM、副作用钩子、外部包、网络、独立时钟或任意样式表的组件。单文件上限 256 KiB，依赖总计 768 KiB、48 个文件，单帧结果最多 2 MiB、12000 个节点。限制以内的行内样式及 SVG 经筛选后进入独立的样式作用域。
+- 普通抽帧、试制、对照、工作台和视频输出使用同一套求值代码。预览失败时返回片段、帧号、文件与原因。不会为了绕开错误而把项目脚本交回宿主执行。第 0–29 帧的场景损坏不妨碍单独检查第 90 帧，转场与子序列根据实际区间保留依赖。
+- `npm run test:motion-mixed` 覆盖 DSH 宿主、像素比对、改码恢复、局部缓存、越界依赖和试制导出。

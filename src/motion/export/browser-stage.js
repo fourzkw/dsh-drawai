@@ -4,6 +4,7 @@ import { createEngineRegistry, createFrameSources } from '../core/engine-registr
 import { outputFrame } from '../core/transport-clock.js'
 import { registerBrowserMedia } from '../adapters/browser-media.js'
 import { registerSequenceSource } from '../adapters/sequence.js'
+import { registerTsxSource } from '../adapters/tsx-scene.js'
 import { registerGraphicSource } from '../adapters/graphic.js'
 import { registerDrawingSources, staticSvgUrl } from '../adapters/structured-svg.js'
 import { buildRenderGraph } from '../render-graph.js'
@@ -31,6 +32,7 @@ async function start() {
     return urls.get(file)
   }
   registerGraphicSource(registry, urlOf)
+  registerTsxSource(registry, urlOf)
   registerBrowserMedia(registry, urlOf, { svgUrl: staticSvgUrl })
   registerDrawingSources(registry, urlOf)
   const graph = buildRenderGraph(plan)
@@ -58,7 +60,7 @@ async function start() {
       invalidated = false
       const captions = captionsAt(frame)
       compositor.paint(surfaces, captions, frame)
-      if (captions.length || fonts.length && document.querySelector('[data-drawai-surface="svg"],[data-drawai-surface="html"]')) {
+      if (captions.length || fonts.length && document.querySelector('[data-drawai-surface="svg"],[data-drawai-surface="html"],[data-drawai-surface="tsx"]')) {
         // Trigger layout before waiting, so newly visible glyphs participate.
         void document.body.offsetHeight
         await document.fonts.ready

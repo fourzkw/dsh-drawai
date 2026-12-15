@@ -232,7 +232,7 @@ export function createHybridCompositor({ root, captions, invalidate, onBackend, 
     const codeNames = { canvas: 'Canvas JS', pixi: 'PixiJS', gsap: 'GSAP', three: 'Three.js', shader: 'GLSL' }
     const codeLabel = [...new Set(surfaces.filter(({ row }) => row.engine === 'code')
       .map(({ row }) => codeNames[row.clip.graphic.program.runtime]))].join(' · ')
-    const engines = [['three', 'Three.js'], ['lottie', 'Lottie'], ['html', 'HTML']].filter(([id, display]) =>
+    const engines = [['tsx', 'TSX'], ['three', 'Three.js'], ['lottie', 'Lottie'], ['html', 'HTML']].filter(([id, display]) =>
       surfaces.some(({ row, element }) => row.engine === id || element.dataset?.drawaiChildBackend?.includes(display)))
     const label = [base, codeLabel, ...engines.map(([, display]) => display), decoder, limited ? '纹理预算' : '',
       refusedLayers ? '局部 DOM 回退' : '', surfaces.some((s) => s.fault) ? '图层异常' : '',

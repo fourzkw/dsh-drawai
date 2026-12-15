@@ -659,9 +659,10 @@ try {
 
   const timelineFile = join(firstInfo.dir, 'timeline.json')
   const withNewScene = JSON.parse(readFileSync(timelineFile, 'utf8'))
-  const sceneFile = join(firstInfo.dir, 'preview-probe.tsx')
+  const previousTimeline = JSON.stringify(withNewScene)
+  const sceneFile = join(firstInfo.dir, 'scene-preview-probe.tsx')
   writeFileSync(sceneFile, 'export default function PreviewProbe() { return null }')
-  withNewScene.shots.push({ id: 'preview-probe', file: 'preview-probe.tsx', recipeId: 'scene', kind: 'scene',
+  withNewScene.shots.push({ id: 'preview-probe', file: 'scene-preview-probe.tsx', recipeId: 'scene', kind: 'scene',
     name: '预览测试场景', startFrame: 0, durationFrames: 15 })
   writeFileSync(timelineFile, JSON.stringify(withNewScene))
   const staleStatus = await call(api, { body: { action: 'preview-status', token: firstInfo.token } })
@@ -682,6 +683,16 @@ try {
   assert.equal(samePreview.payload.reused, true)
   assert.equal(samePreview.payload.bundleUrl, nextBundle.payload.bundleUrl)
 
+  assert.ok(nextBundle.payload.scenePack.modules['scene-preview-probe.tsx'].body)
+  const activePack = nextBundle.payload.scenePack.revision
+  writeFileSync(sceneFile, 'export default function PreviewProbe() { return <span>Changed</span> }')
+  const reloaded = await call(api, { body: { action: 'preview-status', token: firstInfo.token,
+    bundleKey: nextBundle.payload.bundleKey, sceneRevision: activePack } })
+  assert.notEqual(reloaded.payload.scenePack.revision, activePack)
+  assert.equal(reloaded.payload.bundleStale, false, '代码改动热更新，不重建静态工作台')
+  // Use the project without TSX for the forced legacy bundle lifecycle below.
+  // Static isolated previews intentionally reuse one version even on refresh.
+  writeFileSync(timelineFile, previousTimeline)
   const olderClient = 'a'.repeat(32)
   await call(api, { body: { action: 'preview-status', token: firstInfo.token,
     clientId: olderClient, bundleVersion: readyOpen.bundleVersion } })

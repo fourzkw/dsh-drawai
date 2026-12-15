@@ -13,7 +13,7 @@ const modules = [
   'render-graph.js', 'core/interval-index.js', 'timeline-time.js', 'keyframes.js', 'source-adapters.js', 'compositor/captions.js',
   'compositor/composition-planner.js', 'compositor/hybrid-compositor.js', 'compositor/gpu-compositor.js',
   'compositor/layer-style.js', 'adapters/sequence.js', 'adapters/graphic.js', 'adapters/particles.js',
-  'code-scene.js', 'adapters/code-scene.js', 'adapters/code-worker.js',
+  'adapters/tsx-scene.js', 'code-scene.js', 'adapters/code-scene.js', 'adapters/code-worker.js',
   'adapters/web-scene.js', 'web-scene.js', 'web-tweens.js', 'web-vector.js', 'vector-attributes.js', 'timeline-notation.js', 'type-layout.js',
   'adapters/image-sequence.js',
   'adapters/structured-svg.js', 'compositor/svg-model.js', 'transitions.js',
@@ -48,7 +48,8 @@ export function exportAssets(dir, plan) {
     files.set(file, path)
   }
   for (const shot of allPlanClips(plan)) {
-    if (!['sequence', 'graphic'].includes(shot.recipeId)) add(shot.file)
+    if (!['sequence', 'graphic', 'scene'].includes(shot.recipeId)) add(shot.file)
+    for (const file of Object.values(shot.sceneImages || {})) add(file)
     if (shot.graphic?.preset === 'code') for (const file of Object.values(shot.codeAssets || {})) add(file)
   }
   for (const cue of plan.audio || []) add(cue.file)
@@ -89,7 +90,7 @@ function sendFile(req, res, { path, type }) {
 function picturePlan(plan) {
   return {
     width: plan.width, height: plan.height, fps: plan.fps, durationFrames: plan.durationFrames,
-    transitions: plan.transitions, subtitles: plan.subtitles,
+    render: plan.render, transitions: plan.transitions, subtitles: plan.subtitles,
     shots: plan.shots.map((shot) => ({
       ...shot, preview: false, ...(shot.childPlan ? { childPlan: picturePlan(shot.childPlan) } : {}),
     })),
@@ -110,7 +111,8 @@ export async function serveStage(dir, plan, assets) {
   }
   const media = new Set()
   for (const clip of allPlanClips(plan)) {
-    if (!['sequence', 'graphic'].includes(clip.recipeId)) media.add(clip.file)
+    if (!['sequence', 'graphic', 'scene'].includes(clip.recipeId)) media.add(clip.file)
+    for (const file of Object.values(clip.sceneImages || {})) media.add(file)
     if (clip.graphic?.preset === 'code') for (const file of Object.values(clip.codeAssets || {})) media.add(file)
   }
   const resources = [...media].map((file) => [file, publish(assets.get(file))])

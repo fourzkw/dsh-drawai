@@ -84,6 +84,7 @@ export function codeWorker() {
     assets = data.assets
     seed = data.seed
     sourceLine = data.sourceLine
+    if (runtime === 'tsx') return
     surface = new OffscreenCanvas(data.pixelWidth, data.pixelHeight)
     if (runtime === 'shader') shader = initShader(data)
     else if (runtime === 'pixi') {
@@ -111,6 +112,7 @@ export function codeWorker() {
       state = (Math.imul(1664525, state) + 1013904223) >>> 0
       return state / 4294967296
     }
+    if (runtime === 'tsx') return kit.layout(render, api)
     Object.assign(api, kit, { ctx, seed, assets, renderer })
     if (ctx) {
       if (ctx.reset) ctx.reset()
@@ -162,7 +164,8 @@ export function codeWorker() {
         send({ type: 'ready' })
       } else {
         const bitmap = paint(data.api)
-        send({ type: 'frame', bitmap }, [bitmap])
+        if (runtime === 'tsx') send({ type: 'frame', layout: bitmap })
+        else send({ type: 'frame', bitmap }, [bitmap])
       }
     } catch (error) {
       const match = String(error?.stack || '').match(/drawai-scene\.js:(\d+):(\d+)/)

@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 import { headlessBrowserOptions } from '../src/motion/headless-browser.js'
 import { videoRuntimeRequire } from '../src/motion/video-runtime.js'
 import { ensureWorkbenchBundle, ensureWorkbenchEditor, workbenchBundleDir } from '../src/motion/workbench.js'
+import { withScenePack } from '../src/motion/scene-pack.js'
 import { workbenchPlanOf } from '../src/motion/timeline-ops.js'
 import { previewVideoDirectory } from '../src/motion/preview-media.js'
 
@@ -52,9 +53,9 @@ function previewServer(files, onRequest) {
   })
 }
 
-export async function openMotionPreview(dir, timeline, { editor, fontFaces = [], nativeOnly = editor?.boot?.nativeOnly, beforeLoad } = {}) {
+export async function openMotionPreview(dir, timeline, { editor, fontFaces = [], scenePack, nativeOnly = editor?.boot?.nativeOnly, beforeLoad } = {}) {
   const assets = join(dir, 'assets')
-  const plan = workbenchPlanOf(timeline, fontFaces)
+  const plan = withScenePack(workbenchPlanOf(timeline, fontFaces), scenePack)
   const { width, height, fps } = plan
   const files = new Map()
   const server = previewServer(files, editor?.request)

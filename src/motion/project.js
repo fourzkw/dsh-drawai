@@ -391,7 +391,7 @@ export function listFiles(dir) {
 }
 
 /** 将工程内已有的 TSX 注册为可上轨的素材。用同一来源 ID 更新源码时保留片段实例。 */
-export async function registerSceneSource(dir, { file, name, sourceId, durationFrames, lockKey, baseRevision }) {
+export async function registerSceneSource(dir, { file, name, sourceId, durationFrames, referenceIds, lockKey, baseRevision }) {
   if (typeof file !== 'string' || !/^scene-[\p{L}\p{N}_-]+\.tsx$/u.test(file)) {
     throw new Error('场景文件应为工程根目录中的 scene-<名称>.tsx')
   }
@@ -405,6 +405,11 @@ export async function registerSceneSource(dir, { file, name, sourceId, durationF
     mutate(timeline) {
       const absolute = join(dir, file)
       if (!existsSync(absolute) || !lstatSync(absolute).isFile()) throw new Error('找不到场景文件：' + file)
+      const info = lstatSync(absolute)
+      if (info.nlink > 1 || info.size > 256 * 1024) throw new Error('场景文件为硬链接或超过 256 KiB')
+      if (referenceIds !== undefined && (!Array.isArray(referenceIds) || referenceIds.length > 32 ||
+          !referenceIds.every((id) => timeline.shots.some((s) => s.id === id && s.recipeId === 'image' &&
+            /\.(?:png|jpe?g|webp)$/i.test(s.file))))) throw new Error('场景只能引用已登记的图片，最多 32 张')
       const bytes = readFileSync(absolute)
       const { program } = parse(bytes.toString('utf8'), { sourceType: 'module', plugins: ['typescript', 'jsx'] })
       const hasDefault = program.body.some((node) => node.type === 'ExportDefaultDeclaration'
@@ -419,6 +424,7 @@ export async function registerSceneSource(dir, { file, name, sourceId, durationF
       const label = typeof name === 'string' && name.trim() ? name.trim() : existing?.name || file.slice(6, -4)
       registered = {
         ...existing,
+        ...(referenceIds !== undefined && { referenceIds: [...new Set(referenceIds)] }),
         id: existing?.id || 'scene-source-' + randomUUID(),
         recipeId: 'scene',
         kind: 'scene',
@@ -442,10 +448,11 @@ export async function registerSceneSource(dir, { file, name, sourceId, durationF
 // shots 是**片段实例**（不是场景来源）：同一场景分割/重复使用会得到多个实例，
 // 每个实例有自己的 id（clipId）、startFrame、durationFrames、inOffset、opacity。
 // 场景组件按 sourceId 定位，prepareMotionProject 也按场景文件去重 import —— 重排不会导错文件。
-export function buildComposition(dir, timeline = readTimeline(dir)) {
+export function buildComposition(dir, timeline = readTimeline(dir), { deferInputs = false } = {}) {
   const plan = compileTimeline(timeline, {
     legacyTheme: readTheme(dir), fontFaces: availableBundledFontFaces(dir),
     decorate(source, recipeId) {
+      if (deferInputs) return {}
       const scene = recipeId === 'scene'
       const file = scene ? join(dir, source.file) : join(dir, 'assets', source.file)
       if (!existsSync(file)) throw new Error((scene ? '缺少场景文件：' : '缺少工程素材：') + source.file)

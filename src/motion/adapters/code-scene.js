@@ -39,8 +39,10 @@ function sandboxBridge() {
         if (!worker) return
         if (data?.type === 'error') return report(data.message)
         if (data?.type === 'ready') channel.postMessage({ type: 'ready' })
-        else if (data?.type === 'frame' && data.bitmap instanceof ImageBitmap)
+        else if (!event.data.layout && data?.type === 'frame' && data.bitmap instanceof ImageBitmap)
           channel.postMessage({ type: 'frame', bitmap: data.bitmap }, [data.bitmap])
+        else if (event.data.layout && data?.type === 'frame' && typeof data.layout === 'string' && data.layout.length <= 2097152)
+          channel.postMessage({ type: 'frame', layout: data.layout })
         else report('代码场景返回了无效画面')
       }
       channel.onmessage = ({ data }) => {
@@ -54,7 +56,7 @@ function sandboxBridge() {
 
 const maxPixels = 4096 * 4096
 let live = 0, allocated = 0
-function startSandbox(script, pixels) {
+export function startSandbox(script, pixels) {
   if (live >= 16 || allocated + pixels > 64 * 1024 * 1024)
     throw new Error('可见代码场景超出工作线程或画布像素预算，建议减少同时显示的场景或离线预渲染')
   const frame = document.createElement('iframe')
@@ -108,7 +110,7 @@ function startSandbox(script, pixels) {
       stop()
       return
     }
-    finish(null, data.bitmap)
+    finish(null, script.layout ? data.layout : data.bitmap)
   }
   live++
   allocated += pixels

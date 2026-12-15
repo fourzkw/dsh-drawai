@@ -1,4 +1,5 @@
 import React from 'react'
+import { withScenePack } from './scene-pack.js'
 import * as OPS from './timeline-ops.js'
 import { sequenceTimeline } from './sequences.js'
 import { StageOverlay } from './workbench-stage.jsx'
@@ -123,12 +124,12 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
   const hit = local.tracks.flatMap((track) => track.clips.map((clip) => ({ track, clip })))
   const active = hit.find(({ clip }) => clip.id === selected) || hit[0]
   const plan = React.useMemo(() => {
-    const plan = OPS.workbenchPlanOf(local, preview.fontFaces, preview.theme)
+    const plan = withScenePack(OPS.workbenchPlanOf(local, preview.fontFaces, preview.theme), preview.scenePack)
     if (!pose) return plan
     return { ...plan, shots: plan.shots.map((shot) => shot.id === pose.id ? {
       ...shot, transform: pose.transform, keyframes: pose.keyframes,
     } : shot) }
-  }, [local, preview.fontFaces, preview.theme, pose])
+  }, [local, preview.fontFaces, preview.theme, preview.scenePack, pose])
   const inputs = React.useMemo(() => ({
     backend: preview.backend, proxyMode: preview.proxyMode, resourceProfile: preview.resourceProfile,
     inputProps: { plan }, total, width: plan.width, height: plan.height, fps: plan.fps, loop: true,

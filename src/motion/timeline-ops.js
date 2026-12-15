@@ -1695,7 +1695,9 @@ export function compileTimeline(timeline, { fontFaces = [], legacyTheme, decorat
         clipId: clip.id,
         sourceId: source.id,
         file: source.file,
-        ...(recipeId === 'scene' ? { sceneFile: source.file } : { assetFile: source.file }),
+        ...(recipeId === 'scene' ? { sceneFile: source.file, sceneImages: Object.fromEntries((source.referenceIds || [])
+          .map((id) => sources.get(id)).filter((item) => item?.recipeId === 'image' && /\.(?:png|jpe?g|webp)$/i.test(item.file))
+          .map((item) => [item.id, item.file])) } : { assetFile: source.file }),
         recipeId,
         startFrame: clip.startFrame,
         durationFrames: clip.durationFrames,

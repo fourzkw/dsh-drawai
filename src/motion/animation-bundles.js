@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 // project JSON. The project chooses a preset and supplies validated data.
 export const animationModules = [
   { file: 'three-player.js', dependency: 'three' },
+  { file: 'tsx-player.js', dependency: 'react', worker: true },
   { file: 'gsap-player.js', dependency: 'gsap', worker: true, license: 'README.md' },
   { file: 'pixi-player.js', dependency: 'pixi.js', worker: true },
   { file: 'three-code-player.js', dependency: 'three', worker: true },

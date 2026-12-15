@@ -11,6 +11,7 @@ import { readTimeline, TIMELINE_FILE } from './timeline-store.js'
 import { timelineRevision } from './timeline.js'
 import { readTheme } from './theme.js'
 import { videoRuntimeDirectory, videoRuntimeRequire } from './video-runtime.js'
+import { compileScenePack } from './scene-compiler.js'
 import { animationModules } from './animation-bundles.js'
 
 const sourcePath = (name) => fileURLToPath(new URL('./' + name, import.meta.url))
@@ -126,7 +127,7 @@ function pollFile(previous, path, read) {
   return previous?.stamp === stamp ? previous : { stamp, value: read() }
 }
 
-export function workbenchPreviewStatus(session, bundleKey = session.bundleKey) {
+export function workbenchPreviewStatus(session, bundleKey = session.bundleKey, sceneRevision) {
   const { dir } = session
   let cache = previewPolls.get(session)
   if (cache?.dir !== dir) {
@@ -141,7 +142,13 @@ export function workbenchPreviewStatus(session, bundleKey = session.bundleKey) {
   const { revision, entries } = cache.timeline.value
   const status = { revision, projectTheme: cache.theme.value, bundleStale: true }
   if (!bundleKey) return status
-  if (bundleKey === session.nativePreviewKey) return { ...status, bundleStale: false }
+  if (bundleKey === session.nativePreviewKey) {
+    if (entries.length || sceneRevision) {
+      const pack = compileScenePack(dir, entries)
+      if (pack.revision !== sceneRevision) status.scenePack = pack
+    }
+    return { ...status, bundleStale: false }
+  }
 
   try {
     cache.manifest = pollFile(cache.manifest, join(workbenchDir(dir), 'preview.json'),
