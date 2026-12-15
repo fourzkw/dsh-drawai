@@ -230,7 +230,10 @@ assert.match(openSource, /mediaAction\('workbench-session', \{ page: pageIndex \
   assert.equal(refresh.status, 'error')
 }
 assert.doesNotMatch(runtime, /刷新预览|重新打包预览/, '工作台不能保留手动刷新预览入口')
-assert.match(runtime, /request\('preview-status'\)/, '工作台要轮询预览版本')
+assert.match(runtime, /request\('preview-status', \{ sceneRevision: scenePack\?\.revision \}\)/,
+  '工作台要携带当前代码版本轮询，改码后不需要手动刷新')
+assert.match(runtime, /if \(result\.scenePack\) setScenePack\(result\.scenePack\)/,
+  '工作台要在收到新代码版本时更新预览')
 assert.match(runtime, /await activatePreview\(result\)/, '打包完只切换播放器')
 assert.doesNotMatch(runtime, /location\.reload\(/, '预览更新期间编辑器必须一直挂载')
 assert.match(runtime, /React\.useSyncExternalStore\(store\.subscribeUi, store\.getUiFrame/, '播放头 UI 必须订阅独立 store')
