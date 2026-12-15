@@ -65,6 +65,20 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
 
+### 指定一组镜头的总时长
+
+整片连接可将下例传给 `drawai_assist`，DSH 可将同一对象放进 `motion_edit` 的 `assist` 字段，动作选 `assist`。在 30 fps 下，这段排期为四秒。
+
+~~~json
+{"totalFrames":120,"sections":[
+  {"title":"月台","subtitle":"夜行列车"},
+  {"title":"听见铁轨的回声","subtitle":"A train beyond the river"},
+  {"title":"下一站，江南","durationFrames":28}
+]}
+~~~
+
+`startFrame` 指定整组起点。固定片段长度和 `cueId` 对齐优先，未指定时长的片段按文字阅读量分配整数帧。视频与子序列用到素材末尾即止。若无法覆盖全段，`schedule.gaps` 标明未新增镜头的范围。排期不足会提示缺少的帧数。短镜头会优先直接显示文字，明确指定的文字动效仍保留。可修改返回的命令再试制。省略 `totalFrames` 时沿用原有的逐段规则。
+
 ### 在写入之前看多帧草稿
 
 1. 用 `drawai_inspect` 或 DSH 的 `motion_edit get` 读版本。准备同一批 `operations`，可采用自创 HTML 和内联 SVG，也可从辅助编排开始。

@@ -15,6 +15,7 @@ description: 通过已授权的 DrawAI MCP 连接在现有工程中试制画面�
 
 ## 制作与核对
 
+- 已知整组时长时，`drawai_assist` 可传 `totalFrames` 和 `sections` 自动排期。把旁白的 `cueId`、已指定的起点和时长放在对应段。核对 `schedule.gaps`、`notes` 和 `ranges`，阅读时长是建议值。根据真实画面和内容调整，保留用户指定的节奏。
 - 先用 `drawai_frame` 看当前画面，留空自动选帧，传 `frames` 最多取 9 帧，单个 `frame` 取原尺寸。整片试制可用 `drawai_preview`，把 `baseRevision`、`operations`、`compare: true` 和至多 4 个 `frames` 一起传入，左侧 A 为原稿，右侧 B 为草稿。近乎单色和变化很小只提示复核，留白或有意停顿不必改动。检查内容、节奏和修改范围，声音另行核对。
 - 单镜头提案使用 `drawai_propose`。操作只针对同一片段。取返回的 `candidate.id`，用 `drawai_frame` 带 `candidateId` 和 `compare: true` 取同帧对照图。检查动作附近与衔接处。通过 `drawai_proposals` 查询状态，让用户在工作台“候选”里比较与采用。提案本身没有改动原稿。
 - 例如用户要求旋钮晚 12 帧停下。先核实是哪个元素、属性和结束点，再构造 `{"op":"shift_keyframes","clipId":"片段ID","elementId":"元素ID","points":[{"frame":57,"property":"transform.rotation"}],"deltaFrames":12}`。示例中的 57 是局部帧号，结果 69 必须在实际片段内。检查目标位置已有关键帧的情况。

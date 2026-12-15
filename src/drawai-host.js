@@ -8546,7 +8546,7 @@ function sanitizeNewName(raw) {
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       assist: { type: 'object', additionalProperties: true,
-        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {sections:[...]}。每段可传 typography:{unit:"glyph",motion:"rise",order:"center",staggerFrames:2} 选择逐字、逐词或逐行动效。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
+        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {totalFrames:240,sections:[...]}。可选 totalFrames 指定组内总帧数，保留音频对齐和固定时长，按阅读量分配剩余时间。未覆盖区间见 schedule.gaps。每段可传 typography:{unit:"glyph",motion:"rise",order:"center",staggerFrames:2}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
       requestId: { type: 'string', description: 'propose 重试复用同一个 ID。最多 96 个字母、数字、短横线或下划线' },
       baseRevision: { type: 'string', description: 'propose/apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
       query: {

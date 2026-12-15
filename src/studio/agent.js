@@ -294,8 +294,8 @@ export async function connectAgent(options) {
     }
     if (action === 'assist') {
       if (clipId) throw scopeError()
-      const result = await motion({ action: 'assist', assist: { sections: args.sections, startFrame: args.startFrame } }, signal)
-      return { ...state, ...extract(result, ['revision', 'operations', 'ranges', 'warnings', 'notes', 'issues']) }
+      const result = await motion({ action: 'assist', assist: extract(args, ['sections', 'startFrame', 'totalFrames']) }, signal)
+      return { ...state, ...extract(result, ['revision', 'operations', 'ranges', 'schedule', 'warnings', 'notes', 'issues']) }
     }
     if (action === 'edit') {
       if (!edit) throw scopeError()
