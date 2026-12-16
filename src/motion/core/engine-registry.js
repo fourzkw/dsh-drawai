@@ -7,11 +7,11 @@ const formats = {
   svg: { editable: 'element', alpha: true },
   'shared-svg': { editable: 'pair', alpha: true },
   tsx: { editable: 'source+parameters', alpha: true, cost: 'worker', dependency: 'react' },
-  code: { editable: 'source+parameters', alpha: true, cost: 'worker', dependency: 'OffscreenCanvas' },
+  code: { editable: 'source+parameters', alpha: true, depthRuntime: 'three', cost: 'worker', dependency: 'OffscreenCanvas' },
   graphic: { editable: 'properties', alpha: true },
   html: { editable: 'element', alpha: true },
   sequence: { editable: 'composition', alpha: true, cost: 'children' },
-  three: { editable: 'properties', alpha: true, dependency: 'three', cost: 'webgl' },
+  three: { editable: 'properties', alpha: true, depth: true, dependency: 'three', cost: 'webgl' },
   lottie: { editable: 'properties', alpha: true, dependency: 'lottie-web' },
   remotion: { editable: 'source', alpha: true, dependency: 'react/remotion', seek: 'frame', cost: 'composition' },
 }
@@ -95,7 +95,8 @@ export function createFrameSources(registry, { fail, invalidate, errorSurface })
             throw new Error('等待图层解码超时 ' + row.id)
         } else item.since = null
         if (!element) return null
-        return { row, element, output: adapter.output, decoder: source.decoder, present: source.present }
+        return { row, element, output: adapter.output, decoder: source.decoder, present: source.present,
+          ...(source.depth && { depth: source.depth }) }
       } catch (error) {
         release(item)
         item.error = item.since = null
@@ -133,6 +134,13 @@ export function createFrameSources(registry, { fail, invalidate, errorSurface })
           (item.plan !== time?.plan && (item.fault || item.replacement || item.skipped))) drop(item)
     }
     const surfaces = []
+    // A worker disposes its geometry after each frame. Request its depth
+    // alongside color only when a visible consumer needs the extra plane.
+    const depths = new Set()
+    for (const row of retain.values()) if (row.engine === 'code' && row.prewarmFrame == null) {
+      for (const input of Object.values(row.clip?.graphic?.program?.inputs || {}))
+        if (input.type === 'depth') depths.add(input.clipId)
+    }
     let pending = false
     for (const row of retain.values()) {
       let item = live.get(row.id)
@@ -144,10 +152,20 @@ export function createFrameSources(registry, { fail, invalidate, errorSurface })
       item.warm = row.prewarmFrame != null
       if (item.skipped && item.warm) continue
       item.skipped = false
-      const surface = render(item, row, time)
+      const program = row.engine === 'code' && row.clip?.graphic?.program
+      // Resolve reads in paint order. Never capture a partial stack while a
+      // decoder is pending, or prewarm against a different point in time.
+      if (program?.inputs && (item.warm || pending)) continue
+      const needsDepth = program?.runtime === 'three' && depths.has(row.clip.id)
+      const surface = render(item, row, program ? { ...time, lower: surfaces, needsDepth } : time)
       if (item.warm) continue
       if (!surface) { pending = true; time?.layers?.count('pending') }
-      else surfaces.push(surface)
+      else {
+        if (program && time?.plan?.codeDraft?.id === row.clip.id)
+          time.layers?.reviewCode?.(time.plan.codeDraft.token, time.frame, item.fault)
+        if (program?.output === 'replace' && !surface.fault) surfaces.length = 0
+        surfaces.push(surface)
+      }
     }
     return pending ? null : surfaces
   }

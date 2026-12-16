@@ -167,6 +167,15 @@ export function createPlayer(canvas) {
   }
   return {
     get pending() { return preparing },
+    // The color snapshot is already owned by the layer. Consume this
+    // transient grayscale depth view synchronously before reusing the device.
+    depth() {
+      const { width, height } = canvas
+      const { renderer } = rendererFor(width, height)
+      device.focus ||= lensPass(renderer)
+      device.focus.draw(scene, camera, width, height, 0, 0, true)
+      return renderer.domElement
+    },
     paint(clip, frame, plan, localFrame = frame, playbackSignal, prewarm) {
       if (failure) throw failure
       if (preparing) return false

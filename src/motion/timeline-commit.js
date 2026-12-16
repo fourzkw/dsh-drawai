@@ -125,6 +125,8 @@ async function commitTimelineUnlocked(dir, options) {
   if (report.errors.length) throw validationError(report)
   const warnings = mergeWarnings(commandWarnings, report.warnings)
   const nextRevision = timelineRevision(next)
+  if (options.reviewedRevision && options.reviewedRevision !== nextRevision)
+    throw Error('时间线与试绘版本不一致，未写入，请重新提交')
   const context = {
     dir,
     current,

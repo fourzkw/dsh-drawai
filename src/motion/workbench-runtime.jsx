@@ -903,6 +903,7 @@ function App() {
   const [proxyMode, setProxyMode] = React.useState('auto')
   const [resourceProfile, chooseBudget] = React.useState(initialBudget)
   const [draftPose, setDraftPose] = React.useState(null)
+  const [codeDraft, setCodeDraft] = React.useState(null)
   const [playing, setPlaying] = React.useState(false)
   const [previewMedia, setPreviewMedia] = React.useState(() => BOOT.previewMedia || { pending: false, warnings: [], videos: [] })
   const [loop, setLoop] = React.useState(RESTORED_UI?.loop !== false)
@@ -994,20 +995,25 @@ function App() {
     }
   }, [timeline, fontFaces, projectTheme, previewMedia.videos, scenePack])
   const visiblePlan = React.useMemo(() => {
-    const plan = planState.plan
+    let plan = planState.plan
+    if (plan && codeDraft) {
+      const { id, token, program } = codeDraft
+      plan = { ...plan, codeDraft: { id, token }, shots: plan.shots.map((shot) => shot.id !== id ? shot :
+        { ...shot, graphic: { ...shot.graphic, program } }) }
+    }
     if (!draftPose || !plan) return plan
     return { ...plan, shots: plan.shots.map((shot) => shot.id !== draftPose.id ? shot : {
       ...shot, transform: draftPose.transform, keyframes: draftPose.keyframes,
     }) }
-  }, [planState.plan, draftPose])
-  const previewSegments = React.useMemo(() => !visiblePlan || draftPose || bundleStale || conflict ? [] :
+  }, [planState.plan, draftPose, codeDraft])
+  const previewSegments = React.useMemo(() => !visiblePlan || draftPose || codeDraft || bundleStale || conflict ? [] :
     segments.filter((s) => s.key === activeBundleKey && s.end <= visiblePlan.durationFrames && s.signature === cacheSignature(visiblePlan, s))
       .map(({ file, start, end }) => ({ file, start, end })),
-    [segments, visiblePlan, draftPose, bundleStale, conflict, activeBundleKey])
+    [segments, visiblePlan, draftPose, codeDraft, bundleStale, conflict, activeBundleKey])
   React.useEffect(() => () => cacheRequest.current?.abort(), [timeline, bundleStale, conflict, resourceProfile, scenePack])
   const cacheHere = async () => {
     if (cacheRequest.current) { cacheRequest.current.abort(); return }
-    if (dirty || !visiblePlan) return
+    if (dirty || codeDraft || !visiblePlan) return
     const task = cacheRequest.current = new AbortController()
     const key = activeBundleKey
     setCaching(true)
@@ -1023,7 +1029,7 @@ function App() {
     finally { cacheRequest.current = null; setCaching(false) }
   }
   const previewInputs = React.useMemo(() => visiblePlan && ({
-    backend, proxyMode, resourceProfile, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
+    backend: visiblePlan.codeDraft ? 'media' : backend, proxyMode, resourceProfile, inputProps: { plan: { ...visiblePlan, previewQuality, previewSegments } }, total, width: timeline.width, height: timeline.height, fps, loop,
   }), [visiblePlan, backend, proxyMode, resourceProfile, previewSegments, total, timeline.width, timeline.height, fps, loop, previewQuality])
   const getPlayhead = React.useCallback(() => playheadStore.getFrame(), [playheadStore])
   const scheduler = React.useMemo(() => createSeekScheduler({
@@ -1271,6 +1277,18 @@ function App() {
     if (scrubbing === true) scheduler.move(next)
     else scheduler.settle(next)
   }, [scheduler, total])
+
+  const codePreview = React.useMemo(() => ({
+    show(draft) {
+      if (draft) {
+        playerRef.current?.pause()
+        const frame = playheadStore.getFrame()
+        if (frame < draft.start || frame >= draft.end) seek(Math.floor((draft.start + draft.end - 1) / 2))
+      }
+      setCodeDraft(draft)
+    },
+    status: () => playerRef.current?.resourceStats?.()?.layers?.codeDraft,
+  }), [playerRef, playheadStore, seek])
 
   const togglePlay = React.useCallback((event) => {
     showSource(null)
@@ -2359,7 +2377,7 @@ function App() {
             <ResourceMonitor label={backendLabel} playerRef={playerRef} profile={resourceProfile}
               choose={chooseBudget} playing={playing} request={request} readOnly={readOnly} />
             <button className="wb-btn" onClick={cacheHere}
-              disabled={!caching && (readOnly || dirty || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor)}
+              disabled={!caching && (readOnly || dirty || !!codeDraft || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor)}
               title={dirty ? '保存时间线后可缓存' : '后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效'}>
               {caching ? '取消缓存' : '缓存本段'}</button>
             {segments.length > 0 && <button className="wb-btn" onClick={() => setSegments([])}>停用缓存</button>}
@@ -2408,7 +2426,7 @@ function App() {
           ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
-              resolution={resolution} onSeek={seek}
+              resolution={resolution} onSeek={seek} codePreview={codePreview}
               pathPreview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
                 mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase, pause: () => playerRef.current?.pause() }}
               onBegin={snapshot} onApply={apply} onMessage={setMessage}
@@ -2734,7 +2752,7 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
-  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek, pathPreview }) {
+  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek, pathPreview, codePreview }) {
   const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset, clip.speed)
   const sourceLimited = Number.isFinite(maxDuration)
@@ -2885,7 +2903,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
       {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip} sources={timeline.shots}
         disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead}
-        updateSource={onScopedEdit ? null : onCommand}
+        updateSource={onScopedEdit ? null : onCommand} codePreview={codePreview}
         uses={source.graphic.preset === 'code' ? [...timeline.tracks, ...timeline.shots.flatMap((s) => s.sequence?.tracks || [])]
           .reduce((n, track) => n + track.clips.filter((c) => c.shotId === source.id).length, 0) : 0} />}
       {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}

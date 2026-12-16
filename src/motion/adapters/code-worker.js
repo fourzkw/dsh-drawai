@@ -1,7 +1,9 @@
+import { shaderPipeline } from './shader-worker.js'
+
 // This function is serialized into a dedicated worker, never called in the
 // editor. It must not close over imports. The sandbox owns the worker URL.
 // The trusted runtime, bootstrap and scene only meet inside the worker.
-export function codeWorker() {
+export function codeWorker(initShader) {
   'use strict'
   const kit = globalThis.__drawaiRuntime || {}
   const send = self.postMessage.bind(self)
@@ -23,7 +25,7 @@ export function codeWorker() {
   for (const name of ['setTimeout', 'setInterval', 'requestAnimationFrame']) {
     Object.defineProperty(self, name, { value: kit.gsap || kit.PIXI ? () => 0 : forbidden })
   }
-  let surface, ctx, renderer, shader, assets, render, runtime, seed, sourceLine
+  let surface, ctx, renderer, shader, assets, render, runtime, seed, sourceLine, files, depthPass
   let time = 0
   const RealDate = Date
   self.Date = class extends RealDate {
@@ -32,72 +34,29 @@ export function codeWorker() {
   }
   try { Object.defineProperty(performance, 'now', { value: () => time * 1000 }) } catch {}
 
-  function initShader(data) {
-    const gl = surface.getContext('webgl2', { alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true })
-    if (!gl) throw new Error('GLSL 需要 WebGL 2')
-    const program = gl.createProgram()
-    const compile = (kind, code) => {
-      const part = gl.createShader(kind)
-      gl.shaderSource(part, code)
-      gl.compileShader(part)
-      if (!gl.getShaderParameter(part, gl.COMPILE_STATUS)) throw new Error('GLSL ' + gl.getShaderInfoLog(part))
-      gl.attachShader(program, part)
-      gl.deleteShader(part)
-    }
-    compile(gl.VERTEX_SHADER, '#version 300 es\nout vec2 uv;\nvoid main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}')
-    const uniforms = data.controls.map((c) => 'uniform ' + (c.type === 'color' ? 'vec3' : 'float') + ' p_' + c.name + ';')
-    for (const key of Object.keys(assets)) uniforms.push('uniform sampler2D image_' + key + ';')
-    compile(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;\nin vec2 uv;\nout vec4 outColor;\n' +
-      'uniform vec2 resolution;\nuniform float time,frame,progress,seed;\n' + uniforms.join('\n') + '\n#line 1\n' + data.shader)
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('GLSL ' + gl.getProgramInfoLog(program))
-    gl.useProgram(program)
-    const loc = (key) => gl.getUniformLocation(program, key)
-    gl.uniform2f(loc('resolution'), surface.width, surface.height)
-    gl.uniform1f(loc('seed'), seed)
-    Object.entries(assets).forEach(([name, image], i) => {
-      gl.activeTexture(gl.TEXTURE0 + i)
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-      gl.uniform1i(loc('image_' + name), i)
-    })
-    return (api) => {
-      if (gl.isContextLost()) throw new Error('代码场景 WebGL 上下文丢失')
-      for (const name of ['frame', 'progress', 'time']) gl.uniform1f(loc(name), api[name])
-      for (const [name, value] of Object.entries(api.props)) {
-        const id = loc('p_' + name)
-        if (typeof value === 'string') gl.uniform3f(id, ...value.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255))
-        else gl.uniform1f(id, +value)
-      }
-      gl.viewport(0, 0, surface.width, surface.height)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      if (gl.getError() !== gl.NO_ERROR) throw new Error('着色器输出失败')
-    }
-  }
-
   async function init(data) {
     runtime = data.runtime
     assets = data.assets
     seed = data.seed
     sourceLine = data.sourceLine
+    files = data.files || []
     if (runtime === 'tsx') return
     surface = new OffscreenCanvas(data.pixelWidth, data.pixelHeight)
-    if (runtime === 'shader') shader = initShader(data)
-    else if (runtime === 'pixi') {
+    if (kit.PIXI) {
       const { PIXI } = kit
       PIXI.DOMAdapter.set(PIXI.WebWorkerAdapter)
       for (const ticker of [PIXI.Ticker.shared, PIXI.Ticker.system]) { ticker.autoStart = false; ticker.stop() }
-      renderer = new PIXI.WebGLRenderer()
+    }
+    if (runtime === 'shader') shader = initShader(surface, data)
+    else if (runtime === 'pixi') {
+      renderer = new kit.PIXI.WebGLRenderer()
       await renderer.init({ canvas: surface, width: data.width, height: data.height, resolution: data.scale,
         antialias: true, backgroundAlpha: 0, clearBeforeRender: true, manageImports: false,
         preserveDrawingBuffer: true, autoDensity: false, hello: false })
     } else if (runtime === 'three') {
       renderer = new kit.THREE.WebGLRenderer({ canvas: surface, alpha: true, antialias: true, preserveDrawingBuffer: true })
       renderer.setSize(data.pixelWidth, data.pixelHeight, false)
+      if (data.needsDepth) depthPass = kit.lensPass(renderer)
     } else {
       ctx = surface.getContext('2d', { alpha: true })
       if (!ctx) throw new Error('无法创建 Canvas 2D 环境')
@@ -105,7 +64,7 @@ export function codeWorker() {
     kit.gsap?.ticker.sleep()
   }
 
-  function paint(api) {
+  async function paint(api) {
     time = api.time
     let state = seed
     api.random = Math.random = () => {
@@ -114,6 +73,27 @@ export function codeWorker() {
     }
     if (runtime === 'tsx') return kit.layout(render, api)
     Object.assign(api, kit, { ctx, seed, assets, renderer })
+    api.inputs ||= {}
+    // Module exports are frame-local, just like user variables. No
+    // filesystem, package resolver, network or dynamic compilation.
+    const cache = new Map()
+    api.require = (name) => {
+      if (name === 'three' && kit.THREE) return kit.THREE
+      if (name === 'd3' && kit.d3) return kit.d3
+      if (name === 'simplex-noise' && kit.simplex) return kit.simplex
+      if (name === 'pixi.js' && kit.PIXI) return kit.PIXI
+      if (name === 'gsap' && kit.gsap) {
+        const { gsap, MotionPathPlugin, CustomEase, RoughEase, ExpoScaleEase, SlowMo } = kit
+        return { gsap, MotionPathPlugin, CustomEase, RoughEase, ExpoScaleEase, SlowMo }
+      }
+      if (typeof name !== 'string' || !name.startsWith('./') || !Object.hasOwn(modules, name.slice(2)))
+        throw Error('未声明的模块 ' + name + '，请检查 modules 或 libraries')
+      if (cache.has(name)) return cache.get(name).exports
+      const entry = { exports: {} }
+      cache.set(name, entry)
+      modules[name.slice(2)](entry, entry.exports, api.require, api)
+      return entry.exports
+    }
     if (ctx) {
       if (ctx.reset) ctx.reset()
       else surface.width = surface.width
@@ -124,23 +104,28 @@ export function codeWorker() {
       kit.gsap.ticker.sleep()
       api.seek = (timeline) => timeline.pause().totalTime(api.time, false)
     }
-    if (kit.PIXI) api.stage = new kit.PIXI.Container()
-    if (kit.THREE) {
+    if (runtime === 'pixi') api.stage = new kit.PIXI.Container()
+    if (runtime === 'three') {
       api.scene = new kit.THREE.Scene()
       api.camera = new kit.THREE.PerspectiveCamera(45, api.width / api.height, .01, 1000)
       api.camera.position.z = 5
     }
-    if (shader) shader(api)
+    if (shader) await shader(api)
     else {
       const value = render(api)
       if (value && typeof value.then === 'function') throw new Error('场景需同步绘制，不能返回 Promise')
     }
     if (kit.gsap) { kit.gsap.globalTimeline.clear(); kit.gsap.ticker.sleep() }
-    if (kit.PIXI) {
+    if (runtime === 'pixi') {
       renderer.render({ container: api.stage, clear: true })
       api.stage.destroy({ children: true, texture: false, textureSource: false })
     }
-    if (kit.THREE) {
+    let depth
+    if (runtime === 'three') {
+      if (depthPass) {
+        depthPass.draw(api.scene, api.camera, surface.width, surface.height, 0, 0, true)
+        depth = surface.transferToImageBitmap()
+      }
       renderer.render(api.scene, api.camera)
       const textures = new Set()
       api.scene.traverse((o) => {
@@ -154,34 +139,54 @@ export function codeWorker() {
     }
     if (renderer && (renderer.gl || renderer.getContext?.())?.isContextLost())
       throw new Error('代码场景 WebGL 上下文丢失')
-    return surface.transferToImageBitmap()
+    return { bitmap: surface.transferToImageBitmap(), depth }
   }
 
   self.onmessage = async ({ data }) => {
+    const snapshots = Object.values(data.api?.inputs || {})
     try {
       if (data.type === 'init') {
         await init(data)
         send({ type: 'ready' })
       } else {
-        const bitmap = paint(data.api)
-        if (runtime === 'tsx') send({ type: 'frame', layout: bitmap })
-        else send({ type: 'frame', bitmap }, [bitmap])
+        const result = await paint(data.api)
+        if (runtime === 'tsx') send({ type: 'frame', layout: result })
+        else send({ type: 'frame', ...result }, result.depth ? [result.bitmap, result.depth] : [result.bitmap])
       }
     } catch (error) {
-      const match = String(error?.stack || '').match(/drawai-scene\.js:(\d+):(\d+)/)
-      const position = match && Number(match[1]) > sourceLine ? '第 ' + (Number(match[1]) - sourceLine) + ' 行 · ' : ''
+      // When require() or a plugin throws inside trusted helpers, report
+      // the first calling line in the author's file.
+      const stack = String(error?.stack || '').matchAll(/drawai-scene\.js:(\d+):(\d+)/g)
+      const line = Number([...stack].find((m) => Number(m[1]) > sourceLine)?.[1])
+      const file = files?.find((entry) => line > entry.offset && line <= entry.end)
+      const position = file ? '模块 ' + file.name + ' · 第 ' + (line - file.offset) + ' 行 · ' :
+        line > sourceLine ? '第 ' + (line - sourceLine) + ' 行 · ' : ''
       send({ type: 'error', message: position + String(error?.message || error).slice(0, 480) })
+    } finally {
+      for (const image of snapshots) image.close()
     }
   }
-  return (fn) => { render = fn }
+  let modules
+  return (fn, local) => { render = fn; modules = local || {} }
 }
 
 // Only the isolated worker receives this text. It never occurs in a script
 // element, HTML document, main-thread Function constructor or Node VM.
 export function workerSource(program, library) {
-  const preamble = library + '\n;(' + codeWorker.toString() + ')()(function drawScene(api){\n"use strict";\n' +
-    'const {width,height,frame,localFrame,time,progress,fps,durationFrames,seed,random,props,assets,' +
-    'ctx,gsap,seek,PIXI,stage,THREE,scene,camera,renderer}=api;\n'
-  const code = preamble + (program.runtime === 'shader' ? '' : program.source) + '\n});\n//# sourceURL=drawai-scene.js\n'
-  return { code, sourceLine: preamble.split('\n').length - 1 }
+  const pipeline = program.runtime === 'shader' ? shaderPipeline.toString() : ''
+  const preamble = library + '\n;(' + codeWorker.toString() + ')(' + pipeline + ')(function drawScene(api){\n"use strict";\n' +
+    'const {width,height,frame,localFrame,time,progress,fps,durationFrames,seed,random,props,assets,inputs,require,' +
+    'ctx,gsap,seek,PIXI,stage,THREE,scene,camera,renderer}=api;{\n'
+  // A nested block allows older programs to keep local declarations
+  // named "inputs" or "require" when new bindings are added.
+  let code = preamble + (program.runtime === 'shader' ? '' : program.source) + '\n}},{\n'
+  const files = []
+  for (const [name, body] of Object.entries(program.modules || {})) {
+    code += JSON.stringify(name) + ':function(module,exports,require,api){\n"use strict";\n'
+    const offset = code.split('\n').length - 1
+    files.push({ name, offset, end: offset + body.split('\n').length })
+    code += body + '\n},\n'
+  }
+  code += '});\n//# sourceURL=drawai-scene.js\n'
+  return { code, files, sourceLine: preamble.split('\n').length - 1 }
 }

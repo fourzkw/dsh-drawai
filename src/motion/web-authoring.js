@@ -2,10 +2,11 @@
 // through the same passive parser. Raw markup is never sent to the stage.
 import { parseFragment } from 'parse5'
 import { compileWebScene, MAX_HTML_BYTES } from './web-scene.js'
+import { CODE_FIELDS } from './code-scene.js'
 
 const common = ['op', 'sourceId', 'clipId', 'name', 'role', 'startFrame', 'durationFrames', 'newTrackId']
 const fields = new Set([...common, 'html'])
-const codeFields = new Set([...common, 'runtime', 'source', 'controls', 'seed', 'assets'])
+const codeFields = new Set([...common, ...CODE_FIELDS])
 const validId = (id) => typeof id === 'string' && /^[\p{L}\p{N}_-]{1,90}$/u.test(id) &&
   !['__proto__', 'constructor', 'prototype'].includes(id)
 const explicitHtml = (edit) => edit?.op === 'create_graphic' && edit.graphic?.preset === 'html' && Object.hasOwn(edit.graphic, 'html')
@@ -46,10 +47,9 @@ export function expandSceneEdits(operations, fps) {
       throw Error((code ? '代码场景' : 'HTML 场景') + '需要有效的 durationFrames')
     let graphic
     if (code) {
-      const { runtime, source, controls, seed, assets } = item
       total += Buffer.byteLength(JSON.stringify(item))
       if (total > 1024 * 1024) throw Error('一次操作的自定义场景合计不能超过 1 MiB')
-      graphic = { preset: 'code', program: { runtime, source, controls, seed, assets } }
+      graphic = { preset: 'code', program: Object.fromEntries(CODE_FIELDS.filter((key) => Object.hasOwn(item, key)).map((key) => [key, item[key]])) }
     } else graphic = compile(item.html)
     const durationFrames = code ? item.durationFrames ?? Math.round(fps * 3) : Math.max(2, Math.ceil(graphic.scene.duration * fps))
     edits.push({ op: 'create_graphic', sourceId, name, durationFrames, graphic })

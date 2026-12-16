@@ -18,9 +18,9 @@ export async function workbenchAssets() {
   const files = {}
   // Small projects only load the media player. Keep heavier animation
   // engines in separately cacheable, local modules for all three outputs.
-  for (const { file, dependency, worker, license: licenseName = 'LICENSE' } of animationModules) {
-    const root = resolve('node_modules', dependency)
-    const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
+  for (const { file, dependency, worker, vendorVersion, license: licenseName = 'LICENSE' } of animationModules) {
+    const root = resolve(vendorVersion ? 'src/motion/mgstyles/vendor/modules' : 'node_modules', dependency)
+    const version = vendorVersion || JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
     const raw = readFileSync(resolve(root, licenseName), 'utf8').replace(/\r\n/g, '\n').trim()
     const notice = dependency === 'gsap' ? raw.slice(raw.lastIndexOf('### License')) : raw
     const built = await build({

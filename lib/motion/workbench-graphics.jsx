@@ -1,6 +1,6 @@
 import React from 'react'
 import { graphicOptions, graphicPresets, labelPlacements } from './graphics.js'
-import { defaultCodeGraphic, isCodeImage } from './code-scene.js'
+import { codeFiles, defaultCodeGraphic, editProgram, isCodeImage } from './code-scene.js'
 import { typographyOptions } from './type-layout.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
 import { CAMERA_FIELDS, LIGHT_FIELDS, MATERIAL_FIELDS } from './keyframes.js'
@@ -251,16 +251,53 @@ function SceneImages({ bindings, defaults, clip, sources, disabled, begin, updat
   </>
 }
 
-function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses, sources }) {
+let previewSerial = 0
+function CodeInspector({ graphic, clip, source, update, begin, disabled, updateSource, uses, sources, codePreview }) {
   const { program, props } = graphic
+  const editor = React.useRef(null)
+  const files = codeFiles(program)
+  const [selected, select] = React.useState('source')
+  const current = files.find((v) => v.file === selected) || files[0]
   const [draft, setDraft] = React.useState(null)
+  const [review, showReview] = React.useState(null)
+  const stale = !!draft && (draft.file !== current.file || draft.base !== current.source)
+  const typed = draft?.source ?? current.source
+  const status = review?.draft === draft ? review : null
+  const errorLine = Number(/第 (\d+) 行/.exec(status?.error)?.[1] || /ERROR:\s*\d+:(\d+)/.exec(status?.error)?.[1])
   React.useEffect(() => {
-    if (draft && program.source === draft.source) setDraft(null)
-  }, [program.source, draft])
-  const stale = draft && draft.base !== program.source
-  const typed = draft?.source ?? program.source
+    if (draft && draft.file === current.file && current.source === draft.source) setDraft(null)
+  }, [current.file, current.source, draft])
+  React.useEffect(() => {
+    if (!codePreview || !draft || disabled || stale || !typed.trim()) return
+    const token = ++previewSerial
+    let poll, shown = false, reported = false
+    const delay = setTimeout(() => {
+      try {
+        const edited = editProgram(program, { file: draft.file, source: typed })
+        codePreview.show({ token, id: clip.id, program: edited, start: clip.startFrame, end: clip.startFrame + clip.durationFrames })
+        shown = true
+        const start = performance.now()
+        poll = setInterval(() => {
+          const result = codePreview.status()
+          if (result?.token === token) {
+            reported = true
+            showReview((previous) => previous?.token === token && previous.error === result.error && previous.frame === result.frame
+              ? previous : { draft, ...result })
+          } else if (!reported && performance.now() - start > 15000) {
+            reported = true
+            showReview({ draft, error: '暂未收到画面，请将播放头移至该片段并检查预览环境。' })
+          }
+        }, 150)
+      } catch (error) { showReview({ draft, error: error.message }) }
+    }, 350)
+    return () => {
+      clearTimeout(delay)
+      clearInterval(poll)
+      if (shown) codePreview.show(null)
+    }
+  }, [codePreview, draft, disabled, stale, typed, program, clip.id, clip.startFrame, clip.durationFrames])
   const lines = typed.split('\n')
-  const original = program.source.split('\n')
+  const original = current.source.split('\n')
   const index = lines.findIndex((line, i) => line !== original[i])
   const changed = index < 0 && lines.length !== original.length ? lines.length : index
   const reset = () => { begin(); update({ parameters: null }) }
@@ -291,29 +328,47 @@ function CodeInspector({ graphic, clip, source, update, begin, disabled, updateS
     <details style={{ marginTop: 10 }}>
       <summary>场景源码 · {lines.length} 行</summary>
       <p>母版 {source.id} · {uses} 处直接引用。修改源码会更新所有引用。</p>
-      <textarea rows={12} spellCheck={false} aria-label="代码场景源码" readOnly={disabled || !updateSource}
+      {program.libraries?.length && <p>附加库 · {program.libraries.join(' / ')}</p>}
+      {program.inputs && <p>画面输入 · {Object.entries(program.inputs).map(([key, spec]) =>
+        key + ' ← ' + spec.type + (spec.clipId ? ' ' + spec.clipId : '')).join('，')}</p>}
+      {files.length > 1 && <label className="wb-field">编辑文件
+        <select aria-label="场景代码文件" value={current.file} disabled={!!draft} onChange={(e) => select(e.target.value)}>
+          {files.map(({ file, label }) => <option key={file} value={file}>{label}</option>)}
+        </select>
+      </label>}
+      <textarea ref={editor} rows={12} spellCheck={false} aria-label="代码场景源码" readOnly={disabled || !updateSource}
         style={{ width: '100%', resize: 'vertical', font: '12px/1.6 monospace', tabSize: 2,
           color: 'inherit', background: 'transparent', border: '1px solid currentColor', borderRadius: 5, padding: 6 }}
-        value={typed} onChange={(e) => setDraft({ base: draft?.base ?? program.source, source: e.target.value })} />
+        value={typed} onChange={(e) => setDraft({ base: draft?.base ?? current.source, file: draft?.file ?? current.file, source: e.target.value })} />
       {!updateSource && <p>返回主时间线后可修改母版。</p>}
       {draft && stale && <p role="alert">源码已更新，已保留输入。请先复制更改，再载入新版本。</p>}
+      {draft && codePreview && !stale && !disabled && <div data-code-review={status?.error ? 'error' : status ? 'passed' : 'pending'}
+        style={{ overflowWrap: 'anywhere' }}>
+        {status?.error ? <p role="alert">{status.error}</p> :
+          <p role="status">{!typed.trim() ? '请输入源码' : status ? '第 ' + status.frame + ' 帧试绘通过，仅预览当前片段' : '正在试绘，尚未应用…'}</p>}
+        {errorLine > 0 && errorLine <= lines.length && <button className="wb-btn" onClick={() => {
+          const start = lines.slice(0, errorLine - 1).reduce((sum, line) => sum + line.length + 1, 0)
+          editor.current.focus()
+          editor.current.setSelectionRange(start, start + lines[errorLine - 1].length)
+        }}>定位第 {errorLine} 行</button>}
+      </div>}
       {draft && changed >= 0 && !stale && <p>首次变化在第 {changed + 1} 行。原来是 {original[changed]?.slice(0, 90) || '空行'}。</p>}
       {updateSource && <div style={{ display: 'flex', gap: 6 }}>
-        <button className="wb-btn" disabled={disabled || stale || !typed.trim() || typed === program.source}
-          onClick={() => updateSource({ op: 'update_code_scene', sourceId: source.id, source: typed })}>应用源码</button>
+        <button className="wb-btn" disabled={disabled || stale || !typed.trim() || typed === current.source || (codePreview && (!status || !!status.error))}
+          onClick={() => updateSource({ op: 'update_code_scene', sourceId: source.id, file: current.file, source: typed })}>应用源码</button>
         <button className="wb-btn" disabled={!draft} onClick={() => setDraft(null)}>{stale ? '载入新版本' : '放弃输入'}</button>
       </div>}
     </details>
   </section>
 }
 
-export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead, updateSource, uses, sources = [] }) {
+export function GraphicInspector({ source, clip, disabled, begin, update, fps, onSeek, playhead, updateSource, uses, sources = [], codePreview }) {
   const graphic = React.useMemo(() => graphicOptions(source.graphic, clip.parameters), [source.graphic, clip.parameters])
   const model = React.useMemo(() => graphic.glb && glbSummary(graphic.glb), [graphic.glb])
   const timed = clip.keyframes?.some((k) => k.property === 'model.progress')
   const content = React.useMemo(() => graphic.scene && webSceneContents(graphic.scene), [graphic.scene])
   if (graphic.preset === 'code') return <CodeInspector graphic={graphic} clip={clip} source={source} update={update}
-    begin={begin} disabled={disabled} updateSource={updateSource} uses={uses} sources={sources} />
+    begin={begin} disabled={disabled} updateSource={updateSource} uses={uses} sources={sources} codePreview={codePreview} />
   const change = (field, value) => update({ parameters: { ...clip.parameters, [field]: value } })
   const text = (field, label) => <label className="wb-field">{label}
     <input type="text" aria-label={'动效' + label} maxLength={field === 'suffix' ? 12 : 200}
