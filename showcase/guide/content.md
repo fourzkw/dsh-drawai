@@ -28,7 +28,7 @@ DrawAI 是 DeepSeek Harness（DSH）的视觉创作插件。AI 画好一张海�
   <div class="guide-command"><div><strong>Web 版</strong><button type="button" class="copy" data-copy="update-web" aria-label="复制Web 版更新命令">复制命令</button></div><pre id="update-web">dsh plugin --profile web update dsh-drawai@latest</pre></div>
 </div>
 
-  <p>桌面版和 Web 版分别管理插件。DrawAI 支持 DSH 0.3.x，已验证 <code>0.3.0-rc.1</code>。0.1 和 0.2 系列的兼容范围见 <a href="https://github.com/fourzkw/dsh-drawai/blob/master/package.json">package.json</a> 中的 <code>engines.dsh</code>。</p>
+  <p>桌面版和 Web 版分别管理插件。DrawAI 支持 DSH 0.3.x 和 0.4.x，已验证 <code>0.3.0-rc.1</code> 与 <code>0.4.0-alpha.1</code>。0.1 和 0.2 系列的兼容范围见 <a href="https://github.com/fourzkw/dsh-drawai/blob/master/package.json">package.json</a> 中的 <code>engines.dsh</code>。</p>
   <p>要从 GitHub 安装默认分支，把安装命令里的 <code>dsh-drawai@latest</code> 换成 <code>github:fourzkw/dsh-drawai</code>。</p>
 </details>
 
