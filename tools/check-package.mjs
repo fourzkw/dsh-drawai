@@ -48,10 +48,10 @@ console.log('DSH 版本兼容性')
   const peer = pkg.peerDependencies['@deepseek-ai/dsh-tools']
   // 新宿主优先检查 engines.dsh，旧宿主检查 DSH peer。npm 默认只接受显式列出的预发布版本线。
   check('engines.dsh 与 dsh-tools peer 范围一致', pkg.engines.dsh === peer, peer)
-  for (const version of ['0.1.0-rc.6', '0.1.5-rc.2', '0.2.0-rc.2', '0.2.0', '0.3.0-rc.1', '0.3.0']) {
+  for (const version of ['0.1.0-rc.6', '0.1.5-rc.2', '0.2.0-rc.2', '0.2.0', '0.3.0-rc.1', '0.3.0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0']) {
     check('允许 DSH ' + version, semver.satisfies(version, peer))
   }
-  for (const version of ['0.3.0-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+  for (const version of ['0.3.0-alpha.1', '0.4.0-alpha.0', '0.5.0-rc.1', '0.5.0']) {
     check('排除未支持的 DSH ' + version, !semver.satisfies(version, peer, { includePrerelease: true }))
   }
 }

@@ -41,7 +41,7 @@ dsh plugin --profile web add dsh-drawai@latest
 
 - 更新桌面版用 `dsh plugin --profile desktop update dsh-drawai@latest`，Web 版将 `desktop` 换成 `web`。
 - 找不到入口时，先确认安装的 profile。桌面版与 Web 版分开管理插件，仅刷新页面不会重新加载服务端插件。
-- 支持 DSH 0.3.x，已在 `0.3.0-rc.1` 验证。0.1 和 0.2 系列的具体范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/master/package.json) 的 `engines.dsh`。
+- 支持 DSH 0.3.x 和 0.4.x，已在 `0.3.0-rc.1` 和 `0.4.0-alpha.1` 验证。0.1 和 0.2 系列的具体范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/master/package.json) 的 `engines.dsh`。
 - 从 GitHub 安装、打开旧画布与常见问题见[完整安装指南](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-1-2)。
 
 </details>
