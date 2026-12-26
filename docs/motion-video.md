@@ -35,7 +35,8 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 
 ## AI 联动
 
-- `motion_project` 的 `create`、`theme`、`import` 完成写操作后，默认请求宿主打开并聚焦对应 `.drawai` 画布，再进入剪辑工作台；`show` 可显式打开，`open` 仍只读取工程。首次 `create` 实际建立工程时一定会打开一次，`reveal:false` 不能跳过这一步；之后再更新已有工程（包括 `theme`、`import`）时，传 `reveal:false` 才会只改工程、不弹界面。
+- `motion_project` 的 `create`、`theme`、`import` 完成写操作后，默认请求宿主打开并聚焦对应 `.drawai` 画布，再进入剪辑工作台；`show` 可显式打开，`open` 仍只读取工程。传 `reveal:false` 可静默操作，包括首次创建。
+- 用 `motion_edit {action:"help"}` 查看命令示例。可加 select 指定 overview、timeline、code、graphics、animation、media、sequence 或 editing，无需先创建工程。
 - `motion_edit` 负责时间线的细粒度读取和批量修改；每次 `apply` 都是一次原子事务，并推进工程 revision。工作台按 revision 自动载入没有本地草稿的 AI 修改。
 - 指令按会话和工程排队：目标画布已经打开时会切到它，尚未打开时会通过 DSH 右侧栏的文件资源入口打开。多个窗口同时运行时，由租约和确认避免重复弹出。
 - 工作台每 3 秒检查工程版本与成片任务版本。没有本地草稿时自动载入 AI 写入的新时间轴并就地更新播放器。有草稿时合并新增素材和音轨，遇到时间轴结构或音轨冲突会暂停同步并保留草稿。
@@ -208,8 +209,8 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `motion_setup` | `action: status\|prepare` | 检查或补齐视频运行时与 FFmpeg，不改剪辑工程 |
-| `motion_project` | `action: create\|open\|show\|theme\|import\|register_scene\|import_video`、`path`、`page`、`reveal`、`nodeIds`、`file`、`name`、`sourceId`、`durationFrames`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程。`create` 初始化或更新规格和风格；`show` 打开工作台；`import` 登记画布选区；`register_scene` 登记工程里的独立 TSX；`import_video` 导入工作区视频。首次 `create` 始终打开工作台，后续写操作可用 `reveal:false` |
-| `motion_edit` | `action: get\|query\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | AI 的时间线读写入口。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
+| `motion_project` | `action: create\|open\|show\|theme\|import\|register_scene\|import_video`、`path`、`page`、`reveal`、`nodeIds`、`file`、`name`、`sourceId`、`durationFrames`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程。`create` 初始化或更新规格和风格；`show` 打开工作台；`import` 登记画布选区；`register_scene` 登记工程里的独立 TSX；`import_video` 导入工作区视频。首次创建和后续写入都可用 `reveal:false` 静默执行 |
+| `motion_edit` | `action: help\|get\|query\|assist\|assignments\|assignment\|propose\|proposals\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | 用 `help` 按主题查看命令示例。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
 | `motion_qa` | `action: audit\|inspect\|report`、`file`、`freezeSeconds` | `audit` 合并确定性工程校验、素材/引用检查和已有帧检；`inspect` 对最新整片或指定文件做帧检后再审计；`report` 优先返回质量报告。问题带稳定 ID、对象、帧范围、证据和建议 |

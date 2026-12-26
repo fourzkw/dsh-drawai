@@ -123,6 +123,7 @@ try {
     { op: 'set_clip_style', clipId: 'clip-three-source', style: { engine: 'three' } },
     { op: 'create_scene', sceneId: 'local-flat', clipIds: ['clip-flat-source'], style: { engine: 'three' } },
   ])
+  timeline.creative = { version: 1, mode: 'auto', reference: 'strict', locks: [], clips: [], requirements: {} }
   const audit = auditTimelineQuality(timeline, { projectDir: dir })
   const scoped = audit.issues.find((issue) => issue.code === 'style_engine_evidence' && issue.severity === 'error')
   assert.equal(scoped.clipId, 'clip-flat-source')

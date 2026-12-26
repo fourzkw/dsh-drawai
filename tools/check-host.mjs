@@ -161,6 +161,35 @@ const applyTool = tools.get('diagram_apply')
 const readTool = tools.get('diagram_read')
 const exec = { agent: { id: 's1' } }
 
+// 使用与正常调用相同的内存文件系统，锁定和解锁必须按同批操作的顺序生效。
+for (const ext of ['drawai', 'drawio']) {
+  const path = 'locked.' + ext
+  const edit = (ops, more) => applyTool.execute({ path, layout: 'none', ops, ...more }, exec)
+  await edit([
+    { op: 'addLayer', name: '底图' },
+    { op: 'addNode', id: 'title', label: '原稿', x: 220, y: 50, layer: '底图' },
+    { op: 'addNode', id: 'box', label: '框', x: 80, y: 80 },
+    { op: 'addEdge', id: 'wire', from: 'title', to: 'box', layer: '底图' },
+    { op: 'setLayerProps', layer: '底图', locked: true },
+  ])
+  const before = await readTool.execute({ path }, exec)
+  for (const op of [
+    { op: 'move', id: 'title', dx: 50 }, { op: 'setLabel', ids: ['box', 'title'], label: '改稿' },
+    { op: 'setLayer', id: 'box', layer: '底图' }, { op: 'setLayer', id: 'title', layer: '1' },
+    { op: 'remove', id: 'box' }, { op: 'addNode', label: '增加', layer: '底图' },
+    { op: 'setStyle', id: 'wire', color: 'red' },
+  ]) {
+    let rejected = false
+    try { await edit([op]) } catch (error) { rejected = /已锁定/.test(error.message) }
+    ok(rejected, ext + ' 锁定层拒绝 ' + op.op)
+  }
+  ok((await readTool.execute({ path }, exec)).revision === before.revision, '锁定失败整批不写盘')
+  await edit([{ op: 'setLabel', id: 'box', label: '可以改' }], { layout: 'dagre-tb' })
+  ok((await readTool.execute({ path }, exec)).nodes.find((n) => n.id === 'title').x === 220, '重排保留锁定节点位置')
+  await edit([{ op: 'setLayerProps', layer: '底图', locked: false }, { op: 'setLabel', id: 'title', label: '改稿' }])
+  ok((await readTool.execute({ path }, exec)).nodes.find((n) => n.id === 'title').label === '改稿', '显式解锁后可修改')
+}
+
 // A missing focus must never silently read or modify an existing default canvas.
 {
   const defaultPath = WORKSPACE + '\\demo.drawai'

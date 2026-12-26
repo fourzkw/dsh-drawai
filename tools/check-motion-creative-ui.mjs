@@ -14,6 +14,9 @@ try {
     one('.wb-creative-toggle').click()
     await until(() => one('.wb-creative[open]'), '创作设置')
     const btn = window.btn = (text) => button(text, '.wb-creative')
+    const advanced = one('.wb-creative main details')
+    if (advanced.open) throw Error('高级设置应默认收起')
+    advanced.querySelector('summary').click()
     btn('自由创作').click()
     change(one('.wb-creative textarea'), direction)
     change(one('[aria-label="整片参考遵循"]'), 'replica')
@@ -22,7 +25,7 @@ try {
     await until(() => one('[aria-label="当前片段方向"]'), '片段设置')
     change(one('[aria-label="当前片段方向"]'), '按刻度错开每个字的起点')
     await until(() => btn('自由创作').getAttribute('aria-pressed') === 'true', '自由创作')
-    return one('.wb-cr-box strong').dataset.clipId
+    return one('.wb-cr-box [data-clip-id]').dataset.clipId
   }, direction)
   await screenshot('creative-editor')
   await page.evaluate(async () => {

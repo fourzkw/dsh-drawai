@@ -3,7 +3,7 @@
 export const creativeModes = Object.freeze({
   auto: '自动选择', free: '自由创作', assisted: '组件辅助', stable: '稳定制作',
 })
-export const referenceModes = Object.freeze({ guide: '创意参考', strict: '沿用原风格检查' })
+export const referenceModes = Object.freeze({ guide: '创意参考', strict: '严格检查引擎与字体' })
 
 // Fidelity belongs to the work, independent of how much assistance to offer.
 export const fidelityModes = Object.freeze({
@@ -27,7 +27,7 @@ export function newCreativePolicy() {
 }
 
 export function creativePolicyOf(timeline) {
-  if (!timeline.creative) return { ...newCreativePolicy(), reference: 'strict' }
+  if (!timeline.creative) return newCreativePolicy()
   const data = timeline.creative
   if (!(data.version === 1 || (data.version === 2 && data.brief?.version === 1 &&
         Array.isArray(data.brief.rules) && Array.isArray(data.brief.references))) ||
@@ -56,15 +56,12 @@ export function recommendCreative(timeline, capabilities = {}, clipId = '') {
       (context.budget === 'compact' && context.vision !== true && context.pilot !== 'passed')) {
       mode = 'stable'
       reasons.push(failed >= 2 ? '本镜头已连续两次试制未通过' : '当前可用工具、视觉反馈或试制预算有限')
-    } else if (failed || context.pilot === 'failed' || context.code === false || context.budget === 'compact') {
+    } else if (failed || context.pilot === 'failed' || context.code === false || context.vision === false || context.budget === 'compact') {
       mode = 'assisted'
       reasons.push('优先局部修正，保留未受影响的镜头')
-    } else if (context.pilot === 'passed' || (context.code === true && context.vision === true && context.tools !== false)) {
-      mode = 'free'
-      reasons.push(context.pilot === 'passed' ? '当前方向已有可用样片' : '可以编写场景并核对实际画面')
     } else {
-      mode = 'assisted'
-      reasons.push('尚未提供样片或能力信息，组件可按需使用')
+      mode = 'free'
+      reasons.push(context.pilot === 'passed' ? '当前方向已有可用样片' : '默认自由创作，按需使用组件')
     }
   } else reasons.push(target ? '使用指定的镜头偏好' : '使用工程偏好')
   if (mode === 'free' && (failed || context.code === false || context.pilot === 'failed')) {

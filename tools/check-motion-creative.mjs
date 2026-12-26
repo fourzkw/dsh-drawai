@@ -35,11 +35,42 @@ try {
 
   const old = { ...sample, style: { engine: 'three', engines: ['three'], slug: 'custom', name: '旧风格' } }
   delete old.creative
-  assert.equal(creativePolicyOf(old).reference, 'strict')
-  assert.throws(() => assertTimelineStyleQuality(base, old), /拒绝渲染/)
-  assert.throws(() => reviseCreative(base, old, { reference: 'guide' }), /工作台/)
-  const guide = reviseCreative(base, old, { reference: 'guide' }, { desktop: true })
+  assert.equal(recommendCreative(sample).mode, 'free')
+  assert.equal(creativePolicyOf(old).reference, 'guide')
+  assert.ok(assertTimelineStyleQuality(base, old).warnings.some((v) => v.includes('three')))
+  const strict = reviseCreative(base, old, { reference: 'strict' })
+  assert.throws(() => assertTimelineStyleQuality(base, strict), /拒绝渲染/)
+  assert.throws(() => reviseCreative(base, strict, { reference: 'guide' }), /工作台/)
+  const guide = reviseCreative(base, strict, { reference: 'guide' }, { desktop: true })
   assert.equal(assertTimelineStyleQuality(base, guide).engine.gated, false)
+
+  const title = { id: 'title', description: '保留片名', check: 'text', text: '拾音' }
+  const required = { ...title, origin: 'user', level: 'required' }
+  const repeated = reviseCreative(base, sample, { requirements: { texts: ['拾音'] }, brief: { rules: [required] } })
+  assert.deepEqual(inspectCreativeDelivery(base, repeated).map((v) => v.code), ['brief_text'])
+  const suggestions = reviseCreative(base, sample, { brief: { rules: [title] } })
+  assert.equal(reviseCreative(base, suggestions, { brief: { remove: ['title'] } }).creative.brief.rules.length, 0)
+  assert.throws(() => reviseCreative(base, repeated, { brief: { remove: ['title'] } }), /工作台/)
+
+  const scene = normalizeTimeline({ ...sample,
+    shots: [{ id: 'intro', recipeId: 'scene', file: 'scene-intro.tsx', sourceDurationFrames: 30 }],
+    tracks: [{ id: 'main', role: 'main', clips: [{ id: 'intro', shotId: 'intro', startFrame: 0, durationFrames: 30 }] }] })
+  mkdirSync(join(base, 'components'))
+  writeFileSync(join(base, 'scene-intro.tsx'), 'export { default } from "./components/Title"')
+  writeFileSync(join(base, 'components', 'Title.tsx'), 'export { default } from "./Text"')
+  const component = join(base, 'components', 'Text.tsx')
+  writeFileSync(component, 'export default () => <span>原稿</span>')
+  const pinned = reviseCreative(base, scene, { lock: [{ kind: 'clip', id: 'intro' }] })
+  writeFileSync(join(base, 'components', 'Other.tsx'), 'export default () => null')
+  assert.doesNotThrow(() => guardCreativeCommit(base, pinned, pinned))
+  writeFileSync(component, 'export default () => <span>改稿</span>')
+  assert.throws(() => guardCreativeCommit(base, pinned, pinned), /锁定/)
+  writeFileSync(join(base, 'scene-intro.tsx'), 'export default () => import("./components/Text")')
+  const dynamic = reviseCreative(base, scene, { lock: [{ kind: 'clip', id: 'intro' }] })
+  assert.equal(dynamic.creative.locks[0].scope, undefined, '动态依赖保留兼容锁')
+  writeFileSync(component, 'export default () => null')
+  assert.throws(() => guardCreativeCommit(base, dynamic, dynamic), /锁定/)
+  console.log('PASS 只锁定实际引用的场景依赖，保留明确要求，合并同一文案提示')
 
   for (const text of ['转动旋钮，听见另一座城市。', 'Signal / 98.6 FM', '城市北侧\n微弱的光', 'A 👨‍👩‍👧‍👦 信号', 'X'.repeat(160)]) {
     for (const width of [320, 640, 1280]) {
@@ -51,7 +82,7 @@ try {
     }
   }
   assert.equal(graphemes('A👩‍🎨🎙️').length, 3)
-  console.log('PASS 自动分配、旧工程严格模式、自由选择、横竖版多语言断行')
+  console.log('PASS 自动分配、旧工程提示与显式严格模式、自由选择、横竖版多语言断行')
 
   const library = async (session) => {
     connect(session)

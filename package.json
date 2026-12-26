@@ -167,6 +167,9 @@
     "lib",
     "!lib/motion/fonts",
     "!lib/motion/media-library",
+    "!lib/imagegen.mjs",
+    "!lib/comfyui-workflow.mjs",
+    "!lib/comfyui-default-workflow.mjs",
     "cordis.patch.yml"
   ],
   "keywords": [

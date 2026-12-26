@@ -52,13 +52,15 @@ function lower(file, text) {
     v.importKind !== 'type' && v.exportKind !== 'type').map((v) => v.source.value)
   const { code } = transform(text, { transforms: ['jsx', 'typescript', 'imports'],
     jsxRuntime: 'automatic', production: true, filePath: file, disableESTransforms: true })
-  const result = { imports, code }
+  // 旧渲染器还允许运行时加载组件，无法静态确定时保留原来的全目录锁。
+  const dynamic = /\b(?:require|import)\s*\(/.test(text)
+  const result = { imports, code, dynamic }
   if (memo.size >= 64) memo.delete(memo.keys().next().value)
   memo.set(key, result)
   return result
 }
 
-function compile(root, entry) {
+function compile(root, entry, dependencies) {
   if (!scene.test(entry)) throw new Error('必须使用工程内已登记的 scene-*.tsx')
   const modules = new Map()
   let size = 0
@@ -68,12 +70,14 @@ function compile(root, entry) {
     const path = localPath(root, file)
     if (!path) throw new Error('缺少场景文件 ' + file)
     const bytes = readFileSync(path)
+    if (dependencies && file !== entry) dependencies.push([file, digest(bytes)])
     size += bytes.length
     if (size > 768 * 1024) throw new Error('场景依赖合计超过 768 KiB')
     const links = Object.create(null)
     let result
     try { result = lower(file, bytes.toString('utf8')) }
     catch (error) { throw new Error(file + ' · ' + error.message) }
+    if (dependencies && result.dynamic) throw new Error('场景使用动态依赖')
     modules.set(file, { links, code: result.code })
     for (const name of result.imports) {
       const target = lookup(root, file, name)
@@ -82,12 +86,20 @@ function compile(root, entry) {
     }
   }
   visit(entry)
+  if (dependencies) return
   const entries = []
   for (const [name, { links, code }] of modules) {
     entries.push(JSON.stringify(name) + ':[' + JSON.stringify(links) + ',function(require,exports){\n"use strict";\n' + code + '\n}]')
   }
   const body = '({\n' + entries.join(',\n') + '\n})'
   return { entry, body, revision: digest('drawai-react-1\n' + body) }
+}
+
+// 用与隔离渲染相同的解析规则记录实际引用的源文件，保留字节级变更检测。
+export function sceneDependencies(dir, entry) {
+  const dependencies = []
+  compile(realpathSync(dir), entry, dependencies)
+  return dependencies.sort(([a], [b]) => a.localeCompare(b))
 }
 
 // A broken module remains a local, lazy diagnostic. Off-screen components

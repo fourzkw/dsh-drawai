@@ -83,13 +83,9 @@ try {
   const fresh = await project.execute({
     action: 'create', path: 'fresh.drawai', reveal: false, spec: { width: 1920, height: 1080, fps: 30, duration: 230 },
   }, { agent: { id: 's' } })
-  assert.match(fresh.summary, /已请求打开画布与剪辑工作台/, '首次创建工程不能因 reveal:false 跳过打开')
-  const freshDetails = JSON.parse(fresh.details)
-  assert.equal(freshDetails.uiCommand.path, 'fresh.drawai')
-  assert.equal(freshDetails.uiCommand.openWorkbench, true)
+  assert.equal(JSON.parse(fresh.details).uiCommand, null, '首次创建也尊重 reveal:false')
   const freshOpen = await call({ action: 'motion-ui-pending', sessionId: 's', phase: 'open' })
-  assert.equal(freshOpen.payload.command.id, freshDetails.uiCommand.id)
-  await call({ action: 'motion-ui-ack', sessionId: 's', id: freshDetails.uiCommand.id, ok: true })
+  assert.equal(freshOpen.payload.command, null)
 
   const updated = await project.execute({
     action: 'create', path: 'fresh.drawai', reveal: false, spec: { width: 1280, height: 720 },
@@ -179,6 +175,11 @@ try {
   assert.match(runtime, /if \(dirtyRef\.current\) await remoteSyncRef\.current\.sources/,
     '有本地草稿时不能先走整工程 reload')
   assert.match(host, /Number\(job\.progress\)/, '成片任务进度变化必须进入轮询指纹')
+
+  writeFileSync(join(root, 'default.drawai'), buildCanvas({ meta: {}, nodes: [], edges: [], layers: [{ id: '1' }] },
+    { format: 'drawai', name: '默认打开' }).text)
+  const defaultOpen = await project.execute({ action: 'create', path: 'default.drawai' }, { agent: { id: 's' } })
+  assert.equal(JSON.parse(defaultOpen.details).uiCommand.path, 'default.drawai', '默认首次创建仍打开工作台')
 
   console.log('Motion UI bridge: queued canvas/workbench reveal, lease/ack retry, reveal opt-out and live revision checks passed.')
 } finally {

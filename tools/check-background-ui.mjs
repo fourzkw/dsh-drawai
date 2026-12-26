@@ -89,7 +89,7 @@ new Function('historyRef', 'docRef', 'lastCoalesceRef', 'applyTaskPatches', 'clo
 assert.equal(docRef.current.nodes[0].x, 2)
 assert.equal(historyRef.current.past[0].nodes[0].x, 1)
 assert.ok(historyRef.current.past.concat(historyRef.current.future, docRef.current).every((doc) => doc.nodes.some((node) => node.id === 'generated')), 'ordinary undo retains separately generated nodes')
-const submitCode = client.slice(client.indexOf('  async function submitBackgroundDrawing('), client.indexOf('  async function enqueueVideoTrace('))
+const submitCode = client.slice(client.indexOf('  async function submitBackgroundDrawing('), client.indexOf('  async function enqueueImageTrace('))
 const sent = [], revisionRef = { current: 'old' }
 const environment = { async saveNow() { sent.push('save'); revisionRef.current = 'saved' }, dirtyRef: { current: false }, saveInFlightRef: { current: null },
   pageIndex: 2, revisionRef, autoReplayTasks: { current: new Set() }, setBackgroundDrawingJobs() {}, setSaveNote() {},

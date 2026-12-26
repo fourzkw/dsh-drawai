@@ -225,6 +225,11 @@ try {
   assert.equal((await request('media-video-export-finish', { token: started.payload.token })).payload.ok, true, 'legacy finish is idempotent and never required')
   assert.ok((await request('media-video-export-list')).payload.jobs.some((job) => job.token === started.payload.token), 'page reload can discover existing jobs')
   assert.equal((await request('media-video-export-list', { sessionId: 'other' })).payload.jobs.length, 0, 'job discovery is session scoped')
+  const combined = await request('drawing-task-list', { includeBackground: true })
+  assert.ok(combined.payload.exports.some((job) => job.token === started.payload.token))
+  assert.equal(combined.payload.motion, undefined, 'legacy canvases do not load motion jobs')
+  assert.deepEqual((await request('drawing-task-list', { includeBackground: true, sessionId: 'other' })).payload.exports, [])
+  assert.equal((await request('drawing-task-list', { includeBackground: true, path: '../outside.drawio' })).payload.ok, false)
   assert.equal((await request('media-video-export-discard', { token: started.payload.token })).payload.ok, true)
   const missing = createVideoExportManager({ ffmpegPath: join(root, 'missing-ffmpeg') })
   const missingScope = { sessionId: 'owner', drawioAbs, clip: 'clip' }

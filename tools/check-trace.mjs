@@ -4,7 +4,9 @@
 //   1. PNG 解码器与 sharp **逐字节一致**（有 sharp 才比；没有就只验自洽）
 //   2. 管线的不变量：每色轮廓面积之和 == 图像总像素（格边轮廓下必须精确相等）
 //   3. diagram_apply 的 traceImage op 端到端能跑：真的读像素、写出 svg 内容节点
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { Resvg } from '@resvg/resvg-js'
 import { createRequire } from 'node:module'
 import { resolve as resolvePath } from 'node:path'
 import { decodeRaster, decodePng, looksLikeRaster } from '../src/raster.js'
@@ -30,13 +32,17 @@ function check(label, condition, detail) {
 }
 
 const SAMPLE = '.vectorize/input.png'
-const hasSample = existsSync(SAMPLE)
 
 console.log('check-trace: 位图解码')
-if (!hasSample) {
-  console.log('  – 跳过（.vectorize/input.png 不在；这个目录是本地验证素材，不入库）')
-} else {
-  const bytes = readFileSync(SAMPLE)
+{
+  // 在没有本地示例的 CI 环境也执行描摹、裁剪和冻结参数回归。
+  const bytes = existsSync(SAMPLE) ? readFileSync(SAMPLE) : new Resvg(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="white"/>' +
+    Array.from({ length: 48 }, (_, i) =>
+      '<rect x="' + (12 + 27 * (i % 8)) + '" y="' + (9 + 24 * Math.floor(i / 8)) +
+      '" width="21" height="18" fill="rgb(' + [i * 5, i * 33 % 255, i * 63 % 255].join(',') + ')"/>').join('') +
+    '</svg>'
+  ).render().asPng()
   check('looksLikeRaster 认得出 PNG', looksLikeRaster(bytes) === true)
   const mine = decodePng(bytes)
   check('解码尺寸', mine.width > 0 && mine.height > 0, mine.width + '×' + mine.height)
@@ -55,7 +61,7 @@ if (!hasSample) {
   if (sharp === null) {
     console.log('  – 跳过 sharp 对照（没装 sharp）')
   } else {
-    const ref = await sharp(SAMPLE).ensureAlpha().raw().toBuffer()
+    const ref = await sharp(bytes).ensureAlpha().raw().toBuffer()
     let diff = 0
     for (let i = 0; i < mine.data.length; i += 1) if (mine.data[i] !== ref[i]) diff += 1
     check('与 sharp 逐字节一致', diff === 0, diff === 0 ? '' : diff + ' 字节不同')
@@ -286,19 +292,14 @@ if (!hasSample) {
     check('杂色边 + removeBg:false → 不抠', kept.metrics.bgRemoved === false && kept.metrics.backgroundPixels === 0, String(kept.metrics.backgroundPixels))
     check('保留背景时 foreground=全图', kept.metrics.foregroundPixels === w * h, String(kept.metrics.foregroundPixels))
 
-    let omitted = false
-    try {
-      traceRasterToSvg({ width: w, height: h, data: data }, { scale: 1, grid: 999, colors: 4 })
-    } catch (error) {
-      omitted = String(error.message || error).includes('removeBg 必填')
-    }
-    check('省略 removeBg 报错', omitted === true)
+    const omitted = traceRasterToSvg({ width: w, height: h, data: data }, { scale: 1, grid: 999, colors: 4 })
+    check('省略 removeBg 时保留背景', omitted.metrics.bgRemoved === false)
 
     let autoRejected = false
     try {
       traceRasterToSvg({ width: w, height: h, data: data }, { scale: 1, grid: 999, colors: 4, removeBg: 'auto' })
     } catch (error) {
-      autoRejected = String(error.message || error).includes('removeBg 必填')
+      autoRejected = String(error.message || error).includes('removeBg 仅支持')
     }
     check('removeBg:auto 报错', autoRejected === true)
 
@@ -372,10 +373,8 @@ if (!hasSample) {
   }
 
   console.log('check-trace: traceImage op 端到端')
-  const ROOT = resolvePath('.vectorize/itest-check')
-  rmSync(ROOT, { recursive: true, force: true })
-  mkdirSync(ROOT, { recursive: true })
-  copyFileSync(SAMPLE, resolvePath(ROOT, 'ref.png'))
+  const ROOT = mkdtempSync(resolvePath(tmpdir(), 'drawai-trace-'))
+  writeFileSync(resolvePath(ROOT, 'ref.png'), bytes)
   const CANVAS = resolvePath(ROOT, 'canvas.drawio')
   writeFileSync(
     CANVAS,
@@ -492,10 +491,12 @@ if (!hasSample) {
     { op: 'traceImage', image: 'ref.png', removeBg: true, cropX: 10, cropY: 10 }, '裁剪区域要给出正数')
   await expectThrow('裁剪超出图片范围报错',
     { op: 'traceImage', image: 'ref.png', removeBg: true, cropX: 9999, cropY: 0, cropW: 50, cropH: 50 }, '超出图片范围')
-  await expectThrow('traceImage 省略 removeBg 报错',
-    { op: 'traceImage', image: 'ref.png', x: 0, y: 0 }, '必须显式传 removeBg')
   const afterBad = readFileSync(CANVAS, 'utf8')
   check('裁剪参数报错发生在写盘之前', afterBad === afterCrop, '')
+
+  const retained = await apply.execute({ path: CANVAS, ops: [{ op: 'traceImage', image: 'ref.png' }], layout: 'none' },
+    { agent: { id: SESSION_ID } })
+  check('traceImage 省略 removeBg 保留背景', retained.trace[0].bgRemoved === false)
 
   rmSync(ROOT, { recursive: true, force: true })
 }
@@ -719,19 +720,14 @@ console.log('check-trace: 纯色底识图（removeBg 显式）')
   )
   check('杂色边 + removeBg:true → 近白回退', always.metrics.bgDetect.kind === 'legacy-nearwhite', JSON.stringify(always.metrics.bgDetect))
 
-  let omitted = false
-  try {
-    traceRasterToSvg({ width: w, height: h, data: white }, { scale: 1, grid: 999, colors: 4 })
-  } catch (error) {
-    omitted = String(error.message || error).includes('removeBg 必填')
-  }
-  check('省略 removeBg 报错', omitted === true)
+  const omitted = traceRasterToSvg({ width: w, height: h, data: white }, { scale: 1, grid: 999, colors: 4 })
+  check('省略 removeBg 时保留背景', omitted.metrics.bgRemoved === false)
 
   let autoRejected = false
   try {
     traceRasterToSvg({ width: w, height: h, data: white }, { scale: 1, grid: 999, colors: 4, removeBg: 'auto' })
   } catch (error) {
-    autoRejected = String(error.message || error).includes('removeBg 必填')
+    autoRejected = String(error.message || error).includes('removeBg 仅支持')
   }
   check('removeBg:auto 报错', autoRejected === true)
 }

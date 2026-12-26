@@ -4,32 +4,8 @@
 import { syncCreativeNotes } from './creative-notes.js'
 import { guardCreativeCommit } from './creative-guard.js'
 import { withCanvasProjectLock } from './project-lock.js'
-import { applyTimelineCommands, validateProjectTimeline } from './commands.js'
-import { detachVideoPreviews } from './preview-media.js'
-import { readTimeline, timelineExists, writeTimeline } from './timeline-store.js'
-import { normalizeTimeline, timelineRevision } from './timeline.js'
-
-function validationError(report) {
-  const error = new Error('工程校验失败：' + report.errors.map((item) => item.message).join('；'))
-  error.code = 'invalid_timeline'
-  error.errors = report.errors
-  error.warnings = report.warnings
-  return error
-}
-
-function mergeWarnings(...groups) {
-  const seen = new Set()
-  const merged = []
-  for (const group of groups) {
-    for (const warning of Array.isArray(group) ? group : []) {
-      const key = String(warning?.code || '') + '\n' + String(warning?.message || warning)
-      if (seen.has(key)) continue
-      seen.add(key)
-      merged.push(warning)
-    }
-  }
-  return merged
-}
+import { prepareTimeline, readTimeline, timelineExists, writePreparedTimeline } from './timeline-store.js'
+import { timelineRevision } from './timeline.js'
 
 /**
  * 在文档锁内读取当前时间线并提交一次修改。
@@ -54,13 +30,11 @@ export async function commitTimeline(dir, options = {}) {
 async function commitTimelineUnlocked(dir, options) {
   const missing = !timelineExists(dir)
   if (missing && options.createIfMissing !== true) readTimeline(dir)
-  let current = missing ? null : readTimeline(dir)
+  const current = missing ? null : readTimeline(dir)
   const previousRevision = current ? timelineRevision(current) : null
   const decisions = current ? { creative: structuredClone(current.creative) } : null
 
-  if (missing && options.createIfMissing === true) {
-    current = null
-  } else if (!missing && options.createIfMissing === true) {
+  if (!missing && options.createIfMissing === true) {
     return {
       conflict: false,
       created: false,
@@ -91,39 +65,23 @@ async function commitTimelineUnlocked(dir, options) {
     }
   }
 
-  let next
-  let applied = []
-  let commandWarnings = []
-  if (Array.isArray(options.operations)) {
+  const operations = Array.isArray(options.operations) ? options.operations : undefined
+  let input
+  if (operations) {
     if (!current) throw new Error('工程还没有时间线，不能执行命令集')
-    const result = applyTimelineCommands(current, options.operations)
-    next = result.timeline
-    applied = result.applied
-    commandWarnings = result.warnings
+    input = current
   } else if (typeof options.mutate === 'function') {
     if (!current) throw new Error('工程还没有时间线，不能执行增量修改')
-    next = await options.mutate(current)
+    input = await options.mutate(current)
   } else if (options.timeline && typeof options.timeline === 'object') {
-    next = options.timeline
+    input = options.timeline
   } else {
     throw new Error('commitTimeline 需要 operations、timeline 或 mutate')
   }
 
-  try {
-    next = normalizeTimeline(next)
-  } catch (cause) {
-    const error = new Error('工程校验失败：' + (cause?.message || String(cause)))
-    error.code = 'invalid_timeline'
-    error.errors = [{ code: 'invalid_timeline', message: cause?.message || String(cause) }]
-    error.cause = cause
-    throw error
-  }
-  detachVideoPreviews(next)
+  const { timeline: next, applied, warnings } = prepareTimeline(input, { operations })
   if (decisions?.creative && !Object.hasOwn(next, 'creative')) next.creative = decisions.creative
   guardCreativeCommit(dir, decisions, next, options.creativeChange === true)
-  const report = validateProjectTimeline(next)
-  if (report.errors.length) throw validationError(report)
-  const warnings = mergeWarnings(commandWarnings, report.warnings)
   const nextRevision = timelineRevision(next)
   if (options.reviewedRevision && options.reviewedRevision !== nextRevision)
     throw Error('时间线与试绘版本不一致，未写入，请重新提交')
@@ -156,12 +114,12 @@ async function commitTimelineUnlocked(dir, options) {
     await options.lockKey.checkpoint(previous)
     options.lockKey.verify()
     if (timelineRevision(readTimeline(dir)) !== previousRevision) throw new Error('revision conflict，时间线已变化')
+    if (next.creative?.locks?.length) guardCreativeCommit(dir, decisions, next, options.creativeChange === true)
   }
-  if (next.creative?.locks?.length) guardCreativeCommit(dir, decisions, next, options.creativeChange === true)
   options.beforeWrite?.()
-  const saved = writeTimeline(dir, next)
+  const saved = writePreparedTimeline(dir, next, nextRevision)
   if (typeof options.afterCommit === 'function') {
-    await options.afterCommit(saved, { ...context, revision: timelineRevision(saved) })
+    await options.afterCommit(saved, context)
   }
   if (previousRevision !== nextRevision && (options.creativeChange || decisions?.creative?.version === 2 ||
       saved.creative?.version === 2 || JSON.stringify(decisions?.creative) !== JSON.stringify(saved.creative))) {
@@ -172,7 +130,7 @@ async function commitTimelineUnlocked(dir, options) {
     conflict: false,
     created: Boolean(missing && options.createIfMissing === true),
     previousRevision,
-    revision: timelineRevision(saved),
+    revision: nextRevision,
     timeline: saved,
     applied,
     warnings,

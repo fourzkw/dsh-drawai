@@ -6,7 +6,7 @@ import { composeClientBody } from './build.mjs'
 // large-image request overlaps the next edit exactly as it does in the browser.
 const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
 const code = source.slice(source.indexOf('  async function saveNow()'), source.indexOf('  function snap(value)'))
-const openCode = source.slice(source.indexOf('  async function openMotionWorkbench()'), source.indexOf('  function renderMotionPanel('))
+const openCode = source.slice(source.indexOf('  async function openMotionWorkbench()'), source.indexOf('  async function motionTaskCommand('))
 const heightCode = source.slice(source.indexOf('  function autoHeightIfNeeded()'), source.indexOf('  React.useEffect(autoHeightIfNeeded'))
 const requests = [], notes = [], errors = [], acknowledgments = []
 const refs = { docRef: { current: { nodes: [{ id: 'first' }] } }, dirtyRef: { current: true },

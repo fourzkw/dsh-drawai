@@ -46,14 +46,20 @@ await run('raster', 'mp4', 'native')
 await run('svg', 'mp4', 'missing-ffmpeg'); await run('svg', 'gif', 'bad-download')
 // Run the real progress effect through a view teardown and remount. Its cleanup
 // may stop polling, but must never send a cancellation request to the host.
-const effectStart = source.lastIndexOf('  React.useEffect(', source.indexOf("await mediaAction('media-video-export-list'"))
-const effectCode = 'const [videoExportJobs, setVideoExportJobs] = React.useState([])\n' + source.slice(effectStart, source.indexOf('  React.useEffect(() => () => videoController.reset()', effectStart))
+const effectStart = source.lastIndexOf('  React.useEffect(', source.indexOf("await mediaAction('drawing-task-list'"))
+const effectCode = 'const [videoExportJobs, setVideoExportJobs] = React.useState([])\n' + source.slice(effectStart, source.indexOf('  wheelMode.current = prefs.wheelMode', effectStart))
 let state, cleanup, serverJobs = [{ token: 'background', status: 'rendering' }]
 const timers = new Map(), listeners = new Map(), requests = []
 let timerId = 0
 const environment = { client: {}, hasPath: true, active: true, sessionId: 's', target: 'test.drawio',
   React: { useState: (value) => [value, (next) => { state = next }], useEffect(fn) { cleanup = fn() } },
-  async mediaAction(action) { requests.push(action); assert.equal(action, 'media-video-export-list'); return { jobs: serverJobs } },
+  pageIndex: 0, setBackgroundDrawingJobs() {}, setMotionJobs() {}, setBackgroundQueueError(error) { assert.equal(error, '') },
+  async mediaAction(action, options) {
+    requests.push(action)
+    assert.equal(action, 'drawing-task-list')
+    assert.equal(options.includeBackground, true)
+    return { jobs: [], exports: serverJobs, motion: environment.motion }
+  },
   document: { hidden: false, addEventListener(name, fn) { listeners.set(name, fn) }, removeEventListener(name) { listeners.delete(name) } },
   setTimeout(fn) { timers.set(++timerId, fn); return timerId }, clearTimeout(id) { timers.delete(id) },
 }
@@ -64,7 +70,20 @@ cleanup(); assert.equal(timers.size, 0); assert.equal(listeners.size, 0)
 serverJobs = [{ token: 'background', status: 'done', path: 'test-clip.gif' }]
 mount(); await tick(); assert.equal(state[0].path, 'test-clip.gif', 'remount rediscovers the saved result')
 listeners.get('visibilitychange')(); await tick()
-assert.ok(requests.length >= 3, 'returning to the foreground refreshes task status')
+assert.equal(requests.length, 3, 'one request per mount or foreground refresh')
+assert.equal(timers.size, 1)
+cleanup()
+
+const selections = []
+Object.assign(environment, { target: 'test.drawai', motionFocusRef: { current: '' },
+  motion: { jobs: [], focus: { id: 'focus-1', page: 0, nodeId: 'v1' } },
+  docRef: { current: { nodes: [{ id: 'v1' }] } }, setSelectedIds(ids) { selections.push(ids) }, setViewOverride() {} })
+serverJobs = []
+mount(); await tick()
+const idle = state
+listeners.get('visibilitychange')(); await tick()
+assert.equal(state, idle, 'empty queue does not force a new render')
+assert.deepEqual(selections, [['v1']], 'restored legacy task focuses a node only once')
 cleanup()
 
 const panelCode = source.slice(source.indexOf('function VideoExportJobs('), source.indexOf('function DrawingQueuePanel('))

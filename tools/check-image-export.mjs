@@ -52,7 +52,7 @@ assert.match(note, /已导出/)
 await run({ style: 'shape=image;image=data:image/png;base64,!!invalid!!;' })
 assert.match(note, /图片导出失败/)
 
-const pngHelper = source.slice(source.indexOf('function nodeImageExportPng('), source.indexOf('function allocateClientClipId('))
+const pngHelper = source.slice(source.indexOf('function nodeImageExportPng('), source.indexOf('function videoDataForNew('))
 const elementReact = { createElement(type, props, ...children) { return { type, props, children } } }
 const makePng = new Function('React', 'svgTreeToDom', 'document', 'encodeExportPng', 'exportOutputSize', 'styleGet', pngHelper + '\nreturn nodeImageExportPng')(
   elementReact, (tree) => tree, {}, async (tree, output) => ({ tree, output }),

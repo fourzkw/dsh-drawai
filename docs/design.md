@@ -750,6 +750,8 @@ window.__ModuleLoader__.load({ id: 'dsh-drawai', factory: (require) => module.ex
 
 ## 文生图（2026-10-26）
 
+自 0.4.0 起，文生图入口停用。旧图片节点仍保留原图、说明和参数。客户端已移除停用面板，npm 包不再携带相关服务适配器与工作流。下列记录仅供维护旧代码时参考。
+
 - **只从画布 UI 发起**：`diagram_apply` 里没有 imagegen op —— 生成会占用本机显卡或用户的 API 额度，模型不该在对话里随手触发。
 - **节点就是一个 image 节点 + 自定义 style 键**：`drawaiGen=1` 标记它，`drawaiGenWidth/Height/Steps/Seed` 记上次参数，提示词就放 `label`（`verticalLabelPosition=bottom;verticalAlign=top;align=center` → 文字画在图片下方）。渲染器为此给 image 节点算「底部标签带」高度（`imageContentRect` / `labelTextBox` / `nodeTextFitHeight` / `labelPaintBounds` 都要认这个分支）；换图时节点高度 = 图片区 + 带高，提示词换行也不会压到图。
 - **同步请求**：一次生成 60s 上下，宿主 handler 直接等（默认 300s 超时），不进后台任务表 —— 没有中间产物要恢复，取消就是客户端超时/断开；代价是这条 HTTP 请求会一直挂着。

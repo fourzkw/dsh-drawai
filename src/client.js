@@ -13,8 +13,6 @@
  */
 
 const React = require('react')
-// 0.4.0 暂停文生图，保留实现和已有节点数据以便后续恢复。
-const IMAGEGEN_ENABLED = false
 const { createVideoController, VideoSurface, VideoControls, VideoPreview } = videoPlayer
 
 /**
@@ -163,19 +161,6 @@ function nodeImageExportPng(node, info) {
     preserveAspectRatio: styleGet(node.style || '', 'imageAspect', '0') === '1' ? 'xMidYMid meet' : 'none',
   })), document)
   return encodeExportPng(svg, exportOutputSize(width, height, { format: 'png', scale: 4 }))
-}
-
-function allocateClientClipId(doc) {
-  const used = new Set()
-  if (doc !== null && Array.isArray(doc.nodes)) {
-    for (let i = 0; i < doc.nodes.length; i += 1) {
-      const m = videoMetaOf(doc.nodes[i])
-      if (m !== null) used.add(m.clip)
-    }
-  }
-  let n = 1
-  while (used.has('clip-' + n)) n += 1
-  return 'clip-' + n
 }
 
 function videoDataForNew(clip, w, h) {
@@ -701,36 +686,10 @@ const CSS = [
   // 命中目标就会从"节点"变成"这个圆点"，落点判定跟着乱。
   '.drawai-anchor{pointer-events:none}',
   '@keyframes drawai-pulse{0%,100%{opacity:.9}50%{opacity:.4}}',
-  // 文生图（imagegen）面板：默认只露「提示词 / 比例 / 生成」三样，宽高·步数·种子·负向提示词
-  // 折进「更多参数」。参数一屏铺开会把「写提示词→点生成」这条主路径淹掉，所以默认收起。
-  '.drawai-imagegen-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}',
-  '.drawai-imagegen-head .drawai-popover-title{margin:0;font-size:var(--drawai-text-md)}',
-  // 服务徽标：只说"在哪家服务上出图"，点一下去设置里换 —— 那句解释服务的长文案不再占版面。
-  '.drawai-imagegen-provider{flex:0 1 auto;min-width:0;border:0;border-radius:var(--drawai-radius-pill);background:var(--dsw-alias-bg-layer-2,#f1f3f6);color:var(--dsw-alias-label-secondary,#737a86);font:inherit;font-size:var(--drawai-text-xs);line-height:1.2;padding:4px 10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}',
-  '.drawai-imagegen-provider:hover{background:var(--dsw-alias-bg-layer-3,#e6e9ef);color:var(--dsw-alias-label-primary,#282c35)}',
   '.drawai-imagegen-prompt{box-sizing:border-box;width:100%;min-width:0;min-height:68px;max-height:180px;resize:vertical;border:1px solid var(--dsw-alias-border-l2,#e1e3e8);border-radius:var(--drawai-radius-md);background:var(--dsw-alias-bg-overlay,#fff);color:inherit;padding:8px 8px;font-family:inherit;font-size:var(--drawai-text-sm);line-height:1.55;outline:none;display:block}',
   '.drawai-imagegen-prompt:focus{border-color:var(--drawai-accent);box-shadow:var(--drawai-focus-ring)}',
-  // 比例 chips 借 .drawai-option-strip（分段控件）的壳，只把它偏大的字与高收小一档。
-  '.drawai-option-strip.drawai-imagegen-strip{margin:8px 0 0}',
-  '.drawai-imagegen-strip>.drawai-choice-button{min-height:30px;font-size:var(--drawai-text-sm);padding:0 4px;border-radius:var(--drawai-radius-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-  '.drawai-imagegen-more{display:inline-flex;align-items:center;gap:4px;margin-top:6px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#737a86);font:inherit;font-size:var(--drawai-text-xs);padding:4px 2px;cursor:pointer}',
-  '.drawai-imagegen-more:hover{color:var(--dsw-alias-label-primary,#282c35)}',
-  '.drawai-imagegen-more>i{width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-1px);transition:transform var(--drawai-duration-base) var(--drawai-ease)}',
-  '.drawai-imagegen-more.on>i{transform:rotate(-135deg) translateY(-1px)}',
-  '.drawai-imagegen-more-body{display:flex;flex-direction:column;gap:8px;margin-top:4px;padding:10px;border:1px solid var(--dsw-alias-border-l1,#eceef2);border-radius:var(--drawai-radius-lg);background:var(--dsw-alias-bg-layer-1,#fafbfc)}',
-  '.drawai-imagegen-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}',
-  '.drawai-imagegen-field{display:flex;flex-direction:column;gap:4px;font-size:var(--drawai-text-xs)}',
-  '.drawai-imagegen-field>span{color:var(--dsw-alias-label-secondary,#737a86)}',
-  '.drawai-imagegen-field input,.drawai-imagegen-field select{box-sizing:border-box;width:100%;min-width:0}',
-  '.drawai-imagegen-field textarea{box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--drawai-border);border-radius:var(--drawai-radius-md);background:var(--drawai-surface);color:var(--drawai-text);padding:6px 6px;font-family:ui-monospace,Consolas,monospace;font-size:var(--drawai-text-xs);line-height:1.5;min-height:52px;resize:vertical}',
-  '.drawai-imagegen-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}',
-  '.drawai-imagegen-row>*{flex:1;min-width:0}',
-  '.drawai-imagegen-row>span{flex:0 0 auto;min-width:0;opacity:.7}',
-  '.drawai-imagegen-foot{display:flex;gap:8px;align-items:center;margin-top:12px}',
-  '.drawai-imagegen-foot>.drawai-primary-btn{flex:1;padding:8px 12px}',
   '.drawai-imagegen-status{font-size:var(--drawai-text-xs);line-height:1.5;margin-top:8px;color:var(--dsw-alias-label-secondary,#737a86);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.drawai-imagegen-status.err{color:var(--dsw-alias-state-error-primary,#c9353f)}',
-  '.drawai-imagegen-busy{display:inline-block;width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:drawai-spin .8s linear infinite;vertical-align:-1px;margin-right:6px}',
   '@keyframes drawai-spin{to{transform:rotate(360deg)}}',
   '.drawai-node-hot{cursor:copy}',
   '.drawai-rs-nw{cursor:nwse-resize}.drawai-rs-se{cursor:nwse-resize}',
@@ -827,8 +786,8 @@ const CSS = [
   '.drawai-type-row>select,.drawai-type-options{flex:1;min-width:0;max-width:75%;font:inherit}.drawai-type-options{display:flex;background:var(--drawai-hover);padding:2px;border-radius:var(--drawai-radius-md)}.drawai-type-options button{flex:1 1 0}.drawai-type-options button:hover{background:var(--drawai-surface)}.drawai-type-spacing{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.drawai-type-spacing label>span{display:flex;align-items:center;gap:4px;margin-top:4px;color:var(--drawai-text-muted)}.drawai-type-spacing input,.drawai-type-row select{height:var(--drawai-field-height);background:var(--drawai-surface);color:var(--drawai-text);border:1px solid var(--drawai-border);border-radius:var(--drawai-radius-md);padding:4px;box-sizing:border-box;font:inherit}.drawai-type-spacing input{min-width:0;width:100%}',
   ':root{--drawai-paragraph-spacing:0px;--drawai-accent:#1a73e8;--drawai-accent-soft:rgba(26,115,232,.14);--drawai-focus-ring:0 0 0 3px rgba(26,115,232,.22);--drawai-surface:var(--dsw-alias-bg-overlay,#ffffff);--drawai-surface-sunken:var(--dsw-alias-bg-layer-1,#ffffff);--drawai-hover:var(--dsw-alias-bg-hover,#f2f1f5);--drawai-border:var(--dsw-alias-border-l2,#e1e3e8);--drawai-text:var(--dsw-alias-label-primary,#282c35);--drawai-text-muted:var(--dsw-alias-label-secondary,#737a86);--drawai-radius-sm:4px;--drawai-radius-md:6px;--drawai-radius-lg:12px;--drawai-radius-pill:999px;--drawai-field-height:30px;--drawai-field-padding:4px 8px;--drawai-font-size:var(--drawai-text-sm);--drawai-text-xs:11px;--drawai-text-sm:12px;--drawai-text-md:13px;--drawai-text-lg:16px;--drawai-text-xl:24px;--drawai-elevation-1:0 2px 6px rgba(32,39,56,.06),0 8px 24px rgba(32,39,56,.08);--drawai-elevation-2:0 2px 6px rgba(32,39,56,.06),0 8px 28px rgba(32,39,56,.16);--drawai-elevation-3:0 4px 12px rgba(32,39,56,.10),0 14px 44px rgba(32,39,56,.22);--drawai-duration-fast:120ms;--drawai-duration-base:160ms;--drawai-ease:cubic-bezier(.2,.8,.2,1);--drawai-disabled-opacity:.45}',
   // 单行输入框 / 下拉：13 套配方收成一套（原来边框灰有 6 种、圆角 5/6/7、内边距 4~7px）。
-  '.drawai-audio-panel input,.drawai-audio-panel select,.drawai-imagegen-field input,.drawai-imagegen-field select,.drawai-motion-panel input,.drawai-motion-panel select,.drawai-style-control input,.drawai-style-control select,.drawai-palette-add input,.drawai-font-custom input,.drawai-page-picker select,.drawai-layer-move select,.drawai-export-field input,.drawai-export-field select,.drawai-export-dimension input,.drawai-video-settings-menu input,.drawai-video-settings-menu select{box-sizing:border-box;height:var(--drawai-field-height);padding:var(--drawai-field-padding);border:1px solid var(--drawai-border);border-radius:var(--drawai-radius-md);background:var(--drawai-surface);color:var(--drawai-text);font:inherit;font-size:var(--drawai-font-size);line-height:1.4}',
-  '.drawai-audio-panel input:focus-visible,.drawai-audio-panel select:focus-visible,.drawai-imagegen-field input:focus-visible,.drawai-imagegen-field select:focus-visible,.drawai-motion-panel input:focus-visible,.drawai-motion-panel select:focus-visible,.drawai-style-control input:focus-visible,.drawai-style-control select:focus-visible,.drawai-palette-add input:focus-visible,.drawai-font-custom input:focus-visible,.drawai-page-picker select:focus-visible,.drawai-layer-move select:focus-visible,.drawai-export-field input:focus-visible,.drawai-export-field select:focus-visible,.drawai-export-dimension input:focus-visible,.drawai-video-settings-menu input:focus-visible,.drawai-video-settings-menu select:focus-visible{outline:none;border-color:var(--drawai-accent);box-shadow:var(--drawai-focus-ring)}',
+  '.drawai-audio-panel input,.drawai-audio-panel select,.drawai-motion-panel input,.drawai-motion-panel select,.drawai-style-control input,.drawai-style-control select,.drawai-palette-add input,.drawai-font-custom input,.drawai-page-picker select,.drawai-layer-move select,.drawai-export-field input,.drawai-export-field select,.drawai-export-dimension input,.drawai-video-settings-menu input,.drawai-video-settings-menu select{box-sizing:border-box;height:var(--drawai-field-height);padding:var(--drawai-field-padding);border:1px solid var(--drawai-border);border-radius:var(--drawai-radius-md);background:var(--drawai-surface);color:var(--drawai-text);font:inherit;font-size:var(--drawai-font-size);line-height:1.4}',
+  '.drawai-audio-panel input:focus-visible,.drawai-audio-panel select:focus-visible,.drawai-motion-panel input:focus-visible,.drawai-motion-panel select:focus-visible,.drawai-style-control input:focus-visible,.drawai-style-control select:focus-visible,.drawai-palette-add input:focus-visible,.drawai-font-custom input:focus-visible,.drawai-page-picker select:focus-visible,.drawai-layer-move select:focus-visible,.drawai-export-field input:focus-visible,.drawai-export-field select:focus-visible,.drawai-export-dimension input:focus-visible,.drawai-video-settings-menu input:focus-visible,.drawai-video-settings-menu select:focus-visible{outline:none;border-color:var(--drawai-accent);box-shadow:var(--drawai-focus-ring)}',
   // 勾选框/单选框不是"输入框"：上面那套高 30px、带描边底板只属于单行文本框与下拉。
   '.drawai-audio-panel input[type=checkbox],.drawai-audio-panel input[type=radio],.drawai-motion-panel input[type=checkbox],.drawai-video-settings-menu input[type=checkbox]{height:auto;padding:0;border:0;background:transparent}',
   // 内嵌在面板行里的小输入框（重命名 / 面板搜索）：同一套外观，但不吃 30px 行高。
@@ -3347,14 +3306,6 @@ function railIcon(kind) {
       React.createElement('path', { key: 'm', d: 'M5 17l4.5-5 3 3.5 2-2.5L19 17' }),
     ])
   }
-  if (kind === 'imagegen') {
-    // 文生图：画框 + 星光（与「图片」的相框+山峦区分开）。
-    return svg([
-      React.createElement('rect', { key: 'f', x: 3.5, y: 6.5, width: 13, height: 12, rx: 2 }),
-      React.createElement('path', { key: 'm', d: 'M5 16l3-3.5 2.5 2.5' }),
-      React.createElement('path', { key: 's', d: 'M18 3.5 L19 6 L21.5 7 L19 8 L18 10.5 L17 8 L14.5 7 L17 6 Z' }),
-    ])
-  }
   if (kind === 'video') {
     // 视频：圆角屏 + 播放三角。
     return svg([
@@ -3688,17 +3639,6 @@ function renameLayerInDoc(doc, layerId, name) {
   return false
 }
 
-/** 就地切换 / 设置锁定。 */
-function setLayerLockedInDoc(doc, layerId, locked) {
-  if (doc === null || Array.isArray(doc.layers) === false) return false
-  for (let i = 0; i < doc.layers.length; i += 1) {
-    if (doc.layers[i] === null || doc.layers[i] === undefined || doc.layers[i].id !== layerId) continue
-    doc.layers[i].locked = locked === true
-    return true
-  }
-  return false
-}
-
 /**
  * 删除一层：层内单元**合并到下一层**（删的是最后一层则并到上一层）。
  * 不许删最后一层（文件里必须有能挂单元的层）。
@@ -3999,7 +3939,7 @@ function docFilteredToIds(doc, ids) {
   return next
 }
 
-/** 本机偏好（不进文件）：网格、默认形状/配色、文生图（ComfyUI / OpenAI 兼容接口）。 */
+/** 本机偏好（不进文件）：网格、默认形状与配色。 */
 const DRAWAI_PREFS_KEY = 'dsh-drawai.prefs'
 const DEFAULT_DRAWAI_PREFS = {
   showGrid: true,
@@ -4010,16 +3950,6 @@ const DEFAULT_DRAWAI_PREFS = {
   mode: 'light',
   defaultShape: 'rounded',
   defaultColor: 'blue',
-  // 文生图：服务方与默认参数。`imagegenWorkflow` 留空 = 用宿主内置的 Qwen-Image 2.1 默认工作流。
-  imagegenProvider: 'comfyui',
-  imagegenComfyUrl: 'http://127.0.0.1:8188',
-  imagegenWorkflow: '',
-  imagegenOpenaiUrl: 'https://api.openai.com/v1',
-  imagegenOpenaiKey: '',
-  imagegenOpenaiModel: 'gpt-image-1',
-  imagegenWidth: 1024,
-  imagegenHeight: 1024,
-  imagegenSteps: 20,
 }
 
 const STANDARD_COLORS = [
@@ -5060,310 +4990,6 @@ function ToolbarPopover(props) {
 }
 
 const ImageTraceControl = ToolbarPopover
-
-// ---- 文生图（imagegen）------------------------------------------------------
-//
-// 客户端这一半只做三件事：写进请求（宿主 action `imagegen-generate`）、把返回的位图
-// 落回节点（`styleWithImageDataUri` + `drawaiGen` 标记）、把 label 排到图下方。
-// 出图本身在宿主（src/imagegen.mjs），一次 60–120 秒，同步等待；不设客户端超时。
-
-/**
- * 常用出图比例：`[名字, 宽, 高]`。
- *
- * 面板上只挂名字（方形/竖版/横版）—— 1024×1024 这种数值放在 title 里。
- * 三个尺寸都是常见模型宽度（1024 / 832 / 1248）里 8 的倍数，竖版与横版互为镜像。
- */
-const IMAGEGEN_RATIOS = [
-  ['方形', 1024, 1024],
-  ['竖版', 832, 1248],
-  ['横版', 1248, 832],
-]
-const IMAGEGEN_MIN_SIDE = 256
-const IMAGEGEN_MAX_SIDE = 2048
-const IMAGEGEN_DEFAULT_STEPS = 20
-const IMAGEGEN_MAX_STEPS = 80
-
-/**
- * canvas 圆角矩形路径。`roundRect` 在老 WebView 里没有，退化成 arcTo 拼 ——
- * 占位图只是"一块底色"，不值得为圆角引入依赖。
- */
-function imageGenRoundRect(ctx, x, y, w, h, r) {
-  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2))
-  ctx.beginPath()
-  if (typeof ctx.roundRect === 'function') { ctx.roundRect(x, y, w, h, radius); return }
-  ctx.moveTo(x + radius, y)
-  ctx.arcTo(x + w, y, x + w, y + h, radius)
-  ctx.arcTo(x + w, y + h, x, y + h, radius)
-  ctx.arcTo(x, y + h, x, y, radius)
-  ctx.arcTo(x, y, x + w, y, radius)
-  ctx.closePath()
-}
-
-/**
- * 文生图占位图：浏览器里用 canvas 画一张"这里是待生成的图"的 raster data URI。
- * 必须是位图 —— `styleWithImageDataUri` 只收 `data:image/(png|jpeg|gif|webp);base64,…`。
- *
- * 排版：圆角虚线内框 + 居中的线稿图标（画框/山/太阳，与侧栏图标同族）+ 一行名号 + 一行提示。
- * 全部按画布边长等比缩放，方图与竖图都不会挤成一团；提示行在太小的尺寸里干脆不画。
- */
-function imageGenPlaceholderDataUri(width, height) {
-  try {
-    if (typeof document === 'undefined' || document === null || typeof document.createElement !== 'function') return ''
-    const ratio = Math.max(1, Math.round(numberOr(width, 1024))) / Math.max(1, Math.round(numberOr(height, 1024)))
-    const canvas = document.createElement('canvas')
-    if (ratio >= 1) {
-      canvas.width = 768
-      canvas.height = Math.max(160, Math.round(768 / ratio))
-    } else {
-      canvas.height = 768
-      canvas.width = Math.max(160, Math.round(768 * ratio))
-    }
-    const ctx = canvas.getContext('2d')
-    if (ctx === null) return ''
-    const W = canvas.width
-    const H = canvas.height
-    const unit = Math.min(W, H)
-    const cx = W / 2
-    // 底：极浅的斜向渐变 —— 比纯灰一块更像"一张还没画的纸"。
-    const base = ctx.createLinearGradient(0, 0, W, H)
-    base.addColorStop(0, '#fcfdff')
-    base.addColorStop(1, '#eef2f9')
-    ctx.fillStyle = base
-    ctx.fillRect(0, 0, W, H)
-    // 圆角虚线内框：一眼看出"这块还没生成"。
-    const inset = Math.max(8, Math.round(unit * 0.045))
-    ctx.save()
-    imageGenRoundRect(ctx, inset, inset, W - inset * 2, H - inset * 2, unit * 0.06)
-    ctx.strokeStyle = '#cfd9e8'
-    ctx.lineWidth = Math.max(1.5, unit * 0.004)
-    ctx.setLineDash([Math.max(6, unit * 0.022), Math.max(5, unit * 0.018)])
-    ctx.stroke()
-    ctx.restore()
-    // 图标：画框里的山和太阳。线稿风格，颜色比正文浅一档。
-    const iconW = Math.min(W * 0.24, H * 0.36, 104)
-    const iconH = iconW * 0.8
-    const titleSize = Math.max(13, Math.min(Math.round(W * 0.05), 34))
-    const subSize = Math.max(10, Math.min(Math.round(W * 0.024), 16))
-    const gapIcon = iconH * 0.42
-    const gapSub = subSize * 0.9
-    const stackH = iconH + gapIcon + titleSize + gapSub + subSize
-    const top = Math.max(inset + 6, (H - stackH) / 2)
-    const ix = cx - iconW / 2
-    ctx.save()
-    ctx.strokeStyle = '#a7b6cc'
-    ctx.lineWidth = Math.max(2, iconW * 0.035)
-    ctx.lineJoin = 'round'
-    ctx.lineCap = 'round'
-    imageGenRoundRect(ctx, ix, top, iconW, iconH, iconW * 0.14)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.arc(ix + iconW * 0.29, top + iconH * 0.31, iconW * 0.085, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(ix + iconW * 0.13, top + iconH * 0.82)
-    ctx.lineTo(ix + iconW * 0.38, top + iconH * 0.5)
-    ctx.lineTo(ix + iconW * 0.55, top + iconH * 0.68)
-    ctx.lineTo(ix + iconW * 0.68, top + iconH * 0.57)
-    ctx.lineTo(ix + iconW * 0.87, top + iconH * 0.82)
-    ctx.stroke()
-    ctx.restore()
-    // 文字：名号 + 一句提示（提示行在小尺寸里省略）。
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#5d6c85'
-    ctx.font = '600 ' + titleSize + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'
-    ctx.fillText('文生图', cx, top + iconH + gapIcon + titleSize / 2)
-    if (H >= 150) {
-      ctx.fillStyle = '#98a5b9'
-      ctx.font = '400 ' + subSize + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'
-      ctx.fillText('写提示词，点「生成」', cx, top + iconH + gapIcon + titleSize + gapSub + subSize / 2)
-    }
-    return canvas.toDataURL('image/png')
-  } catch (error) {
-    return ''
-  }
-}
-
-/**
- * 文生图节点的 style：保留原样式，写入 `drawaiGen=1` 标记与这次用的参数（重新生成时回填），
- * 并把 label 排到图下方（`verticalLabelPosition=bottom;verticalAlign=top;`）。
- *
- * 说明带的排版只调三者：字号 12（与正文同号，别再抢图）、上间距 8（图和字之间要喘口气）、
- * 下间距 4。字色不写死在 style 里 —— 让它跟主题走，暗色画布上才不会变成一块黑字。
- */
-function imageGenStyleWithParams(style, params) {
-  const options = params === undefined || params === null ? {} : params
-  const patch = {
-    drawaiGen: '1',
-    drawaiGenWidth: String(Math.round(numberOr(options.width, 1024))),
-    drawaiGenHeight: String(Math.round(numberOr(options.height, 1024))),
-    drawaiGenSteps: String(Math.round(numberOr(options.steps, IMAGEGEN_DEFAULT_STEPS))),
-    verticalLabelPosition: 'bottom',
-    verticalAlign: 'top',
-    align: 'center',
-    fontSize: '12',
-    whiteSpace: 'wrap',
-    spacingTop: '8',
-    spacingBottom: '4',
-  }
-  const seed = numberOr(options.seed, 0)
-  if (seed > 0) patch.drawaiGenSeed = String(Math.round(seed))
-  return stylePatch(typeof style === 'string' ? style : '', patch)
-}
-
-/**
- * 选区工具条里的文生图小面板。
- *
- * 版面上的取舍：只把「写提示词 → 选比例 → 点生成」这条主路径放在首屏；
- * 宽/高/步数/种子/负向提示词是少数情况才动的旋钮，折进「更多参数」——
- * 一屏七八个输入框会让人以为必须先填完才能出图。
- */
-function ImageGenPanel(props) {
-  const source = props.source === undefined || props.source === null ? {} : props.source
-  const saved = loadDrawaiPrefs()
-  const provider = saved.imagegenProvider === 'openai' ? 'openai' : 'comfyui'
-  const providerName = provider === 'openai' ? 'OpenAI 接口' : 'ComfyUI'
-  const [prompt, setPrompt] = React.useState(() => (typeof source.prompt === 'string' ? source.prompt : ''))
-  const [negativePrompt, setNegativePrompt] = React.useState('')
-  const [width, setWidth] = React.useState(() => String(source.width || saved.imagegenWidth || 1024))
-  const [height, setHeight] = React.useState(() => String(source.height || saved.imagegenHeight || 1024))
-  const [steps, setSteps] = React.useState(() => String(source.steps || saved.imagegenSteps || IMAGEGEN_DEFAULT_STEPS))
-  const [seed, setSeed] = React.useState(() => (source.seed > 0 ? String(source.seed) : ''))
-  const [moreOpen, setMoreOpen] = React.useState(false)
-  const [state, setState] = React.useState({ busy: false, error: '', note: '' })
-  const alive = React.useRef(true)
-  React.useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const busy = state.busy === true
-  const numberValue = (value, fallback) => clampNumber(Math.round(numberOr(value, fallback)), 0, 100000)
-  const run = async () => {
-    if (busy) return
-    const text = String(prompt || '').trim()
-    if (text.length === 0) {
-      setState({ busy: false, error: '请先写提示词', note: '' })
-      return
-    }
-    const widthValue = clampNumber(numberValue(width, 1024), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const heightValue = clampNumber(numberValue(height, 1024), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const stepsValue = clampNumber(numberValue(steps, IMAGEGEN_DEFAULT_STEPS), 1, IMAGEGEN_MAX_STEPS)
-    const seedText = String(seed || '').trim()
-    const seedValue = seedText.length > 0 ? clampNumber(Math.round(numberOr(seedText, 0)), 0, 2147483647) : 0
-    setWidth(String(widthValue))
-    setHeight(String(heightValue))
-    setSteps(String(stepsValue))
-    setState({ busy: true, error: '', note: '' })
-    try {
-      const result = await props.onGenerate({
-        prompt: text,
-        negativePrompt: String(negativePrompt || '').trim(),
-        width: widthValue,
-        height: heightValue,
-        steps: stepsValue,
-        seed: seedValue > 0 ? seedValue : undefined,
-      })
-      if (!alive.current) return
-      const elapsed = result && Number.isFinite(Number(result.elapsedMs)) ? Math.max(1, Math.round(Number(result.elapsedMs) / 1000)) : 0
-      setState({ busy: false, error: '', note: '已生成' + (elapsed > 0 ? '（' + elapsed + ' 秒）' : '') + '，可撤销' })
-    } catch (error) {
-      if (alive.current) setState({ busy: false, error: String(error && error.message ? error.message : error), note: '' })
-    }
-  }
-  const field = (text, control) =>
-    React.createElement('label', { className: 'drawai-imagegen-field' }, React.createElement('span', null, text), control)
-  const stopKey = (event) => event.stopPropagation()
-  const ratioActive = (w, h) => String(w) === String(width) && String(h) === String(height)
-  const anyRatio = IMAGEGEN_RATIOS.some(([, w, h]) => ratioActive(w, h))
-  // 比例 chips：名字给"方/竖/横"，真像素数放 title（想看数值的人悬停就有，不看的人不用看）。
-  const ratioChips = IMAGEGEN_RATIOS.map(([name, w, h]) => React.createElement('button', {
-    key: 'ratio-' + w + 'x' + h, type: 'button', disabled: busy, title: w + ' × ' + h + ' 像素',
-    className: 'drawai-choice-button' + (ratioActive(w, h) ? ' on' : ''),
-    'aria-pressed': ratioActive(w, h),
-    onClick: () => { setWidth(String(w)); setHeight(String(h)) },
-  }, name))
-  // 手填的宽高不是预设比例时补一个"自定义"——否则四个 chip 全灭，看不出当前尺寸从哪来。
-  if (!anyRatio) {
-    ratioChips.push(React.createElement('button', {
-      key: 'ratio-custom', type: 'button', disabled: busy, title: '手动填的尺寸，点这里展开', className: 'drawai-choice-button on',
-      'aria-pressed': true, onClick: () => setMoreOpen(true),
-    }, '自定义'))
-  }
-  return React.createElement('div', { className: 'drawai-export-panel', 'aria-busy': busy ? true : undefined },
-    React.createElement('div', { className: 'drawai-imagegen-head' },
-      React.createElement('div', { className: 'drawai-popover-title' }, '文生图'),
-      props.onOpenPrefs
-        ? React.createElement('button', {
-          type: 'button', className: 'drawai-imagegen-provider', title: '当前出图服务：' + providerName + '（点一下去设置里切换）',
-          onClick: props.onOpenPrefs,
-        }, providerName)
-        : React.createElement('span', { className: 'drawai-imagegen-provider', title: '当前出图服务：' + providerName }, providerName),
-    ),
-    React.createElement('textarea', {
-      className: 'drawai-imagegen-prompt', value: prompt, disabled: busy, spellCheck: false,
-      placeholder: '描述你想要的画面…（Ctrl+Enter 生成）', 'aria-label': '文生图提示词',
-      onChange: (event) => { setPrompt(event.target.value); if (state.error.length > 0) setState({ busy: false, error: '', note: state.note }) },
-      onKeyDown: (event) => {
-        event.stopPropagation()
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); run() }
-      },
-    }),
-    React.createElement('div', { className: 'drawai-option-strip drawai-imagegen-strip', role: 'group', 'aria-label': '出图比例' }, ratioChips),
-    React.createElement('button', {
-      type: 'button', className: 'drawai-imagegen-more' + (moreOpen ? ' on' : ''),
-      'aria-expanded': moreOpen, onClick: () => setMoreOpen(!moreOpen),
-    }, moreOpen ? '收起参数' : '更多参数', React.createElement('i', { 'aria-hidden': true })),
-    moreOpen ? React.createElement('div', { className: 'drawai-imagegen-more-body' },
-      React.createElement('div', { className: 'drawai-imagegen-pair' },
-        field('宽', React.createElement('input', {
-          type: 'number', min: IMAGEGEN_MIN_SIDE, max: IMAGEGEN_MAX_SIDE, step: 8, value: width,
-          disabled: busy, 'aria-label': '生成宽度', onChange: (event) => setWidth(event.target.value), onKeyDown: stopKey,
-        })),
-        field('高', React.createElement('input', {
-          type: 'number', min: IMAGEGEN_MIN_SIDE, max: IMAGEGEN_MAX_SIDE, step: 8, value: height,
-          disabled: busy, 'aria-label': '生成高度', onChange: (event) => setHeight(event.target.value), onKeyDown: stopKey,
-        })),
-      ),
-      React.createElement('div', { className: 'drawai-imagegen-pair' },
-        field('步数', React.createElement('input', {
-          type: 'number', min: 1, max: IMAGEGEN_MAX_STEPS, step: 1, value: steps,
-          disabled: busy, 'aria-label': '生成步数', onChange: (event) => setSteps(event.target.value), onKeyDown: stopKey,
-        })),
-        field('种子', React.createElement('input', {
-          type: 'number', min: 0, step: 1, value: seed, placeholder: '留空即随机', disabled: busy, 'aria-label': '随机种子',
-          onChange: (event) => setSeed(event.target.value), onKeyDown: stopKey,
-        })),
-      ),
-      field('负向提示词', React.createElement('textarea', {
-        value: negativePrompt, disabled: busy, placeholder: '不想出现的东西，例如：文字、水印、变形的手', 'aria-label': '负向提示词',
-        onChange: (event) => setNegativePrompt(event.target.value), onKeyDown: stopKey,
-      })),
-    ) : null,
-    state.error.length > 0 ? React.createElement('div', { role: 'alert', className: 'drawai-imagegen-status err' }, state.error) : null,
-    state.note.length > 0 ? React.createElement('div', { role: 'status', className: 'drawai-imagegen-status' }, state.note) : null,
-    React.createElement('div', { className: 'drawai-imagegen-foot' },
-      React.createElement('button', { type: 'button', className: 'drawai-btn drawai-primary-btn', disabled: busy, onClick: run },
-        busy
-          ? React.createElement('span', null, React.createElement('span', { className: 'drawai-imagegen-busy', 'aria-hidden': true }), '生成中，约 1 分钟…')
-          : '生成'),
-      props.onOpenPrefs ? React.createElement('button', {
-        type: 'button', className: 'drawai-btn', title: '文生图设置：服务、工作流、默认尺寸', onClick: props.onOpenPrefs,
-      }, '设置') : null,
-    ),
-  )
-}
-
-/** 选区工具条入口：与 ImageTraceControl 同一套 ToolbarPopover 机制，只是点开的是文生图面板。 */
-function ImageGenControl(props) {
-  return React.createElement(ToolbarPopover, {
-    label: '文生图',
-    group: props.group,
-    icon: railIcon('imagegen'),
-    renderPanel: (close) => React.createElement(ImageGenPanel, {
-      key: props.source && props.source.id,
-      source: props.source,
-      onGenerate: props.onGenerate,
-      onOpenPrefs: () => { close(); if (props.onOpenPrefs) props.onOpenPrefs() },
-    }),
-  })
-}
 
 function VideoTraceStatusCard(props) {
   const [collapsed, setCollapsed] = React.useState(false)
@@ -6523,11 +6149,6 @@ function resizeOutcome(resize, rawDx, rawDy, shiftKey) {
 function segmentMoveOf(refPoint, horizontal, rawX, rawY) {
   if (horizontal) return { x: 0, y: snapTo(refPoint.y + rawY, EDGE_GRID) - refPoint.y }
   return { x: snapTo(refPoint.x + rawX, EDGE_GRID) - refPoint.x, y: 0 }
-}
-
-/** 节点的几何（渲染与路由共用同一套默认值）。 */
-function nodeGeoOf(node) {
-  return { x: numberOr(node.x, 0), y: numberOr(node.y, 0), w: numberOr(node.w, FALLBACK_NODE_W), h: numberOr(node.h, FALLBACK_NODE_H) }
 }
 
 /**
@@ -9087,42 +8708,6 @@ function CanvasView(props) {
   mediaRequestRef.current = mediaAction
   const [videoController] = React.useState(() => createVideoController((action, extra) => mediaRequestRef.current(action, extra)))
   const videoExportRun = React.useRef(false)
-  const [videoExportJobs, setVideoExportJobs] = React.useState([])
-  const [backgroundDrawingJobs, setBackgroundDrawingJobs] = React.useState([])
-  const [backgroundQueueError, setBackgroundQueueError] = React.useState('')
-  React.useEffect(() => {
-    if (!client || !hasPath || !active) return
-    let alive = true, timer, fetching = false
-    const poll = async () => {
-      if (!alive || fetching) return
-      fetching = true
-      try {
-        const result = await mediaAction('drawing-task-list', {}, { throwOnError: true })
-        if (alive) { setBackgroundDrawingJobs(result.jobs || []); setBackgroundQueueError('') }
-      } catch (error) { if (alive) setBackgroundQueueError('任务状态暂时无法更新：' + String(error.message || error)) }
-      finally { fetching = false; if (alive) timer = setTimeout(poll, document.hidden ? 8000 : 1500) }
-    }
-    const resume = () => { if (!document.hidden) { clearTimeout(timer); poll() } }
-    poll(); document.addEventListener('visibilitychange', resume)
-    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', resume) }
-  }, [client, sessionId, target, hasPath, active])
-  React.useEffect(() => {
-    if (!client || !hasPath || !active) return
-    let alive = true, timer, fetching = false
-    const poll = async () => {
-      if (!alive || fetching) return
-      fetching = true
-      try {
-        const result = await mediaAction('media-video-export-list', {}, { throwOnError: true })
-        if (alive && Array.isArray(result?.jobs)) setVideoExportJobs(result.jobs)
-      } catch { /* Keep the last known progress while disconnected. */ }
-      finally { fetching = false; if (alive) timer = setTimeout(poll, 1500) }
-    }
-    const resume = () => { if (!document.hidden) { clearTimeout(timer); poll() } }
-    setVideoExportJobs([]); poll()
-    document.addEventListener('visibilitychange', resume)
-    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', resume) }
-  }, [client, sessionId, target, hasPath, active])
   React.useEffect(() => () => videoController.reset(), [videoController, target])
   React.useEffect(() => { if (!active) videoController.suspend() }, [videoController, active])
   React.useEffect(() => { videoController.prune(doc === null ? [] : doc.nodes) }, [videoController, doc])
@@ -9269,28 +8854,45 @@ function CanvasView(props) {
     if (!motionWorkbench) return undefined
     return registerMotionWorkbenchHostGuard(sessionId, hostTabId, target, guardMotionWorkbenchHostClose)
   }, [sessionId, hostTabId, target, motionWorkbench])
+  const [videoExportJobs, setVideoExportJobs] = React.useState([])
+  const [backgroundDrawingJobs, setBackgroundDrawingJobs] = React.useState([])
+  const [backgroundQueueError, setBackgroundQueueError] = React.useState('')
   const [motionJobs, setMotionJobs] = React.useState([])
   const motionFocusRef = React.useRef('')
   React.useEffect(() => {
-    if (!client || !hasPath || !active || !/\.drawai$/i.test(target)) return
-    let alive = true, timer
+    if (!client || !hasPath || !active) return
+    const empty = []
+    const jobs = (list) => list?.length ? list : empty
+    let alive = true, timer, fetching = false
     const poll = async () => {
+      if (!alive || fetching) return
+      fetching = true
       try {
-        const result = await mediaAction('motion-task-list', {}, { throwOnError: true })
-        if (alive) {
-          setMotionJobs(result.jobs || [])
-          if (result.focus && result.focus.id !== motionFocusRef.current) {
-            if (result.focus.page !== pageIndex) await switchPage(result.focus.page)
-            else if (docRef.current.nodes.some((node) => node.id === result.focus.nodeId)) {
-              setSelectedIds([result.focus.nodeId]); setViewOverride(null); motionFocusRef.current = result.focus.id
-            }
+        const result = await mediaAction('drawing-task-list', { includeBackground: true }, { throwOnError: true })
+        if (!alive) return
+        setBackgroundDrawingJobs(jobs(result.jobs))
+        setVideoExportJobs(jobs(result.exports))
+        setMotionJobs(jobs(result.motion?.jobs))
+        setBackgroundQueueError('')
+        const focus = result.motion?.focus
+        if (focus && focus.id !== motionFocusRef.current) {
+          if (focus.page !== pageIndex) await switchPage(focus.page)
+          else if (docRef.current.nodes.some((node) => node.id === focus.nodeId)) {
+            setSelectedIds([focus.nodeId]); setViewOverride(null); motionFocusRef.current = focus.id
           }
         }
-      } catch { /* Preserve progress while the connection recovers. */ }
-      if (alive) timer = setTimeout(poll, 1500)
+      } catch (error) {
+        if (alive) setBackgroundQueueError('任务状态暂时无法更新：' + String(error.message || error))
+      } finally {
+        fetching = false
+        if (alive) timer = setTimeout(poll, document.hidden ? 8000 : 1500)
+      }
     }
-    setMotionJobs([]); poll()
-    return () => { alive = false; clearTimeout(timer) }
+    const resume = () => { if (!document.hidden) { clearTimeout(timer); poll() } }
+    setBackgroundDrawingJobs(empty); setVideoExportJobs(empty); setMotionJobs(empty)
+    poll()
+    document.addEventListener('visibilitychange', resume)
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', resume) }
   }, [client, sessionId, target, hasPath, active, pageIndex])
   wheelMode.current = prefs.wheelMode
   const showGrid = prefs.showGrid !== false
@@ -9305,76 +8907,6 @@ function CanvasView(props) {
   }
   function setShowGrid(on) {
     patchPrefs({ showGrid: on === true })
-  }
-  /** 文生图设置页的瞬时状态：连接检测结果 + 工作流 textarea 的重挂计数（载入默认后刷新显示）。 */
-  const imagegenStatusState = React.useState({ busy: false, text: '', error: false })
-  const imagegenStatus = imagegenStatusState[0]
-  const setImagegenStatus = imagegenStatusState[1]
-  const imagegenWorkflowRevState = React.useState(0)
-  const imagegenWorkflowRev = imagegenWorkflowRevState[0]
-  const setImagegenWorkflowRev = imagegenWorkflowRevState[1]
-
-  /** 设置页「检测连接」：连不上也是 200 + online:false，不算异常。 */
-  async function checkImageGenStatus() {
-    if (imagegenStatus.busy === true) return
-    const saved = loadDrawaiPrefs()
-    const provider = saved.imagegenProvider === 'openai' ? 'openai' : 'comfyui'
-    const body = { action: 'imagegen-status', sessionId, provider }
-    if (provider === 'comfyui') body.comfyUrl = String(saved.imagegenComfyUrl || '').trim()
-    else {
-      body.apiUrl = String(saved.imagegenOpenaiUrl || '').trim()
-      body.apiKey = String(saved.imagegenOpenaiKey || '').trim()
-    }
-    setImagegenStatus({ busy: true, text: '正在检测连接…', error: false })
-    try {
-      const raw = await fetch(SAVE_ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
-        body: JSON.stringify(body),
-      })
-      const result = await raw.json()
-      if (!raw.ok || !result || result.ok !== true) throw new Error(result && result.error ? String(result.error) : '检测请求失败（HTTP ' + raw.status + '）')
-      if (result.online !== true) {
-        setImagegenStatus({ busy: false, error: true, text: (provider === 'comfyui' ? 'ComfyUI' : '接口') + '连不上：' + (result.error ? String(result.error) : '检查服务是否启动、地址是否正确') })
-        return
-      }
-      const devices = Array.isArray(result.devices) ? result.devices : []
-      const names = devices.map((device) => {
-        if (device === null || device === undefined) return ''
-        const gb = Number(device.vramTotal) > 0 ? ' · ' + Math.round(Number(device.vramTotal) / 1073741824) + 'GB 显存' : ''
-        return String(device.name || 'GPU') + gb
-      }).filter((part) => part.length > 0)
-      setImagegenStatus({
-        busy: false, error: false,
-        text: '在线' + (result.version ? ' · v' + String(result.version) : '') + (names.length > 0 ? ' · ' + names.join('，') : ''),
-      })
-    } catch (error) {
-      setImagegenStatus({ busy: false, error: true, text: '检测失败：' + String(error && error.message ? error.message : error) })
-    }
-  }
-
-  /** 设置页「载入默认工作流」：按需向宿主取内置工作流（几十 KB，不塞进 prefs 默认值）。 */
-  async function loadImageGenDefaultWorkflow() {
-    if (imagegenStatus.busy === true) return
-    setImagegenStatus({ busy: true, error: false, text: '正在载入内置工作流…' })
-    try {
-      const raw = await fetch(SAVE_ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
-        body: JSON.stringify({ action: 'imagegen-default-workflow', sessionId }),
-      })
-      const result = await raw.json()
-      if (!raw.ok || !result || result.ok !== true) throw new Error(result && result.error ? String(result.error) : '载入失败（HTTP ' + raw.status + '）')
-      const workflow = JSON.stringify(result.workflow)
-      patchPrefs({ imagegenWorkflow: workflow })
-      setImagegenWorkflowRev((rev) => rev + 1)
-      setImagegenStatus({
-        busy: false, error: false,
-        text: '已载入' + (result.name ? '「' + String(result.name) + '」' : '默认工作流') + '（' + workflow.length + ' 字符）',
-      })
-    } catch (error) {
-      setImagegenStatus({ busy: false, error: true, text: '载入失败：' + String(error && error.message ? error.message : error) })
-    }
   }
   /** 新建/另存为输入框的 DOM 引用：打开时要**全选**，用户直接输入即替换默认名。 */
   const nameInputRef = React.useRef(null)
@@ -9455,9 +8987,6 @@ function CanvasView(props) {
     if (kind === 'image') autoReplayTasks.current.add(result.job.id)
     setSaveNote('已加入后台队列，切换或关闭网页后仍会继续')
     return result.job
-  }
-  async function enqueueVideoTrace(options, source) {
-    return submitBackgroundDrawing('video', source, options)
   }
   async function enqueueImageTrace(source, options) {
     return submitBackgroundDrawing('image', source, options)
@@ -9691,104 +9220,6 @@ function CanvasView(props) {
     setSaveNote('大肥鱼画完啦！' + traceDrawing.metrics.fragments + ' 个碎片，' + traceDrawing.metrics.svgChars + ' 字符（可撤销）')
   }
 
-  /**
-   * 文生图：请求宿主出图（同步 HTTP，ComfyUI 60–120 秒），成功后**替换该节点里的图**。
-   *
-   * 为什么替换而不是新建节点：重新生成 = 同一个节点再点一次；历史/自动保存全走 applyLocal。
-   * 返回宿主结果（含 dataUri/width/height/seed/elapsedMs），失败 throw 中文信息给面板显示。
-   */
-  async function generateImageGen(source, options) {
-    if (!IMAGEGEN_ENABLED) throw new Error('文生图功能暂未开放')
-    const current = docRef.current
-    if (current === null) throw new Error('请先新建或打开一张画布')
-    const node = source && typeof source.id === 'string' ? nodeById(source.id) : null
-    if (node === null) throw new Error('节点已删除')
-    if (!nodeImageGen(node)) throw new Error('这个节点不是文生图节点')
-    if (!filterEditableIds(current, [node.id]).includes(node.id)) throw new Error('所在图层已锁定')
-    const prompt = typeof options.prompt === 'string' ? options.prompt.trim() : ''
-    if (prompt.length === 0) throw new Error('请先写提示词')
-    const saved = loadDrawaiPrefs()
-    const provider = saved.imagegenProvider === 'openai' ? 'openai' : 'comfyui'
-    const width = clampNumber(Math.round(numberOr(options.width, 1024)), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const height = clampNumber(Math.round(numberOr(options.height, 1024)), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const steps = clampNumber(Math.round(numberOr(options.steps, IMAGEGEN_DEFAULT_STEPS)), 1, IMAGEGEN_MAX_STEPS)
-    const seed = clampNumber(Math.round(numberOr(options.seed, 0)), 0, 2147483647)
-    const body = { action: 'imagegen-generate', sessionId, provider, prompt, width, height, steps }
-    const negativePrompt = typeof options.negativePrompt === 'string' ? options.negativePrompt.trim() : ''
-    if (negativePrompt.length > 0) body.negativePrompt = negativePrompt
-    if (seed > 0) body.seed = seed
-    if (provider === 'comfyui') {
-      body.comfyUrl = String(saved.imagegenComfyUrl || '').trim()
-      const workflow = String(saved.imagegenWorkflow || '').trim()
-      if (workflow.length > 0) body.workflow = workflow
-    } else {
-      body.apiUrl = String(saved.imagegenOpenaiUrl || '').trim()
-      body.apiKey = String(saved.imagegenOpenaiKey || '').trim()
-      body.model = String(saved.imagegenOpenaiModel || '').trim()
-    }
-    setSaveNote(provider === 'comfyui'
-      ? '正在生成图片：ComfyUI 大约 1 分钟（首次加载模型更久）…'
-      : '正在生成图片：' + (body.model || 'OpenAI 接口') + ' 大约 30 秒…')
-    let raw = null
-    try {
-      raw = await fetch(SAVE_ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
-        body: JSON.stringify(body),
-      })
-    } catch (error) {
-      const message = '生成请求失败：' + String(error && error.message ? error.message : error)
-      setSaveNote(message)
-      throw new Error(message)
-    }
-    let result = null
-    try {
-      result = await raw.json()
-    } catch (error) {
-      const message = '生成返回不是 JSON（HTTP ' + raw.status + '）'
-      setSaveNote(message)
-      throw new Error(message)
-    }
-    if (!raw.ok || !result || result.ok !== true) {
-      const message = result && result.error ? String(result.error) : '生成失败（HTTP ' + raw.status + '）'
-      setSaveNote('文生图失败：' + message)
-      throw new Error(message)
-    }
-    if (typeof result.dataUri !== 'string' || !isRasterDataUri(result.dataUri)) {
-      const message = '宿主返回的图片数据不合法'
-      setSaveNote(message)
-      throw new Error(message)
-    }
-    const imageW = clampNumber(Math.round(numberOr(result.width, width)), 1, 100000)
-    const imageH = clampNumber(Math.round(numberOr(result.height, height)), 1, 100000)
-    const display = fitImageNodeSize(imageW, imageH)
-    const nextStyle = styleWithImageDataUri(
-      // 种子留空时宿主会随机一个；把**实际用的种子**记到节点上，「重新生成」才是同一张图的微调起点。
-      imageGenStyleWithParams(node.style || '', { width, height, steps, seed: seed > 0 ? seed : numberOr(result.seed, 0) }),
-      result.dataUri,
-      '1',
-    )
-    const captionH = imageGenCaptionHeight({ style: nextStyle }, prompt, display.w)
-    const nextH = display.h + captionH
-    applyLocal((next) => {
-      for (let i = 0; i < next.nodes.length; i += 1) {
-        if (next.nodes[i].id !== node.id) continue
-        const target = next.nodes[i]
-        target.style = nextStyle
-        target.label = prompt
-        target.x = snap(node.x + (node.w - display.w) / 2)
-        target.y = snap(node.y + (node.h - nextH) / 2)
-        target.w = display.w
-        target.h = nextH
-        break
-      }
-      ensureDrawOrder(next)
-    })
-    setSelectedIds([node.id])
-    setSaveNote('已生成图片（可撤销）：' + prompt.slice(0, 24) + (prompt.length > 24 ? '…' : ''))
-    return result
-  }
-
   function nodeById(id) {
     const current = docRef.current
     if (current === null) return null
@@ -9796,23 +9227,6 @@ function CanvasView(props) {
     if (scene?.source === current) return scene.nodeById.get(id) || null
     for (let i = 0; i < current.nodes.length; i += 1) if (current.nodes[i].id === id) return current.nodes[i]
     return null
-  }
-
-  function motionRoleFor(node) {
-    if(motionCore.isAudioNode(node))return 'audio'
-    if (motionCore.isShotCardNode(node)) return 'shotcard'
-    if (motionCore.isMgStyleNode(node)) return 'mgstyle'
-    const shape = nodeShapeFromStyle(node.style || '')
-    return shape === 'text' ? 'copy' : shape === 'section' || docRef.current.nodes.some((item) => item.parent === node.id) ? 'layout' : 'material'
-  }
-
-  function updateMotion(id, patch) {
-    if (!filterEditableIds(docRef.current, [id]).includes(id)) throw new Error('节点或图层已锁定')
-    applyLocal((next) => {
-      const node = next.nodes.find((item) => item.id === id)
-      if (!motionCore.isMotionNode(node)) throw new Error('动效节点已删除')
-      node.data.motion = { ...node.data.motion, ...patch }
-    }, 'motion:' + id + ':' + Object.keys(patch).join(','))
   }
 
   function addShotCards(selections) {
@@ -9858,46 +9272,6 @@ function CanvasView(props) {
     })
     setSelectedIds(added ? [added] : [])
     setSaveNote('已添加整片风格卡；用「加入剪辑素材」导入工程后，可在工作台设为整片风格')
-  }
-
-  async function motionPreviews(input) {
-    const previews = {}
-    const capture = async (id, ids) => {
-      const exported = buildExportSvg({ ids, transparent: true, grid: false, padding: 8 })
-      if (!exported) throw new Error('无法读取参考元素：' + id)
-      const scale = Math.min(2, 1600 / Math.max(exported.width, exported.height))
-      const blob = await encodeExportPng(exported.node, exportOutputSize(exported.width, exported.height, { format: 'png', scale }))
-      previews[id] = await new Promise((resolve, reject) => {
-        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('素材快照失败')); reader.readAsDataURL(blob)
-      })
-    }
-    for (const ref of input.refs) {
-      if (ref.role === 'layout') await capture(ref.id, ref.nodes.map((item) => item.id).concat(ref.edges.map((item) => item.id)))
-      if (ref.role === 'material' || ref.role === 'style') for (const node of ref.nodes) {
-        if (!node.data?.drawaiMedia && !previews[node.id]) await capture(node.id, [node.id])
-      }
-    }
-    return previews
-  }
-
-  async function generateMotion(id, composition) {
-    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先将画布保存为 .drawai 格式')
-    if (!filterEditableIds(docRef.current, [id]).includes(id)) throw new Error('节点或图层已锁定')
-    const input = motionCore.motionInput(docRef.current, id), key = motionCore.motionInputKey(input)
-    const previews = await motionPreviews(input)
-    if (motionCore.motionInputKey(motionCore.motionInput(docRef.current, id)) !== key) throw new Error('参考或描述已变化，请重新生成')
-    await saveNow()
-    if (dirtyRef.current) throw new Error('请等待画布保存成功后重试')
-    // getRandomValues also works on HTTP deployments where randomUUID is absent.
-    const requestBytes = crypto.getRandomValues(new Uint8Array(16))
-    requestBytes[6] = (requestBytes[6] & 15) | 64; requestBytes[8] = (requestBytes[8] & 63) | 128
-    const requestHex = Array.from(requestBytes, (value) => value.toString(16).padStart(2, '0')).join('')
-    const requestId = [requestHex.slice(0, 8), requestHex.slice(8, 12), requestHex.slice(12, 16), requestHex.slice(16, 20), requestHex.slice(20)].join('-')
-    const result = await mediaAction('motion-task-start', { requestId, nodeId: id, page: pageIndex, revision: revisionRef.current, previews, composition }, { throwOnError: true })
-    setMotionJobs((jobs) => [result.job, ...jobs.filter((job) => job.id !== result.job.id)])
-    setNonce((value) => value + 1)
-    patchPrefs({ showTaskList: true })
-    setSaveNote('视频绘制已开始，可在节点或任务列表查看进度')
   }
 
   function focusMotionWorkbench() {
@@ -10043,43 +9417,6 @@ function CanvasView(props) {
     } finally {
       if (motionWorkbenchOpeningRef.current === key) motionWorkbenchOpeningRef.current = ''
     }
-  }
-
-  function renderMotionPanel(node) {
-    return React.createElement(MotionPanel, { key: node.id, node, doc: docRef.current, jobs: motionJobs, page: pageIndex,
-      onChange: (patch) => updateMotion(node.id, patch), onGenerate: (composition) => generateMotion(node.id, composition),
-      onAddAudio:()=>addAudioForVideo(node.id),
-      onRemix:async taskId=>{await saveNow();if(dirtyRef.current)throw new Error('请先保存画布');await mediaAction('motion-task-remix',{taskId},{throwOnError:true});setNonce(v=>v+1)},
-      mode, previewOf: (source) => imageValueFromStyle(source.style || ''),
-      onReference: (sourceId) => applyLocal((next) => motionCore.bindMotionReference(next, sourceId, node.id, motionRoleFor(nodeById(sourceId)), nextEdgeId(next))),
-      onShowTasks: () => patchPrefs({ showTaskList: true }),
-      onExportProject: () => downloadBlob(new Blob([JSON.stringify({ format: 'drawai-motion', version: 1, composition: node.data.motion.composition }, null, 2)], { type: 'application/json;charset=utf-8' }), 'drawai-motion-project.json'),
-      onExport: async (clip,variant) => { const result = await mediaAction('media-export-source', { clip,variant }, { throwOnError: true }); setSaveNote('已导出 ' + result.path) },
-      onLoadFilm:clip=>mediaAction('media-source-url',{clip},{throwOnError:true}),
-      onReviewFilm:async(taskId,review)=>{
-        await mediaAction('motion-task-review-film',{taskId,review},{throwOnError:true})
-        const result=await mediaAction('motion-task-list',{}, {throwOnError:true});setMotionJobs(result.jobs||[])
-      },
-      onUseVersion: async (taskId) => {
-        const result = await mediaAction('motion-task-result', { taskId }, { throwOnError: true })
-        if (!result.output || result.job.nodeId !== node.id || result.job.page !== pageIndex) throw new Error('此版本不属于当前视频')
-        if (!filterEditableIds(docRef.current, [node.id]).includes(node.id)) throw new Error('目标已删除或锁定')
-        applyLocal((next) => {
-          const target = next.nodes.find((item) => item.id === node.id)
-          target.data = { ...target.data, ...result.output.data, motion: { ...target.data.motion,
-            requestId: taskId + ':restore:' + Date.now(), lastJobId: taskId,
-            composition: result.output.composition, inputKey: result.output.inputKey } }
-          target.style = styleWithImageDataUri(target.style || '', result.output.poster, '1')
-        })
-        setSaveNote('已切换视频版本（可撤销）')
-      },
-      onTask: async (command, taskId) => {
-        await saveNow(); if (dirtyRef.current) throw new Error('请先保存画布')
-        if (command === 'resume') { await saveNow(); if (dirtyRef.current) throw new Error('请先保存画布') }
-        await mediaAction('motion-task-' + command, { taskId }, { throwOnError: true })
-        const result = await mediaAction('motion-task-list', {}, { throwOnError: true }); setMotionJobs(result.jobs || []); setNonce((value) => value + 1)
-      },
-    })
   }
 
   async function motionTaskCommand(job, command) {
@@ -10442,16 +9779,6 @@ function CanvasView(props) {
       return null
     }
     return payload
-  }
-
-  async function ensureMediaClip(clip, opts) {
-    return mediaAction('media-ensure', {
-      clip: clip,
-      kind: opts && opts.kind === 'raster' ? 'raster' : 'svg',
-      fps: opts && opts.fps,
-      w: opts && opts.w,
-      h: opts && opts.h,
-    })
   }
 
   async function reportFocus() {
@@ -13764,51 +13091,6 @@ function CanvasView(props) {
     input.click()
   }
 
-  /**
-   * 元素条「文生图」：在视野中心放一个带占位图的 image 节点；生成成功后由
-   * `generateImageGen` 换成真图（同节点原地替换，不新建节点）。
-   */
-  function insertImageGenNode() {
-    if (!IMAGEGEN_ENABLED) { setSaveNote('文生图功能暂未开放'); return }
-    const current = docRef.current
-    if (current === null) { setSaveNote('请先新建或打开一张画布'); return }
-    if (activeLayerLocked()) { setSaveNote('当前图层已锁定：先解锁或换一层再放节点'); return }
-    const saved = loadDrawaiPrefs()
-    const requestW = clampNumber(Math.round(numberOr(saved.imagegenWidth, 1024)), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const requestH = clampNumber(Math.round(numberOr(saved.imagegenHeight, 1024)), IMAGEGEN_MIN_SIDE, IMAGEGEN_MAX_SIDE)
-    const steps = clampNumber(Math.round(numberOr(saved.imagegenSteps, IMAGEGEN_DEFAULT_STEPS)), 1, IMAGEGEN_MAX_STEPS)
-    const placeholder = imageGenPlaceholderDataUri(requestW, requestH)
-    if (placeholder.length === 0) { setSaveNote('当前环境不支持 canvas，无法生成文生图占位图'); return }
-    const display = fitImageNodeSize(requestW, requestH)
-    const style = imageGenStyleWithParams(styleWithImageDataUri('', placeholder, '1'), { width: requestW, height: requestH, steps: steps })
-    const at = viewportCenterUser()
-    // label 留空：说明带里要放的是**提示词本身**，没写之前就别用一句"描述你想要的画面"
-    // 把占位图上那句提示再重复一遍 —— 空节点的观感也更干净（一张待画的纸）。
-    const node = {
-      id: '',
-      label: '',
-      style: style,
-      x: snap(at.x - display.w / 2),
-      y: snap(at.y - display.h / 2),
-      w: display.w,
-      h: display.h,
-    }
-    if (activeLayerId !== null) node.layer = activeLayerId
-    const host = sectionAtPoint(current, at.x, at.y, null)
-    if (host !== null) node.parent = host.id
-    let newId = ''
-    applyLocal((next) => {
-      newId = nextNodeId(next)
-      node.id = newId
-      next.nodes.push(node)
-      ensureDrawOrder(next)
-    })
-    setSelectedIds([newId])
-    setMenu(null)
-    setPlaceTool(null)
-    setSaveNote('已插入文生图节点：选中它，在工具条「文生图」里写提示词，点「生成」')
-  }
-
   function openVideoFilePicker(targetId) {
     if (!hasPath) { setSaveNote('请先保存画布，再导入视频'); return }
     if (!targetId && activeLayerLocked()) { setSaveNote('当前图层已锁定'); return }
@@ -13890,13 +13172,6 @@ function CanvasView(props) {
     } finally { videoImportsRef.current.delete(control) }
   }
 
-  function addAudioForVideo(videoId) {
-    if(activeLayerLocked())throw new Error('当前图层已锁定')
-    motionCore.assertMotionEditable(docRef.current,videoId)
-    const video=nodeById(videoId),id=nextNodeId(docRef.current)
-    applyLocal(next=>{const node=freshNode(id,'audio','plain',video.x-320,video.y);if(activeLayerId)node.layer=activeLayerId;next.nodes.push(node);motionCore.bindMotionReference(next,id,videoId,'audio',nextEdgeId(next))})
-    setSelectedIds([id]);openAudioFilePicker(id)
-  }
   function applyAudioResult(id,result,x=100,y=100) {
     if(id)motionCore.assertMotionEditable(docRef.current,id)
     else if(activeLayerLocked())throw new Error('当前图层已锁定')

@@ -4,7 +4,7 @@ import { BriefPanel } from './workbench-brief.jsx'
 import { creativeModes, creativePolicyOf, referenceModes, fidelityModes, fidelityNotes } from './creative-policy.js'
 
 const help = {
-  auto: '根据镜头需求、可用工具和试制表现调整辅助程度。',
+  auto: '默认自由创作，遇到试制失败或工具限制时再建议辅助。',
   free: '由模型独立设计画面和节奏。试制失败后保留方向，优先修复原镜头。',
   assisted: '组合排版、相机与动画组件，局部使用自定义代码。',
   stable: '细化视觉规范、原件与关键姿态。按需用代码、三维或现成图层。',
@@ -121,22 +121,24 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
         onClick={() => { setTab(name); setDiscarding(false) }}>{name}{name === '锁定内容' ? ' · ' + locks.length : ''}</button>)}</nav>
       <main>
         {tab === '创作方向' ? <>
-          <section>整片创作方式
-            <div className="wb-cr-mode">{Object.entries(creativeModes).map(([key, name]) =>
-              <button type="button" key={key} className="wb-btn" disabled={disabled} aria-pressed={value.mode === key}
-                onClick={() => set('mode', key)}>{name}</button>)}</div><small>{help[value.mode]}</small>
-          </section>
           <label className="wb-cr-label">希望呈现的画面和节奏
             <textarea rows={3} value={value.direction} disabled={disabled} maxLength={4000} placeholder="例如，冷灰色晨雾，调频时暖色刻度依次亮起"
               onChange={(e) => set('direction', e.target.value)} /></label>
           <label className="wb-cr-label">希望避开的处理
             <textarea rows={2} value={value.avoid} disabled={disabled} maxLength={4000} placeholder="可选，例如，避免快速闪切"
               onChange={(e) => set('avoid', e.target.value)} /></label>
+          <details className="wb-cr-box">
+            <summary>高级设置 · {creativeModes[value.mode]} · {referenceModes[value.reference]}</summary>
+          <section>整片创作方式
+            <div className="wb-cr-mode">{Object.entries(creativeModes).map(([key, name]) =>
+              <button type="button" key={key} className="wb-btn" disabled={disabled} aria-pressed={value.mode === key}
+                onClick={() => set('mode', key)}>{name}</button>)}</div><small>{help[value.mode]}</small>
+          </section>
           <label className="wb-cr-label">参考遵循
             <select aria-label="整片参考遵循" value={value.fidelity || 'inherit'} disabled={disabled} onChange={(e) => set('fidelity', e.target.value)}>
               {options({ inherit: '自动 · 有参考时借鉴风格', ...fidelityModes })}</select>
             <small>{fidelityNotes[value.fidelity] || '可在视觉规范中指定参考和复核重点。'}</small></label>
-          <label className="wb-cr-label">旧版引擎与字体校验
+          <label className="wb-cr-label">引擎与字体校验
             <select value={value.reference} disabled={disabled} onChange={(e) => set('reference', e.target.value)}>{options(referenceModes)}</select>
             <small>{value.reference === 'guide' ? '可取用色板、材质或节奏，自由选择实现方式。' : '沿用旧工程的风格、引擎和字体校验。'}</small></label>
           {clipId ? <section className="wb-cr-box"><strong data-clip-id={clipId} title={clipId}>当前片段 · {itemName(timeline, target)}</strong>
@@ -147,6 +149,7 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
             {(local.mode !== 'inherit' || local.fidelity !== 'inherit') && <textarea rows={2} disabled={disabled} maxLength={1000} value={local.direction}
               aria-label="当前片段方向" placeholder="仅用于这个片段" onChange={(e) => setLocal({ ...local, direction: e.target.value })} />}
           </section> : <small>在时间线上选中片段后，可单独设置这个镜头的创作方式。</small>}
+          </details>
         </> : tab === '视觉规范' ? <>
           {check('在本工程保留试制拼图和反馈', value.evidence !== false, (v) => set('evidence', v))}
           {value.evidence !== false && report?.evidence?.enabled !== false && <EvidencePanel report={report} request={request}
@@ -155,7 +158,7 @@ export function CreativeDialog({ timeline, selected, readOnly, dirty, revision, 
           <BriefPanel timeline={timeline} clipId={clipId} disabled={disabled} initial={initial.brief}
             patch={brief} update={setBrief} report={report} />
         </> : tab === '交付要求' ? <>
-          <small>只填写必须满足的项目。未达到时可以试制，完整导出前会提示核对。</small>
+          <small>只填写必须满足的项目。未达到时仍可试制，完整导出前须满足要求。</small>
           <label className="wb-cr-label">必须保留的完整文案，每行一条
             <textarea rows={3} value={text} disabled={disabled} maxLength={12000} placeholder="从画面文字和字幕中检查"
               onChange={(e) => setText(e.target.value)} /></label>

@@ -1,10 +1,12 @@
 // Host-neutral canvas and video commands and routes. The caller supplies
 // sessions, filesystem policy, command registration, routes and lifecycle.
 // DSH-specific optional services are consulted only when present.
+import { SKILL_DEFINITIONS } from './host-skills.js'
+import { motionEditHelp } from './motion/edit-help.js'
 import { parseFragment as parseHtmlFragment, serialize as serializeHtml } from 'parse5'
 import postcss from 'postcss'
 import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises'
-import { createReadStream, createWriteStream, existsSync, readFileSync, rmSync, writeFileSync, appendFileSync, renameSync, realpathSync, mkdirSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, rmSync, writeFileSync, appendFileSync, renameSync, realpathSync, mkdirSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { randomUUID, createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -914,7 +916,10 @@ function arrangeDiagram(doc, mode, notes) {
   if (mode === 'none') placeMissing(doc)
   else {
     const before = nodePositions(doc)
+    const locked = new Set((doc.layers || []).filter((layer) => layer.locked).map((layer) => layer.id))
+    const fixed = doc.nodes.filter((node) => locked.has(node.layer || doc.layers?.[0]?.id))
     autoLayout(doc, mode)
+    for (const node of fixed) Object.assign(node, before[node.id])
     const dropped = invalidateStalePoints(doc, before)
     if (dropped > 0) notes.push('~ 重排后端点位置变了，将重算 ' + dropped + ' 条自动路线')
   }
@@ -988,23 +993,38 @@ async function executeOps(doc, ops, out, opctx) {
     for (let i = 0; i < doc.edges.length; i += 1) ids.push(doc.edges[i].id)
     return ids.length === 0 ? '(none)' : ids.join(', ')
   }
+  // 在每个操作执行时读取图层状态，同一批中显式解锁后可以继续编辑。
+  function assertLayerEditable(cell) {
+    const layers = layerList()
+    const id = cell.layer || layers[0]?.id
+    if (layers.some((layer) => layer.id === id && layer.locked)) throw new Error('图层 ' + id + ' 已锁定，请先解锁')
+  }
+  function editableId(raw) {
+    const id = resolveId(raw)
+    if (layerList().some((layer) => layer.locked)) {
+      const cell = doc.nodes.find((n) => n.id === id) || doc.edges.find((e) => e.id === id)
+      if (cell) assertLayerEditable(cell)
+    }
+    return id
+  }
   /**
    * `ids: [...]` 与 `id` 两种写法归一成一个数组（批量改样式/改标签/移动/删除都要）。
    *
    * 为什么值得有：用户说"把这几个换成绿色"时，AI 看到的是 12 个 id —— 逐个发 op 只是
    * 让模型多写 11 遍同样的参数，多一份写错的机会。
    */
-  function idList(op, index, what) {    if (Array.isArray(op.ids) && op.ids.length > 0) {
+  function idList(op, index, what) {
+    if (Array.isArray(op.ids) && op.ids.length > 0) {
       const ids = []
       for (let k = 0; k < op.ids.length; k += 1) {
         const v = op.ids[k]
         if (typeof v !== 'string' || v.length === 0) throw new Error('ops[' + index + '] ' + what + ': "ids" must be non-empty strings')
-        ids.push(resolveId(v))
+        ids.push(editableId(v))
       }
       if (op.id !== undefined) throw new Error('ops[' + index + '] ' + what + ': give either "id" or "ids", not both')
       return ids
     }
-    const one = typeof op.id === 'string' && op.id.length > 0 ? resolveId(op.id) : undefined
+    const one = typeof op.id === 'string' && op.id.length > 0 ? editableId(op.id) : undefined
     if (one === undefined) throw new Error('ops[' + index + '] ' + what + ' needs string "id" or string array "ids"')
     return [one]
   }
@@ -1073,12 +1093,6 @@ async function executeOps(doc, ops, out, opctx) {
       const rawImage = typeof op.image === 'string' && op.image.length > 0 ? op.image : undefined
       if (rawImage === undefined) {
         throw new Error(where + ' needs a non-empty string "image"（工作区里那张位图的路径，png/jpg/webp/gif）')
-      }
-      if (has(op, 'removeBg') === false) {
-        throw new Error(
-          where +
-            ' 必须显式传 removeBg:true（抠背景）或 removeBg:false（保留背景）；不再支持 auto / 省略',
-        )
       }
       const bytes = await opctx.readBytes(rawImage, where)
       let raster
@@ -1293,6 +1307,7 @@ async function executeOps(doc, ops, out, opctx) {
       // 新节点就会堆在原点压住别人。
       if (has(op, 'x')) node.x = numberOr(op.x, 0)
       if (has(op, 'y')) node.y = numberOr(op.y, 0)
+      assertLayerEditable(node)
       doc.nodes.push(node)
       recordCreated(id, 'node', label)
       notes.push(
@@ -1347,6 +1362,7 @@ async function executeOps(doc, ops, out, opctx) {
         if (op.avoid === true) throw new Error('addEdge: points and avoid:true conflict; use manual points or automatic routing')
         setExplicitWaypoints(edge, op.points, 'ops[' + i + '] addEdge')
       }
+      assertLayerEditable(edge)
       doc.edges.push(edge)
       recordCreated(id, 'edge', typeof edge.label === 'string' ? edge.label : undefined)
       const head = from !== undefined ? from : '(free ' + fromPoint.x + ',' + fromPoint.y + ')'
@@ -1414,6 +1430,7 @@ async function executeOps(doc, ops, out, opctx) {
           y: Math.round(numberOr(src.y, 0) + dy),
         })
         if (layer !== undefined) copy.layer = layer
+        assertLayerEditable(copy)
         doc.nodes.push(copy)
         recordCreated(id, 'node', typeof copy.label === 'string' ? copy.label : undefined)
         notes.push('+ node ' + id + '（复制自 ' + src.id + '）')
@@ -1453,6 +1470,7 @@ async function executeOps(doc, ops, out, opctx) {
         if (src.targetPoint !== undefined && src.targetPoint !== null) {
           copy.targetPoint = { x: Math.round(src.targetPoint.x + dx), y: Math.round(src.targetPoint.y + dy) }
         }
+        assertLayerEditable(copy)
         doc.edges.push(copy)
         recordCreated(id, 'edge', typeof copy.label === 'string' ? copy.label : undefined)
         notes.push('+ edge ' + id + '（复制自 ' + src.id + '）')
@@ -1647,7 +1665,7 @@ async function executeOps(doc, ops, out, opctx) {
       //
       // 客户端能按住线上的字拖，AI 却既看不见位置、也改不了 —— "文字压住线"这种小毛病
       // 原来只能让用户自己动手。现在：read 回 x/y，改给 setLabelPos。
-      const id = typeof op.id === 'string' && op.id.length > 0 ? resolveId(op.id) : undefined
+      const id = typeof op.id === 'string' && op.id.length > 0 ? editableId(op.id) : undefined
       if (id === undefined) throw new Error('ops[' + i + '] setLabelPos needs string "id"')
       const ei = findEdge(id)
       if (ei < 0) throw new Error('ops[' + i + '] setLabelPos: unknown edge "' + id + '". Known edges: ' + knownEdges())
@@ -1725,10 +1743,11 @@ async function executeOps(doc, ops, out, opctx) {
     if (kind === 'setLayer') {
       // 把已有单元**移到**另一层（层 id 或层名）。客户端 v2 的"把选中移到别的层"，
       // AI 侧就是这一条 —— 隐藏/锁定别的层与它配合才能"只看一部分"。
-      const ids = idList(op, i, 'setLayer')
       const ref = typeof op.layer === 'string' && op.layer.length > 0 ? op.layer : undefined
       if (ref === undefined) throw new Error('ops[' + i + '] setLayer needs string "layer"（层 id 或层名）')
       const layerId = resolveLayerRef(ref, 'ops[' + i + '] setLayer')
+      assertLayerEditable({ layer: layerId })
+      const ids = idList(op, i, 'setLayer')
       for (let k = 0; k < ids.length; k += 1) {
         const id = ids[k]
         const ni = findNode(id)
@@ -1907,7 +1926,10 @@ async function executeOps(doc, ops, out, opctx) {
           let dropped = 0
           for (let j = 0; j < doc.edges.length; j += 1) {
             const e = doc.edges[j]
-            if (e.from === id || e.to === id) dropped += 1
+            if (e.from === id || e.to === id) {
+              assertLayerEditable(e)
+              dropped += 1
+            }
             else kept.push(e)
           }
           doc.edges = kept
@@ -1948,6 +1970,7 @@ async function executeOps(doc, ops, out, opctx) {
       const id = typeof op.id === 'string' ? op.id : ''
       if (id.length === 0) throw new Error(where + ': "id" is required')
       const resolved = resolveVideoNode(doc, id, where)
+      if (!['listFrames', 'getFrame', 'exportSvgVideo', 'exportMediaSource'].includes(kind)) assertLayerEditable(resolved.node)
       const clipDir = clipDirFor(drawioPath, resolved.meta.clip)
       ensureClipPack(drawioPath, resolved.meta.clip, {
         kind: resolved.meta.kind,
@@ -2116,12 +2139,6 @@ async function executeOps(doc, ops, out, opctx) {
 
       if (kind === 'traceFrame') {
         const index = Math.floor(Number(op.index))
-        if (has(op, 'removeBg') === false) {
-          throw new Error(
-            where +
-              ' 必须显式传 removeBg:true（抠背景）或 removeBg:false（保留背景）；不再支持 auto / 省略',
-          )
-        }
         if (typeof opctx.readBytes !== 'function' && existsSync(joinPath(clipDir, 'stills', String(index + 1).padStart(4, '0') + '.png')) === false) {
           // still 在 clip 内，直接读盘即可
         }
@@ -2518,564 +2535,6 @@ function readBody(req, limitBytes) {
 }
 
 /**
- * 插件**自带**的使用说明，以"内嵌技能"注册给 DSH 的 skill 注册表
- * （`ctx.skills.register()`，见 apply() 末尾）。
- *
- * 为什么要有它：工具名/描述/schema 本来就随 `lib/index.js` 一起装到任何机器上，模型一定看得到；
- * 但 README、源码、tools/ 都不会跟着插件走（`package.json.files` 只有 lib 与 cordis.patch.yml）。
- * 换了电脑、只装了插件时，模型能依仗的就只剩那段工具描述。技能是 DSH 为此准备的**正规通道**：
- * 它出现在会话的技能目录里，模型需要时按需取全文 —— 于是"怎么在这张画布上操作"这件事
- * 跟着插件走，而不是跟着这份仓库走。
- *
- * **拆成三份**（drawai-canvas / drawai-video / drawai-screen-capture），因为这是三种任务、三套边界：
- * 画布那份讲 diagram_read / diagram_apply 的全部 op 与几何规则，视频那份讲十步制作流程与 motion_* 那组工具，
- * 录屏那份只讲 Windows 真实界面采集与输入回放。录屏依赖 user32/gdigrab，不能污染跨平台视频正文。
- * 合成一份时正文近三万字，而技能目录里只显示 description 那一句 —— 用户说"做个宣传片"会先被
- * "读写画布"这句挡住；分开后各条简介各自对口，画图的人也不必每次为视频流程付上下文。
- * 视频那份自带一段"画布最小集"（见下），单独加载也不会写错 op；画布那份末尾指向视频技能。
- *
- * 写成模板串但**不用反引号**（markdown 里要写示例，反引号会破坏模板串）：代码块用四空格缩进或 ~~~ 围栏。
- * 三份各自是独立模板串；`tools/build.mjs` 的反引号配平检查按整份文件数，照样管得住。
- */
-
-/** 技能 1/3：视频。位置保持原样（正文接在原来的地方），改动只剩标题与开头那段最小集。 */
-const CODE_SCENE_GUIDE = "自定义场景直接用 create_code_scene 或 update_code_scene。JS 场景可选 libraries:[\"gsap\",\"three\",\"pixi\",\"d3\",\"simplex-noise\"] 混用已打包库。用 modules:{math:\"exports.sq=x=>x*x\"} 和 require(\"./math\") 组织本地函数，也可 require(\"gsap\")、require(\"three\")、require(\"pixi.js\")、require(\"d3\") 或 require(\"simplex-noise\")。D3 用数据、比例尺、投影和形状，噪声用 createNoise3D(random)。GSAP 提供 api.CustomEase、MotionPathPlugin、EasePack 缓动，Three 提供 api.RoundedBoxGeometry、api.MeshSurfaceSampler、api.ImprovedNoise。inputs 最多 4 个命名输入，例如 {raw:{type:\"texture\",clipId:\"video\"},layer:{type:\"layer\",clipId:\"logo\"},z:{type:\"depth\",clipId:\"model\"},bg:{type:\"composite\"}}。仅限同序列当前帧可用的下层纹理、变换后图层、原生三维及 Three.js 代码场景线性灰度深度和字幕前合成，不读 DOM。JS 使用 inputs.bg 等 ImageBitmap。runtime:\"shader\" 写 GLSL ES 3.00 片元程序，含 void main()，无需 #version。内置 uv、outColor、resolution、time、frame、progress、seed、p_参数、image_图片、input_输入。可设置 passes:[{name:\"blur\",scale:0.5,source:\"void main(){outColor=texture(input_bg,uv);}\"}]，最多 4 个前置通道，scale 为 1/0.5/0.25，后续通过 pass_blur 等读取。带 composite 时可用 output:\"replace\" 替换下层。query.select=code 及 update_code_scene 可指定 file 为 source、module.名称、pass.名称。apply 会在写入前自动试绘有可见实例的代码，检查 success 和 codePreview。失败请按 issue 定位后用原 baseRevision 重新提交整组修正版，无需请求预览许可。"
-
-const SKILL_BODY_VIDEO = `# DrawAI 画布与剪辑工作台：从素材到成片
-
-DrawAI 是同一个 DSH 插件里的两个页面：**画布**负责原生绘图、节点和元素排布、图表、图片/视频展示与素材整理；**剪辑工作台**负责工程素材、时间轴、预览和视频导出。一份 .drawai 文档只对应一个剪辑工程，所有画布页共用它。
-
-画布怎么读、怎么改（diagram_read / diagram_apply 的完整签名、折点与端点、图层与顺序、traceImage 位图矢量化）在技能 drawai-canvas 里。编排和剪辑真正用到的那几个 op 下面列全了，不够用时再加载那个技能。
-
-## 画布最小集（编排素材只用到这些 op）
-
-    // 1) 先读回当前那张画布：用户说"这张"就别猜路径，不传 path 读一次
-    diagram_read()                       // → { path, absolute, nodes, edges, selection, ... }
-    // 2) 一次摆好素材卡、图表、图片和普通视频节点；layout:"none" 保留已规划几何
-    diagram_apply({ path, layout:"none", ops:[
-      {op:"addNode", label:"故事板", shape:"text", x:40, y:40, w:520, h:360, as:"board"},
-      {op:"addNode", label:"镜头参考", shape:"shotcard", cardId:"...", styleKey:"...", x:600, y:40}
-    ]})
-
-- **path 必填**：diagram_apply 永远要显式传 path；diagram_read 不传时返回当前聚焦的那张。
-- **from / to 必须是已存在的节点 id**（写错在写盘前就报错）；as 起的别名只在同一次 ops 数组里有效。
-- **镜头卡和风格卡不需要连线，也不需要连到视频节点**。它们作为特殊素材卡摆在画布上，摆放和数量只用于整理参考；真正加入剪辑工程后，镜头顺序与时长由时间轴决定。
-- **普通视频节点只是可播放、可导入的画布素材**；不要通过空视频节点创建或打开剪辑工作台，节点上也不提供编辑或绘制视频入口。
-- 连线用圆角折线，折点自己规划（points 只放中间转折，不放源/目标连接点），不要启用自动避障。
-- 挪位置用 move，改文字用 setLabel，换样式用 setStyle；改一组就传 ids:[...]。改接边用 setEdge，
-  不要 remove + addEdge 重画 —— 那会丢掉端点约束和折点。
-
-## 一画布一工程
-
-- 全局工程在本机所有工作区共用 ID、主文档和剪辑目录。使用用户当前打开的工程。工作区提供可导入的文件，切换工作区或翻页后继续编辑同一个工程。旧的工作区画布可由用户在工程中心迁入。
-- 顶栏「剪辑工作台」是统一入口，空白画布也能进入。第一次进入会创建该文档的工程，之后复用。
-- 从工作台返回画布时恢复原页、视口和选区。剪辑草稿、播放头和剪辑撤销历史留在工作台，不随画布翻页或导出消失。
-- 不按节点定位工程。旧视频节点工程由用户后续统一迁移；本期按新建画布和新建剪辑工程制作。
-
-## 制作流程
-
-从用户目标和素材出发，独立设计画面和节奏。先保护指定的内容，按风险选择验证方式，交付前复核实际画面与声音。
-
-**环境准备** 先用 motion_setup {action:"status"} 只读检查。DrawAI 独立合成需要本机 Chrome 或 Edge、FFmpeg 和工程使用的字体。常用 React/TSX 场景在独立工作线程中自动预览，额外的兼容渲染需要视频运行时。缺少必要组件时用 motion_setup {action:"prepare"} 安装，首次完整安装约 260MB 运行时和 110MB FFmpeg。
-motion_preview / motion_render / motion_qa / motion_export 有意**不在自己的调用里静默下载**：环境没就绪时它们直接报错并指回 motion_setup，
-免得一次工具调用卡在 100MB 级下载上既看不到进度、也无法中断。装过一次之后就不再需要这一步。
-
-0. 理解创作目标。已有简报足够就直接试制最需要验证的一小段，包含一个关键动作、上下文和必要的声音。允许合理默认值。仅当缺少关键信息且选择影响交付时再问。方向尚未决定时可以提供差异清楚的视觉方案。
-   - 先读 motion_project {action:"creative"}。新工程默认自动。可传 clipId 和 capabilities {vision,code,tools,failedPilots,pilot,budget} 取得本次建议。只填写确实可用的能力。遇到局部失败先修复该段，别推翻已经认可的其他镜头。
-   - 记录 direction 和 avoid，允许逐片段调整。自由创作可自选构图、材质、分镜、时长分配与代码实现。组件辅助可以组合现成能力和自定义层。稳定制作可以用 motion_edit {action:"assist",assist:{title,subtitle}} 取得可编辑起点，再按内容调整。自由模式不得自动改用模板。
-   - 辅助程度与参考遵循分别设置。fidelity=open/style/match/replica 分别为自由发挥、风格参考、高度还原、严格复刻。优先原件和约定替换槽，用户未指定时沿用当前值。任何辅助程度均可使用自编代码、三维、Shader 和混合图层。
-   - 对已登记的参考用 motion_project {action:"analyze_reference",sourceId} 检查颜色、留白候选、切点及可编辑范围。观察到的特征不授予复用素材的权利。没有图像附件或能力时如实说明。
-   - 按需传 creative.brief，先登记 references，再把风格拆为视觉、元素、素材、动态四类 rules。读取 plan、review 与 ruleFields。origin=inferred 只作建议，只有用户明确且可测的要求可用 origin=user 与 level=required。可选 visibility 按帧测 clipId 或 elementId 的可见占比，overlap 测其与 againstClipId 的重叠比例，contrast 测移除该层前后亮度对比达到 ratio（默认 3）的像素占比，min/max 取 0–1。挑遮挡、揭开、停留三个锚点。结构通过后仍须看实帧，无法确认时保留待复核。
-   - 新风格或严格参考，先用 motion_preview {review:true,clipId,trial:{id},frames} 检查代表段。用相同 trial.id 连续修正，默认最多 3 次。实际看图后用 motion_project {action:"feedback",baseRevision,evidenceId,results:[{dimension,frame,status,detail,observed:true}]} 回填具体差异。无附件、没有视觉能力或没有看到画面请用 unrated，环境问题用 blocked。按 suggestion.byDimension 只修正未通过项，别为重置预算而换 id。
-   - 仅根据用户明确指定的原件、可核对文字、真实三维、分层、时长或音轨写 requirements。用户认可并要求固定的镜头、字幕和音轨可以锁定。更新用 motion_project {action:"creative",baseRevision,creative:{...}}。不要绕过锁定。原件、文字和三维检查仅覆盖可验证的结构，必须核对最终画面。
-
-1. 素材与品牌（先收集，再动笔）— 片子里会出现的一切"真东西"都先收齐，不许凭印象画：
-   - **要整个站点就用 gather**：motion_assets {action:"gather", url, brand, pages, limit, dryRun} 扫首页 + 导航里挑出的内页（默认 4 页），把 favicon、og:image、主视觉、产品截图、内联字标一次收齐，跨页聚合**实测配色**（hex + 出现次数）与字体，再补三条品牌 logo 兜底（Simple Icons 矢量 / Clearbit 512 / 高清 favicon），并给每页一张 2 倍视口截图。先 dryRun:true 看清单，再正式收（默认 12 张）。品牌名与域名都写不准时，只给 brand 也能先拿到 logo。
-   - **只关心一个页面就用 collect**：{action:"collect", url}，同样的扫描，只扫这一页（默认 8 张）。
-   - **官方品牌资产**：web_search 找「<品牌> brand guidelines / press kit / logo svg」→ read_page 读规范（最小留白、禁止变形、标准色、黑白版规则）→ logo 具体直链用 {action:"fetch", url} 取原始矢量（别截图、别重画）。
-   - **用户能给文件就用用户的**（{action:"capture", path}）；界面要分层或只截一块，用 {action:"page", url} 再 {action:"crop"}。
-   - 找不到官方素材就直说，把"用纯文字占位"当成待确认提案问用户 —— 不要默默换成一个"看起来像"的字体（一眼假，最掉价）；
-   - 截图里影响版面的水印、乱码，用 crop 裁掉或换素材。
-   收完先把返回的 colors 与 fonts 对进 theme.ts：**页面实测值**比凭感觉调色更像；fontSources 里 googleFonts 为 true 的可以照 cssUrl 去取真字体，其余退回系统字（在 BRIEF.md 里写明"字体非官方"）。素材不止图片：图标、纹理、产品界面、波形、色板都算，缺哪类就补哪一个 url。
-   规矩：不改比例、不改描边、不重上色（官方允许的黑白版除外）；字标的大小写、字重、字距按官方来。
-
-2. 参考可选。可直接设计原创场景，也可按需用 shotcraft_search 查询动作和节奏，用 mg_style {action:"search",query} 查配色与材质，再对选中的条目读配方或本地参考帧。镜头卡、风格卡和上游示例只提供局部思路，均可跳过。允许同片使用多种表现方式。
-   STYLE.md 保存风格说明，工程的创作设置优先。整片偏好 reference=guide 时，不要求沿用参考引擎。reference=strict 时保留旧工程的引擎与字体检查。如用户要求可编辑的三维相机，应提供真正可调整的三维场景，不能用平面图位移代交。
-3. 建/打开工程 — 顶栏「剪辑工作台」与 AI 共用统一入口；空白画布也能进入。第一次打开创建该文档的工程，之后打开同一工程。AI 可用 motion_project {action:"create", spec:{width,height,fps,duration}, prompt, style} 初始化或更新规格、主题和整片风格；不会清空已有时间轴，也不会重建节点工程。首次 create 建立工程时总会请求打开对应画布并进入工作台，不要为了少弹一次界面传 reveal:false，也不要把 show 拖到整片做完之后；后续 theme/import 或更新已有工程时，reveal:false 才会关闭自动打开。motion_project {action:"show"} 可显式打开或聚焦，{action:"open"} 只读查看当前工程。
-   需要把分镜表、风格笔记或旁白整理成画布上的文字块时，可选用 motion_spec；它只是可选的画布文字规划，不是建工程前置条件，也不影响“一画布一工程”。
-4. 从画布加入剪辑素材 — 工作台素材区可直接点「从画布添加」多选当前页元素；画布选区工具栏的「加入剪辑素材」使用同一文档工程，首次使用会创建；AI 用 motion_project {action:"import", nodeIds:[...]} 走同一条路。图表、文字、形状和成组静态元素按选区边界合成一份透明 SVG；单张图片优先原文件；视频导入真实媒体文件，读取时长、尺寸和缩略图；音频节点按节点设置和播放头直接加入对应音轨；镜头卡登记卡片 ID、样式 ID、配方和示例；风格卡登记色板、字体和风格说明。加入后画面素材出现在工作台「剪辑素材」区；已打开的工作台会轮询工程 revision，自动同步 AI 改动。无本地草稿时自动载入新时间轴；有草稿时只合并新素材/音频，结构冲突留在横幅里由用户选择载入磁盘或覆盖保存。
-   普通媒体是**快照语义**：工程里登记独立素材和稳定 ID，画布原件之后改动不会改变已导入版本。需要更新时重新导入，再在片段属性中主动替换；旧片段继续使用原版本。文生图、图生图和生视频 API 将来的结果也按普通图片/视频登记，复用同一入口；本期先用现有文件验证。
-5. 上轨与剪辑 — 在工作台把图表、图片、视频和现有动画场景添加到播放头，选择主轨或叠加轨，或用素材卡的「覆盖」只替换播放头之后的目标区间、不移动后续片段。主轨是磁吸轨：属性面板改长片段会自动顺延后段，不允许制造重叠。叠加片段优先放进有空位的叠加轨，同轨冲突时自动换轨或新建，整轨可在片段属性里上移/下移。静态图片和 SVG 没有 5 秒硬上限，视频仍受源文件时长限制。同一素材可放在多个位置，各片段独立保存时长、源裁入点、透明度、位置、缩放、旋转、适配和关键帧。拖动片段、裁剪、移动/裁剪音频会在片段、音频、字幕边界和播放头附近吸附，底层仍保存整数帧。工作台内可保存草稿、撤销/重做、拖动重排、裁剪、分割和调整叠放。片段可按住 Ctrl/⌘/Shift 多选后编组；点任一成员会选中整组，分割继承分组，纯叠加轨分组可整体平移，含主轨片段的分组可整组删除但不能自由平移。未上轨且未被镜头参考占用的素材可以从素材卡删除；删除只影响工程素材登记，不改画布原件。AI 修改时间线统一走 motion_edit：先 {action:"get"} 拿 revision 和 clipId，再用 {action:"apply",baseRevision,operations:[...]} 提交一批 L1 命令；需要先看结果就传 dryRun:true。不要手改 timeline.json，也不要把一次制作拆成几百次单操作——一次事务里最多 200 个操作，任一项失败整批不写盘。
-6. 特殊素材。镜头卡可设为主轨片段的动效参考。风格卡的「设为整片风格」会保存色板、字体和说明。优先读取本工程的创作设置，参考资料中的示例约定只在用户明确要求时采用。
-   React 动画可逐镜保存为工程根目录的 scene-<名称>.tsx（默认导出组件），共享逻辑放 components/。用 motion_project {action:"register_scene",file:"scene-intro.tsx",name:"开场",durationFrames:120} 登记，拿返回的 sourceId 作为 motion_edit insert_clip 的 shotId 上轨。更新同一文件后重新登记，源 ID 和已有剪辑点会保留。隔离 TSX 支持纯 React 组件、受控 HTML/SVG、remotion 常用时间与插值接口、theme.ts 和工程内 components/。不在工作台执行任意依赖或访问网络。${CODE_SCENE_GUIDE}
-   真实素材待补时，用 add_placeholder 保留 startFrame 到 endFrame 的区间，记录 name、script、notes、aspectRatio、framing、annotations。标记只出现在工作台时间轴。fill_placeholder 用素材 ID（shotId）填入空档，太短的素材只覆盖可用帧，余量继续等待；用 motion_edit query placeholders 查进度。
-   局部风格用 motion_edit 的 set_scene_style 或 set_clip_style。场景组件从 style prop 读取色板、字体与配方。相邻主轨片段可用 add_transition 添加叠化、遮罩、颜色插值或共享 SVG 元素转场，改完检查切点前后帧。
-7. 预览 — 先用 motion_project {action:"inspect"} 读取自动模式推荐的合成引擎和候选帧。调用 motion_preview {backend:"auto"} 查看拼图，默认兼顾主轨、叠加、子序列、转场和字幕。用 frames 精确指定帧号或 crop 查看 1:1 局部。成片用相同的 backend 和工程版本。
-8. 配声音与踩点 — 音频和画面同一条时间轴（timeline.json 的 audio[]），按同一工程时钟混音。工作台「从画布添加」会把音频节点按当前播放头放入对应音轨，不需要连线；也可用 motion_audio {action:"add", file 或 audioNodeId, role:"bgm"|"voice"|"sfx", at:秒, gainDb, fadeIn, fadeOut, duck} 放置音轨；role:"bgm" 默认 -10dB 且旁白自动避让。音效优先检查用户素材和本地库；motion_sfx search 后 get，返回里的 suggestedGainDb 直接当 gainDb 用。踩点用 motion_audio analyze 量 BPM/网格残差/重音/音源峰值滞后，bpm 为 null 就别硬对；apply 把切点吸到拍子上，cueId 可钉某条音轨。
-9. 已有视觉规范的工程导出后，用 motion_render {action:"status",jobId,review:true} 复核成片解码帧、未测项与偏差。仅看见画面时记录视觉意见，声音另验。
-预览、导出与打开成片 — motion_render {action:"start"} 立刻返回 jobId，用 status 查进度；range 出样片（pilot），不传 range 出整片（film）。预览和导出使用同一时间轴与渲染器；交付前先用 motion_qa {action:"audit"} 查工程与素材引用，再在出片后用 {action:"inspect"} 查帧数、黑场、静止、空画面、闪烁、安全区、响度和像素问题；每条问题带稳定 issueId、对象和帧范围，阅读 report.md 后通过 motion_edit apply 局部修复并复检。完成后在工作台任务卡查看进度、历史成片并「打开成片」；没有 apply/回填，也不会新增节点。画布节点不因导出而增删或改写。若用户要求先把样片放回画布查看，应明确说明本期不再自动回填，可由用户主动把成片文件作为普通视频素材导入画布。
-
-需要在剪映继续分轨编辑时，用 motion_export {action:"run",format:"jianying-project"}，或工作台「导出剪映草稿」。直接读取已保存时间线，返回任务 ID 用 motion_render status 查看。交付时给出草稿目录和差异清单；在目标剪映版本打开、编辑并保存一次后，再确认兼容。
-
-需要**真实界面操作素材**时，先加载独立技能 drawai-screen-capture。它负责 Windows 下的截图标定、脚本输入和 FFmpeg 录制；录好的 MP4 再按普通视频素材接入本流程。它是上游素材能力，不替代 motion_*，也不是通用 UI 自动化。
-
-验收时区分技术问题和审美判断。缺失素材、无效时间线、解码错误及用户的硬性要求需要处理。刻意留白、暗场、静止和特殊构图结合意图判断。预览看动作与切点，核对声音和输出文件，未检查的部分如实标明。
-
-素材工作流：用户提供的素材和品牌资源优先；需要纸纹、颗粒、胶带、敲击或乐器单音时，先用 motion_assets {action:"list"} 看当前画布工程素材，再用 {action:"library",query:"纸张"} 或 query:"钢琴" / "颗粒" 按需查插件素材库；选中后调用 {action:"use",assetId:"返回条目的 id"} 导入，只能用返回的 file。普通图片/视频要进入时间轴时优先走「加入剪辑素材」或 motion_project import；为自定义动画场景准备的素材可用 staticFile(file)，声音用 motion_audio {action:"add",file,role:"sfx",at:秒} 上时间轴。VCSL 乐器采样是短单音，不是完整背景音乐；检查电平并在时间轴预览中试听。现有素材不合适时再找其他来源。素材来源和许可见返回信息，不要将未逐项列明的许可描述为已确认。
-插件素材随安装包提供，路径由 motion_assets 管理；上游路径只是素材 id，不是工作区中的磁盘路径。不要猜测插件或上游目录、从其他工程复制同名文件，也不要手写 assets/manifest.json。使用 library 返回的 id 调 use，由工具校验原文件并登记哈希和许可；导入失败时报告具体错误，排查插件安装或环境，不要静默绕过。
-新制作流程只认当前画布对应的剪辑工程：motion_project 负责工程与素材登记，motion_edit 负责时间线细粒度编辑，motion_preview / motion_render / motion_qa / motion_export 都按同一工程执行。motion_task 是旧视频节点任务记录，不再作为新建片子的入口，也不需要为它建空节点或连线。
-
-音频素材：audio_asset search/get/import 添加音效、音乐或旁白节点；motion_audio add 也接受 file（本地 mp3/wav/m4a）或画布上的音频节点。生成音乐、TTS 与文本生成音效服务尚未接入。
-镜头卡是设计参考，**不进成片画面**，也不需要连线或连视频节点。导入工程后，在素材区把它设为某个主轨片段的动效参考；画布上的数量和位置仅用于整理。镜头的实际顺序、裁入、时长和叠放由时间轴决定。
-自定义场景可使用局部时间、统一时钟和可编辑参数。保留源文件与素材。需要反复验证的试验放在独立的素材文件中，不直接覆盖用户已确认的场景源码。
-**画布布局与连线**：先用 diagram_read 查看已有节点、画布尺寸和连线，保留用户已有的位置；按阅读方向分组，同类节点对齐、留出节点和文字间距，并为连线预留清晰通道。视频规格、视频/样片与镜头卡可分区，空间不足时选择另一侧或下方的空位。工作流用圆角折线，**不要使用自动避障**：AI 先确定节点实际 x/y/w/h，再选择合适的 exit/entry，根据画布坐标亲自规划水平/垂直通道和中间折点，以 addEdge {line:"rounded", points:[{x,y},...]} 写入；折点不包含端点。节点或参考的实际位置尚未确定时，先完成布局、diagram_read 读回坐标，再用 setEdge {id,points:[...]} 写入折点。必要时扩大间距，主动检查折线不穿节点或文字、不产生多余折返、交叉或重叠；对齐而不需要转弯时 points 可为空。使用 layout:"none" 保留已规划几何；用户要求自动布局时可先布局再重新规划连线。调整已有自动线时先 setStyle {avoid:false}，再 setEdge 指定折点；保留其他用户明确自定义的线型和未要求修改的手工路径。
-**折点与端点分开**：exit/entry 决定节点连接侧，插件会补端点及引出段；points 只填确实需要的中间转折，绝不放源/目标连接点或重复折点。例：A=(60,60,240,140) 右侧中点为 (300,130)，B=(400,40,480,270) 左侧中点为 (400,175)；从 A 右侧到 B 左侧可用 exit:"e",entry:"w",points:[{x:340,y:175}]，不要再加 {x:400,y:175}。若起终点沿进出方向对齐且通道畅通，使用 points:[]。连线后先读回坐标和折点，具备图像通道时用 diagram_read {render:true} 查看实际画布；出现折返、穿线或覆盖文字时用 setEdge 修正，再复查。预览不可用时如实说明未做视觉校验。
-参考素材：通过「加入剪辑素材」或 motion_project import 登记后，静态选区得到独立透明快照，图片/视频得到独立媒体文件与稳定素材 ID；这些都是工程资产，不依赖画布节点继续存在。工程规格（宽高/fps/duration）通过 motion_project create 的 spec 显式设置；用户指定时长必须显式传 duration（支持 9.3 等小数秒），不能只写在 prompt 里。
-旧 motion_task 记录只用于查看和清理历史；新建片子走当前画布工程 + 剪辑工作台，不再通过旧任务或节点启动。多页画布共用同一工程，不需要按页或节点切换工程。
-不要把这条流程想成"提交一个任务等结果"：你是在一个普通工程里写代码、看图、渲染，每一步都由本次对话直接完成。
-`
-
-/** 技能 2/3：画布。正文从原来的位置原样接上，只多了标题下的一条"做视频去那边"。 */
-const SKILL_BODY_CANVAS = `# DrawAI 画布：怎么读、怎么改
-
-## 一句话
-工作区里任何一个 .drawio 文件**就是**一张 DrawAI 画布 —— 它是 drawio 自己的 mxfile 格式。
-用户在 DSH 右栏画布面板里看到的、以及用 drawio 桌面版打开的，是同一份文件；
-没有"导入/导出"这一步，你直接读写这个文件就是读写那张画布。
-
-视频节点、镜头卡、分镜表也都是这张画布上的对象，但**做视频**（选卡、写分镜表、出样片与成片）
-是另一套流程：加载技能 drawai-video。这里只讲怎么读写它们。
-
-## 两个工具怎么配合
-1. **diagram_read(path?, layer?, ids?, checkLayout?)** —— 先读。返回节点（id/label/shape/style/**x·y·w·h 坐标尺寸**）、
-   边（id/from/to/label/style/dash/arrow/折点/悬空端的自由点/标签位置 labelX·labelY）、
-   revision（**文件内容指纹**，不是版本号）、page（**纸张尺寸**：文件里写了才有）、
-   layers（**图层表**：顺序 = 叠放顺序，含 name/visible/locked）、每个单元的 layer（它在哪一层）、
-   notes（多页、分组、图片及 HTML 标签的显示与兼容提示）、
-   **selection（用户此刻选中的单元 id）**、highlight（AI 自己请求的高亮，见下）、
-   canRevert / revertSteps（AI 的改动还能退回几步，见下）、export（导出状态）。
-   fontColor（设过才有）是**字色**的派生名：命中调色板给名字（red/grey…），否则给十六进制。
-   visible:false 的层在画布上不画，但里面的单元**照旧读得到** —— 隐藏是显示状态，不是删除；
-   想让人看见就提醒用户去「图层」菜单打开。
-   **大图先过滤**：layer（层 id 或层名）只看一层、ids 只看几个单元 —— 过滤时返回体会带
-   filtered 与 totalNodes/totalEdges（整张有多少），层表照旧整份回。别一上来就把几百个单元读完。
-   传 checkLayout:true 可查看可见节点的排版检查结果。layoutCheck.measurement 为 estimated 时，字体和换行按宿主估算，提示需要结合实际画布复核。
-2. **diagram_apply(path, ops, layout?, expectRevision?, dryRun?, checkLayout?)** —— 再改。给一组结构化编辑，宿主**无损写回**：只改我们拥有的单元，
-   文件其余部分（别的页、未知单元、自定义属性）逐字节保留。打开后原样保存 = 文件一个字节都不变。
-
-写入必须显式传 path。用户说"这张图"时，先用 diagram_read 读取当前聚焦画布，再把返回的 path 传给 diagram_apply；无法确认目标时先打开画布。改完可以再 read 一次自查。
-
-**当前是哪一张，有两个来源**：用户在画布面板里切换标签页时，宿主会把"当前画布 = <路径>"
-**注入到会话里**（你会看到一条 plugin 来源的上下文）；不放心时也不带 path 调一次
-diagram_read —— 返回里的 path 就是它（这两条是一致的，同一个记录）。
-
-排版检查可用 diagram_read({ checkLayout:true })。改图前可用 diagram_apply({ path, ops, dryRun:true, expectRevision }) 预演纯图形、连线、图层编辑。预演不写盘，返回原 revision 和 layoutCheck。按 issue 中的 ids 复核文字越界和重叠，再用同一 revision 正式提交。宿主端字体尺寸为估算，对有意叠放的对象保留原设计。
-
-**"这几个"是哪几个**：用户在画布上选中的单元会随 diagram_read 一起回来（selection）。
-用户说"把这几个挪一下/换个颜色"时就用那些 id —— 别靠坐标猜。选中的是连线也一样能用
-（setStyle/move/remove 都收边 id）。没人选时它是空数组。
-
-**读到的 revision 别扔**：下次改这张图时把它当 expectRevision 传进来。对不上（用户在 drawio 里
-改过、或另一个会话动过）调用会**直接失败、一个字节都不写** —— 重新 read 一次拿新指纹再改。
-不传就是不检查（并发编辑时可能覆盖别人的改动，所以"读过再改"的流程里最好都传）。
-
-手动布线：先读取或确定节点位置，按画布实际 x/y/w/h 为每条工作流边设计避开节点和文字的水平/垂直通道；addEdge / setEdge 用 points:[{x,y},...] 按源端到目标端顺序指定中间折点（不含端点），绝对画布坐标、保留小数、不吸附网格，最多1000个。显式 points 切入手动模式；不要同时给 avoid:true。points:[] 清空并保持手动，省略 points 保留原折点。仅用户明确要求自动避障时使用 setStyle{avoid:true,clearPoints:true}；仅用户明确要求非正交逐段连线时使用 line:"straight"。先确定节点位置，再用 layout:"none" 写入并复查。
-
-## ops 速查
-    {op:"addNode", label?, as?, shape?, svg?, style?, keys?, data?, w?, h?, x?, y?, fontColor?}
-    {op:"addEdge", from?, to?, fromPoint?, toPoint?, as?, label?, points?, style?, dash?, arrow?, color?, exit?, entry?, jettySize?, edgeStyle?, line?, avoid?, fontSize?, fontColor?, keys?}
-    {op:"setLabel", id|ids, label}
-    {op:"setLabelPos", id, x?, y?, dx?, dy?, center?}
-    {op:"setStyle", id|ids, shape?, svg?, style?, keys?, w?, h?, dash?, arrow?, color?, exit?, entry?, jettySize?, edgeStyle?, line?, avoid?, fontSize?, fontColor?, clearPoints?}
-    {op:"setEdge", id, from?, to?, fromPoint?, toPoint?, points?}
-    {op:"order", id|ids, to:"front"|"back"|"up"|"down"}
-    {op:"duplicate", id|ids, dx?, dy?, withEdges?, layer?, as?}
-    {op:"addLayer", name?, id?, visible?, as?}
-    {op:"setLayer", id|ids, layer}
-    {op:"setLayerProps", layer, name?, visible?, locked?}
-    {op:"export", format?:"svg"|"png", name?}
-    {op:"traceImage", image, removeBg, preset?, w?, h?, x?, y?, colors?, colorsDark?, colorsFill?, grid?, gridH?, scale?, epsilon?, minArea?, minRegionArea?, protectLuma?, majorityContrast?, bgColor?, bgSolidTol?, bgSolidBorderRatio?, cropX?, cropY?, cropW?, cropH?, as?, layer?}
-    {op:"move", id|ids, dx?, dy?, x?, y?}
-    {op:"remove", id|ids}
-    {op:"highlight", ids:["n1","n2"]}
-
-- **改接一条边用 setEdge，别 remove + addEdge 重画**：setEdge 只换 source/target（from/to 给节点 id，
-  或 fromPoint/toPoint 给绝对点 = 脱开节点变成自由端），边的 **id、标签、标签位置、折点、
-  端点约束（exitX/entryX）全都留着** —— 重画会把这些丢掉，还会让别的引用它的地方失效。
-- **边上的文字压住线**：diagram_read 回 labelX/labelY（拖过才有；x = 沿边比例 -1..1，0 = 弧长中点、
-  y = 垂直偏移 px）。{op:"setLabelPos", id, center:true} 放回中点（= 画布右键「标签居中」）；
-  {op:"setLabelPos", id, dy:12} 往上/下挪 12px（dx 是比例，一般别用）。
-- **顺序（谁压谁）用 order**：to 是 front（到最上面）/back/up/down，与画布右键的顺序菜单同一套。
-  它改的是**文件里单元的先后**（drawio 打开也是这个层叠）。注意"所有边都画在所有节点下面"
-  是画布目前的层叠限制，所以"让边压住节点"要放到更上面的**图层**里，不是 order 能解决的。
-- **再来一份用 duplicate**：新 id + 整体平移（默认两格 20px，与画布 Ctrl+V 一样），
-  折点、端点约束、标签位置、自定义数据都带过去。默认会把"两端都在被复制节点之间"的边一起复制
-  （withEdges:false 只要节点）；只列一条接在节点上的边会被拒 —— 把两端节点一起写进 ids。
-- **图层**：addLayer 新建一层（加在最上面，返回它的 id）、addNode/addEdge/duplicate 可以带 layer
-  （层 id 或层名）、setLayer 把已有单元移到别的层、setLayerProps 改层的名字/显示/锁定。
-  隐藏一层是**文档状态**（写进文件，drawio 打开也是隐藏的），不是删除 —— 隐藏层里的单元照旧读得到。
-- **导出**：{op:"export", format:"svg"} 会让画布渲染一张 SVG 落在 .drawio 旁边（同名的 .svg，
-  可以用 name 指定基名）；format:"png" 则是**浏览器下载**一张 PNG（用户下载目录里）。
-  渲染在画布那一半做，所以这一步是"请求"：返回值/下一次 read 里的 export 状态
-  pending → done（带文件路径）/ downloaded / failed。看到 pending 说明画布还没刷新 ——
-  别反复请求，等下一次 read 再看（或提醒用户打开那张画布）。
-- **把一张位图"描"成矢量图用 traceImage**：{op:"traceImage", image:"ref.png", removeBg:false, x:40, y:40}。
-  它**真的读那张图的像素**，建成一个 svg 内容节点。
-  **不要用"手写一段近似的 svg"冒充复刻** —— 形状词汇表表达不了的照片/插画就直接用这个 op。
-  · 默认 **w/h = 原图像素尺寸**、viewBox = 原图像素坐标系（1:1 铺满）。
-  · **先选 preset，再按需覆盖单字段**（合并：默认 ← preset ← 显式字段）：
-    - preset:"lineart" 插画/线稿（多暗色配额、严保细线）
-    - preset:"photo" 照片/渐变
-    - preset:"simple" 图标/简单图（少色+降采样，省字符）
-    - 不写 = "default"
-  · **removeBg 必填**（无 auto）：true = 抠背景（先识纯色底，否则近白泛洪）；false = 整图保留。
-    白底/纯色底图标、透明 PNG 通常 true；风景/照片/带场景背景通常 false。回执看 bgRemoved / bgDetect。
-  · 调参闭环：看返回值里的 **trace[]**（结构化指标 + hint），不满意就 **remove 旧节点再 traceImage**（改 preset/字段）。
-    常见：字符紧 → scale:2 / 加大 epsilon / preset:"simple"；线糊断 → preset:"lineart" 或提高 protectLuma/colorsDark。
-  · 单次上限：SVG 标记 250000 字符（整图的精细度主要由它决定：预算紧时管线会抬 epsilon、丢小环，
-    把细节压掉——想要更细也可以给 maxBytes 顶到上限，或干脆用下面的裁剪只描局部）；
-    输入 PNG（零依赖）与 JPEG/GIF/WebP（需 sharp）。
-  · **五官/小物件糊成一团时，别只调参 —— 用 cropX/cropY/cropW/cropH 裁出那一块单独描**：
-    工作分辨率上限是 grid（默认 499px 宽），整张立绘塞进去时"脸"只占三四十像素，眼睛只有 3~4px，
-    量化后五官必然消失（实测把 colors 拉满 24、protectLuma 提到 235 也救不回来）。
-    裁出头部再描，同一块就占满工作图宽度 —— 脸能有一两百像素，五官才留得住。
-    裁剪块的 SVG 使用**裁剪局部系**，节点框负责缩放和放置。
-    默认 w/h 为裁剪块原始尺寸，x/y 为裁剪原点；显式 w/h 是裁剪块目标尺寸。
-    原图若已缩放，x/y 与 w/h 都需按同一比例换算，可与整图那块叠着放（顺序在后 = 画在上面）。
-
-- **改一组用 ids**：{op:"setStyle", ids:["n1","n2","n5"], style:"green"} —— setStyle / setLabel /
-  move / remove 都收 ids，不要为了"把这几个改成绿色"发 12 个 op。批量 move 只收 dx/dy
-  （给一个绝对 x/y 等于把它们叠成一摞，宿主会直接拒绝）。
-- **addNode 的 label 可省或给 ""**：装饰面板 / 底框 / 纯色块不需要字时直接省掉；空 label 时请显式给 w/h
-  （否则按最短标签估宽 130）。有字的节点照常写 label。
-- **引用刚建的那个用 as**：{op:"addNode", label:"开始", as:"start"} 之后，同一个 ops 数组里
-  from/to/id 可以直接写 "start"。id 省略时是自动分配的（n 几/e 几），猜编号在非空画布上必错。
-- **返回值里看 created/changed/removed**：新建单元的 id（含自动分配的）在这里，接着引用它们
-  不必再 read 一次、也不用去解析 summary 文本。
-- id 省略会自动分配（n1/n2…、e1/e2…）；addEdge 的 from/to 必须是**已存在的节点 id**，
-  引用了不存在的节点会**在写盘之前**直接报错并列出已知 id。
-- **线的两端可以给绝对点**（fromPoint/toPoint）而不是节点：两端都给点就是一条**独立线** ——
-  drawio 里边的两端都可以是自由点，线可以完全不接节点（先画线、之后再拖端点接到节点上也行）。
-  只有一端给点就是**悬空端**（另一半接在节点上）。
-- **move**：改已有元素的位置。节点给 dx/dy（相对）或 x/y（绝对）；连线只能给 dx/dy
-  （平移它自己的折点与自由端点；两端接在节点上时端点由节点决定）。
-  一整组一起挪就写 ids:[...] + dx/dy —— 与画布上拖选区是同一套语义（相对位置一点不变）。
-  以前没有 move，想把某个节点挪一下就只好删掉重画 —— 那会丢 id、丢边上的端点约束与折点。
-- **line**（连线线型，四选一）：straight（直线，不带折点）| sharp（直角折线，缺省）|
-  rounded（**圆角折线**：只在折点处倒圆角，rounded=1）| curved（曲线，curved=1）。
-  line:"straight" 会**清掉折点**；line:"rounded" 只改样式（折点就是折线的拐角，照旧有用）；
-  line:"curved" 在边本来就是两点直连时会补一个弓形中点 ——
-  因为 drawio 的曲线是把**现有折线**抹圆，两点时它退化成直线（屏幕上什么都看不出来）。
-  与它等价的键级写法是 edgeStyle:"none"（直线）、keys:{rounded:1}（圆角）、keys:{curved:1}（曲线）。
-- **fontSize**（字号）：节点标签、独立文字、连线上的文字都吃它（drawio 的 fontSize 键）；
-  给 null 就是删键回缺省。例：{op:"setStyle", id:"n1", fontSize:18}。
-- **fontColor**（**字色**）：节点标签、独立文字、连线上的文字都吃它（drawio 的 fontColor 键）。
-  给调色板名（plain|blue|green|orange|yellow|red|purple|grey）就按画布上"文字换色"那一支取色
-  （红 = #b85450，不是填充色），给 #b85450 这类色值就原样写，给 null 删键回缺省黑字。
-  例：{op:"setStyle", ids:["n1","n2"], fontColor:"#666666"}；连线上的字同理
-  （color 是**线本身**的颜色，fontColor 是**字**的颜色 —— 两件事，别混）。
-- **highlight** 只是"让画布选中这几个"给你看，不改文档、也不重排。
-- **图层现在已经能操作了**（见上面的 addLayer/setLayer/setLayerProps）：新建一层、
-  让新单元进指定层、把已有单元移到别的层、改名/显示/隐藏/锁定。
-  隐藏层里的单元照旧读得到 —— 隐藏是**显示状态**，不是删除；用户想看见就提醒他去「图层」菜单打开。
-- **容器/分组**：单元带 parent 就说明它在某个容器（分组）里。画布按**绝对位置**显示，
-  所以 move 一个容器**不会**带走它的子单元、remove 容器则会把子单元接到还活着的祖先上 ——
-  要"整组一起动"就把容器和子单元一起写进 move 的 ids 里。分组本身 AI 还不能新建。
-- 糖（shape/style/dash/arrow/color/exit/entry/jettySize/edgeStyle/avoid）由宿主翻译成 drawio 的 style 键，
-  **绝不落盘**；keys 用来写任意 drawio 键，值给 null = 删键回默认。
-- shape：rect | rounded | **text**（独立文字：无边框无底色的一段字）| stadium | ellipse | diamond | parallelogram | cylinder | document | hexagon | **svg**
-  **节点标签与无边框节点**：图片、SVG 内容、视频与独立文字不提供无效描边工具，混合选区描边只作用于有边框的图形和连线。
-  用户可独立拖动节点文字到节点内部或外部，双击文字编辑（视频标签也一样）。独立文字节点仍整体拖动。
-  节点标签偏移以 labelOffsetX/labelOffsetY（像素）回报，写入原生 mxGeometry 的 mxPoint offset；不要与边标签 labelX/labelY 的相对量混淆。
-  偏移随保存、复制、撤销保留；移动节点时文字跟随，导出与适应内容包含节点外的文字。
-  **普通视频节点（媒体素材）**：
-  - **用户导入入口**：右侧「视频」先选本地文件，再点击画布放置；也可拖入视频或 Ctrl+V 粘贴剪贴板中的视频文件。
-    仅支持浏览器可解码的 MP4/WebM/MOV/MKV；视频分块上传。画布须先保存，完整上传后才创建有封面的原视频节点，不创建空占位。
-  - addNode {shape:"video", fps?, w?, h?, mediaKind?, mediaClip?, x, y} → 海报 + \`*.media/<clip>/\`
-  - importMedia / listFrames / getFrame / exportMediaSource 仍可读取和导入普通媒体。
-  - diagram_read 对视频只回 mediaKind/mediaClip/fps/frameCount/duration/hasSource，帧内容用 getFrame
-  - 普通视频节点只负责画布播放、预览、抽帧、导出以及作为剪辑素材加入当前文档工程；不提供编辑/绘制视频入口，
-    不要用空视频节点创建工程，也不要为建片给素材连线。选中视频后在画布工具条点「加入剪辑素材」即可登记。
-
-  要"一段不带框的说明/标题文字"就用 addNode {shape:"text", label:"…", x, y} —— 它就是 drawio 的
-  text 形状（样式原样写 text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0）。
-  文字元素想换颜色要写 **fontColor**（setStyle {id, keys:{fontColor:"#b85450"}}）：
-  它没有填充与描边，往它身上写 fillColor/strokeColor 屏幕上不会有任何变化。
-- **svg：节点内容是一段内嵌 SVG 图形**（不是标签文字）。想画流程图词汇表里没有的东西
-  （图标、logo、示意图、示意图标、进度环…）就用它 —— 传一段完整的 SVG 标记，节点框里就画它。
-  落盘是 drawio 原生的图片形状（shape=image;imageAspect=0;image=data:image/svg+xml,<百分号编码>），
-  **drawio 桌面版打开同样能看见这张图**（不是本画布私有的写法）。
-  两个用法：
-      {op:"addNode", shape:"svg", svg:"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/></svg>", w:60, h:60, as:"icon"}
-      {op:"setStyle", id:"icon", svg:"<svg …>…</svg>"}        // 换一张图（内容整段替换）
-      {op:"setStyle", id:"icon", svg:null}                     // 清掉内容 → 回到矩形
-  规矩（照做基本不会出错）：
-    · **必须同时给 viewBox**（图形按 0 0 W H 的坐标系画，节点框是它的画布）：没有 viewBox 时
-      SVG 的坐标系是"像素"，节点放大缩小时图形不会跟着变。缺 xmlns 宿主会自动补（不补的话
-      浏览器按 XML 解析会直接丢弃这份图 —— 屏幕上什么都没有，也不报错）。
-    · 默认 **imageAspect=0 = 拉伸铺满**节点框；想让图形等比缩放居中就加 keys:{imageAspect:1}
-      （那就把 w/h 设成图形的比例，否则四周会留白）。
-    · svg 节点通常不带 label（画图不带字）；要图上叠字就照常给 label。普通矩形/面板同样可以省 label。
-    · 颜色写在 SVG 自己身上（fill/stroke）—— 配色参数对它是无效的（图片不受 fillColor/strokeColor 影响）。
-    · 内容上限 250000 字符；**别放位图/base64**（那是图片不是图形，本画布画不出来）。
-    · 改内容只能整段替换（没有"改某一根线"的 op）：先 read 拿回当前 svg，改完整段写回。
-- style：调色板名 plain|blue|green|orange|yellow|red|purple|grey，或直接给一段 style 串
-- dash：solid|dashed|dotted；arrow：end（单向）|both（双向）|none（无）|start（反向）
-- exit/entry：进出侧 n|e|s|w；edgeStyle：orthogonalEdgeStyle|none（none = 直线）
-- 自环写成 from === to（与 drawio 一致）；自动布局忽略自环，只摆节点。
-
-## 一段完整的例子
-用户说"画一个登录流程，失败回到登录页"：
-
-    diagram_apply({ ops: [
-      {op:"addNode", label:"开始",   shape:"stadium", style:"green",  as:"start"},
-      {op:"addNode", label:"输入账号", shape:"rect",  style:"blue",   as:"input"},
-      {op:"addNode", label:"校验",   shape:"diamond", style:"yellow", as:"check"},
-      {op:"addNode", label:"进入首页", shape:"rect",  style:"blue",   as:"home"},
-      {op:"addEdge", from:"start", to:"input"},
-      {op:"addEdge", from:"input", to:"check"},
-      {op:"addEdge", from:"check", to:"home", label:"通过"},
-      {op:"addEdge", from:"check", to:"input", label:"失败", dash:"dashed", color:"red"}
-    ], layout:"dagre-tb" })
-
-写 as 别名而不是 n1/n2：画布上已经有节点时，自动分配的编号猜不准（错一次就白跑一轮）。
-
-用户说"把这几个（他在画布上选中的）换成绿色"：
-
-    diagram_read()          // 返回里的 selection 就是"这几个"
-    diagram_apply({ ops: [{op:"setStyle", ids:[...selection], style:"green"}],
-                    expectRevision:"<上一步 read 回来的 revision>" })
-
-## 布局与坐标
-- 工作流使用圆角折线；AI 自行根据节点坐标确定水平/垂直通道和 points 折点，不启用自动避障。按流程方向分层、同类对齐、间距一致，检查连线不穿节点或文字。保持用户明确指定的其他线型。
-- 简单流程优先使用自动布局：layout 选 dagre-tb（默认，贴合右栏窄高的形状）、dagre-lr（左到右）、
-  grid（网格）、none（保留现有坐标，只给没有坐标的新节点补位）。
-- 只有"必须摆在某个位置"时才传 x/y（宿主仍会把它吸附到网格）。
-- 画布的吸附单位：**节点 10px，连线的折点/自由端点 5px**。手工摆过的画布带 meta.pinned，
-  这时**不加 layout 就不会重排**（否则你一改图，人手工排好的版面就被冲掉）；想重排必须显式给 layout。
-- **ops 里自带几何时（addNode 给了 x/y、或者有 move）也不会重排** ——
-  否则"把 n1 往右挪 40"会被布局立刻冲掉，看起来像工具坏了。
-- 显式重排会重算已启用自动避障的旧连线，手动折点和固定连接点保留；节点位置改变后由 AI 复核并按需更新手动折点。新建连线默认手动模式。
-- AI 改完的改动**不在用户本地的撤销历史里**（服务端推新版本时客户端会清空它，免得一次 Ctrl+Z
-  把 AI 的改动悄悄顶掉）。宿主留了一个**回退栈**（最多 8 步），用户界面「编辑 → 撤销 AI 改动」
-  每按一次退一步；read 返回里的 revertSteps 就是"还剩几步"，canRevert 是"还有没有"。
-  所以：改了别慌，也别自己"改回去"—— 告诉用户可以连按几次撤销就行。
-- **纸张尺寸**（page）：文件里写了就报出来（例如 850 × 1100 = drawio 的 A4 竖版缺省）。
-  布局取舍与"要不要给用户导出建议"都该看它 —— 内容远比纸张宽时提醒一句比闷头画更好。
-
-## 想看效果图的时候（diagram_read 带 render:true）
-- 传 render:true 就是"让我看一眼这张画布"：正交路由、避让、圆角、文字断线这些
-  **只有看图才知道**的东西，几何数据里没有（宿主也不算走线，那是画布算的）。
-- 渲染在**浏览器那一半**做，所以只有用户在右侧栏**打开着这张画布**时才有人接活：
-  · 画布没打开（宿主知道你打开的是别的文件）→ look.status="not-open"，附原因，别重试；
-  · 打开了 → 第一次返回 look.status="pending"（已请求，带 waitedMs），**等几秒再调一次**
-    diagram_read（render:true），图就作为图片内容块跟回来了；
-  · 挂了请求却一直没人接（25 秒）→ look.status="timeout"，带已等待秒数 —— 这时别再
-    傻等，要么请用户先打开画布，要么直接用几何数据。
-- **不会在用户的工作区里生成任何文件**：图片存在宿主那边的附件库里（与用户上传图片同一套存储，
-  在工作区之外），看完即取走 —— 要再看就再要一次（图不会被反复塞给你）。
-- **纯改图不需要它**：几何、样式、图层、纸张从普通 diagram_read 里就有。
-  只在判断"这样摆好不好看/线有没有压住节点/别人看不看得懂"时用。
-- 看不了的情况会明说：这个部署没挂附件服务、或当前模型没声明图片输入 —— 那时
-  look.status 是 unsupported（附原因），照常用几何数据干活即可。
-- 那张图是"你请求渲染那一刻"的画面：回执之后你又改过图的话 look.stale 会是 true，
-  想看新的就再 render:true 一次。
-
-## style 键与 drawio 同构
-文档里存的就是 drawio 的 style 键：fillColor / strokeColor / shape= / rounded= / arcSize= /
-dashed / dashPattern / strokeWidth / fontSize / fontColor / edgeStyle / jettySize / orthogonalLoop /
-endArrow / startArrow / exitX·exitY·entryX·entryY / libavoidRouting …
-**默认值一律省略**（写出来等于多一份噪音），认不出的键原样保留。
-边自己的文字存在边的 value 上（diagram_read 里是 label），可以写成多行；
-拖动过的边标签位置存在边几何的 x/y/offset 里（沿边比例 + 垂距 + 残余），read 会作为
-labelX/labelY 报出来，要改就用 setLabelPos（见上）。
-
-## 排版检查与文件兼容
-对图形、连线和图层的结构化编辑，可以先传 dryRun:true 在副本上预演并读取 layoutCheck。预演保留原 revision，不写文件和历史，不能混用媒体、导出或高亮。实际写入仍要带上 expectRevision。
-画布支持切换页面、分组和图层。内嵌位图与 SVG 可显示，外链图片可能显示为矩形。文字、图形和连线标签支持常用富文本样式，复杂 HTML 可能简化。draw.io 的独立边标签单元（edgeLabel）只读显示。
-**看到 notes 要如实告诉用户**：这份文件在 drawio 里打开时会和这里看到的略有差别。
-
-## 别做这些
-- 别直接改 .drawio 文件的文本（用 diagram_apply）：手改会破坏"没动的地方逐字节不变"这条保证。
-- 新建优先使用 .drawai；别造其他后缀（.json/.xml/.svg）：画布支持 .drawai 原生 JSON 和 .drawio；其他后缀会"看起来成功、其实没人能打开"。
-- 别把图重画一遍来表达"挪一下"：用户手工摆过的位置是有意义的。
-
-## 用户可以这样操作（他问"怎么做"时照这个答）
-- 双击节点改文字；双击线段、线段上的文字、或线上的把手，改**线上的文字**
-- 按住线上的文字拖动 = 挪文字（有半格吸附，靠近线会贴回线上）；右键「标签居中」放回中点
-- 选中连线后：绿/红端点拖到别的节点 = 改接；橙色空心把手拖 = 整段平移；右键有「自动路由」清掉折点
-- 空白处左键拖 = 框选（框到节点或线段都算）；Shift 框选是加选；拖选区整体移动（连线形状一起走）
-- Ctrl+C/X/V 复制剪切粘贴、Ctrl+Z/Y 撤销重做、Delete 删除；中键拖动平移、滚轮缩放
-- 「文件 → 新建画布…/打开…/另存为…」；「视图 → 适应内容」；「整理几何（吸附到格线）」把整张图对齐
-- 右键还能改线型/箭头/颜色/顺序（置顶置底）、编辑数据（drawio 用户对象的自定义属性）、删除
-`
-
-/**
- * 技能 3/3：Windows 真实界面录制。
- *
- * 正文和录制器分开维护：脚本是可执行源文件，随 lib 一起发布；技能正文在运行时读取它，
- * 因此模型拿到的是一份能直接落盘运行的完整实现，而不是只言片语的 ffmpeg 参数。
- */
-const SCREEN_CAPTURE_RECORDER = readFileSync(new URL('./screen-capture-recorder.py', import.meta.url), 'utf8').replace(/\s+$/, '')
-
-const SKILL_BODY_SCREEN_CAPTURE = `# DrawAI 真实界面录制（Windows）
-
-把**真实应用界面**录成产品演示素材：窗口是真的、操作由脚本合成、FFmpeg 抓屏幕区域。它适合软件演示片、功能操作样片和“从画布到工作台”这类真实交互镜头；它不是通用 UI 自动化，也不能替代 motion_* 的时间轴渲染。
-
-## 硬边界
-
-- **只在 Windows 用。** 依赖 user32、ctypes 与 gdigrab。macOS/Linux 不要照抄，改用系统原生录屏并明确说明未实测。
-- **只在用户明确要求录制时用。** 录制和合成输入都只针对用户已经启动、允许拍摄的本机窗口。
-- **这是录屏，不是 RPA。** 不要拿它代点支付、登录、发布、发送、删除、授权等外部副作用；演示步骤有副作用时先停下确认，或只操作测试数据。
-- **前台守卫是硬条件。** 每一步输入前都必须校验窗口标题；不要把 --expect-title 删掉，不要用通配符放宽到“随便哪个前台窗口”。
-- **屏幕区域里的一切都会被录进去。** 先关掉通知、聊天弹窗、密码框和其他私人内容；录制前截一张静帧核对。
-- **如实描述。** 交付时说明这是“真实界面 + 脚本输入”，不是真人手操；不要用录屏暗示未发生的真实状态。
-
-## 录制器
-
-技能自带 recorder.py，源码在插件包的 lib/screen-capture-recorder.py。优先定位并使用这份现成文件；找不到时，把本节末尾的完整代码写到工作区的 .tmp/screen-capture/recorder.py。不要改成 PowerShell 脚本：本机可能因执行策略拒绝未签名 .ps1。
-
-录制器把“录”和“演”分开：先在指定桌面区域启动 FFmpeg，再按 JSON 回放鼠标键盘，最后按固定时长收尾。坐标一律是**绝对屏幕像素**，不是窗口内坐标。
-
-### 1. 固定取景并截图标定
-
-把应用窗口完整放到屏幕上，不要最小化，也不要让别的窗口盖住目标区域。先截一张与录制完全相同区域的 PNG：
-
-~~~powershell
-$py = python
-$script = ".tmp/screen-capture/recorder.py"
-& $py $script --expect-title "DeepSeek Harness" --x 0 --y 78 --width 1920 --height 954 --snapshot ".tmp/screen-capture/calibration.png"
-~~~
-
-用 read_image 查看这张图，确认三件事：目标界面完整、没有桌面或别的应用露进来、坐标原点和裁切边就是最终画面。窗口标题含产品名时用它的稳定子串；原生文件对话框要在 --allow-dialog 里逐项列出，例如 --allow-dialog "打开"。
-
-### 2. 写动作文件
-
-一次只录 2–3 秒，最多做一到两个动作。动作之间留 250–700 ms，让观众看清点击和结果；鼠标先 move 再 click，避免瞬移。常用动作：
-
-~~~json
-[
-  {"type": "wait", "ms": 600},
-  {"type": "move", "x": 640, "y": 420},
-  {"type": "click", "x": 640, "y": 420},
-  {"type": "wait", "ms": 500},
-  {"type": "hotkey", "keys": [17, 65]},
-  {"type": "type", "value": "12.19"},
-  {"type": "wait", "ms": 700}
-]
-~~~
-
-动作表：
-
-- wait: 等待 ms；单次不超过 30 秒。
-- move / click / double / right: x、y 是绝对坐标；click 可带 shift 或 ctrl。
-- wheel: x、y 与 delta；向上滚是正数。
-- drag: x、y、toX、toY，可加 steps 与 durationMs。
-- key: code（Windows 虚拟键码），可带 shift/ctrl/alt；Enter=13，Esc=27，Tab=9，方向键=37/38/39/40。
-- hotkey: keys 数组，例如 Ctrl+A 是 [17,65]。
-- type: 按当前键盘布局输入 ASCII；中文不可靠。
-- paste: 先把 value 放进剪贴板再 Ctrl+V，适合中文和长路径；默认粘贴后恢复原剪贴板文本。
-
-先做无副作用校验，确认所有坐标都在取景区域内：
-
-~~~powershell
-& $py $script --expect-title "DeepSeek Harness" --x 0 --y 78 --width 1920 --height 954 --actions ".tmp/screen-capture/date-edit.json" --dry-run
-~~~
-
-### 3. 录短段
-
-~~~powershell
-& $py $script --expect-title "DeepSeek Harness" --x 0 --y 78 --width 1920 --height 954 --duration 3.2 --actions ".tmp/screen-capture/date-edit.json" --record ".tmp/screen-capture/date-edit-take1.mp4"
-~~~
-
-录制器会先等 0.5 秒再开始动作；动作文件里仍要留起手等待。duration 要覆盖“0.5 秒起手 + 动作实际耗时 + 0.5–1 秒收尾”，不确定就先用 dry-run 的 estimatedSeconds 加 1 秒。动作超过时长会中止，不会悄悄截掉后半段。
-
-### 4. 录完立即抽帧验片
-
-先看容器参数，再抽成联系表看画面：
-
-~~~powershell
-ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:format=duration -of json ".tmp/screen-capture/date-edit-take1.mp4"
-ffmpeg -hide_banner -loglevel error -i ".tmp/screen-capture/date-edit-take1.mp4" -vf "fps=2,scale=480:-2,tile=3x2:padding=4:margin=4:color=0x16130F" -frames:v 1 -update 1 -y ".tmp/screen-capture/date-edit-take1-sheet.jpg"
-~~~
-
-用 read_image 看联系表。出现以下任一项就重录或改动作，不要带着问题后期硬救：
-
-- 全黑、黑边、窗口被遮挡：窗口最小化时抓 hwnd 会全黑；恢复窗口，继续抓桌面区域。
-- 点到别的控件：DPI 或坐标测错；重新截图，以同一张图的物理像素重新量。
-- 开头太晚、结尾被切：加长 duration，或在第一个动作前加 wait。
-- 目标操作看不清：拆短，增加动作前的 move 和动作后的 wait，不要一次录 8 秒。
-- 联系人信息、通知、密码等入镜：立刻删除素材，清理环境后重录。
-
-## 后期组装
-
-录屏是普通 MP4，不要求工作台预览去“边操作边成片”。建议每段先统一到 30 fps，再按整数帧裁切：
-
-~~~text
-fps=30,trim=start_frame=START:end_frame=END,setpts=PTS-STARTPTS
-~~~
-
-说明条不要重画界面，做一张与录屏同宽的透明/纸色 PNG，再用 vstack 叠到画面上。以 1920×954 的录屏和 1920×126 的说明条为例，可以切成 84px 上条 + 原画面 + 42px 下条，正好得到 1920×1080：
-
-~~~text
-[0:v]fps=30,setsar=1[s];
-[1:v]crop=1920:84:0:0[h];
-[1:v]crop=1920:42:0:84[f];
-[h][s][f]vstack=3[out]
-~~~
-
-多段统一分辨率、帧率和 SAR 后再用 concat demuxer 拼接。后续剪辑按 drawai-video 流程处理。录好的本地 MP4 可从工作台「导入本地视频」入库，或用 motion_project {action:"import_video",file:".tmp/screen-capture/date-edit-take1.mp4"} 直接登记。拿返回的 sourceId 作为 motion_edit 的 shotId 上轨或填入素材占位，再用 motion_preview / motion_render 验收。
-
-## 最长踩坑
-
-- **先截帧，再点击。** 不标定就写坐标，返工概率最高。
-- **抓桌面区域，不抓 hwnd。** 窗口最小化或没有合成内容时 hwnd 会全黑；gdigrab 的 desktop + offset/region 更稳。
-- **每 2–3 秒一段。** 长录屏里只要有一次前台漂移或点错，整段都要重来。
-- **动作是数据。** 改重拍只改 JSON，不改录制器；不要每次现场重写 ctypes。
-- **录屏不等于最终渲染。** 工作台预览面板在拖动播放头后可能停在源素材早期帧，这是应用行为；最终 5 秒画面应走 motion_render，不能从录屏里抠一帧冒充动态画面。
-
-## 完整录制器
-
-~~~python
-${SCREEN_CAPTURE_RECORDER}
-~~~
-`
-
-/**
- * 技能目录里那三条（模型先看到简介，需要时才取全文）。
- * 名字用 kebab-case —— DSH 的注册表按名字寻址并要求这个形状。
- *
- * description 是**唯一的检索入口**：会话的技能目录只渲染 name + description（whenToUse 不出现在
- * 目录里），所以两边各写各的任务词，互不侵占 —— 这正是拆分的主要收益。
- */
-const SKILL_DEFINITIONS = [
-  {
-    name: 'drawai-canvas',
-    description:
-      '读写 DrawAI 画布（.drawio）：diagram_read 看现状、diagram_apply 结构化改图；支持图像复刻、视频分段复刻及 SVG 帧序列导出。',
-    whenToUse:
-      '用户让你画流程图/架构图/泳道图、复刻图片或视频、将视频转为 SVG 帧动画，或让你读/改某张 .drawio 画布，或问"这张图里有什么""画布上怎么操作"时。',
-    content: SKILL_BODY_CANVAS,
-  },
-  {
-    name: 'drawai-video',
-    description:
-      '用 DrawAI 画布做视频：motion_setup 准备环境、定镜头卡与整片风格、写分镜表、生成工程、出样片与成片；含品牌素材收集、配音与踩点。',
-    whenToUse:
-      '用户让你做视频/宣传片/产品片/MG 动画、给已有视频改镜头或配音、把画布上的流程做成片子，或问"样片怎么出""镜头卡怎么连""配乐怎么踩点"时。',
-    content: SKILL_BODY_VIDEO,
-  },
-  {
-    name: 'drawai-screen-capture',
-    description:
-      'Windows 下录制真实 GUI 操作做产品演示素材：截图标定、脚本化鼠标键盘、FFmpeg 区域采集、短段拼接与抽帧验收。仅用于用户授权的本机界面录制，不是通用 UI 自动化。',
-    whenToUse:
-      '用户明确要求录制已启动的 Windows 应用或真实界面操作、制作软件演示片/操作样片，或要把录屏接进 DrawAI 剪辑工程时。',
-    content: SKILL_BODY_SCREEN_CAPTURE,
-  },
-]
-
-/**
  * 列出工作区里的画布文档（非递归进子目录，最多扫 MAX_SCAN_DIRS 个）。
  *
  * **列目录的 API 是 `list`，不是 `readRelated`**。之前用 readRelated 是错的：
@@ -3351,13 +2810,13 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
   }
 
   /**
-   * 读一份画布：**文件是真相**，读的就是 `.drawio`（mxfile）本身。
+   * 读取 .drawai 或 .drawio，复用已通过路径校验的目标。
    *
    * revision 用文件内容指纹（`contentHash`），不落盘 —— 这样 drawio 或别的编辑器改过文件，
    * 指纹自然变，乐观锁不会因为"属性被 drawio 丢掉"而假冲突。
    */
-  async function loadDoc(path, sessionId, page) {
-    const target = await resolveTarget(path, sessionId)
+  async function loadDoc(path, sessionId, page, resolvedTarget) {
+    const target = resolvedTarget ?? await resolveTarget(path, sessionId)
     const absolute = absoluteHint(target, path)
     const info = await ctx.fs.stat(target)
     if (info === undefined) {
@@ -3404,22 +2863,16 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
     return { text: applied.text, dropped: applied.dropped, revision: contentHash(applied.text) }
   }
 
-  /**
-   * 工具的路径护栏：只认 `.drawio`。
-   *
-   * 载体只有一种格式 —— 放开后缀就等于允许 AI 在工作区里造出第二种画布文件，
-   * 而那些文件没有画布认领、也不会被「打开」列出来，属于"看起来成功、其实没人能看见"。
-   */
   function assertCanvasPath(path) {
     if (typeof path !== 'string' || !isCanvasPath(path)) {
-      throw new Error('画布路径必须以 .drawio 结尾（drawio 的 mxfile 就是画布文件）：' + String(path))
+      throw new Error('画布路径必须以 .drawai 或 .drawio 结尾：' + String(path))
     }
   }
 
   const readTool = defineTool({
     name: 'diagram_read',
     description:
-      '读回工作区里的 DrawAI 画布（.drawio，就是 drawio 自己的 mxfile 格式）：节点 id/标签/形状/style 键，边 id/起点/终点/标签/画法/折点。做任何修改前先用它确认当前图。' +
+      '读取 DrawAI 画布（.drawai 或 .drawio）：节点 id/标签/形状/style 键，边 id/起点/终点/标签/画法/折点。做任何修改前先用它确认当前图。' +
       '文档存的是 drawio 的 style 键（dashed/dashPattern/edgeStyle/jettySize/libavoidRouting/exitX…/endArrow/strokeColor/shape=…），默认值省略；' +
       '返回体的 shape/dash/arrow/color/exit/entry/fontColor 是**从 style 串推导出来的便于阅读的名字**，改图请改 style 或对应 op 参数；' +
       'shape 为 svg 的节点（内容是一段内嵌 SVG 图形）额外带 svg 字段 = 那段标记，' +
@@ -4031,59 +3484,11 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
   const applyTool = defineTool({
     name: 'diagram_apply',
     description:
-      '对工作区里的 DrawAI 画布文档施加一组结构化编辑（加节点/连边/改标签/改样式/移动/删除/高亮），然后自动布局并写回文件。布局默认由这里算；ops 里一旦自带几何（addNode 给了 x/y，或有 move）就不再重排，想重排请显式给 layout。' +
-      'ops 的每一项形如 {op:"addNode", label?, as?, shape?, svg?, style?, keys?, data?, w?, h?, x?, y?, fontColor?} / ' +
-      '{op:"addEdge", from?, to?, fromPoint?, toPoint?, as?, label?, points?, style?, dash?, arrow?, color?, exit?, entry?, jettySize?, edgeStyle?, line?, avoid?, fontSize?, fontColor?, keys?} / ' +
-      '{op:"setLabel", id|ids, label} / {op:"setLabelPos", id, x?, y?, dx?, dy?, center?} / {op:"setStyle", id|ids, shape?, svg?, style?, keys?, w?, h?, dash?, arrow?, color?, exit?, entry?, jettySize?, edgeStyle?, line?, avoid?, fontSize?, fontColor?, clearPoints?} / ' +
-      '{op:"setEdge", id, from?, to?, fromPoint?, toPoint?, points?} / {op:"order", id|ids, to:"front"|"back"|"up"|"down"} / ' +
-      '{op:"duplicate", id|ids, dx?, dy?, withEdges?, layer?, as?} / {op:"addLayer", name?, as?} / {op:"setLayer", id|ids, layer} / {op:"setLayerProps", layer, name?, visible?, locked?} / ' +
-      '{op:"export", format?:"svg"|"png", name?} / ' +
-      '{op:"traceImage", image, removeBg, preset?, w?, h?, x?, y?, colors?, colorsDark?, colorsFill?, grid?, gridH?, scale?, epsilon?, minArea?, minRegionArea?, protectLuma?, majorityContrast?, bgColor?, as?, layer?} / ' +
-      '{op:"move", id|ids, dx?, dy?, x?, y?} / {op:"remove", id|ids} / {op:"highlight", ids:[...]}；节点 id 省略时自动分配。' +
-      '**改接一条边**用 setEdge（换 from/to 或某一端改成自由点）—— id、标签、标签位置、折点、端点约束全都留着；' +
-      '不要 remove + addEdge 重画（那会把这些丢掉）。' +
-      '**边上的文字压住线**时用 setLabelPos {id, center:true} 放回弧长中点，或用 {id, dy:12} 把它往上/下挪 12px' +
-      '（x 是沿边比例 -1..1，0 = 中点；diagram_read 回 labelX/labelY 告诉你它现在在哪）。' +
-      '**顺序**用 order（front 到最上面 / back / up / down，与画布右键同一套；它改的是文件里单元的先后）。' +
-      '**再复制一份**用 duplicate（新 id + 整体平移两格，折点/端点约束/标签位置都带过去；默认连"两端都在复制范围内的边"一起复制）。' +
-      '**图层**用 addLayer/setLayer/setLayerProps（加层、把单元移到别的层、改名/显示/隐藏/锁定；隐藏≠删除）。' +
-      '**导出**用 export：format:"svg" 会让画布渲染一张 SVG 落在 .drawio 旁边、format:"png" 是浏览器下载；' +
-      '这一步由画布执行，返回值里的 export.status 是 pending/done/downloaded/failed（pending = 画布还没刷新）。' +
-      '**照着一张位图描矢量图**用 traceImage：{op:"traceImage", image:"ref.png", removeBg:false, x, y} 会真的读像素建成 svg 节点，' +
-      '**不是凭印象重画**。默认 w/h = 原图像素尺寸（1:1）。' +
-      '**removeBg 必填**（无 auto）：true=抠背景（先识纯色底，否则近白泛洪）；false=整图保留。' +
-      '白底/纯色底图标通常 true；风景/照片/场景背景通常 false。' +
-      '**调参**：先选 preset（' + TRACE_PRESET_NAMES.join('|') + '；lineart=插画线稿、photo=照片、simple=省字符、default=默认），' +
-      '再按需覆盖 colors/colorsDark/scale/epsilon/grid/gridH/minArea/minRegionArea/protectLuma/majorityContrast/bgColor 等。' +
-      '合并顺序：默认 ← preset ← 显式字段。' +
-      '返回值里的 **trace[]** 是结构化指标（svgChars/bgRemoved/bgDetect/options/hint 等）；' +
-      '质量不够就根据 hint remove 旧节点再 trace（改 preset 或字段）。' +
-      '字符紧→scale:2/加大epsilon/preset:simple；线糊断→preset:lineart 或提高 protectLuma/colorsDark。' +
-      '**一次改一组**就写 ids:[...]（setStyle/setLabel/move/remove 都收，move 的批量只收 dx/dy 相对位移）—— 用户说"把这几个换成绿色"时不要逐个发 op。' +
-      '**引用刚建的那个**用 as:"名字"：{op:"addNode", label:"开始", as:"start"} 之后同一个 ops 数组里 from/to/id 可以直接写 "start"，不必猜自动分配的 n7。' +
-      '镜头参考节点：先用 shotcraft_search 搜索，再 addNode {shape:"shotcard",cardId:"准确卡名",styleKey:"准确样式key",x,y,as:"ref"}；不需要连线，选中后从画布「加入剪辑素材」导入当前文档工程，再在工作台设为某个主轨片段的动效参考。' +
-   '整片风格节点可选。使用 addNode {shape:"mgstyle",slug:"09-bauhaus",x,y,as:"style"}，不需要连线。可以在工作台设为整片风格，镜头也能另选参考。' +
-      '**画图形（图标/logo/示意图）用 svg**：addNode {shape:"svg", svg:"<svg viewBox=…>…</svg>", w, h} 让节点的内容就是那段 SVG 标记' +
-      '（不带字时可以不给 label）；setStyle {id, svg:"<svg…>"} 换图、{id, svg:null} 清掉回到矩形。' +
-      '标记**必须带 viewBox**（否则放大缩小时图形不跟着变）、默认拉伸铺满节点框（要等比就用 keys:{imageAspect:1}）。' +
-      '落盘是 drawio 原生的图片形状（shape=image + data:image/svg+xml），drawio 桌面版打开同样看得见图。' +
-      '返回值里的 created/changed/removed 是结构化 id（含自动分配的那些），不用去解析 summary 文本。' +
-      'expectRevision：把上一次 diagram_read 返回的 revision 传进来当乐观锁 —— 对不上（用户同时在 drawio 里改过）就**直接报错、一个字节都不写**，重读一次再改。' +
-      'addEdge 的两端各自可以给**节点 id** 或**绝对点**（fromPoint/toPoint）—— 两端都给点就是一条**独立线**' +
-      '（drawio 里边的两端都可以是自由点，线可以完全不接节点）。' +
-      'move 改已有元素的位置：节点可以给 dx/dy（相对）或 x/y（绝对），连线只能给 dx/dy（平移它自己的折点与自由端点）。' +
-      '以前没有 move，只能删掉重画 —— 那会丢 id、丢边上的端点约束与折点。' +
-      'highlight 只让客户端选中那几个（不改文档，也不重排）。' +
-      '文档里存的是 **drawio 的 style 键**（dashed/dashPattern/edgeStyle/jettySize/libavoidRouting/exitX·exitY·entryX·entryY/endArrow·startArrow/strokeColor/fillColor/shape=/rounded=/arcSize=…），默认值一律省略、认不出的键原样保留；' +
-      '上面这些 shape/style/dash/arrow/color/exit/entry 是给模型用的**糖**，由宿主翻译成 style 键，绝不落盘。' +
-      'style 既可以是调色板名（plain/blue/green/orange/yellow/red/purple/grey），也可以直接是一段 style 串；keys 用来写任意 drawio 键（值给 null = 删键回默认）。' +
-      '精确布线：addEdge / setEdge 支持 points:[{x,y},...]，按源端到目标端顺序指定中间折点（不含端点），绝对画布坐标、保留小数、不吸附网格，最多1000个。显式 points 切入手动模式，自动路由不会覆盖；不能同时给 avoid:true。points:[] 清空并保持手动，省略 points 保留原折点。仅在用户明确要求自动避障时使用 setStyle{avoid:true,clearPoints:true}。正交模式自行规划水平/垂直通道；仅在用户明确要求非正交逐段连线时使用 line:"straight"。先确定节点位置，再用 layout:"none" 写入。' +
-      '端点由连接侧决定，插件自行补引出段；points 不得包含起点、终点或重复点，直接对齐且通道畅通时用 points:[]。例如 A 的右侧连接点为 (300,130)、B 的左侧连接点为 (400,175)，指定 exit:"e",entry:"w",points:[{x:340,y:175}]；不要将 (400,175) 加为折点，否则可能折返。操作后读回坐标与折点，并在图像通道可用时用 diagram_read render:true 查看实际路径，必要时用 setEdge 调整；无法看图时如实说明。' +
-      'setStyle 的 id 可以是节点也可以是连线：节点用 shape/style/keys/w/h/fontColor，连线用 dash（solid|dashed|dotted）、arrow（end 单向|both 双向|none 无箭头|start 反向）、color（**线本身**的颜色）、exit/entry（n|e|s|w 进出侧）、jettySize（引出段长度，数字或 auto）、edgeStyle（orthogonalEdgeStyle|none）、line（straight 直线|sharp 直角折线|rounded 圆角折线|curved 曲线）、avoid（是否参与避让路由）、fontSize（字号）、fontColor（**文字**颜色）、clearPoints（清掉折点）。' +
-      'fontColor 给调色板名（plain/blue/green/orange/yellow/red/purple/grey）就按画布上"文字换色"那一支取色，给 #b85450 这类色值就原样写；fontColor:null 删键回缺省（黑字）。' +
-      '工作流新建节点连接默认圆角折线、手动模式。AI 先确定或读回节点坐标，自己规划水平/垂直通道，用 addEdge 的 points 传中间折点；先布局后连线，检查不穿节点、文字，不交叉或重叠。不要启用自动避障。文档若带 meta.pinned（人手工摆过位置），不加 layout 就不会重排；显式重排保留手动折点，移动节点后需复核并按需更新。' +      '边引用了不存在的节点会直接报错，且失败发生在写盘之前。自环写成 from === to（与 drawio 一致）；自动布局会忽略自环，只摆节点。' +
-      '写入必须显式传 path；不确定目标时先用 diagram_read 读取当前聚焦画布，使用其返回的 path。' +
-      '多页文件用 page（0 起）指定要改哪一页；不传 = 用户正在看的那一页。其它页字节原样保留。',
+      '按 ops 顺序编辑 .drawai / .drawio 画布。先 diagram_read 获取 path、revision 和对象 id，传 path 与 expectRevision 防止覆盖。锁定图层需用户允许解锁。' +
+      '新增用 {op:"addNode",label,shape?,x?,y?,w?,h?,as?}，同批可用 as 别名。自定义图形用 shape:"svg" 和带 viewBox 的 svg。' +
+      '连线用 {op:"addEdge",from,to,points?}，端点用节点 id 或 fromPoint/toPoint 自由点，points 只放中间折点。改接用 setEdge。' +
+      'setStyle、setLabel、move、remove 支持 id 或 ids。还可用 setLabelPos、duplicate、order、highlight、addLayer、setLayer、setLayerProps、export、traceImage（默认保留背景）。' +
+      '显式坐标用 layout:"none"。返回 created、changed、removed。详细参数与例子见 drawai-canvas。',
     parameters: {
       path: {
         type: 'string',
@@ -4346,7 +3751,8 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
             op.op === 'duplicate' ||
             (op.op === 'addNode' && (Number.isFinite(Number(op.x)) || Number.isFinite(Number(op.y))))),
       )
-      const mode = typeof args.layout === 'string' ? args.layout : pinned || noDocEdit || explicitGeometry ? 'none' : 'dagre-tb'
+      const locked = doc.layers?.some((layer) => layer.locked)
+      const mode = typeof args.layout === 'string' ? args.layout : pinned || locked || noDocEdit || explicitGeometry ? 'none' : 'dagre-tb'
       if (LAYOUTS.indexOf(mode) < 0) throw new Error('unknown layout "' + mode + '"; use one of ' + LAYOUTS.join(', '))
 
       if (args.dryRun === true) {
@@ -5114,6 +4520,9 @@ function sanitizeNewName(raw) {
   const videoReadTickets = new Map()
   const videoExports = createVideoExportManager({ slots: mediaSlots })
   const motionFocus = new Map()
+  function listMotionTasks(scope) {
+    return { jobs: motionTasks.list(scope), focus: motionFocus.get(scope.sessionId + '\n' + scope.drawioAbs) || null }
+  }
   const audioService = createAudioService()
   const motionTasks = createMotionTaskManager({ slots: mediaSlots,
     inspectFilm:async(job,composition,previous,final=false)=>{
@@ -5809,7 +5218,7 @@ function sanitizeNewName(raw) {
       } else if(body.action==='motion-task-remix') {
         if(policyFor(sessionId)?.mode==='read-only')throw new Error('当前会话为只读')
         result={job:await remixMotion(scope,body.taskId)}
-      } else if (body.action === 'motion-task-list') result = { jobs: motionTasks.list(scope), focus: motionFocus.get(sessionId + '\n' + scope.drawioAbs) || null }
+      } else if (body.action === 'motion-task-list') result = listMotionTasks(scope)
       else if (body.action === 'motion-task-result') result = motionTasks.result(scope, body.taskId)
       else if (body.action === 'motion-task-review-film') {
         if(policyFor(sessionId)?.mode==='read-only')throw new Error('当前会话为只读')
@@ -5912,7 +5321,13 @@ function sanitizeNewName(raw) {
       const scope = { sessionId, path: rawPath, drawioAbs, workspaceRoot: grant?.root || root }
       let result
       if (body.action === 'drawing-task-start') result = { job: await enqueueDrawing(scope, body) }
-      else if (body.action === 'drawing-task-list') result = { jobs: drawingTasks.list(scope) }
+      else if (body.action === 'drawing-task-list') {
+        result = { jobs: drawingTasks.list(scope) }
+        if (body.includeBackground === true) {
+          result.exports = videoExports.list(scope)
+          if (isNativeCanvasPath(rawPath)) result.motion = listMotionTasks(scope)
+        }
+      }
       else if (body.action === 'drawing-task-result') result = drawingTasks.result(scope, body.taskId)
       else if (body.action === 'drawing-task-command') result = { job: await drawingTasks.command(scope, body.taskId, body.command, body.value) }
       else throw new Error('未知绘制任务操作')
@@ -8384,8 +7799,9 @@ function sanitizeNewName(raw) {
     if (!sessionOf(sessionId) || !workspaceRootOf(sessionId) || !isNativeCanvasPath(path)) throw new Error('请选择当前会话工作区中的 .drawai 画布')
     const target = await resolveTarget(path, sessionId)
     if (!canvasAllowed(sessionId, await ctx.fs.resolve(workspaceRootOf(sessionId)), target)) throw new Error('画布路径超出工作区')
-    const loaded = await loadDoc(path, sessionId, args.page)
-    return { sessionId, path, drawioAbs: absoluteHint(target, path), pageId: loaded.pageId || 'page-0', pageIndex: loaded.pageIndex }
+    const loaded = await loadDoc(path, sessionId, args.page, target)
+    const scope = { sessionId, path, drawioAbs: loaded.absolute, pageId: loaded.pageId || 'page-0', pageIndex: loaded.pageIndex }
+    return { scope, loaded }
   }
   const workspacePath = (scope, file, mustExist = true) => {
     const target = resolvePath(file)
@@ -8458,13 +7874,13 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_image 和 import_video 导入工作区原件。feedback 记录实帧反馈，evidence 重放预览。analyze_reference 分析已登记图片或视频，静态盘点模板与程序化场景。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。首次 create 总会请求打开工作台，后续写操作可传 reveal:false。时间线使用 motion_edit 编辑。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_image 和 import_video 导入工作区原件。feedback 记录实帧反馈，evidence 重放预览。analyze_reference 分析已登记图片或视频，静态盘点模板与程序化场景。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。写操作默认请求打开工作台，首次 create 也可传 reveal:false。时间线使用 motion_edit 编辑。',
     parameters: {
       action: { type: 'string', enum: ['create', 'open', 'inspect', 'creative', 'analyze_reference', 'feedback', 'evidence', 'show', 'theme', 'import', 'register_scene', 'import_image', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
-      reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true；首次 create 建立工程时始终打开，之后传 false 才可只改工程；show 始终打开' },
+      reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true，传 false 可静默操作。show 始终打开' },
       nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
       animationId: { type: 'string', description: 'import_lottie 可指定包内动画 ID，默认采用清单初始动画或首项。' },
       file: { type: 'string', description: 'register_scene 使用工程根目录的场景 TSX。import_image 使用不超过 16 MiB 的 PNG 或 JPEG。import_video 使用 MP4/WebM/MOV/MKV。import_lottie 使用不超过 512 KiB 的自包含 JSON 或不超过 2 MiB 的 .lottie v1/v2，选定动画含内嵌 PNG/JPEG 总计不超过 512 KiB。import_glb 使用不超过 1 MiB 的自包含二进制 glTF 2.0 三角网格，可保留内嵌 PNG/JPEG 的基础色、金属粗糙度、法线、自发光和遮蔽贴图（TEXCOORD_0）和节点位移、旋转及缩放动画。支持稀疏形变、动作混合与关节蒙皮（每骨架 128 关节，每顶点 4 项），不支持压缩扩展。import_html 使用不超过 192 KiB 的自包含 HTML 动画，根容器声明 data-width、data-height、data-duration（秒），用 CSS @keyframes 驱动。data-layer 指定可做元素动画的图层名，data-editable 绑定可编辑纯文本。支持静态转换一条 gsap.timeline 的 fromTo、起始 set 和有明确初值的 to，选择器须唯一，支持 x、y、rotation、scale、scaleX、scaleY、opacity，时间用秒。不执行脚本。导入路径相对工作区根目录，也接受工作区内绝对路径。' },
@@ -8508,9 +7924,8 @@ function sanitizeNewName(raw) {
         width: { type: 'number' }, height: { type: 'number' }, name: { type: 'string' } } } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }, ...(value.image ? [{ type: 'image', attachment: value.image }] : [])] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
+      const { scope, loaded } = await motionScope(args, exec)
       const readOnly = () => policyFor(scope.sessionId)?.mode === 'read-only'
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
       if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
       if (args.action === 'feedback' || args.action === 'evidence') {
         if (agentAccess || readOnly()) throw new Error('请在可写 DSH 会话中复核试制记录')
@@ -8596,8 +8011,7 @@ function sanitizeNewName(raw) {
       const specArg = jsonObject(args.spec)
       const styleArg = String(jsonValue(args.style) || '').trim()
       const themeTokensArg = jsonValue(args.themeTokens)
-      const firstCreate = args.action === 'create' && project.created === true
-      const revealCommand = (reason) => args.reveal === false && !firstCreate ? null
+      const revealCommand = (reason) => args.reveal === false ? null
         : queueMotionUiCommand(scope, project, loaded.pageIndex, reason, { openWorkbench: true })
       const revealed = (command) => command
         ? { id: command.id, path: command.path, page: command.page, openWorkbench: command.openWorkbench !== false }
@@ -8809,7 +8223,6 @@ function sanitizeNewName(raw) {
           + '。重新 motion_project {action:"open"} 后再改，不能覆盖别人的修改。')
       }
       timeline = committed.timeline
-      await ensureMotionAssets('初始化剪辑工程')
       registerProject(dir)
       const latest = latestDoneFilm(dir)
       const command = revealCommand('motion_project:create')
@@ -8825,9 +8238,9 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '读取、查询和编辑当前画布对应剪辑工程。assignments 查看镜头任务，assignment 传 taskAction、assignmentId 和唯一 requestId 领取、续期或归还。交稿时把 assignmentId 和 claimId 交给 propose。propose 用 baseRevision、operations、description 和唯一 requestId 暂存单片段候选，用户可在工作台对比和采用。proposals 查看状态。assist 提供可选的自动断行、画幅适配和音轨对齐命令。get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。apply/undo/redo 必须带 get 返回的 baseRevision，先 dryRun 只看影响不落盘；任一操作失败时整批不写入。基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。S4 原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、shift_keyframes、set_motion_path、apply_animation_preset（多元素可指定 staggerFrames）。scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。时间轴是播放与导出的依据，Scene 只通过 clipIds/clip.sceneId 组织镜头语义；字幕以全片整数帧和可选 audioCueId 绑定旁白，words 的 offsetFrames/durationFrames 相对该字幕起点；sync_captions 按已有 audioCueId、cueId 或 shotId 重对齐。元素动画接受已登记的 SVG 元素、HTML 的 data-layer 或 data-editable、GLB 模型的 node-序号节点。GLB 位移沿节点局部轴，旋转绕局部 Z 轴。用 query 的 elements 查看元素 ID。keyframes 使用片段局部帧，支持 opacity、transform.x/y/scale/rotation；预设支持 fade_in、slide_in_left、slide_in_right、rise_in、pop_in、pulse、highlight。update_track 的 patch.locked 锁定/解锁轨道；锁定轨道拒绝直接剪辑、覆盖和关键帧写入，ripple 若会改动锁定叠加轨也会拒绝。group_clips 至少需要 2 个片段并持久保存 groupId；分割继承分组；move_group 只用于纯叠加轨分组；delete_group 可传 ripple:"all"。overwrite_clip 只替换目标轨 [startFrame,startFrame+durationFrames)，未传 role 默认主轨。set_keyframes 全量替换片段关键帧，空数组清除；关键帧使用片段局部帧，支持 opacity 和 transform.x/y/scale/rotation。三维片段另支持 camera.zoom、camera.centerX、camera.centerY、model.tilt、light.keyAngle/keyPower/fillPower/rimPower/ambientPower/reflection、material.roughnessBias/metalnessBias，GLB 还可用 model.yaw、model.roll（角度 ±1440，与 turns 叠加）。有内置动作时，可用片段参数 glbTake 选动作序号（从 0 开始，-1 关闭）、rate、loop、reverse 控制播放。model.progress 关键帧用 0 至 100 百分比直接控制动作进度，优先于自动播放。缓动可用 linear/step/easeIn/easeOut/easeInOut/inertia/spring 和 cubic-bezier，可用 set_motion_path 的 points 指定 frame、x、y、in、out、orient 和 easing。音频命令只改时间线引用，文件仍由素材导入层复制。S5 的问题修复也走这里：motion_qa audit 返回稳定 issueId、对象、帧范围、证据和建议，修改后再次 audit，apply 回执里的 affected 可核对只改了目标对象。',
+    description: '编辑当前 .drawai 剪辑工程。get 取对象 ID 和 revision，query 分页查细节。apply 按顺序原子执行 operations，先用 dryRun 可预检。写入、撤销和重做要传 baseRevision，冲突后重读。validate 检查时间线，history 查记录，assist 提供可选辅助。assignment 领取镜头，propose 交候选供用户比较。用 action:"help" 按需查命令、参数和示例，无需工程。',
     parameters: {
-      action: { type: 'string', enum: ['get', 'query', 'assist', 'assignments', 'assignment', 'propose', 'proposals', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
+      action: { type: 'string', enum: ['help', 'get', 'query', 'assist', 'assignments', 'assignment', 'propose', 'proposals', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
       assignmentId: { type: 'string', description: 'assignments 返回的镜头任务 ID，领取后将它与 claimId 一起传给 propose' },
       taskAction: { type: 'string', enum: ['claim', 'renew', 'release'], description: 'assignment 领取、续期或归还，领取有效期 30 分钟' },
       claimId: { type: 'string', description: '领取凭据，仅在操作本次任务时传入，不能与其他连接共用' },
@@ -8854,14 +8267,14 @@ function sanitizeNewName(raw) {
         },
         description: 'query：按对象类型读取。range 使用全片整数帧 [startFrame,endFrame)；ids 过滤稳定 ID；limit 默认 50（上限 200），cursor 取上一页 nextCursor。',
       },
-      select: { type: 'string', description: 'query.select 的顶层简写' },
+      select: { type: 'string', description: 'query.select 的简写。help 可选 overview、timeline、code、graphics、animation、media、sequence、editing，默认全部' },
       range: { type: 'object', additionalProperties: true, description: 'query.range 的顶层简写 {startFrame,endFrame}' },
       ids: { type: 'array', items: { type: 'string' }, description: 'query.ids 的顶层简写' },
       limit: { type: 'number' },
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。子序列用 query.select=instances 查主合成与局部范围、完整 instancePath。edit_sequence 传 sourceId、operations 修改母版，另传 instancePath 仅改该处引用，返回新的 sourceId。自由代码可用 {op:"create_code_scene",sourceId:"orbit",clipId:"orbit-a",runtime:"canvas",durationFrames:90,source:"ctx.fillRect(10+frame,30,40,40)"}。runtime 可用 canvas、gsap、pixi、three、shader。JS 写同步函数体，直接使用 width,height,frame,localFrame,time(秒),progress,fps,durationFrames,props,assets,random()。Canvas/GSAP 用 ctx，GSAP 用 seek(时间线) 定位，Pixi 用 PIXI 和 stage，Three 用 THREE、scene、camera。禁止外部请求、import、独立计时器。' + CODE_SCENE_GUIDE + 'controls=[{name:"size",type:"number",min:0,max:500,default:40}] 或 color/text/boolean，assets={hero:"图片来源ID"}。用 update_clip.patch.parameters.props 改实例，parameters.assets={hero:"另一张图的来源ID"} 仅换当前片段的已命名图片，两个分组独立替换，传空对象重置该组。param.size 可做数值关键帧。query.select=code 且 ids=[sourceId] 可分页按行读源码。update_code_scene 传 sourceId 和 source 改母版，保留片段与关键帧。自定义画面可直接用 {op:"create_web_scene",sourceId:"art",clipId:"intro",startFrame:0,role:"overlay",html:"..."}，展开为素材与片段两项。代码和 HTML 均可指定 newTrackId、durationFrames（片段帧数）。仅建素材也可用 create_graphic 的 graphic:{preset:"html",html:"..."}，再 insert_clip，shotId 必须是前面的 sourceId。单个外层元素声明 data-width、data-height、data-duration 秒，data-layer 标识图层，data-editable 标识可编辑文字。用 <img data-slot="paper" data-source-id="已登记图片ID"> 放入原件，SVG 可用 <image data-slot="paper" data-source-id="已登记图片ID" width="200" height="80"/>。不写 src 或 href。update_clip.patch.parameters.assets 可按名称替换当前实例。支持内联 SVG 几何路径、同画面渐变、裁剪、几何图案 pattern（defs 内用 userSpaceOnUse）、CSS 关键帧和静态 GSAP 时间线声明（含 stagger、addLabel、strokeDashoffset），无外部请求或脚本执行。set_motion_path 仅替换片段或元素的 X/Y 路径，坐标为相对中心的像素。如 {op:"set_motion_path",clipId:"label",orient:true,points:[{frame:0,x:-240,y:60,out:[-140,-150],easing:"easeInOut"},{frame:45,x:240,y:60,in:[140,-150]}]}。可带 elementId，关键帧缓动支持 spring(1.5,6) 或 inertia。apply_animation_preset 可为 elementIds 指定 staggerFrames 逐个入场。title 和 lowerThird 可设 typography:{unit:glyph|word|line|all,motion:rise|slide|scale|fade|still,order:forward|reverse|center,align:auto|left|center|right,easing,staggerFrames,durationFrames,rule}。arrange_sources 按 shotIds 顺序追加主轨，可指定 startFrame、每镜 durationFrames 和 ripple。create_graphic 通过 sourceId、durationFrames、graphic 创建内置动态图形，随后用 insert_clip 的 shotId 上轨。graphic 的 preset 取 title、lowerThird、counter、bars、orbit、particles、three、html 或 lottie。HTML 动画通过 motion_project import_html 登记后，可用 update_clip 的 patch.parameters 设置 title、subtitle、texts、accent、color、loop、rate、reverse。texts 按 data-editable 自定义字段名传入文字，省略的字段沿用素材值。查询 elements 的 tweens 获得已转换动画的 index。可在 patch.parameters.tweens 以 index 为键，覆盖 start、duration（秒）、ease、repeat、yoyo、from 或 to 的原有属性。保留其他 parameters。shift_keyframes 以 clipId、可选 elementId、points 数组里的 property 和原 frame 选中关键帧，deltaFrames 为整数相对偏移，copy=true 保留原点。edit_sequence 支持对内部 SVG、GLB 或 HTML 执行 set_element_keyframes、shift_keyframes 和 apply_animation_preset。lottie 用 animation 传入自包含矢量 JSON，可通过 loop、reverse、rate、tint 调整。已有文件优先使用 motion_project import_lottie。按 editable.layers[].id 在 parameters.layerEdits 中覆盖对应图层的 hidden、opacity(原透明度百分比)、color、x/y 像素偏移，只用该层 fields 允许的字段，保留其余图层。three 的 model 取 knot、rings、cube 或 crystal，surface 取 satin、metal 或 wire，turns 为 -8 到 8 圈，tilt 为 -90 到 90 度。GLB 模型请通过 motion_project import_glb 登记，支持稀疏顶点、三角带、三角扇与 POSITION/NORMAL 形变。按 geometry.morphs 的节点 ID 在 parameters.morphWeights 提供权重数组，null 跟随原始动作。glbTake、blendTake 指定两组动作（-1 初始姿势），blend 和 model.blend 关键帧控制第二动作 0–100% 权重。surface 可用 original 保留原材质，yaw 与 roll 为 -180 到 180 度。三维镜头 zoom 取 0.25 到 8，centerX、centerY 为取景中心相对原画面中心的百分比偏移（±50，向右、向下为正）。particles 的 form 可用 cycle、sphere、wave 或 torus，支持 title/subtitle/color/accent/background/value/suffix/values，色值用 #rrggbb，背景可用 transparent。capture_sequence 用 clipIds、sourceId、name 创建可重复插入的画面子序列。edit_sequence 用 sourceId 和 operations 编辑其局部画面轨道。transform_clip 接受 clipId、transform、可选 keyframes。set_project_spec 接受 spec:{width,height,fps,duration}，duration 单位是秒。明确裁短片尾时仅传 spec:{duration} 与 trimTail:true，跨越片尾的画面、音轨与字幕同裁，避免整项移除。关键帧和音效一起推迟可在同批提交 shift_keyframes 与 update_audio.patch.from，后者填绝对帧号。add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。转场和关键帧的 easing 还可写 cubic-bezier(0.16,0.78,0.32,1)，四个坐标均在 0–1 之间。回写裁剪后的关键帧要保留 easingRange。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除。三维可写 camera.zoom、camera.centerX/Y、camera.focusDistance（0.1–40，横屏中心约 5.95）、camera.focusBlur（1080 高度的 0–16px，0 关闭景深）；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/speed（视频 0.5、1、1.5、2、3、4 倍）/appearance（crop 上右下左百分比数组、mask、effect、blendMode、grade 调色对象。grade 的 brightness/contrast 为 0–200%、saturation 为 0–300%、hue 为 -180 到 180 度，均填数字）/parameters（场景自定义参数或动态图形的局部属性）/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
+        description: '最多 200 项，例如 [{op:"update_clip",clipId:"c1",patch:{opacity:0.8}}]。支持片段剪辑、轨道和分组、素材编排、场景、子序列、关键帧、转场、字幕和音频。帧号用整数，关键帧相对片段。create_code_scene / update_code_scene 写入前会试绘可见实例。详见 action:"help"。',
       },
       codeRepairs: { type: 'array', items: { type: 'json' },
         description: '可选。最多两项 {sourceId,file,source}。只在试绘定位到相同源和文件失败时按顺序试用，整批试绘通过才写入。' },
@@ -8877,8 +8290,9 @@ function sanitizeNewName(raw) {
         width: { type: 'number' }, height: { type: 'number' } } } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }, ...(value.image ? [{ type: 'image', attachment: value.image }] : [])] },
     async execute(args, exec) {
-      const { scope, dir, projectId, project } = await motionProjectOf(args, exec)
       const action = String(args.action || '')
+      if (action === 'help') return motionEditHelp(args.select)
+      const { scope, dir, projectId, project } = await motionProjectOf(args, exec)
       const timeline = readTimeline(dir)
       const revision = timelineRevision(timeline)
       if (action === 'assignments' || action === 'assignment') {
@@ -9187,8 +8601,7 @@ function sanitizeNewName(raw) {
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args, exec) {
-      const scope = await motionScope(args, exec)
-      const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
+      const { scope, loaded } = await motionScope(args, exec)
       const node = args.nodeId ? loaded.doc.nodes.find((item) => item.id === args.nodeId) : null
       if (args.nodeId && !node) throw new Error('找不到规格块锚点节点 ' + args.nodeId)
       const defaults = readSpec({
@@ -9715,8 +9128,7 @@ function sanitizeNewName(raw) {
   })))
 
   const motionProjectOf = async (args, exec) => {
-    const scope = await motionScope(args, exec)
-    const loaded = await loadDoc(scope.path, scope.sessionId, args.page)
+    const { scope, loaded } = await motionScope(args, exec)
     if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
     const project = await canvasProjectFor(scope.sessionId, loaded)
     return { scope, loaded, dir: project.dir, projectId: project.projectId, project }

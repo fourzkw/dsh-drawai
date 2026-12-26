@@ -140,7 +140,9 @@ export function assertEngineFidelity(dir, style, options = {}) {
   const detected = options.sources ? [...new Set(options.sources.flatMap((source) => enginesOfText(source.text)))] : scanProjectEngines(dir).engines
   const missing = checked.filter((engine) => !detected.includes(engine))
   const label = (engine) => ENGINE_LABEL[engine] || engine
-  if (!missing.length) return { gated: heavy.length > 0, required, detected, missing, deviation: null, warning: '' }
+  if (!missing.length) return { gated: !options.advisory && heavy.length > 0, required, detected, missing, deviation: null, warning: '' }
+  if (options.advisory) return { gated: false, required, detected, missing, deviation: null,
+    warning: '未检测到参考风格使用的 ' + missing.map(label).join('、') + '，请按实际画面判断。' }
   const deviation = deviationLine(dir, /偏离：引擎/, options.scope)
   const warnings = []
   if (deviation) {
@@ -225,8 +227,8 @@ export function inspectTimelineStyleQuality(dir, timeline) {
       confidence: severity === 'error' ? 1 : 0.85,
     })
     try {
-      report.engine = guide ? { gated: false, required: [], reference: style?.engines || (style?.engine ? [style.engine] : []),
-        detected: [], missing: [], deviation: null, warning: '' } : assertEngineFidelity(dir, style, options)
+      report.engine = guide && timeline.creative ? { gated: false, required: [], reference: style?.engines || (style?.engine ? [style.engine] : []),
+        detected: [], missing: [], deviation: null, warning: '' } : assertEngineFidelity(dir, style, { ...options, advisory: guide })
       if (report.engine.warning) add('warning', 'style_engine_evidence', report.engine.warning)
     } catch (error) { add('error', 'style_engine_evidence', error.message) }
     try {

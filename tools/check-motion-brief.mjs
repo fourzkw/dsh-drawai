@@ -28,7 +28,7 @@ try {
     tracks: [track([clip('main','master')])],
   })
   assert.equal(resolvedFidelity(timeline), 'open')
-  assert.equal(creativePolicyOf(timeline).reference, 'strict')
+  assert.equal(creativePolicyOf(timeline).reference, 'guide')
   for (const mode of Object.keys(creativeModes)) for (const fidelity of Object.keys(fidelityModes)) {
     const chosen = reviseCreative(base, timeline, { mode, fidelity, clips:[{ clipId: 'main', mode: 'free', fidelity: 'replica' }] })
     const pick = recommendCreative(chosen, { code: false, failedPilots: 3 })

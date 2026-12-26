@@ -61,6 +61,14 @@ const exec = { agent: { id: 's' } }
 const edit = (args) => editTool.execute({ path: 'edit.drawai', ...args }, exec)
 const detailsOf = (result) => JSON.parse(result.details)
 
+// 无工程、无会话时仍可按需读取工具说明，不触发工程初始化。
+const help = detailsOf(await editTool.execute({ action: 'help' }, {}))
+assert.match(help.code, /create_code_scene/)
+assert.match(help.editing, /add_audio/)
+assert.deepEqual(detailsOf(await edit({ action: 'help', select: 'code' })), { code: help.code })
+await assert.rejects(edit({ action: 'help', select: 'constructor' }), /帮助主题/)
+assert.ok(editTool.description.length + editTool.parameters.properties.operations.description.length < 1000)
+
 function fixture() {
   return {
     version: 2,

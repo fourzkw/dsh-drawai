@@ -134,6 +134,25 @@ try {
     assert.ok(readFileSync(timelineFile).equals(bytes))
   })
 
+  await check('试运行与写入共用音轨默认值和版本，拒绝丢失素材的请求', async () => {
+    const { revision, bytes } = seed()
+    const timeline = fixture()
+    timeline.audio = [{ id: 'tone', file: 'tone.wav', from: 110, durationInFrames: 40, role: 'bgm' }]
+    const options = { baseRevision: revision, timeline }
+    const draft = await commitTimeline(root, { ...options, dryRun: true })
+    assert.equal(draft.timeline.audio[0].durationInFrames, 10)
+    assert.equal(draft.timeline.audio[0].duck, true)
+    assert.ok(readFileSync(timelineFile).equals(bytes))
+    const saved = await commitTimeline(root, { ...options, reviewedRevision: draft.revision })
+    assert.equal(draft.revision, saved.revision)
+    assert.equal(saved.revision, timelineRevision(readTimeline(root)))
+    assert.equal(timeline.audio[0].durationInFrames, 40)
+    const before = readFileSync(timelineFile)
+    timeline.audio[0].file = ''
+    await assert.rejects(commitTimeline(root, { timeline }), { code: 'invalid_timeline' })
+    assert.deepEqual(readFileSync(timelineFile), before)
+  })
+
   await check('afterCommit 只在成功写盘后执行，并拿到新 revision', async () => {
     const { revision } = seed()
     let context = null
@@ -253,7 +272,7 @@ try {
     ])
     const direct = sourceFiles(src)
       .filter((file) => !allowed.has(file))
-      .filter((file) => /\bwriteTimeline\s*\(/.test(readFileSync(file, 'utf8')))
+      .filter((file) => /\bwrite(?:Prepared)?Timeline\s*\(/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(process.cwd(), file))
     assert.deepEqual(direct, [], '这些文件绕过了 commitTimeline：' + direct.join('、'))
   })

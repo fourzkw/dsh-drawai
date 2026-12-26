@@ -204,15 +204,15 @@ function markBackground(rgba, width, height, options, solid) {
 }
 
 /**
- * 解析 removeBg：必须由调用方显式传入 true|always（抠）/ false|never（保留）。
+ * 省略 removeBg 时保留原图背景。
  * 不再支持 auto（是否抠由 AI/调用方判断，不由管线猜）。
  * @returns {'always'|'never'}
  */
-function normalizeRemoveBg(raw) {
+function normalizeRemoveBg(raw = false) {
   if (raw === true || raw === 'always' || raw === 'true' || raw === 1 || raw === '1') return 'always'
   if (raw === false || raw === 'never' || raw === 'false' || raw === 0 || raw === '0') return 'never'
   throw new Error(
-    'removeBg 必填：true（抠背景）或 false（保留背景）；不再支持 auto / 省略',
+    'removeBg 仅支持 true（抠背景）或 false（保留背景）',
   )
 }
 
@@ -961,7 +961,7 @@ export const TRACE_DEFAULTS = {
   bgBright: 238, // 判"近白"的亮度下限（removeBg:true 且未检出纯色底时的回退）
   bgTol: 10, // 判"近灰"的通道差上限
   bgColor: [255, 255, 255], // 透明/半透明像素合成底色（再进泛洪与 k-means）
-  // 去背景：无默认。调用方必须显式传 removeBg:true|false（或 always|never）。
+  // 默认保留背景，也接受旧的 always / never。
   // true = 抠（先识纯色底，否则近白泛洪）；false = 整图保留。
   bgSolidTol: 22, // 纯色判定：与众数色的每通道容差
   bgSolidBorderRatio: 0.88, // 四边像素至少这么大比例同色/透明才算有纯色底
@@ -1024,7 +1024,7 @@ export function traceRasterForToolbar(raster, raw = {}) {
   if (!Number.isInteger(maxBytes) || maxBytes < 2000 || maxBytes > TRACE_DEFAULTS.maxBytes) throw new Error('无效 SVG 字符预算')
   const level = raw.level === undefined ? 'medium' : raw.level
   if (!Object.prototype.hasOwnProperty.call(TRACE_FRAGMENT_LEVELS, level)) throw new Error('未知碎片程度')
-  if (typeof raw.removeBg !== 'boolean') throw new Error('removeBg 必须为 true 或 false')
+  if (raw.removeBg !== undefined && typeof raw.removeBg !== 'boolean') throw new Error('removeBg 必须为 true 或 false')
   const colors = raw.colors === undefined ? TRACE_DEFAULTS.colors : Number(raw.colors)
   if (!Number.isInteger(colors) || colors < 2 || colors > 24) throw new Error('颜色数须在 2–24 之间')
   const preset = raw.preset === undefined ? 'default' : raw.preset

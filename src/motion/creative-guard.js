@@ -12,10 +12,10 @@ import { audibleInterval, clipInterval, creativeModes, fidelityModes, creativePo
 
 const conflict = (message) => Object.assign(new Error(message), { code: 'creative_lock' })
 
-function lockState(dir, timeline, kind, id) {
+function lockState(dir, timeline, kind, id, scope) {
   if (kind === 'clip') {
     const clip = timeline.tracks.flatMap((v) => v.clips).find((v) => v.id === id)
-    if (clip) return rangeState(dir, timeline, clipInterval(clip))
+    if (clip) return rangeState(dir, timeline, clipInterval(clip), scope)
   } else if (kind === 'audio') {
     const cue = timeline.audio?.find((v) => v.id === id)
     if (cue) return { fps: timeline.fps, range: audibleInterval(cue, timeline.durationInFrames), cue: audioState(dir, cue) }
@@ -127,8 +127,16 @@ export function reviseCreative(dir, timeline, patch, { desktop = false } = {}) {
   }
   for (const { kind, id } of list(patch.lock ?? [], 'lock')) {
     if (next.locks.some((v) => v.kind === kind && v.id === id)) continue
-    const state = lockState(dir, timeline, kind, id)
-    next.locks.push({ kind, id, hash: decisionHash(state), range: state.range })
+    // 旧锁与不能静态解析的兼容场景沿用原目录指纹，不在读取时重建锁。
+    let state, scope
+    if (kind === 'clip') {
+      try {
+        state = lockState(dir, timeline, kind, id, 'imports')
+        scope = 'imports'
+      } catch { /* 兼容渲染器支持其他依赖 */ }
+    }
+    state ??= lockState(dir, timeline, kind, id)
+    next.locks.push({ kind, id, hash: decisionHash(state), range: state.range, ...(scope && { scope }) })
   }
   if (next.locks.length > 200) throw new Error('最多支持 200 项锁定')
   return { ...timeline, creative: next }
@@ -138,7 +146,7 @@ function lockIssues(dir, timeline, locks) {
   const issues = []
   for (const lock of locks) {
     let changed = true, reason = ''
-    try { changed = decisionHash(lockState(dir, timeline, lock.kind, lock.id)) !== lock.hash }
+    try { changed = decisionHash(lockState(dir, timeline, lock.kind, lock.id, lock.scope)) !== lock.hash }
     catch (error) { reason = '，' + error.message }
     if (changed) issues.push({ code: 'creative_lock', objectType: lock.kind, objectId: lock.id, range: lock.range,
       message: '已锁定的' + ({ clip: '画面段', audio: '音轨', subtitle: '字幕' }[lock.kind] || '内容') + ' ' + lock.id + ' 会发生变化' + reason })
@@ -163,7 +171,7 @@ export function guardCreativeCommit(dir, previous, next, allowed) {
   if (issues.length) throw conflict(issues[0].message + '。保留原稿或在工作台明确解锁')
 }
 
-function requiredContent(timeline, dir, requirements) {
+function requiredContent(timeline, dir, requirements, reportedTexts) {
   const failures = []
   const fail = (code, message, objectId) => failures.push({ code, message, objectId, objectType: 'timeline' })
   if (requirements.durationFrames && timeline.durationInFrames !== requirements.durationFrames) {
@@ -187,7 +195,7 @@ function requiredContent(timeline, dir, requirements) {
     .map((v) => v.text))
   for (const g of graphics) for (const text of graphicTexts(g)) texts.add(text)
   for (const text of requirements.texts || []) {
-    if (!texts.has(text)) fail('required_text', '缺少指定的可核对文案「' + text + '」。请保留完整字幕或可编辑文字层')
+    if (!texts.has(text) && !reportedTexts.has(text)) fail('required_text', '缺少指定的可核对文案「' + text + '」。请保留完整字幕或可编辑文字层')
   }
   for (const role of requirements.audioRoles || []) {
     const available = (timeline.audio || []).some((cue) => {
@@ -209,7 +217,13 @@ function requiredContent(timeline, dir, requirements) {
 export function inspectCreativeDelivery(dir, timeline, report = checkBrief(dir, timeline)) {
   const policy = creativePolicyOf(timeline)
   const issues = lockIssues(dir, timeline, policy.locks)
-  if (Object.keys(policy.requirements).length) issues.push(...requiredContent(timeline, dir, policy.requirements))
+  if (Object.keys(policy.requirements).length) {
+    // 同一项全片文案同时出现在简表与规范时，保留带规则 ID 和帧数的详细报告。
+    const failed = new Set(report.results.filter((r) => r.level === 'required' && r.status === 'fail').map((r) => r.id))
+    const reportedTexts = new Set((policy.brief?.rules || []).filter((r) => failed.has(r.id) && r.check === 'text' &&
+      !r.clipId && !r.except?.length && r.frame == null && (r.minFrames ?? 1) === 1).map((r) => r.text))
+    issues.push(...requiredContent(timeline, dir, policy.requirements, reportedTexts))
+  }
   issues.push(...briefIssues(report))
   return issues.map((item) => ({ ...item, severity: 'error', detector: 'creative', confidence: 1,
     recommendation: '核对工程的创作要求，修复该项或由用户在工作台调整。仍可单独预览和试制。' }))
