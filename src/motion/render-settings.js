@@ -26,10 +26,10 @@ export const RENDER_DEFAULTS = {
 }
 
 const LIMITS = {
-  codec: ['h264', 'h265', 'vp8', 'vp9'],
-  crf: [10, 18],
+  codec: ['h264', 'h265', 'av1', 'vp8', 'vp9'],
+  crf: [10, 32],           // 交付级上限：av1/h265 的可用范围比 h264 更宽，按 codec 分别校验见 validateRenderSettingsPatch
   preset: ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'],
-  pixelFormat: ['yuv420p', 'yuv422p', 'yuv444p'],
+  pixelFormat: ['yuv420p', 'yuv422p', 'yuv444p', 'yuv420p10le', 'yuv422p10le', 'yuv444p10le'],
   colorSpace: ['bt709', 'bt2020-10', 'bt2020-12'],
   scale: [1, 2],
   concurrency: [1, 4],
@@ -39,6 +39,117 @@ const LIMITS = {
 }
 
 const NUMERIC = new Set(['crf', 'scale', 'concurrency', 'samples', 'shutter', 'timeoutMs', 'sampleRate'])
+
+// 各编码器自己的 CRF 合法范围（与 Remotion renderer/crf.js 保持一致）。
+export const CODEC_CRF_RANGE = Object.freeze({ h264: [1, 51], h265: [0, 51], av1: [0, 63], vp8: [4, 63], vp9: [0, 63] })
+// 画质默认值：h264 用交付级 14；h265 / av1 在同等观感下数值更高。
+const CODEC_DEFAULT_CRF = { h264: 14, h265: 18, av1: 24, vp8: 14, vp9: 14 }
+const CODEC_PRESET_OK = { h264: true, h265: false, av1: false, vp8: false, vp9: false }
+
+// Remotion 4.x 的 colorSpace 合法值只有 default / bt601 / bt709 / bt2020-ncl；
+// 插件对外用 bt2020-10 / bt2020-12 表达"10/12bit BT.2020"，这里映射成 Remotion 认识的名字。
+export function remotionColorSpace(colorSpace) {
+  if (colorSpace === 'bt2020-10' || colorSpace === 'bt2020-12') return 'bt2020-ncl'
+  return colorSpace || 'bt709'
+}
+
+// 深色位深 -> 像素格式：8bit 用 yuv420p，10bit 用 yuv420p10le（UI 只暴露这两档）。
+export const BIT_DEPTH_PIXEL_FORMAT = Object.freeze({ 8: 'yuv420p', 10: 'yuv420p10le' })
+
+const RENDER_KEYS = Object.freeze(['codec', 'crf', 'preset', 'pixelFormat', 'colorSpace', 'scale', 'concurrency',
+  'audioBitrate', 'sampleRate', 'timeoutMs', 'samples', 'sampleCaptions', 'shutter'])
+
+/** 严格校验一组 render 设置补丁（只收 RENDER_DEFAULTS 里的键），返回规范化后的新补丁。
+ *  非法值抛中文错误——命令层和工具层共用这一份，避免"越界静默夹取"。 */
+export function validateRenderSettingsPatch(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('render 设置必须是对象')
+  const unknown = Object.keys(patch).filter((key) => !RENDER_KEYS.includes(key))
+  if (unknown.length) throw new Error('不支持的渲染设置字段：' + unknown.join('、') + '（支持：' + RENDER_KEYS.join('、') + '）')
+  const next = {}
+  for (const key of RENDER_KEYS) {
+    if (!Object.hasOwn(patch, key) || patch[key] === undefined || patch[key] === null) continue
+    const value = patch[key]
+    if (key === 'sampleCaptions') {
+      if (typeof value !== 'boolean') throw new Error('sampleCaptions 必须是布尔值')
+      next[key] = value
+      continue
+    }
+    if (key === 'codec') {
+      if (!LIMITS.codec.includes(value)) throw new Error('codec 只能是 ' + LIMITS.codec.join(' / '))
+      next[key] = value
+      continue
+    }
+    if (key === 'pixelFormat') {
+      if (!LIMITS.pixelFormat.includes(value)) throw new Error('pixelFormat 只能是 ' + LIMITS.pixelFormat.join(' / '))
+      next[key] = value
+      continue
+    }
+    if (key === 'colorSpace') {
+      if (!LIMITS.colorSpace.includes(value)) throw new Error('colorSpace 只能是 ' + LIMITS.colorSpace.join(' / '))
+      next[key] = value
+      continue
+    }
+    if (key === 'preset') {
+      if (!LIMITS.preset.includes(value)) throw new Error('preset 只能是 ' + LIMITS.preset.join(' / '))
+      next[key] = value
+      continue
+    }
+    if (key === 'audioBitrate') {
+      if (typeof value !== 'string' || !/^\d{2,3}k$/.test(value)) throw new Error('audioBitrate 必须形如 320k')
+      next[key] = value
+      continue
+    }
+    if (key === 'sampleRate') {
+      if (![44100, 48000].includes(value)) throw new Error('sampleRate 只能是 44100 或 48000')
+      next[key] = value
+      continue
+    }
+    if (key === 'crf') {
+      const number = Number(value)
+      if (!Number.isFinite(number)) throw new Error('crf 必须是数字')
+      const codec = patch.codec || 'h264'
+      const range = CODEC_CRF_RANGE[codec]
+      if (range && (number < range[0] || number > range[1])) throw new Error('crf 对 ' + codec + ' 只能在 ' + range[0] + '–' + range[1] + ' 之间')
+      next[key] = number
+      continue
+    }
+    if (key === 'timeoutMs') {
+      const number = Number(value)
+      if (!Number.isFinite(number) || number < LIMITS.timeoutMs[0] || number > LIMITS.timeoutMs[1]) throw new Error('timeoutMs 必须在 ' + LIMITS.timeoutMs[0] + '–' + LIMITS.timeoutMs[1] + ' 毫秒之间')
+      next[key] = Math.round(number)
+      continue
+    }
+    // 其余数值键：scale / concurrency / samples / shutter
+    const number = Number(value)
+    if (!Number.isFinite(number)) throw new Error(key + ' 必须是数字')
+    const limit = LIMITS[key]
+    if (number < limit[0] || number > limit[1]) throw new Error(key + ' 必须在 ' + limit[0] + '–' + limit[1] + ' 之间')
+    if (key === 'samples' && !Number.isInteger(number)) throw new Error('samples 必须是整数')
+    if (key === 'scale' && ![1, 2].includes(number)) throw new Error('scale 只能是 1 或 2')
+    if (key === 'concurrency' && !Number.isInteger(number)) throw new Error('concurrency 必须是整数')
+    next[key] = key === 'shutter' ? Math.round(number * 1000) / 1000 : Math.round(number)
+  }
+  return next
+}
+
+/** 把校验过的 render 补丁合并进 timeline.render，返回新 timeline（不改原对象）。 */
+export function applyRenderSettingsPatch(timeline, patch) {
+  const next = validateRenderSettingsPatch(patch)
+  if (!Object.keys(next).length) throw new Error('render 设置至少要有改动一项')
+  const merged = { ...(timeline.render && typeof timeline.render === 'object' ? timeline.render : {}), ...next }
+  // 切编码时如果没显式给 crf / preset，跟着换默认，避免沿用上一个编码器的数值。
+  if (next.codec && patch.crf === undefined) delete merged.crf
+  if (next.codec && patch.preset === undefined && !CODEC_PRESET_OK[next.codec]) delete merged.preset
+  return { ...timeline, render: merged }
+}
+
+/** 导出时实际传给 Remotion / FFmpeg 的渲染参数：在 resolveRenderSettings 基础上补齐编码相关默认值。 */
+export function resolveCodecOptions(settings) {
+  const codec = settings.codec || 'h264'
+  const crf = settings.crf ?? CODEC_DEFAULT_CRF[codec] ?? 14
+  const preset = CODEC_PRESET_OK[codec] ? (settings.preset || 'slow') : undefined
+  return { codec, crf, preset }
+}
 
 function clean(input) {
   if (!input || typeof input !== 'object') return {}
@@ -50,6 +161,7 @@ export function resolveRenderSettings(timeline, overrides = {}) {
   const merged = { ...RENDER_DEFAULTS, ...clean(stored), ...clean(overrides) }
   const warnings = []
   const settings = {}
+  const explicitCrf = clean(stored).crf !== undefined || clean(overrides).crf !== undefined
   for (const key of Object.keys(RENDER_DEFAULTS)) {
     const value = merged[key]
     const limit = LIMITS[key]
@@ -90,6 +202,8 @@ export function resolveRenderSettings(timeline, overrides = {}) {
     warnings.push('scale=' + settings.scale + ' × samples=' + settings.samples + ' 相当于 ' + settings.estimatedCost
       + ' 倍像素工作量（预算 ' + budget + '）；建议 samples 降到 ' + suggestSamples + ' 或关掉超采样')
   }
+  // 没显式给 crf 时，按最终编码器取各自的画质默认值（h264=14，h265=18，av1=24）。
+  if (!explicitCrf) settings.crf = CODEC_DEFAULT_CRF[settings.codec] ?? RENDER_DEFAULTS.crf
   settings.pixels = pixels
   settings.warnings = warnings
   return settings
@@ -107,8 +221,9 @@ export function timeoutFor(settings, frames) {
 // 写进报告的一行字：出问题时要能一眼看出「这条片子是用什么参数渲的」。
 export function describeRenderSettings(settings) {
   const s = settings || RENDER_DEFAULTS
+  const depth = /10le$/.test(s.pixelFormat || '') ? '10bit' : '8bit'
   return [
-    s.codec, 'crf=' + s.crf, 'preset=' + s.preset, s.pixelFormat, s.colorSpace,
+    s.codec, 'crf=' + s.crf, ...(s.preset ? ['preset=' + s.preset] : []), s.pixelFormat, depth, s.colorSpace,
     'scale=' + s.scale, 'samples=' + s.samples, 'shutter=' + s.shutter, 'concurrency=' + s.concurrency,
     'audio=' + s.audioBitrate + '/' + Math.round(s.sampleRate / 1000) + 'k',
   ].join(' · ')

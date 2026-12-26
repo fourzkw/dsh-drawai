@@ -465,6 +465,8 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-title{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wb-page{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 7px;color:var(--wb-muted);font-size:10.5px;white-space:nowrap}
 .wb-meta{font-size:11.5px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw}
+.wb-export-spec{font-size:11.5px;color:var(--wb-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.wb-export-warn{flex-basis:100%;font-size:11px;line-height:1.45;color:var(--wb-warn)}
 .wb-spacer{flex:1}
 .wb-btn{appearance:none;border:1px solid var(--wb-border-strong);background:var(--wb-bg-control);color:var(--wb-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .wb-btn:hover{border-color:color-mix(in srgb,var(--wb-border-strong) 72%,var(--wb-text));background:var(--wb-bg-control-hover)}
@@ -811,7 +813,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
   .wb-library-close{display:inline-flex}
   .wb-library-backdrop{display:block;position:absolute;inset:0;background:#0004;z-index:21}
 }
-@media (max-width:900px){.wb-meta{display:none}.wb-title{max-width:36vw}}
+@media (max-width:900px){.wb-meta,.wb-export-spec{display:none}.wb-title{max-width:36vw}}
 @media (max-width:760px){
   .wb-header{gap:5px;padding:6px 8px}
   .wb-heading{max-width:44vw;min-width:0}
@@ -1710,7 +1712,11 @@ function App() {
         baseRevision = saved.revision
       }
       const quality = exportEngine === 'drawai-2x' ? { backend: 'drawai', scale: 2 } : { backend: exportEngine }
-      const result = await request('render', { baseRevision, format, ...quality, ...(quality.backend === 'drawai' && sampling) })
+      // 导出规格（编码/色深/色彩空间）以 timeline.render 为准；dirty 时上面已先 save。
+      // 请求里再显式带一份，避免异步渲染任务只拿到旧的进程内设置。
+      const storedRender = timelineRef.current?.render
+      const render = storedRender && typeof storedRender === 'object' ? { ...storedRender } : null
+      const result = await request('render', { baseRevision, format, ...quality, ...(render ? { render } : {}), ...(quality.backend === 'drawai' && sampling) })
       if (result.conflict) {
         setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
         return
@@ -2254,6 +2260,11 @@ function App() {
   const overlayClipCount = React.useMemo(() => overlays.reduce((count, track) => count + track.clips.length, 0), [overlays])
   const unused = timeline.shots.filter((s) => OPS.isPlayableSource(s) && !sourceUsageById.get(s.id)?.usedByClips && !sourceUsageById.get(s.id)?.referencedBySources)
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
+  // 顶栏导出摘要与 DrawAI 引擎兼容提示：都从当前时间线的工程规格 + timeline.render 派生。
+  const exportSpec = exportSummaryOf(timeline)
+  const exportRender = renderSettingsOf(timeline)
+  const drawaiEngineWarning = (exportEngine === 'drawai' || exportEngine === 'drawai-2x')
+    && (exportRender.codec !== 'h264' || exportRender.pixelFormat !== 'yuv420p' || exportRender.colorSpace !== 'bt709')
 
   return (
     <PlayheadContext.Provider value={playheadStore}>
@@ -2296,6 +2307,7 @@ function App() {
           if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
         <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
+        <span className="wb-export-spec" aria-label={'当前导出规格：' + exportSpec} title={'当前导出规格：' + exportSpec}>{'导出：' + exportSpec}</span>
         <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
           title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。">
           <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
@@ -2303,6 +2315,7 @@ function App() {
           <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
           <option value="ffmpeg">优先直剪</option>
         </select>
+        {drawaiEngineWarning ? <span className="wb-export-warn" role="note">DrawAI 独立合成仅保证 H.264 8bit BT.709 最佳；H.265 / AV1 / 10bit 请改选标准渲染（Remotion）或自动引擎</span> : null}
         <button className="wb-btn" type="button" disabled={readOnly || !!conflict || renderBusy || playing || someActive}
           aria-label="时间采样与精确抽帧" title="按当前时间采样检查画面。不会改变实时播放预算。"
           onClick={() => setProofFrame(getPlayhead())}>{sampling && exportEngine.startsWith('drawai')
@@ -2590,6 +2603,49 @@ function StylePicker({ label, assignment, inherited, resolved, disabled, onChang
 const TRANSITION_LABELS = { crossfade: '叠化', wipe: '遮罩擦除', color_morph: '颜色插值', shared_element: '共享元素' }
 const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部', down: '从顶部' }
 
+// 导出规格档位：分辨率/帧率属于工程规格（set_project_spec），色深/编码属于渲染规格（set_render_settings）。
+const EXPORT_RESOLUTIONS = [
+  { label: '1080p', width: 1920, height: 1080 },
+  { label: '4K', width: 3840, height: 2160 },
+  { label: '8K', width: 7680, height: 4320 },
+]
+const EXPORT_FPS = [30, 60, 120]
+const EXPORT_PIXEL_FORMATS = [
+  { value: 'yuv420p', label: '8bit（yuv420p）', short: '8bit' },
+  { value: 'yuv420p10le', label: '10bit（yuv420p10le）', short: '10bit' },
+]
+const EXPORT_CODECS = [
+  { value: 'h264', label: 'H.264（h264）', short: 'H.264' },
+  { value: 'h265', label: 'H.265（h265）', short: 'H.265' },
+  { value: 'av1', label: 'AV1（av1）', short: 'AV1' },
+]
+const EXPORT_RENDER_DEFAULTS = { codec: 'h264', pixelFormat: 'yuv420p', colorSpace: 'bt709' }
+
+/** 读 timeline.render 的导出规格；缺省或空值回退到后端默认的 h264 / yuv420p / bt709。 */
+function renderSettingsOf(timeline) {
+  const render = timeline && timeline.render && typeof timeline.render === 'object' ? timeline.render : {}
+  const pick = (value, fallback) => typeof value === 'string' && value ? value : fallback
+  return {
+    codec: pick(render.codec, EXPORT_RENDER_DEFAULTS.codec),
+    pixelFormat: pick(render.pixelFormat, EXPORT_RENDER_DEFAULTS.pixelFormat),
+    colorSpace: pick(render.colorSpace, EXPORT_RENDER_DEFAULTS.colorSpace),
+  }
+}
+
+/** 顶栏摘要，例如「4K · 60fps · 10bit · H.265」；非档位值直接显示当前数值。 */
+function exportSummaryOf(timeline) {
+  const render = renderSettingsOf(timeline)
+  const resolution = EXPORT_RESOLUTIONS.find((item) => item.width === timeline.width && item.height === timeline.height)
+  const depth = EXPORT_PIXEL_FORMATS.find((item) => item.value === render.pixelFormat)
+  const codec = EXPORT_CODECS.find((item) => item.value === render.codec)
+  return [
+    resolution ? resolution.label : timeline.width + '×' + timeline.height,
+    timeline.fps + 'fps',
+    depth ? depth.short : render.pixelFormat,
+    codec ? codec.short : render.codec,
+  ].join(' · ')
+}
+
 function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
   const values = { width: timeline.width, height: timeline.height, fps: timeline.fps,
     duration: timeline.durationInFrames / timeline.fps }
@@ -2603,6 +2659,17 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
     } catch (error) { return { reason:error.message } }
   }, [duration, shorter, timeline])
   const fields = [['width', '宽度（像素）'], ['height', '高度（像素）'], ['fps', '帧率'], ['duration', '时长（秒）']]
+  // 色深/编码始终从 timeline.render 派生：命令写回后即使组件没重挂，下拉也显示最新值。
+  const render = renderSettingsOf(timeline)
+  const resolution = EXPORT_RESOLUTIONS.find((item) => item.width === timeline.width && item.height === timeline.height)
+  const fpsPreset = EXPORT_FPS.includes(timeline.fps)
+  const depthKnown = EXPORT_PIXEL_FORMATS.some((item) => item.value === render.pixelFormat)
+  const codecKnown = EXPORT_CODECS.some((item) => item.value === render.codec)
+  const h264TenBit = render.codec === 'h264' && render.pixelFormat === 'yuv420p10le'
+  // 分辨率/帧率是工程规格：带上当前三项一起提交，只覆盖被改的那一项。
+  const applySpec = (patch) => onCommand({ op: 'set_project_spec', spec: { width: timeline.width, height: timeline.height, fps: timeline.fps, ...patch } })
+  // 色深/编码是渲染规格：render 块带齐当前 pixelFormat + codec，只覆盖被改的那一项。
+  const applyRender = (patch) => onCommand({ op: 'set_render_settings', render: { pixelFormat: render.pixelFormat, codec: render.codec, ...patch } })
   const submit = (event) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -2612,7 +2679,45 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
   }
   return (
     <form onSubmit={submit}>
-      <h4>工程规格</h4>
+      <h4>导出规格</h4>
+      <label className="wb-field">分辨率
+        <select aria-label="导出分辨率" value={resolution ? resolution.label : 'custom'} disabled={readOnly}
+          onChange={(event) => {
+            const next = EXPORT_RESOLUTIONS.find((item) => item.label === event.target.value)
+            if (next) applySpec({ width: next.width, height: next.height })
+          }}>
+          {resolution ? null : <option value="custom" disabled>自定义（当前 {timeline.width}×{timeline.height}）</option>}
+          {EXPORT_RESOLUTIONS.map((item) => <option key={item.label} value={item.label}>{item.label}（{item.width}×{item.height}）</option>)}
+        </select>
+      </label>
+      <label className="wb-field">帧率
+        <select aria-label="导出帧率" value={fpsPreset ? String(timeline.fps) : 'custom'} disabled={readOnly}
+          onChange={(event) => {
+            const next = Number(event.target.value)
+            if (EXPORT_FPS.includes(next)) applySpec({ fps: next })
+          }}>
+          {fpsPreset ? null : <option value="custom" disabled>自定义（当前 {timeline.fps}fps）</option>}
+          {EXPORT_FPS.map((value) => <option key={value} value={String(value)}>{value} fps</option>)}
+        </select>
+      </label>
+      <label className="wb-field">色深
+        <select aria-label="导出色深" value={render.pixelFormat} disabled={readOnly}
+          onChange={(event) => applyRender({ pixelFormat: event.target.value })}>
+          {depthKnown ? null : <option value={render.pixelFormat} disabled>{render.pixelFormat}（当前值）</option>}
+          {EXPORT_PIXEL_FORMATS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </label>
+      <label className="wb-field">编码
+        <select aria-label="导出编码" value={render.codec} disabled={readOnly}
+          onChange={(event) => applyRender({ codec: event.target.value })}>
+          {codecKnown ? null : <option value={render.codec} disabled>{render.codec}（当前值）</option>}
+          {EXPORT_CODECS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </label>
+      {h264TenBit && <p className="wb-hint" role="note">H.264 10bit 为 High 10，部分播放器/硬解不支持；建议 H.265 10bit 或 AV1</p>}
+      {render.codec === 'av1' && <p className="wb-hint" role="note">AV1（libaom）编码很慢，适合短片或过夜任务</p>}
+      <div className="wb-mini">色彩空间：{render.colorSpace} · 导出规格随工程保存，导出成片时自动生效</div>
+      <h4>工程规格（自定义数值）</h4>
       {fields.map(([key, label]) => (
         <label key={key} className="wb-field">{label}
           <input type="number" name={key} defaultValue={values[key]} step={key === 'duration' ? 'any' : 1}

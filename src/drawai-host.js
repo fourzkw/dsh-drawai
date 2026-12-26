@@ -46,7 +46,7 @@ import { readTimeline, buildComposition, listFiles, registerProject, registerSce
 import { cachePreviewRange } from './motion/preview-cache.js'
 import { createExportFrames } from './motion/export/frame-store.js'
 import { renderProject, outputInfo, resolveExportBackend } from './motion/render.js'
-import { describeRenderSettings } from './motion/render-settings.js'
+import { describeRenderSettings, validateRenderSettingsPatch } from './motion/render-settings.js'
 import { attachEvidence, previewWithEvidence, reviewWithEvidence } from './motion/creative-preview.js'
 import { addFeedback, getProof, confirmProofAttachment } from './motion/creative-evidence.js'
 import { checkCodeBatch } from './motion/code-review.js'
@@ -8482,6 +8482,9 @@ function sanitizeNewName(raw) {
         properties: { width: { type: 'number' }, height: { type: 'number' }, fps: { type: 'number' }, duration: { type: 'number' } },
         description: '工程规格 {width,height,fps,duration}（像素与秒），只覆盖显式给出的项',
       },
+      render: { type: 'object', additionalProperties: true,
+        description: '导出编码设置 {codec:h264|h265|av1, pixelFormat:yuv420p|yuv420p10le, colorSpace?:bt709|bt2020-10|bt2020-12, crf?, preset?, concurrency?, timeoutMs?}。create 时写入工程 timeline.render；之后可用 motion_edit set_render_settings 修改。不传则保持原值或默认 h264/yuv420p/bt709。',
+      },
       prompt: { type: 'string', description: '这条片子的目标或制作说明，会写进 BRIEF.md' },
       theme: { type: 'string', description: '配色主题名：vintage-kraft / deep-ocean / obsidian-violet / modern-light / midnight / solar-pop / coral-burst / color-play / paper-ink。给了就在工程里生成 theme.ts，场景里从 ./theme 导入 PAPER、INK、DUST、STAMP 引用。' },
       themeTokens: {
@@ -8594,6 +8597,7 @@ function sanitizeNewName(raw) {
       const project = await canvasProjectFor(scope.sessionId, loaded)
       const dir = project.dir
       const specArg = jsonObject(args.spec)
+      const renderArg = args.render === undefined || args.render === null ? null : validateRenderSettingsPatch(jsonObject(args.render))
       const styleArg = String(jsonValue(args.style) || '').trim()
       const themeTokensArg = jsonValue(args.themeTokens)
       const firstCreate = args.action === 'create' && project.created === true
@@ -8793,6 +8797,7 @@ function sanitizeNewName(raw) {
         mutate(current) {
           let next = current
           if (Object.keys(specArg).length) next = updateProjectSpec(next, specArg)
+          if (renderArg && Object.keys(renderArg).length) next = { ...next, render: { ...(next.render && typeof next.render === 'object' ? next.render : {}), ...renderArg } }
           if (style) next = withTimelineStyle(next, style)
           if (resolvedTheme) next = { ...next, theme: resolvedTheme }
           if (args.creative !== undefined) next = reviseCreative(dir, next, jsonValue(args.creative))
@@ -8861,7 +8866,7 @@ function sanitizeNewName(raw) {
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: 'apply：按数组顺序执行，最多 200 项。子序列用 query.select=instances 查主合成与局部范围、完整 instancePath。edit_sequence 传 sourceId、operations 修改母版，另传 instancePath 仅改该处引用，返回新的 sourceId。自由代码可用 {op:"create_code_scene",sourceId:"orbit",clipId:"orbit-a",runtime:"canvas",durationFrames:90,source:"ctx.fillRect(10+frame,30,40,40)"}。runtime 可用 canvas、gsap、pixi、three、shader。JS 写同步函数体，直接使用 width,height,frame,localFrame,time(秒),progress,fps,durationFrames,props,assets,random()。Canvas/GSAP 用 ctx，GSAP 用 seek(时间线) 定位，Pixi 用 PIXI 和 stage，Three 用 THREE、scene、camera。禁止外部请求、import、独立计时器。' + CODE_SCENE_GUIDE + 'controls=[{name:"size",type:"number",min:0,max:500,default:40}] 或 color/text/boolean，assets={hero:"图片来源ID"}。用 update_clip.patch.parameters.props 改实例，parameters.assets={hero:"另一张图的来源ID"} 仅换当前片段的已命名图片，两个分组独立替换，传空对象重置该组。param.size 可做数值关键帧。query.select=code 且 ids=[sourceId] 可分页按行读源码。update_code_scene 传 sourceId 和 source 改母版，保留片段与关键帧。自定义画面可直接用 {op:"create_web_scene",sourceId:"art",clipId:"intro",startFrame:0,role:"overlay",html:"..."}，展开为素材与片段两项。代码和 HTML 均可指定 newTrackId、durationFrames（片段帧数）。仅建素材也可用 create_graphic 的 graphic:{preset:"html",html:"..."}，再 insert_clip，shotId 必须是前面的 sourceId。单个外层元素声明 data-width、data-height、data-duration 秒，data-layer 标识图层，data-editable 标识可编辑文字。用 <img data-slot="paper" data-source-id="已登记图片ID"> 放入原件，SVG 可用 <image data-slot="paper" data-source-id="已登记图片ID" width="200" height="80"/>。不写 src 或 href。update_clip.patch.parameters.assets 可按名称替换当前实例。支持内联 SVG 几何路径、同画面渐变、裁剪、几何图案 pattern（defs 内用 userSpaceOnUse）、CSS 关键帧和静态 GSAP 时间线声明（含 stagger、addLabel、strokeDashoffset），无外部请求或脚本执行。set_motion_path 仅替换片段或元素的 X/Y 路径，坐标为相对中心的像素。如 {op:"set_motion_path",clipId:"label",orient:true,points:[{frame:0,x:-240,y:60,out:[-140,-150],easing:"easeInOut"},{frame:45,x:240,y:60,in:[140,-150]}]}。可带 elementId，关键帧缓动支持 spring(1.5,6) 或 inertia。apply_animation_preset 可为 elementIds 指定 staggerFrames 逐个入场。title 和 lowerThird 可设 typography:{unit:glyph|word|line|all,motion:rise|slide|scale|fade|still,order:forward|reverse|center,align:auto|left|center|right,easing,staggerFrames,durationFrames,rule}。arrange_sources 按 shotIds 顺序追加主轨，可指定 startFrame、每镜 durationFrames 和 ripple。create_graphic 通过 sourceId、durationFrames、graphic 创建内置动态图形，随后用 insert_clip 的 shotId 上轨。graphic 的 preset 取 title、lowerThird、counter、bars、orbit、particles、three、html 或 lottie。HTML 动画通过 motion_project import_html 登记后，可用 update_clip 的 patch.parameters 设置 title、subtitle、texts、accent、color、loop、rate、reverse。texts 按 data-editable 自定义字段名传入文字，省略的字段沿用素材值。查询 elements 的 tweens 获得已转换动画的 index。可在 patch.parameters.tweens 以 index 为键，覆盖 start、duration（秒）、ease、repeat、yoyo、from 或 to 的原有属性。保留其他 parameters。shift_keyframes 以 clipId、可选 elementId、points 数组里的 property 和原 frame 选中关键帧，deltaFrames 为整数相对偏移，copy=true 保留原点。edit_sequence 支持对内部 SVG、GLB 或 HTML 执行 set_element_keyframes、shift_keyframes 和 apply_animation_preset。lottie 用 animation 传入自包含矢量 JSON，可通过 loop、reverse、rate、tint 调整。已有文件优先使用 motion_project import_lottie。按 editable.layers[].id 在 parameters.layerEdits 中覆盖对应图层的 hidden、opacity(原透明度百分比)、color、x/y 像素偏移，只用该层 fields 允许的字段，保留其余图层。three 的 model 取 knot、rings、cube 或 crystal，surface 取 satin、metal 或 wire，turns 为 -8 到 8 圈，tilt 为 -90 到 90 度。GLB 模型请通过 motion_project import_glb 登记，支持稀疏顶点、三角带、三角扇与 POSITION/NORMAL 形变。按 geometry.morphs 的节点 ID 在 parameters.morphWeights 提供权重数组，null 跟随原始动作。glbTake、blendTake 指定两组动作（-1 初始姿势），blend 和 model.blend 关键帧控制第二动作 0–100% 权重。surface 可用 original 保留原材质，yaw 与 roll 为 -180 到 180 度。三维镜头 zoom 取 0.25 到 8，centerX、centerY 为取景中心相对原画面中心的百分比偏移（±50，向右、向下为正）。particles 的 form 可用 cycle、sphere、wave 或 torus，支持 title/subtitle/color/accent/background/value/suffix/values，色值用 #rrggbb，背景可用 transparent。capture_sequence 用 clipIds、sourceId、name 创建可重复插入的画面子序列。edit_sequence 用 sourceId 和 operations 编辑其局部画面轨道。transform_clip 接受 clipId、transform、可选 keyframes。set_project_spec 接受 spec:{width,height,fps,duration}，duration 单位是秒。明确裁短片尾时仅传 spec:{duration} 与 trimTail:true，跨越片尾的画面、音轨与字幕同裁，避免整项移除。关键帧和音效一起推迟可在同批提交 shift_keyframes 与 update_audio.patch.from，后者填绝对帧号。add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。转场和关键帧的 easing 还可写 cubic-bezier(0.16,0.78,0.32,1)，四个坐标均在 0–1 之间。回写裁剪后的关键帧要保留 easingRange。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除。三维可写 camera.zoom、camera.centerX/Y、camera.focusDistance（0.1–40，横屏中心约 5.95）、camera.focusBlur（1080 高度的 0–16px，0 关闭景深）；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/speed（视频 0.5、1、1.5、2、3、4 倍）/appearance（crop 上右下左百分比数组、mask、effect、blendMode、grade 调色对象。grade 的 brightness/contrast 为 0–200%、saturation 为 0–300%、hue 为 -180 到 180 度，均填数字）/parameters（场景自定义参数或动态图形的局部属性）/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
+        description: 'apply：按数组顺序执行，最多 200 项。子序列用 query.select=instances 查主合成与局部范围、完整 instancePath。edit_sequence 传 sourceId、operations 修改母版，另传 instancePath 仅改该处引用，返回新的 sourceId。自由代码可用 {op:"create_code_scene",sourceId:"orbit",clipId:"orbit-a",runtime:"canvas",durationFrames:90,source:"ctx.fillRect(10+frame,30,40,40)"}。runtime 可用 canvas、gsap、pixi、three、shader。JS 写同步函数体，直接使用 width,height,frame,localFrame,time(秒),progress,fps,durationFrames,props,assets,random()。Canvas/GSAP 用 ctx，GSAP 用 seek(时间线) 定位，Pixi 用 PIXI 和 stage，Three 用 THREE、scene、camera。禁止外部请求、import、独立计时器。' + CODE_SCENE_GUIDE + 'controls=[{name:"size",type:"number",min:0,max:500,default:40}] 或 color/text/boolean，assets={hero:"图片来源ID"}。用 update_clip.patch.parameters.props 改实例，parameters.assets={hero:"另一张图的来源ID"} 仅换当前片段的已命名图片，两个分组独立替换，传空对象重置该组。param.size 可做数值关键帧。query.select=code 且 ids=[sourceId] 可分页按行读源码。update_code_scene 传 sourceId 和 source 改母版，保留片段与关键帧。自定义画面可直接用 {op:"create_web_scene",sourceId:"art",clipId:"intro",startFrame:0,role:"overlay",html:"..."}，展开为素材与片段两项。代码和 HTML 均可指定 newTrackId、durationFrames（片段帧数）。仅建素材也可用 create_graphic 的 graphic:{preset:"html",html:"..."}，再 insert_clip，shotId 必须是前面的 sourceId。单个外层元素声明 data-width、data-height、data-duration 秒，data-layer 标识图层，data-editable 标识可编辑文字。用 <img data-slot="paper" data-source-id="已登记图片ID"> 放入原件，SVG 可用 <image data-slot="paper" data-source-id="已登记图片ID" width="200" height="80"/>。不写 src 或 href。update_clip.patch.parameters.assets 可按名称替换当前实例。支持内联 SVG 几何路径、同画面渐变、裁剪、几何图案 pattern（defs 内用 userSpaceOnUse）、CSS 关键帧和静态 GSAP 时间线声明（含 stagger、addLabel、strokeDashoffset），无外部请求或脚本执行。set_motion_path 仅替换片段或元素的 X/Y 路径，坐标为相对中心的像素。如 {op:"set_motion_path",clipId:"label",orient:true,points:[{frame:0,x:-240,y:60,out:[-140,-150],easing:"easeInOut"},{frame:45,x:240,y:60,in:[140,-150]}]}。可带 elementId，关键帧缓动支持 spring(1.5,6) 或 inertia。apply_animation_preset 可为 elementIds 指定 staggerFrames 逐个入场。title 和 lowerThird 可设 typography:{unit:glyph|word|line|all,motion:rise|slide|scale|fade|still,order:forward|reverse|center,align:auto|left|center|right,easing,staggerFrames,durationFrames,rule}。arrange_sources 按 shotIds 顺序追加主轨，可指定 startFrame、每镜 durationFrames 和 ripple。create_graphic 通过 sourceId、durationFrames、graphic 创建内置动态图形，随后用 insert_clip 的 shotId 上轨。graphic 的 preset 取 title、lowerThird、counter、bars、orbit、particles、three、html 或 lottie。HTML 动画通过 motion_project import_html 登记后，可用 update_clip 的 patch.parameters 设置 title、subtitle、texts、accent、color、loop、rate、reverse。texts 按 data-editable 自定义字段名传入文字，省略的字段沿用素材值。查询 elements 的 tweens 获得已转换动画的 index。可在 patch.parameters.tweens 以 index 为键，覆盖 start、duration（秒）、ease、repeat、yoyo、from 或 to 的原有属性。保留其他 parameters。shift_keyframes 以 clipId、可选 elementId、points 数组里的 property 和原 frame 选中关键帧，deltaFrames 为整数相对偏移，copy=true 保留原点。edit_sequence 支持对内部 SVG、GLB 或 HTML 执行 set_element_keyframes、shift_keyframes 和 apply_animation_preset。lottie 用 animation 传入自包含矢量 JSON，可通过 loop、reverse、rate、tint 调整。已有文件优先使用 motion_project import_lottie。按 editable.layers[].id 在 parameters.layerEdits 中覆盖对应图层的 hidden、opacity(原透明度百分比)、color、x/y 像素偏移，只用该层 fields 允许的字段，保留其余图层。three 的 model 取 knot、rings、cube 或 crystal，surface 取 satin、metal 或 wire，turns 为 -8 到 8 圈，tilt 为 -90 到 90 度。GLB 模型请通过 motion_project import_glb 登记，支持稀疏顶点、三角带、三角扇与 POSITION/NORMAL 形变。按 geometry.morphs 的节点 ID 在 parameters.morphWeights 提供权重数组，null 跟随原始动作。glbTake、blendTake 指定两组动作（-1 初始姿势），blend 和 model.blend 关键帧控制第二动作 0–100% 权重。surface 可用 original 保留原材质，yaw 与 roll 为 -180 到 180 度。三维镜头 zoom 取 0.25 到 8，centerX、centerY 为取景中心相对原画面中心的百分比偏移（±50，向右、向下为正）。particles 的 form 可用 cycle、sphere、wave 或 torus，支持 title/subtitle/color/accent/background/value/suffix/values，色值用 #rrggbb，背景可用 transparent。capture_sequence 用 clipIds、sourceId、name 创建可重复插入的画面子序列。edit_sequence 用 sourceId 和 operations 编辑其局部画面轨道。transform_clip 接受 clipId、transform、可选 keyframes。set_project_spec 接受 spec:{width,height,fps,duration}，duration 单位是秒；分辨率支持 1080p/4K/8K（宽高 256–7680），fps 支持 12–120。set_render_settings 接受 render:{codec:"h264"|"h265"|"av1", pixelFormat:"yuv420p"|"yuv420p10le", colorSpace?, crf?, preset?, concurrency?, timeoutMs?}，写入工程 timeline.render 并随成片导出生效。明确裁短片尾时仅传 spec:{duration} 与 trimTail:true，跨越片尾的画面、音轨与字幕同裁，避免整项移除。关键帧和音效一起推迟可在同批提交 shift_keyframes 与 update_audio.patch.from，后者填绝对帧号。add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。例：[{op:"split_clip",clipId:"clip-x",frame:45},{op:"add_caption",subtitleId:"caption-2",text:"第二句",startFrame:192,endFrame:336,audioCueId:"voice-2"},{op:"set_element_keyframes",clipId:"chart-clip",elementId:"bar-b",keyframes:[{frame:15,property:"transform.scale",value:0.3,easing:"easeOut"},{frame:60,property:"transform.scale",value:1}]},{op:"apply_animation_preset",clipId:"chart-clip",elementId:"chart-title",preset:"slide_in_left",delayFrames:8,durationFrames:24}]。帧号均为整数；create_scene 接受 sceneId/name/purpose/script/clipIds/styleSlug/style，update_scene 用 sceneId + patch，set_scene_style 用 sceneId + styleSlug/style/replace，set_clip_style 用 clipId + styleSlug/style/replace。两者都可用 styleSlug:null + replace:true 恢复继承。delete_scene 用 sceneId。add_transition 用 fromClipId/toClipId/type/durationFrames，支持 crossfade、wipe、color_morph、shared_element，可选 transitionId 和 easing。转场和关键帧的 easing 还可写 cubic-bezier(0.16,0.78,0.32,1)，四个坐标均在 0–1 之间。回写裁剪后的关键帧要保留 easingRange。wipe 可传 direction 为 left/right/up/down。shared_element 必须传 elements:[{fromElementId,toElementId}]，两侧需登记对应 SVG 元素与边界。update_transition 用 transitionId + patch，delete_transition 用 transitionId。add_caption 接受 subtitleId/text/startFrame/endFrame 或 durationFrames/shotId/sceneId/audioCueId/style/words/wordTimingSource，update_caption 用 subtitleId + patch，delete_caption 用 subtitleId，sync_captions 用 subtitleId/cueId/shotId 重新对齐旁白。set_element_keyframes 用 clipId/elementId/keyframes 全量替换该元素关键帧，空数组清除；apply_animation_preset 用 clipId + elementId 或 elementIds + preset，可选 delayFrames/durationFrames/easing。group_clips 至少 2 段，ungroup_clips / delete_group 用 groupId，move_group 只适用于纯叠加轨分组；主轨 insert_clip / delete_clip / delete_group 可传 ripple:"all" 或 "none"，默认 "none"；overwrite_clip 不移动后续片段，未传 role 默认主轨；set_keyframes 的关键帧 frame 是片段局部帧，空数组清除。三维可写 camera.zoom、camera.centerX/Y、camera.focusDistance（0.1–40，横屏中心约 5.95）、camera.focusBlur（1080 高度的 0–16px，0 关闭景深）；update_clip 的 patch 可含 durationFrames/inOffset/opacity/transform/speed（视频 0.5、1、1.5、2、3、4 倍）/appearance（crop 上右下左百分比数组、mask、effect、blendMode、grade 调色对象。grade 的 brightness/contrast 为 0–200%、saturation 为 0–300%、hue 为 -180 到 180 度，均填数字）/parameters（场景自定义参数或动态图形的局部属性）/referenceSourceId/reference/startFrame（startFrame 仅叠加轨）/sceneId；update_track 的 patch 目前只接受 locked；add_audio 接受 file/role/from/durationInFrames/gainDb/fadeIn/fadeOut/trimStart/loop/duck，update_audio 用 cueId + patch，delete_audio 用 cueId。',
       },
       codeRepairs: { type: 'array', items: { type: 'json' },
         description: '可选。最多两项 {sourceId,file,source}。只在试绘定位到相同源和文件失败时按顺序试用，整批试绘通过才写入。' },
@@ -9233,23 +9238,32 @@ function sanitizeNewName(raw) {
   // 以前第一次 motion_preview 会在拼图时**静默下载** 110MB FFmpeg（motion_render 更早还要装 259MB 运行时），
   // 而下载发生在一次工具调用的 await 里：没有进度、宿主不能中止、慢网络下能卡几十分钟。
   // 现在安装归 motion_setup 显式执行，其它工具在环境没就绪时立刻给出可操作提示。
-  function exportSettings({ scale, samples, shutter, sampleCaptions }) {
+  // 导出设置：旧的平铺参数（scale/samples/shutter/sampleCaptions）保持原样；
+  // 新增的编码/色深/色彩空间等走 render 对象（工作台 body.render、motion_render args.render），
+  // 也兼容平铺写法。统一交给 validateRenderSettingsPatch 严格校验，非法值直接报中文错误。
+  function exportSettings(input) {
+    const args = input && typeof input === 'object' ? input : {}
     const settings = {}
-    if (scale !== undefined) {
-      if (scale !== 1 && scale !== 2) throw new Error('成片采样倍率 scale 只能为 1 或 2')
-      settings.scale = scale
+    const flat = {}
+    for (const key of ['scale', 'samples', 'shutter', 'sampleCaptions', 'codec', 'pixelFormat', 'colorSpace',
+      'crf', 'preset', 'concurrency', 'timeoutMs', 'audioBitrate', 'sampleRate']) {
+      if (args[key] !== undefined) flat[key] = args[key]
     }
-    if (samples !== undefined) {
-      if (!Number.isSafeInteger(samples) || samples < 1 || samples > 16) throw new Error('samples 必须是 1–16 的整数')
-      settings.samples = samples
+    if (args.render !== undefined && args.render !== null) {
+      if (typeof args.render !== 'object' || Array.isArray(args.render)) throw new Error('render 必须是对象')
+      // render 对象优先于同名的平铺参数。
+      Object.assign(flat, args.render)
     }
-    if (shutter !== undefined) {
-      if (!Number.isFinite(shutter) || shutter < 0 || shutter > 1) throw new Error('shutter 必须为 0–1')
-      settings.shutter = shutter
-    }
-    if (sampleCaptions !== undefined) {
-      if (typeof sampleCaptions !== 'boolean') throw new Error('sampleCaptions 必须是布尔值')
-      settings.sampleCaptions = sampleCaptions
+    if (Object.keys(flat).length) {
+      try {
+        Object.assign(settings, validateRenderSettingsPatch(flat))
+      } catch (error) {
+        // 旧的四项保持原有报错口径，其余沿用校验器的中文错误。
+        const message = String(error && error.message || error)
+        if (flat.scale !== undefined && !['成片采样倍率 scale 只能为 1 或 2', 'scale 只能是 1 或 2'].includes(message)
+            && !Number.isFinite(Number(flat.scale))) throw new Error('成片采样倍率 scale 只能为 1 或 2')
+        throw error
+      }
     }
     return Object.keys(settings).length ? settings : undefined
   }
@@ -9485,6 +9499,9 @@ function sanitizeNewName(raw) {
       reuseFrames: { type:'boolean', description:'样片与成片默认在内存复用内容一致的无损帧，设 false 强制全部重算。完成后见 frameReuse。' },
       scale: { type: 'number', enum: [1, 2], description: '整片和样片的空间采样倍率。2 会按两倍宽高绘制再缩回工程画幅，抽帧仍按原尺寸' },
       range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
+      render: { type: 'object', additionalProperties: true,
+        description: '导出编码设置 {codec:h264|h265|av1, pixelFormat:yuv420p|yuv420p10le, colorSpace?:bt709|bt2020-10|bt2020-12, crf?, preset?, concurrency?, timeoutMs?}。不传则沿用工程 timeline.render 或默认 h264/yuv420p/bt709。分辨率与帧率用 motion_project create 的 spec 或 motion_edit set_project_spec 设置（1080p/4K/8K，30/60/120fps）。',
+      },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: {
       summary: { type: 'string', required: true },

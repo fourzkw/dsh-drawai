@@ -7,6 +7,7 @@ import { runFfmpeg } from './motion/ffmpeg.js'
 import { BUNDLE_KEY_FILE, bundleCacheIsReusable, resetBundleDirectory } from './motion/bundle-cache.js'
 import { headlessBrowserOptions } from './motion/headless-browser.js'
 import { canReplayStill, serveStillSnapshot } from './motion/export/still-bundle.js'
+import { resolveCodecOptions, remotionColorSpace } from './motion/render-settings.js'
 
 let cancelled = false, running = false
 const runtimeAbort = new AbortController()
@@ -195,12 +196,17 @@ process.on('message', async (request) => {
       ? request.transparent
         ? { codec: 'prores', proResProfile: '4444', imageFormat: 'png', pixelFormat: 'yuva444p10le', muted: !request.layerAudio }
         : { codec: 'h264', pixelFormat: 'yuv420p', crf: 16, muted: !request.layerAudio }
-      : { codec: settings.codec || 'h264',
-          ...(settings.crf ? { crf: settings.crf } : {}),
-          ...(settings.preset ? { x264Preset: settings.preset } : {}),
-          ...(settings.pixelFormat ? { pixelFormat: settings.pixelFormat } : {}),
-          ...(settings.colorSpace ? { colorSpace: settings.colorSpace } : {}),
-          ...(settings.audioBitrate ? { audioBitrate: settings.audioBitrate } : {}) }
+      : (() => {
+          // x264Preset 只对 h264 合法：h265 / av1 传了 Remotion 会直接抛 TypeError。
+          // crf 按编码器取默认；colorSpace 的 bt2020-10/12 映射成 Remotion 认的 bt2020-ncl。
+          const { codec, crf, preset } = resolveCodecOptions(settings)
+          return { codec,
+            crf,
+            ...(preset ? { x264Preset: preset } : {}),
+            ...(settings.pixelFormat ? { pixelFormat: settings.pixelFormat } : {}),
+            ...(settings.colorSpace ? { colorSpace: remotionColorSpace(settings.colorSpace) } : {}),
+            ...(settings.audioBitrate ? { audioBitrate: settings.audioBitrate } : {}) }
+        })()
     await renderMedia({ serveUrl, composition, inputProps, outputLocation: rawOutput,
       ...encoding,
       // Chromium sends full-range JPEG (BT.601). Declaring the input as BT.709
@@ -228,17 +234,25 @@ process.on('message', async (request) => {
     if (layer) { send({ type: 'done', frames: totalFrames, browser: browserInfo }); return }
     if (scale > 1) {
       send({ type: 'progress', phase: 'encoding', progress: .96 })
-      // 这一趟本来就是重编码，顺手把 bt709 三标签补全。
+      // 超采样先由 Remotion 渲成 scale 倍大的中间片，再用一次 lanczos 缩回目标尺寸。
+      // 重编码沿用用户选的编码器/像素格式（以前写死 libx264/yuv420p，选 h265/10bit 会被悄悄改掉）。
       // 注意：这个 ffmpeg 构建里 -color_primaries / -color_trc 当**输出选项**不生效
       // （连续实测：只剩 colorspace 标签，primaries/trc 仍是 unknown），必须走 setparams 滤镜改帧元数据。
+      const { codec: finalCodec, crf: finalCrf, preset: finalPreset } = resolveCodecOptions(settings)
+      const encoderName = finalCodec === 'h265' ? 'libx265' : finalCodec === 'av1' ? 'libaom-av1' : 'libx264'
+      const pixFmt = settings.pixelFormat || 'yuv420p'
+      const depth10 = /10le$/.test(pixFmt)
       const colorFilter = settings.colorSpace === 'bt709'
-        ? ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709' : ''
-      await runFfmpeg(['-i', rawOutput,
+        ? ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'
+        : depth10 ? ',setparams=color_primaries=bt2020:color_trc=bt2020-10:colorspace=bt2020nc' : ''
+      const encodeArgs = ['-i', rawOutput,
         '-vf', 'scale=' + composition.width + ':' + composition.height + ':flags=lanczos+accurate_rnd+full_chroma_int' + colorFilter,
-        '-c:v', 'libx264', '-crf', String(settings.crf || 14), '-preset', String(settings.preset || 'slow'),
-        '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-        '-c:a', 'copy', '-movflags', '+faststart', finalOutput],
+        '-c:v', encoderName, '-crf', String(finalCrf), '-pix_fmt', pixFmt,
+        ...(finalPreset ? ['-preset', String(finalPreset)] : []),
+        ...(finalCodec === 'h264' ? ['-profile:v', depth10 ? 'high10' : 'high'] : []),
+        ...(settings.colorSpace === 'bt709' ? ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'] : []),
+        '-c:a', 'copy', '-movflags', '+faststart', finalOutput]
+      await runFfmpeg(encodeArgs,
         { cwd: dirname(finalOutput), log: join(dirname(finalOutput), 'encode.log'), timeoutMs: 900000 })
       rmSync(rawOutput, { force: true })
       qa.supersample = { from: composition.width * scale + 'x' + composition.height * scale, to: composition.width + 'x' + composition.height }

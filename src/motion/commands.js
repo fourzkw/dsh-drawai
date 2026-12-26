@@ -61,11 +61,13 @@ import { codeSummary, updateCodeScene } from './code-scene.js'
 import { animationElements, createGraphic } from './graphics.js'
 import { glbSummary } from './glb.js'
 import { readWorkbenchSpec } from './spec.js'
+import { applyRenderSettingsPatch } from './render-settings.js'
 import { normalizePlaceholders, placeholderRowsOf } from './placeholders.js'
 
 export const TIMELINE_COMMANDS = Object.freeze([
   'create_graphic', 'update_code_scene', 'capture_sequence', 'edit_sequence', 'arrange_sources', 'transform_clip',
   'set_project_spec',
+  'set_render_settings',
   'add_placeholder',
   'update_placeholder',
   'delete_placeholder',
@@ -312,6 +314,12 @@ function applyOne(timeline, raw, index) {
         return { timeline: shorter, detail: { spec:raw.spec, trimTail:true, changes } }
       }
       return { timeline: updateProjectSpec(timeline, raw.spec), detail: { spec: raw.spec } }
+    }
+
+    case 'set_render_settings': {
+      if (!isObject(raw.patch) && !isObject(raw.render)) throw new Error(where + ' 缺少 patch 或 render 对象')
+      const patch = isObject(raw.patch) ? raw.patch : raw.render
+      return { timeline: applyRenderSettingsPatch(timeline, patch), detail: { render: patch } }
     }
 
     case 'add_placeholder': {

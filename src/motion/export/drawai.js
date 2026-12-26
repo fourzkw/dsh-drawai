@@ -26,12 +26,18 @@ function publishReview(source, target) {
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 4 }) }
 }
 
+// 宿主独立合成器（非 Remotion 后端）用 FFmpeg 直接编码，支持 H.264 / H.265 / AV1 与 8/10bit。
+// 但隔离的 TSX 场景只能走 Remotion（合成器不认 TSX），所以这里只对"可编码性"把关。
+const DRAWAI_CODEC_ENCODERS = { h264: 'libx264', h265: 'libx265', av1: 'libaom-av1' }
+const DRAWAI_PIXEL_FORMATS = ['yuv420p', 'yuv420p10le']
+
 export function drawaiExportIssue(plan, render, operation, isolatedScenes = false) {
   if (!['still', 'full', 'cache'].includes(operation)) return '该操作需要兼容渲染'
   if (!plan.shots?.length) return '未找到可合成的画面'
-  if (operation !== 'still' && (![1, 2].includes(render.scale) || render.codec !== 'h264' ||
-      render.pixelFormat !== 'yuv420p' || render.colorSpace !== 'bt709' || ![44100, 48000].includes(render.sampleRate) ||
-      plan.width % 2 || plan.height % 2)) return '成片规格超出 H.264 / BT.709 的支持范围'
+  if (operation !== 'still' && (![1, 2].includes(render.scale) || !DRAWAI_CODEC_ENCODERS[render.codec] ||
+      !DRAWAI_PIXEL_FORMATS.includes(render.pixelFormat) || !['bt709', 'bt2020-10', 'bt2020-12'].includes(render.colorSpace) ||
+      ![44100, 48000].includes(render.sampleRate) || plan.width % 2 || plan.height % 2))
+    return '成片规格超出 H.264 / H.265 / AV1 的支持范围'
   for (const clip of plan.shots) {
     if (isolatedScenes && clip.recipeId === 'scene') continue
     if (clip.recipeId === 'graphic' && clip.graphic) continue
@@ -106,12 +112,24 @@ async function encode({ plan, stage, audio, render, range, signal, timeoutMs, cw
   const movie = join(cwd, 'film.mp4')
   const reduce = render.scale === 2
     ? 'w=' + plan.width + ':h=' + plan.height + ':flags=lanczos+accurate_rnd+full_chroma_int:' : ''
+  // 编码器/像素格式从 render 设置来：默认路径仍是 libx264 + yuv420p + bt709，和旧行为一致。
+  // 直编路径的合成器只输出 BT.709 帧，所以色彩标签固定按 bt709 写（选 bt2020 由 Remotion 路径负责）。
+  const codec = render.codec || 'h264'
+  const pixFmt = render.pixelFormat || 'yuv420p'
+  const encoderName = DRAWAI_CODEC_ENCODERS[codec] || 'libx264'
+  const videoFilter = 'scale=' + reduce + 'in_range=full:out_range=tv:out_color_matrix=bt709,format=' + pixFmt
+    + ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'
+  const codecArgs = codec === 'h265'
+    ? ['-c:v', encoderName, '-crf', String(render.crf), '-preset', render.preset || 'medium', '-x265-params', 'log-level=error', '-tag:v', 'hvc1']
+    : codec === 'av1'
+      ? ['-c:v', encoderName, '-crf', String(render.crf), '-b:v', '0', '-cpu-used', '6', '-row-mt', '1']
+      : ['-c:v', encoderName, '-crf', String(render.crf), '-preset', render.preset]
   await runFfmpeg([
     '-f', 'image2pipe', '-framerate', String(plan.fps), '-vcodec', 'png', '-i', 'pipe:0',
     ...(audio ? ['-f', 'f32le', '-ar', String(render.sampleRate), '-ac', '2', '-i', audio] : []),
     '-map', '0:v:0', ...(audio ? ['-map', '1:a:0', '-c:a', 'aac', '-b:a', String(render.audioBitrate)] : []),
-    '-vf', 'scale=' + reduce + 'in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709',
-    '-c:v', 'libx264', '-crf', String(render.crf), '-preset', render.preset,
+    '-vf', videoFilter,
+    ...codecArgs,
     '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-movflags', '+faststart', movie,
   ], { input: pictures(), cwd, signal, timeoutMs, log: 'encode.log' })
   if (qa) qa.compositors = [...backends]
