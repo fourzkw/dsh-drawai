@@ -13,7 +13,7 @@
 // 抓下来的每一条都带 source URL，交付时能说清"这张图哪来的"。
 
 import { loadVideoModule } from './video-runtime.js'
-import { headlessBrowserOptions } from './headless-browser.js'
+import { headlessBrowserOptions, needsBrowserIsolation, runPageWorker } from './headless-browser.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -297,6 +297,49 @@ async function downloadAll(projectDir, marks, queue, limit, pageLabel) {
   return { downloaded, skipped }
 }
 
+// 只隔离需要 Remotion 的 DOM 扫描。素材下载、文件写入和 FFmpeg 探测留给宿主，
+// 复用原下载状态，并保留 Windows 主线程对 Path / PATH 的等价处理。
+export async function scanPages(request, { signal, onProgress } = {}) {
+  const { targets, width, minWidth, pageBudget = 1, single, executable = browserExecutable() } = request
+  if (needsBrowserIsolation()) return runPageWorker('scan', [{ ...request, executable }], { signal, onProgress })
+  const scans = []
+  const failedPages = []
+  const { openBrowser } = await loadVideoModule('@remotion/renderer', { signal, onProgress })
+  const browser = await openBrowser('chrome', headlessBrowserOptions(executable, { logLevel: 'error' }))
+  try {
+    let index = 0
+    while (index < targets.length && index < pageBudget) {
+      const href = targets[index++]
+      try {
+        const scan = await scanPage(browser, href, { width, minWidth, pageIndex: index - 1 })
+        scans.push({ scan })
+        // 首页扫完，把导航里的内页排进来（同源、去重、按常见的产品页优先级）。
+        if (!single && index === 1) {
+          const origin = new URL(href).origin
+          const candidates = scan.links
+            .filter((link) => link.startsWith(origin) && !/[?#]/.test(link) && !/\.(png|jpe?g|svg|webp|pdf|zip|mp4)$/i.test(link))
+            .map((link) => link.replace(/\/$/, ''))
+            .filter((link) => link !== href.replace(/\/$/, ''))
+          const ranked = [
+            ...candidates.filter((link) => NAV_PRIORITY.some((key) => new URL(link).pathname.toLowerCase().startsWith(key))),
+            ...candidates,
+          ]
+          for (const link of ranked) {
+            if (targets.includes(link) || targets.length >= pageBudget) continue
+            targets.push(link)
+          }
+        }
+      } catch (error) {
+        if (single) throw error
+        failedPages.push({ url: href, reason: String(error && error.message ? error.message : error).slice(0, 160) })
+      }
+    }
+  } finally {
+    await browser.close({ silent: true }).catch(() => {})
+  }
+  return { scans, failedPages }
+}
+
 export async function collectPageAssets(projectDir, rawUrl, options = {}) {
   const url = toHttpUrl(rawUrl)
   const width = clamp(options.width || 1440, 320, 2560)
@@ -304,14 +347,8 @@ export async function collectPageAssets(projectDir, rawUrl, options = {}) {
   const minWidth = clamp(options.minWidth || 240, 40, 2000)
 
   mkdirSync(join(projectDir, '.out'), { recursive: true })
-  const { openBrowser } = await loadVideoModule('@remotion/renderer', options)
-  const browser = await openBrowser('chrome', headlessBrowserOptions(browserExecutable(), { logLevel: 'error' }))
-  let scan
-  try {
-    scan = await scanPage(browser, url.href, { width, minWidth, pageIndex: 0 })
-  } finally {
-    await browser.close({ silent: true }).catch(() => {})
-  }
+  const { scans } = await scanPages({ targets: [url.href], width, minWidth, single: true }, options)
+  const { scan } = scans[0]
 
   const queue = buildQueue([{ scan }], [])
   const marks = [
@@ -365,42 +402,8 @@ export async function gatherAssets(projectDir, options = {}) {
     const url = toHttpUrl(raw)
     if (!targets.includes(url.href)) targets.push(url.href)
   }
-
   mkdirSync(join(projectDir, '.out'), { recursive: true })
-  const scans = []
-  const failedPages = []
-  const { openBrowser } = await loadVideoModule('@remotion/renderer', options)
-  const browser = await openBrowser('chrome', headlessBrowserOptions(browserExecutable(), { logLevel: 'error' }))
-  try {
-    let index = 0
-    while (index < targets.length && index < pageBudget) {
-      const href = targets[index++]
-      try {
-        const scan = await scanPage(browser, href, { width, minWidth, pageIndex: index - 1 })
-        scans.push({ scan })
-        // 首页扫完，把导航里的内页排进来（同源、去重、按常见的产品页优先级）。
-        if (index === 1) {
-          const origin = new URL(href).origin
-          const candidates = scan.links
-            .filter((link) => link.startsWith(origin) && !/[?#]/.test(link) && !/\.(png|jpe?g|svg|webp|pdf|zip|mp4)$/i.test(link))
-            .map((link) => link.replace(/\/$/, ''))
-            .filter((link) => link !== href.replace(/\/$/, ''))
-          const ranked = [
-            ...candidates.filter((link) => NAV_PRIORITY.some((key) => new URL(link).pathname.toLowerCase().startsWith(key))),
-            ...candidates,
-          ]
-          for (const link of ranked) {
-            if (targets.includes(link) || targets.length >= pageBudget) continue
-            targets.push(link)
-          }
-        }
-      } catch (error) {
-        failedPages.push({ url: href, reason: String(error && error.message ? error.message : error).slice(0, 160) })
-      }
-    }
-  } finally {
-    await browser.close({ silent: true }).catch(() => {})
-  }
+  const { scans, failedPages } = await scanPages({ targets, width, minWidth, pageBudget }, options)
   if (!scans.length) throw new Error('gather 一页都没打开成功：' + failedPages.map((item) => item.url + ' (' + item.reason + ')').join('；'))
 
   const queue = buildQueue(scans, logos)

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { startBrowser } from '../motion/browser-start.js'
+import { browserLaunchEnv } from '../motion/headless-browser.js'
 import { dataHome } from '../drawai-paths.js'
 import { startStudio } from './server.js'
 
@@ -54,7 +55,7 @@ async function openWindow(values, attempt) {
       if (exiting) return
       windowProcess = spawn(browser, ['--app=' + app.url, '--user-data-dir=' + profile,
         '--no-default-browser-check', '--no-first-run', '--disable-sync', '--disable-background-mode',
-        '--window-size=1480,960', '--class=DrawAI'], { stdio: 'ignore', windowsHide: false })
+        '--window-size=1480,960', '--class=DrawAI'], { env: browserLaunchEnv(), stdio: 'ignore', windowsHide: false })
       const [code] = await once(windowProcess, 'exit')
       if (exiting) return
       if (!app.opened) throw new Error('浏览器在工作台连接前退出（' + code + '）')
