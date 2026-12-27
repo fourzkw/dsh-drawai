@@ -47,14 +47,14 @@ check('矩形交集面积：旋转 90° 仍可算', () => {
   assert.equal(Math.round(intersectionArea(a, rotated)), 5000)
 })
 
-check('文字压文字：报 element_overlap_text / error，range 是全局帧', () => {
+check('文字压文字：报 element_overlap_text / warning，range 是全局帧', () => {
   const issues = detectElementOverlaps(timelineWith([
     text('title', bounds(0, 0, 100, 40)),
     text('label', bounds(60, 0, 100, 40)),
   ]))
   assert.equal(issues.length, 1)
   assert.equal(issues[0].code, 'element_overlap_text')
-  assert.equal(issues[0].severity, 'error')
+  assert.equal(issues[0].severity, 'warning')
   assert.equal(issues[0].clipId, 'clip-a')
   assert.deepEqual(issues[0].elementIds, ['label', 'title'])
   assert.equal(issues[0].range.startFrame, 30)
@@ -172,8 +172,10 @@ check('接入 auditTimelineQuality：没有帧检报告也能抓出字压字', (
   assert.equal(report.analysis.deterministic.elementLayout, true)
   const issue = report.issues.find((item) => item.code === 'element_overlap_text')
   assert.ok(issue)
-  assert.equal(issue.severity, 'error')
+  assert.equal(issue.severity, 'warning')
   assert.equal(issue.detector, 'layout')
+  assert.equal(report.summary.error, 0)
+  assert.equal(report.verdict, 'warn')
   assert.match(issue.recommendation, /set_element_keyframes/)
   assert.ok(issue.issueId && issue.issueId.startsWith('qi-'))
 })

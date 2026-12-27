@@ -149,6 +149,9 @@ check('素材文件问题带期望路径和片段范围', () => {
 
 check('帧检问题归并到 clip/scene，并保留范围、证据与置信度', () => {
   const black = issues.get('render_black')
+  assert.equal(black.severity, 'warning')
+  assert.equal(black.evidence.level, 'fail', '保留历史检查的原始记录')
+  assert.equal(issues.get('render_font').severity, 'warning')
   assert.equal(black.clipId, 'clip-a')
   assert.equal(black.sceneId, 'scene-a')
   assert.deepEqual(black.range, { startFrame: 45, endFrame: 60 })
@@ -280,6 +283,10 @@ check('修复轮次按 revision 计数，同 revision 不重复，第三轮耗�
   assert.match(markdown, /工程质量报告/)
   assert.match(markdown, /exhausted/)
   assert.equal(readQualityReport(loopDir).repair.status, 'exhausted')
+  const warning = recordQualityAudit(loopDir, { ...fail, revision: 'r4', verdict: 'warn' })
+  assert.equal(warning.repair.status, 'passed')
+  assert.equal(warning.repair.exhausted, false)
+  assert.equal(recordQualityAudit(loopDir, { ...fail, revision: 'r5' }).repair.attempts, 1)
 })
 
 // 宿主工具接线：audit/report、quality/keyframes 查询走真实注册定义。

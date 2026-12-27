@@ -6,6 +6,7 @@ import { animationElements } from './graphics.js'
 import { clipInterval } from './creative-policy.js'
 
 export const layerCheck = (r) => r.check === 'visibility' || r.check === 'overlap' || r.check === 'contrast'
+export const requiredFrameCheck = (r) => r.level === 'required' && (r.check === 'color' || layerCheck(r))
 const cap = 16 * 1024 * 1024
 const maxEncoded = 64 * 1024 * 1024
 
@@ -88,7 +89,8 @@ export function layerFootprint(rule, original, absent, both) {
 // At most eight rules, grouped by hidden set. Large projects get smaller
 // batches. No buffers survive the review call and no QA files are replaced.
 export async function inspectLayers(dir, timeline, frames, observations, options = {}) {
-  const rules = timeline.creative?.brief?.rules.filter((v) => layerCheck(v) && frames.includes(v.frame)) || []
+  const rules = timeline.creative?.brief?.rules.filter((v) => layerCheck(v) && frames.includes(v.frame)
+    && (!options.requiredOnly || v.level === 'required')) || []
   if (!rules.length) return
   if (rules.length > 8) throw Error('可见性、对比与重叠检查合计最多 8 项')
   const batches = new Map()

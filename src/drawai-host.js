@@ -40,8 +40,8 @@ import { assistWithPlacement } from './motion/assist-placement.js'
 import { candidateRevision, decideCandidate, listCandidates, proposeCandidate, reviewCandidate } from './motion/candidates.js'
 import { assignmentActor, assignmentRoute, listAssignments, manageAssignments, workAssignment } from './motion/agent-assignments.js'
 import { briefFields } from './motion/creative-brief.js'
-import { assertCreativeDelivery, creativeOverview, decisionHash, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
-import { assertTimelineStyleQuality, ENGINE_LABEL, GATED_ENGINES } from './motion/style-engine.js'
+import { assertCreativeDelivery, creativeOverview, creativeSummary, decisionHash, guardCreativeCommit, reviseCreative } from './motion/creative-guard.js'
+import { assertTimelineStyleQuality } from './motion/style-engine.js'
 import { inspectMotionFilm,motionSequenceReviewer } from './motion-film-review.js'
 import { createMotionTaskManager } from './motion-tasks.js'
 import { readSpec, readWorkbenchSpec } from './motion/spec.js'
@@ -8066,7 +8066,7 @@ function sanitizeNewName(raw) {
         const timeline = readTimeline(dir)
         const latest = latestDoneFilm(dir)
         return { summary: '剪辑工程 ' + dir, details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir),
-          creative: creativeOverview(dir, timeline, jsonObject(args.capabilities)), revision: timelineRevision(timeline),
+          creative: creativeSummary(timeline, jsonObject(args.capabilities)), revision: timelineRevision(timeline),
           theme: readTheme(dir), output: latest ? outputInfo(latest.output) : null }) }
       }
 
@@ -8261,7 +8261,7 @@ function sanitizeNewName(raw) {
           (command ? '；已请求打开画布与剪辑工作台' : ''),
         details: JSON.stringify({ dir, projectId: project.projectId, timeline, files: listFiles(dir), theme: readTheme(dir),
           style: timeline.style || null, revision: timelineRevision(timeline),
-          creative: creativeOverview(dir, timeline, jsonObject(args.capabilities)), uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
+          creative: creativeSummary(timeline, jsonObject(args.capabilities)), uiCommand: revealed(command), output: latest ? outputInfo(latest.output) : null }) }
     },
   })))
 
@@ -8377,7 +8377,7 @@ function sanitizeNewName(raw) {
       }
       if (action === 'get') {
         const view = summarizeTimeline(timeline)
-        const details = { dir, projectId, revision, ...view, creative: creativeOverview(dir, timeline) }
+        const details = { dir, projectId, revision, ...view, creative: creativeSummary(timeline) }
         if (args.includeTimeline === true) details.timeline = commandTimelineData(timeline)
         return {
           summary: '时间线 ' + view.trackCount + ' 轨 / ' + view.clipCount + ' 片段 / ' + view.durationSeconds.toFixed(2) + ' 秒 · revision ' + revision,
@@ -8985,7 +8985,7 @@ function sanitizeNewName(raw) {
       if (kind === 'film') assertCreativeDelivery(dir, timeline)
       const render = exportSettings(args)
       const { backend, warning } = await prepareExportBackend(timeline, { operation, backend: args.backend, render, frames: renderFrames, frameRange: ranged ? renderRange : undefined }, exec)
-      const styleGate = kind === 'still' ? null : assertTimelineStyleQuality(dir, timeline)
+      const styleGate = kind === 'film' ? assertTimelineStyleQuality(dir, timeline) : null
       const engineGate = styleGate?.engine
       const qualityGate = styleGate?.quality
       const gateWarnings = [...(warning ? [warning] : []), ...(styleGate?.warnings || [])]

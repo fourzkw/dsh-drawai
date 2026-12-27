@@ -74,11 +74,11 @@ const RECOMMENDATIONS = {
   subtitle_missing_shot: '把字幕的 shot 指向现有素材，或清除失效引用。',
   scene_without_clips: '把 Scene 绑定到片段，或删除空闲语义对象。',
   render_frames: '重新渲染整片，并确认输出的帧数与时间轴一致。',
-  render_black: '检查对应镜头的场景文件、素材路径和渲染错误，修复后重渲。',
+  render_black: '如果没有安排黑场，请检查对应镜头的画面和素材。',
   render_blank: '在空白区间加入可见内容，或删除无意义的停留。',
   render_content: '给只有底色的区间加入文字、图形或素材，并重新检查。',
   render_energy: '给该镜头加入可见动作或切点；如果是有意停留，可降低严重性但需复核。',
-  'render_energy-ppt': '连续镜头缺少运动，增加动作、转场或缩短停留。',
+  'render_energy-ppt': '对照分镜确认停留时间，按需调整动作或时长。',
   render_flash: '检查该帧前后的透明度/亮度关键帧，消除单帧跳变。',
   render_margin: '把文字或主体收回安全区，避免贴边。',
   render_banding: '在渐变色上增加抖动或改用更平滑的色阶。',
@@ -90,7 +90,7 @@ const RECOMMENDATIONS = {
   render_stale: '工程已变化：重新运行 motion_qa inspect，用当前 revision 的成片复查。',
   render_not_inspected: '先运行 motion_qa inspect 渲染一版并生成帧检报告。',
   invalid_timeline: '修复 timeline.json 结构错误后重新打开工程。',
-  element_overlap_text: '把文字元素错开或改小：motion_edit 的 set_element_keyframes 调整 transform.x/y/scale，只改命中的片段。',
+  element_overlap_text: '确认文字是否互相遮挡，按需用 set_element_keyframes 调整位置或大小。',
   element_overlap: '请核对标签与图形的叠放。若有遮挡，请调整位置或缩小尺寸。若有意叠放，可在素材元素上标记 allowOverlap。',
 }
 
@@ -455,8 +455,11 @@ function addFrameIssues(issues, timeline, frameReport) {
     if (!range && hit) range = safeRange(hit.clip.startFrame, clipEnd(hit.clip))
     const checkId = text(check.id || 'unknown')
     const code = 'render_' + checkId.replace(/[^a-z0-9]+/gi, '_')
+    // Old frame reports classified intentional stills and fades as failures.
+    const advisory = checkId === 'black' || checkId === 'energy-ppt' ||
+      (checkId === 'font' && timeline.creative?.reference !== 'strict')
     issues.push({
-      severity: check.level === 'fail' ? 'error' : check.level === 'warn' ? 'warning' : 'info',
+      severity: check.level === 'info' ? 'info' : check.level === 'fail' && !advisory ? 'error' : 'warning',
       code,
       message,
       detector: FRAME_AUDIO_CHECKS.has(checkId) ? 'audio' : 'frame',
@@ -831,7 +834,7 @@ export function recordQualityAudit(dir, report) {
     state.revision = revision
   }
   state.lastAuditAt = now
-  state.status = report.verdict === 'pass'
+  state.status = report.verdict !== 'fail'
     ? 'passed'
     : state.attempts >= state.maxAttempts ? 'exhausted' : 'active'
   const entry = {

@@ -8,7 +8,7 @@ import { renderProject } from '../lib/motion/render.js'
 import { reviseCreative } from '../lib/motion/creative-guard.js'
 import { writeTimeline } from '../lib/motion/timeline-store.js'
 import { codeGraphic } from '../lib/motion/code-scene.js'
-import { filmSamples, filmEvidenceImage } from '../lib/motion/creative-film.js'
+import { filmSamples, filmEvidenceImage, filmReview } from '../lib/motion/creative-film.js'
 import { decodePng } from '../lib/raster.js'
 import { motionProjectBrowser } from './motion-project-browser.mjs'
 
@@ -21,6 +21,13 @@ const original = normalizeTimeline({ version: 2, width: 320, height: 180, fps: 3
 const rules = [4,5].map((frame, i) => ({ check: 'color', id: 'color-' + frame, color: i ? '#0c60d5' : '#e62218',
   origin: 'user', level: 'required', description: '核对帧 ' + frame, frame, min: .98, tolerance: 8 }))
 const timeline = reviseCreative('', original, { brief: { rules } })
+const guide = reviseCreative('', original, { fidelity: 'style', brief: { rules: [{ ...rules[0], level: 'guide' }] } })
+const full = { operation: 'full', isolatedScenes: true }
+assert.equal(filmReview(guide, full), undefined)
+assert.deepEqual(filmReview(timeline, full), { persist: true })
+assert.equal(filmReview(timeline, { ...full, operation: 'still' }), undefined)
+assert.deepEqual(filmReview(reviseCreative('', guide, { evidence: true }, { desktop: true }), full), { persist: true })
+assert.deepEqual(filmReview(reviseCreative('', guide, { requirements: { audioRoles: ['bgm'] } }), full), { persist: false })
 const frames = filmSamples(timeline, [0,11])
 assert.ok([0,4,5,11].every((n) => frames.includes(n)))
 assert.ok(filmSamples(timeline,[3,6]).every((n) => n >= 3 && n <= 6))
@@ -31,6 +38,9 @@ try {
   mkdirSync(join(dir,'assets'))
   writeTimeline(dir, timeline)
   const options = { operation: 'full', backend: 'drawai', isolatedScenes: true, timeline, output: join(dir, 'movie.mp4') }
+  const output = join(dir, 'guide.mp4')
+  assert.equal((await renderProject(dir, { ...options, timeline: guide, output }).promise).evidence, undefined)
+  assert.ok(existsSync(output) && !existsSync(output + '.creative.png') && !existsSync(output + '.creative.json'))
   const initial = await renderProject(dir, options).promise
   assert.equal(initial.evidence.info.frames, 12)
   const receipt = JSON.parse(readFileSync(options.output + '.creative.json','utf8'))
@@ -55,6 +65,9 @@ try {
   assert.equal(receipt.sha256, sha(readFileSync(options.output)))
   assert.ok(!readdirSync(dir).some((s) => s.startsWith('.film-verify-')))
   const disabled = reviseCreative(dir, timeline, { evidence: false }, { desktop: true })
+  const wrongDisabled = reviseCreative(dir, wrong, { evidence: false }, { desktop: true })
+  await assert.rejects(renderProject(dir, { ...options, timeline: wrongDisabled }).promise, /成片复核未通过.*color-4/)
+  assert.equal(receipt.sha256, sha(readFileSync(options.output)))
   const plain = join(dir,'plain.mp4')
   const result = await renderProject(dir, { ...options, timeline: disabled, output: plain }).promise
   assert.equal(result.evidence, undefined)

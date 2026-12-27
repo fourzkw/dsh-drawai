@@ -5,7 +5,7 @@
 //   2. 永远复用 bundle：预览和全片共用 .out/bundle/.drawai-bundle-key；
 //   3. 永远先出图：预览走 renderStill，几秒钟，不跑全片。
 
-import { verifiedFilm } from './creative-film.js'
+import { filmReview, verifiedFilm } from './creative-film.js'
 import { renderDirect, supportsDirectExport } from './ffmpeg-export.js'
 import { drawaiExportIssue, renderDrawai } from './export/drawai.js'
 import { videoRuntimeDirectory } from './video-runtime.js'
@@ -154,11 +154,10 @@ export function renderProject(dir, options = {}) {
 
 function renderWithEvidence(dir, options) {
   const timeline = options.timeline || readTimeline(dir)
-  const requirements = timeline.creative?.brief?.rules || []
-  if (options.operation === 'full' && options.isolatedScenes === true && timeline.creative?.version === 2 &&
-      (timeline.creative.evidence !== false || (!options.frameRange && requirements.some((r) => ['color', 'visibility', 'overlap', 'contrast'].includes(r.check) && r.level === 'required')))) {
+  const review = filmReview(timeline, options)
+  if (review) {
     const output = options.output || outputPath(dir)
-    return verifiedFilm(dir, timeline, output, options, (config) => startProjectRender(dir, timeline, config))
+    return verifiedFilm(dir, timeline, output, options, (config) => startProjectRender(dir, timeline, config), review)
   }
   return startProjectRender(dir, timeline, options)
 }

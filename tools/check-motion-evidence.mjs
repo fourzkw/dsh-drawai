@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentFixture } from './check-agent-bridge.mjs'
 import { motionProjectBrowser } from './motion-project-browser.mjs'
@@ -85,10 +85,24 @@ const integration = async () => {
       return JSON.parse(result.details)
     }
     const project = (args) => call('motion_project', { action: 'creative', clipId, capabilities, ...args })
+    const ordinary = await call('motion_edit', { action: 'get' })
+    assert.ok(ordinary.creative.policy)
+    for (const key of ['review', 'plan', 'evidence']) assert.equal(ordinary.creative[key], undefined)
+    const full = await project()
+    assert.ok(full.review && full.plan && full.evidence)
+    const plain = await call('motion_preview', { backend: 'drawai', frames: [52] })
+    assert.equal(plain.frames[0].frame, 52)
+    assert.ok(received)
+    assert.equal(plain.proof, undefined)
+    assert.equal(plain.review, undefined)
+    assert.equal(existsSync(join(dir, '.out', 'creative', 'evidence', 'history.json')), false)
     const { revision } = await project({ baseRevision: f.revision, creative: { brief: { rules: [{
       description: '绿色背景', check: 'color', id: 'green', origin: 'user', level: 'required', min: .95,
       clipId, color: '#12ab14', frame: 52, tolerance: 4,
     }] } } })
+    const required = await call('motion_preview', { backend: 'drawai', frames: [52] })
+    assert.equal(required.review.results[0].id, 'green')
+    assert.ok(required.proof.evidenceId)
     const preview = (ink, extra = {}) => call('motion_preview', { trial, capabilities, clipId, frames: [52],
       operations: [{ op: 'create_code_scene', sourceId: 'cover', clipId: 'fill', startFrame: 40,
         durationFrames: 40, runtime: 'canvas', source: 'ctx.fillStyle="' + ink + '";ctx.fillRect(0,0,width,height)' }],

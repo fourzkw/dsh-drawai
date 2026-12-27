@@ -1,6 +1,6 @@
 // Observation is attached to the same render as the user's preview.
 // A review never needs to render the same frame again to inspect its colors.
-import { layerCheck, inspectLayers } from './creative-layers.js'
+import { layerCheck, inspectLayers, requiredFrameCheck } from './creative-layers.js'
 import { decodePng } from '../raster.js'
 import { measureColor, checkBrief } from './creative-checks.js'
 import { prepareProof, saveProof, proofImage, getProof, confirmProofAttachment } from './creative-evidence.js'
@@ -125,16 +125,21 @@ export function reviewWithEvidence(dir, timeline, options) {
 
 export async function previewWithEvidence(dir, timeline, options) {
   if (!options.isolatedScenes) return previewProject(dir, { ...options, timeline })
-  const prepared = prepare(dir, timeline, options)
+  // A plain contact sheet is disposable. Only an explicit review, a saved
+  // preference or a matching delivery check should start a proof workflow.
+  const requested = options.clipId || timeline.creative?.evidence === true ||
+    timeline.creative?.brief?.rules.some((r) => requiredFrameCheck(r) && options.frames?.includes(r.frame))
+  const prepared = requested ? prepare(dir, timeline, options) : null
   let image
-  const observer = colorObserver(timeline)
+  const observer = requested ? colorObserver(timeline) : null
   const start = performance.now()
   const preview = await previewProject(dir, { ...options, timeline, attachments: undefined,
-    onSheet: (bytes) => { image = bytes }, observe: observer.observe })
-  if (preview.backend === 'drawai') await observer.inspect(dir, options)
+    onSheet: (bytes) => { image = bytes }, observe: observer?.observe })
+  if (observer && preview.backend === 'drawai') await observer.inspect(dir, options)
   options.verify?.()
   const elapsedMs = performance.now() - start
   const attached = await attachEvidence(options.attachments, image, 'preview-' + Date.now() + '.png')
+  if (!observer) return { ...preview, ...attached }
   const review = checkBrief(dir, timeline, observer.frames)
   const frames = preview.frames.map((v, index) => ({ frame: v.frame, sha256: preview.originals[index] }))
   const proof = await record(dir, timeline, prepared, { ...options, elapsedMs, report: { frames }, image,

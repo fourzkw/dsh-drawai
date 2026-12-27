@@ -82,7 +82,7 @@ const emptyReport = await run(emptyDir, whole())
 check('渐变空画面：报有底没内容', () => assert.equal(findings(emptyReport, 'content').length, 1))
 check('渐变空画面：blank 恰好抓不到（说明这条检查补的是真空白）', () => assert.equal(findings(emptyReport, 'blank').length, 0))
 
-// 6. 连续两镜都静止：从"某一镜的问题"升级成全片 fail。
+// 6. 连续静帧和黑场可能是创作选择，保留定位提示。
 const twoDir = await make('two', async (dir) => {
   await still(dir)
   await ff(dir, ['-loop', '1', '-i', 'still.png', '-t', '3', '-r', '30', ...h264, 'half.mp4'])
@@ -90,7 +90,11 @@ const twoDir = await make('two', async (dir) => {
 })
 const twoReport = await run(twoDir, { fps: 30, durationInFrames: 180,
   shots: [{ id: 's1', startFrame: 0, durationFrames: 90 }, { id: 's2', startFrame: 90, durationFrames: 90 }] })
-check('连续两镜静止：升级成 fail', () => assert.equal(findings(twoReport, 'energy-ppt').length, 1))
+check('连续两镜静止有提示，不判成片失败', () => {
+  assert.equal(findings(twoReport, 'energy-ppt').length, 1)
+  assert.equal(findings(twoReport, 'energy-ppt')[0].level, 'warn')
+  assert.equal(twoReport.verdict, 'warn')
+})
 check('连续两镜静止：逐镜都记了账', () => assert.equal(twoReport.shots.filter((shot) => shot.energy.median === 0).length, 2))
 
 // 7. 纯黑片：黑场该报，空画面不该重复报同一段（同一次失败只报一次）。
@@ -98,14 +102,23 @@ const blackDir = await make('black', async (dir) => {
   await ff(dir, ['-f', 'lavfi', '-i', 'color=c=black:s=640x360:r=30:d=2', ...h264, 'film.mp4'])
 })
 const blackReport = await run(blackDir, whole(60))
-check('纯黑片：黑场报 fail', () => assert.equal(findings(blackReport, 'black').length, 1))
+check('黑场有时间定位，只有帧数错误会导致本例失败', () => {
+  assert.equal(findings(blackReport, 'black').length, 1)
+  assert.equal(findings(blackReport, 'black')[0].level, 'warn')
+  assert.equal(blackReport.verdict, 'warn')
+})
+const mismatch = await run(blackDir, whole(65))
+check('成片帧数不符仍是错误', () => {
+  assert.equal(findings(mismatch, 'frames')[0].level, 'fail')
+  assert.equal(mismatch.verdict, 'fail')
+})
 check('纯黑片：空画面不重复报', () => assert.equal(findings(blackReport, 'content').length, 0))
 const reservedReport = await run(blackDir, {
   fps: 30, durationInFrames: 60,
   shots: [{ id: 'filled-broken-video', startFrame: 30, durationFrames: 30 }],
   placeholders: [{ id: 'draft', name: '待补录屏', startFrame: 0, endFrame: 60 }],
 })
-check('预期留白不报黑场，已填素材的黑场仍报 fail', () => {
+check('预期留白不报黑场，已填素材的黑场有提醒', () => {
   assert.deepEqual(findings(reservedReport, 'reserved-blank')[0].detail, [{ startFrame: 0, endFrame: 30 }])
   const blacks = findings(reservedReport, 'black')
   assert.equal(blacks.length, 1)
