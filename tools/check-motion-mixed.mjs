@@ -9,7 +9,7 @@ import { nativeOnly } from '../src/motion/pilot-review.js'
 import { workbenchPreviewStatus, nativePreviewKey } from '../src/motion/workbench.js'
 import { cachePreviewRange } from '../src/motion/preview-cache.js'
 import { renderProject } from '../src/motion/render.js'
-import { pictureSlice } from '../src/motion/scene-pack.js'
+import { pictureSlice, previewScenePack } from '../src/motion/scene-pack.js'
 import { decodePng } from '../src/raster.js'
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -49,13 +49,27 @@ try {
   const key = nativePreviewKey()
   const session = { dir, bundleKey: key, nativePreviewKey: key }
   assert.equal(workbenchPreviewStatus(session, key, original.revision).scenePack, undefined)
+  writeFileSync(component, 'export const x = ;')
+  const broken = pack()
+  assert.match(broken.modules[file].error, /Panel\.tsx/)
+  assert.equal(previewScenePack(null, broken), broken, '首次打开没有可沿用的场景')
+  const next = { ...broken, modules: { ...broken.modules, 'scene-b.tsx': { entry: 'scene-b.tsx', body: 'new' } } }
+  const fallback = previewScenePack(original, next)
+  assert.equal(fallback.revision, broken.revision, '记录已收到的版本，修回原文也能更新')
+  assert.equal(fallback.modules[file], original.modules[file])
+  assert.equal(fallback.modules['scene-b.tsx'], next.modules['scene-b.tsx'], '其他场景同步更新')
+  assert.ok(fallback.previewIssue && !broken.modules[file].body, '不改变渲染和导出使用的原始代码')
+  assert.equal(previewScenePack(fallback, original), original, '修复后移除旧提示')
+  assert.equal(previewScenePack(fallback, { modules: {} }).modules[file], undefined, '删除的场景不会复活')
   writeFileSync(component, panel.replace('#13b5aa', '#881344'))
   assert.notEqual(workbenchPreviewStatus(session, key, original.revision).scenePack?.revision, original.revision)
   writeFileSync(component, panel)
   writeFileSync(entry, 'import fs from "node:fs"; export default function C(){return fs}')
   assert.match(pack().modules[file].error, /node:fs/)
   writeFileSync(entry, 'import x from "../outside"; export default function C(){return x}')
-  assert.match(pack().modules[file].error, /不允许/)
+  const invalid = pack()
+  assert.match(invalid.modules[file].error, /不允许/)
+  assert.equal(previewScenePack(original, invalid), invalid, '不隐藏依赖路径错误')
   writeFileSync(entry, body)
   const link = join(dir, 'components', 'link.tsx')
   linkSync(component, link)

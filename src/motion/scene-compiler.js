@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { parse } from '@babel/parser'
 import { transform } from 'sucrase'
+import { SCENE_PACK_BYTES } from './scene-pack.js'
 
 // Parse and lower only. No npm resolution, plugins, dynamic evaluation,
 // bundler config or project code ever runs in the host process.
@@ -76,7 +77,7 @@ function compile(root, entry, dependencies) {
     const links = Object.create(null)
     let result
     try { result = lower(file, bytes.toString('utf8')) }
-    catch (error) { throw new Error(file + ' · ' + error.message) }
+    catch (error) { throw new SyntaxError(file + ' · ' + error.message) }
     if (dependencies && result.dynamic) throw new Error('场景使用动态依赖')
     modules.set(file, { links, code: result.code })
     for (const name of result.imports) {
@@ -112,13 +113,13 @@ export function compileScenePack(dir, sources) {
     const file = row.file
     if (Object.hasOwn(modules, file)) continue
     try {
-      if (total >= 8 * 1024 * 1024) throw new Error('同时载入的场景代码超过 8 MiB')
+      if (total >= SCENE_PACK_BYTES) throw new Error('同时载入的场景代码超过 8 MiB')
       const module = compile(realpathSync(dir), file)
       total += Buffer.byteLength(module.body)
       modules[file] = module
     } catch (reason) {
       const error = String(reason.message).slice(0, 520)
-      modules[file] = { entry: file, error, revision: digest(error) }
+      modules[file] = { entry: file, error, revision: digest(error), ...(reason instanceof SyntaxError && { syntax: true }) }
     }
   }
   const revision = digest(JSON.stringify(Object.entries(modules).map(([key, m]) => [key, m.revision])))

@@ -3,7 +3,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { SamplingDialog } from './workbench-sampling.jsx'
-import { withScenePack } from './scene-pack.js'
+import { previewScenePack, withScenePack } from './scene-pack.js'
 import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
 import { StageOverlay, usePaneLayout, useResponsivePane, SourceMonitor, SourceMonitorContext } from './workbench-stage.jsx'
@@ -959,7 +959,7 @@ function App() {
     const faces = BOOT.fontFaces || []
     return [...faces, ...(BOOT.graphicFonts || []).filter((face) => !faces.some((item) => item.file === face.file))]
   })
-  const [scenePack, setScenePack] = React.useState(BOOT.scenePack)
+  const [scenePack, setScenePack] = React.useReducer(previewScenePack, BOOT.scenePack)
   const [projectTheme, setProjectTheme] = React.useState(BOOT.projectTheme)
   const notifiedJobsRef = React.useRef(new Set((BOOT.jobs || []).filter((job) => job.status === 'done').map((job) => job.id)))
   const conflictRef = React.useRef(conflict)
@@ -2414,8 +2414,8 @@ function App() {
               {BOOT.bundleError || '正在加载视频预览…'}
             </div> : null}
             {previewRefresh.status === 'refreshing' ? <span className="wb-preview-status" role="status">正在更新场景预览…</span> : null}
-            {planState.error || previewRefresh.error ? <span className="wb-preview-status error" role="status">
-              {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error}
+            {planState.error || previewRefresh.error || scenePack?.previewIssue ? <span className="wb-preview-status error" role="status">
+              {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error || scenePack?.previewIssue}
             </span> : null}
           </div>
           {previewMedia.pending || previewMedia.warnings?.length ? <div className="wb-banner" role="status">

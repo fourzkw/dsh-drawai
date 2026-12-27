@@ -14,6 +14,7 @@ import { clipDirFor, emptyManifest, mediaRootFor, writeManifest } from '../src/m
 import { mgStyleCatalog, shotCardCatalog } from '../src/motion-library.js'
 import { mgStyleData } from '../src/mgstyle-core.js'
 import { shotCardData } from '../src/shotcard-core.js'
+import { decodePng } from '../src/raster.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { videoRuntimeState } from '../src/motion/video-runtime.js'
 import { canvasProjectDir } from '../lib/motion/canvas-project.js'
@@ -287,15 +288,15 @@ async function checkCanvasMotion() {
   assert.equal(firstOpened.timeline.tracks[0].clips.length, 0)
   assert.equal(firstOpened.project.projectId, documentId)
   copyFileSync(toneFixture, join(workbench.dir, 'assets', 'tone.wav'))
-  const sceneColorPath = join(workbench.dir, 'scene-color.js')
-  writeFileSync(sceneColorPath, "export const accent = '#0000ff'\n")
+  mkdirSync(join(workbench.dir, 'components'), { recursive: true })
+  const sceneColorPath = join(workbench.dir, 'components', 'scene-color.js')
+  writeFileSync(sceneColorPath, "export const accent = '#ff00ff'\n")
   writeFileSync(join(workbench.dir, 'scene-anim.tsx'), [
     "import React from 'react'",
     "import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'",
-    "import { accent } from './scene-color.js'",
+    "import { accent } from './components/scene-color.js'",
     '',
-    'export default function Scene({ render }) {',
-    '  const scale = render?.preview?.resolutionScale || 1',
+    'export default function Scene() {',
     '  const frame = useCurrentFrame()',
     '  const { durationInFrames } = useVideoConfig()',
     '  const left = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [40, 560], {',
@@ -303,7 +304,6 @@ async function checkCanvasMotion() {
     '  })',
     '  return (',
     '    <AbsoluteFill>',
-    "      <canvas data-quality-probe={scale} width={640 * scale} height={360 * scale} style={{ display: 'none' }} />",
     "      <div style={{ position: 'absolute', left, top: 40, width: 80, height: 80, background: accent }} />",
     '    </AbsoluteFill>',
     '  )',
@@ -434,9 +434,18 @@ async function checkCanvasMotion() {
         return true;
       })()`)
       const drawingSize = () => evaluate(send, `(() => {
-        const canvas = document.querySelector('.wb-stage-frame.active')?.contentDocument?.querySelector('[data-quality-probe]');
-        return canvas && [canvas.width, canvas.height].join('x');
+        const doc = document.querySelector('.wb-stage-frame.active')?.contentDocument;
+        const canvas = doc?.querySelector('canvas');
+        return doc?.body.innerText.includes('预览未完成') ? doc.body.innerText :
+          canvas && [canvas.width, canvas.height].join('x');
       })()`)
+      // 第 24 帧，场景方块在 (189,40) 到 (269,120)。实测合成后的屏幕，包含隔离场景。
+      const squareColor = async () => {
+        const rect = await evaluate(send, `(() => { ${previewStageQuery} return stage; })()`)
+        const shot = await send('Page.captureScreenshot', { format: 'png', fromSurface: true,
+          clip: { x: rect.x + rect.width * 228 / 640, y: rect.y + rect.height * 80 / 360, width: 4, height: 4, scale: 1 } })
+        return [...decodePng(Buffer.from(shot.data, 'base64')).data.subarray(0, 3)]
+      }
       await jump('ArrowRight')
       await waitFor(async () => (await drawingSize()) === '640x360', 5000, '标准预览画布尺寸出错')
       assert.equal(await selectQuality('low'), 'low')
@@ -516,6 +525,12 @@ async function checkCanvasMotion() {
       })()`)
       await waitFor(() => evaluate(send, `!!document.querySelector('button[title="保存时间轴修改"]')`), 5000, '未生成时间轴草稿')
 
+      await jump('ArrowRight')
+      await waitFor(() => evaluate(send, `document.querySelector('.wb-mini')?.innerText === '帧 24'`), 5000, '不能移动到场景')
+      await waitFor(async () => {
+        const [r, g, b] = await squareColor()
+        return r > 120 && b > 120 && g < 100
+      }, 10000, '正常场景应显示紫色方块')
       writeFileSync(sceneColorPath, 'export const accent = ;\n')
       await evaluate(send, `window.dispatchEvent(new Event('focus'))`)
       const failedUpdate = await waitFor(() => evaluate(send, `(() => {
@@ -523,13 +538,16 @@ async function checkCanvasMotion() {
         if (!error) return null;
         const probe = window.__DRAWAI_PREVIEW_PROBE__;
         return { error, playerKept: probe.frame === document.querySelector('.wb-stage-frame.active') };
-      })()`), 120000, '等待语法错误触发的预览打包失败超时')
-      assert.match(failedUpdate.error, /自动更新预览失败/)
-      assert.equal(failedUpdate.playerKept, true, '新场景打包失败时应保留上一版画面')
+      })()`), 15000, '语法错误应提示正在沿用上次画面')
+      assert.match(failedUpdate.error, /暂用上次画面.*scene-color\.js/)
+      assert.equal(failedUpdate.playerKept, true, '语法错误时不应重建播放器')
+      assertMagenta(await squareColor(), '写错依赖后仍应显示原来的紫色方块')
 
       writeFileSync(sceneColorPath, "export const accent = '#0000ff' // 修改实际编译依赖\n")
-      const stale = await call(api, { body: { action: 'preview-status', token: workbench.token } })
-      assert.equal(stale.payload.bundleStale, true, '场景引用的模块变化必须重建预览')
+      const stale = await call(api, { body: { action: 'preview-status', token: workbench.token,
+        bundleKey: ready.bundleKey, sceneRevision: ready.scenePack.revision } })
+      assert.equal(stale.payload.bundleStale, false, '只更新场景代码，无需重建播放器')
+      assert.ok(stale.payload.scenePack?.modules['scene-anim.tsx'].body, '应返回已修正的场景代码')
       await evaluate(send, `window.dispatchEvent(new Event('focus'))`)
       const switched = await waitFor(async () => {
         const value = await evaluate(send, `(() => {
@@ -537,7 +555,7 @@ async function checkCanvasMotion() {
           if (!probe) return { reloaded: true };
           return {
             rootKept: probe.root === document.querySelector('.wb-root'),
-            switched: probe.frame !== document.querySelector('.wb-stage-frame.active'),
+            playerKept: probe.frame === document.querySelector('.wb-stage-frame.active'),
             focusKept: document.activeElement === probe.focus,
             opacity: document.querySelector('#wb-inspector input[type="range"]')?.value,
             frame: document.querySelector('.wb-mini')?.innerText,
@@ -546,10 +564,15 @@ async function checkCanvasMotion() {
           };
         })()`)
         if (value.reloaded) throw new Error('工作台文档被重载了')
-        return value.switched && !value.error ? value : null
-      }, 180000, '等待场景预览切换超时')
-      assert.deepEqual(switched, { rootKept: true, switched: true, focusKept: true, opacity: '80', frame: '帧 5', canUndo: true })
+        return !value.error ? value : null
+      }, 15000, '等待场景代码恢复超时')
+      assert.deepEqual(switched, { rootKept: true, playerKept: true, focusKept: true, opacity: '80', frame: '帧 24', canUndo: true })
+      await waitFor(async () => {
+        const [r, g, b] = await squareColor()
+        return b > 120 && b > r * 1.5 && b > g * 1.5
+      }, 10000, '代码恢复后应自动显示蓝色方块')
       await evaluate(send, `document.querySelector('button[aria-label="撤销"]').click()`)
+      await jump('ArrowLeft')
 
       await evaluate(send, `(async () => {
         for (let index = 0; index < 11; index += 1) {
@@ -621,7 +644,7 @@ async function checkCanvasMotion() {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: false, bubbles: true }));
         return true;
       })()`)
-      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage-frame.active')?.contentDocument?.querySelector('video')"), 30000, '局部风格保存后预览未就绪')
+      await waitFor(async () => (await drawingSize()) === '640x360', 10000, '局部风格保存后预览未就绪')
     },
   })
   assert.ok(previewV1.state.sources >= 6, '素材区应显示画布导入的素材与两个图表版本')
@@ -959,7 +982,7 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
 
 async function evaluate(send, expression) {
   const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || '页面脚本执行失败')
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || '页面脚本执行失败')
   return result.result?.value
 }
 
