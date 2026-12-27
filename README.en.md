@@ -12,7 +12,7 @@ The plugin UI and the full guide are currently in Simplified Chinese. The [Engli
 
 ## Install the DSH plugin
 
-**Using DSH 0.4?** We verified installation, sidebar access and canvas reads and writes on DSH Web `0.4.0-rc.1`. The development build also accepts `0.4.x` releases, but we haven't tested the final `0.4.0` release yet. DrawAI `0.5.5` on npm doesn't include this update.
+**Using DSH 0.4?** Install or update to DrawAI `0.6.0` or later. We verified sidebar access, canvas reads and writes, and live updates on DSH Web `0.4.0-rc.1` and `0.3.0-rc.5`. The plugin also accepts `0.4.x` releases, but we haven't tested the final `0.4.0` release yet.
 
 Install and launch [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Run the command for **one** profile in a terminal.
 
@@ -40,9 +40,9 @@ npm run build
 npm run studio
 ```
 
-Studio and the development version of the DSH plugin can open the same project under the same local user account. Choose **文件 → 打开…** to search the library or **文件 → 打开工作区文件…** to open a workspace file. You can give Codex permission to propose edits for a single clip, compare frames with the original, then choose which changes to keep.
+Studio and the DSH plugin (version `0.6.0` or later) can open the same project under the same local user account. Choose **文件 → 打开…** to search the library or **文件 → 打开工作区文件…** to open a workspace file. You can give Codex permission to propose edits for a single clip, compare frames with the original, then choose which changes to keep.
 
-Run `npm run agent -- doctor` to check the browser, FFmpeg and local assets. For setup details, see the [Windows preview guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/studio-preview.md) and [upcoming changes](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/release.md) in Chinese.
+Run `npm run agent -- doctor` to check the browser, FFmpeg and local assets. For setup details, see the [Windows preview guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/studio-preview.md) and [0.6.0 release notes](https://github.com/fourzkw/dsh-drawai/blob/v0.6.0/docs/release.md) in Chinese.
 
 ## Try a project
 
@@ -91,7 +91,7 @@ Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an
 
 ## Resources and development
 
-On Windows, an inherited compatibility flag can cause Edge to exit before a screenshot or preview is ready. The development build filters this flag when launching the browser. To run the regression test for [#78](https://github.com/fourzkw/dsh-drawai/issues/78), run `npm run test:edge` after building, with Edge, the DrawAI video runtime and FFmpeg installed.
+On Windows, an inherited compatibility flag can cause Edge to exit before a screenshot or preview is ready. DrawAI `0.6.0` filters this flag when launching the browser. To run the regression test for [#78](https://github.com/fourzkw/dsh-drawai/issues/78), run `npm run test:edge` after building, with Edge, the DrawAI video runtime and FFmpeg installed.
 
 [Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](https://github.com/fourzkw/dsh-drawai/blob/develop/AGENTS.md)
 

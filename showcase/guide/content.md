@@ -10,7 +10,7 @@ DrawAI 是 DeepSeek Harness（DSH）的视觉创作插件。AI 画好一张海�
 
 ### 1.2 安装与更新
 
-**使用 DSH 0.4？** DrawAI 开发版支持 DSH `0.4.0-rc.1` 至 `0.4.x`，尚未在 `0.4.0` 正式版上实测。以下命令安装的 npm 版 `0.5.5` 尚未包含这项适配。
+**使用 DSH 0.4？** 请安装或更新至 DrawAI `0.6.0` 或更高版本。已在 DSH Web `0.4.0-rc.1` 和 `0.3.0-rc.5` 验证侧栏、画布读写和自动刷新。兼容范围包含 `0.4.x`，`0.4.0` 正式版尚未实测。
 
 先启动 [DeepSeek Harness](https://www.deepseek.com/zh/harness/)。在终端里运行与你使用的版本对应的**一条**命令。
 
@@ -31,7 +31,7 @@ DrawAI 是 DeepSeek Harness（DSH）的视觉创作插件。AI 画好一张海�
 </div>
 
   <p>桌面版和 Web 版分别管理插件。DSH 0.1、0.2、0.3 系列的兼容范围保持不变，已在 <code>0.3.0-rc.1</code> 验证。完整范围见 <a href="https://github.com/fourzkw/dsh-drawai/blob/develop/package.json">package.json</a> 中的 <code>engines.dsh</code>。</p>
-  <p>要从 GitHub 安装默认分支，把安装命令里的 <code>dsh-drawai@latest</code> 换成 <code>github:fourzkw/dsh-drawai</code>。</p>
+  <p>要从 GitHub 安装 0.6.0，把安装命令里的 <code>dsh-drawai@latest</code> 换成 <code>github:fourzkw/dsh-drawai#v0.6.0</code>。</p>
 </details>
 
 <div class="guide-note"><p><strong>没看到画布？</strong>核对命令中的 <code>desktop</code> 或 <code>web</code> 是否和当前环境一致。只刷新窗口无法加载新插件。</p></div>

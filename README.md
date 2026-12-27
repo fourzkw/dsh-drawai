@@ -14,13 +14,13 @@
 
 用对话画流程图、做动画、剪视频，再亲手调整细节。你和 AI 编辑同一份 `.drawai` 工程。比如你把海报上的「第二杯半价」改成「全场八折」，再让 AI 只放大这一行，店名、日期和插画都留在原位。
 
-**选择使用方式**　已使用 DeepSeek Harness 的用户可以直接[安装稳定版插件](#快速安装)。想在 Windows 上独立使用，或让 Codex 参与分镜创作，可以[从源码试用 DrawAI Studio](#试用独立工作台)。[下一版更新说明](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/release.md)列出了开发版与已发布版本的差异。
+**选择使用方式**　已使用 DeepSeek Harness 的用户可以直接[安装稳定版插件](#快速安装)。想在 Windows 上独立使用，或让 Codex 参与分镜创作，可以[从源码试用 DrawAI Studio](#试用独立工作台)。[0.6.0 发布说明](https://github.com/fourzkw/dsh-drawai/blob/v0.6.0/docs/release.md)介绍了工程库、剪辑和升级注意事项。
 
 <a id="安装"></a>
 
 ## 快速安装
 
-**使用 DSH 0.4？** DrawAI 开发版已在 DSH Web `0.4.0-rc.1` 验证安装、侧栏和画布读写。兼容范围包含 `0.4.0` 正式版及后续 `0.4.x`，正式版尚未实测。npm 版 DrawAI `0.5.5` 尚未包含这项适配。
+**使用 DSH 0.4？** 请安装或更新至 DrawAI `0.6.0` 或更高版本。已在 DSH Web `0.4.0-rc.1` 和 `0.3.0-rc.5` 验证侧栏、画布读写和自动刷新。兼容范围包含 `0.4.0` 正式版及后续 `0.4.x`，正式版尚未实测。
 
 先安装并启动 [DeepSeek Harness（DSH）](https://www.deepseek.com/zh/harness/)。在终端运行与你使用的版本对应的**一条**命令。
 
@@ -50,7 +50,7 @@ dsh plugin --profile web add dsh-drawai@latest
 
 ## 试用独立工作台
 
-DrawAI Studio 目前提供 Windows 本地预览，可以独立运行。若在 DSH 中也安装了 DrawAI 开发版插件，两个入口就能在同一台电脑、同一系统用户下共用工程。上面的 `@latest` 命令只安装已发布的 DSH 插件。
+DrawAI Studio 目前提供 Windows 本地预览，可以独立运行。若在 DSH 中也安装了 DrawAI `0.6.0` 或更高版本，两个入口就能在同一台电脑、同一系统用户下共用工程。上面的 `@latest` 命令只安装 DSH 插件。
 
 安装 Node.js 22 和 Chrome 或 Edge，检出仓库的 `develop` 分支，在仓库根目录运行以下命令。
 
@@ -139,7 +139,7 @@ npm run studio
 - **支持文生图吗？** 目前暂停文生图。可以用 AI 绘制节点、连线与 SVG，已有文生图节点仍可查看和编辑。插件界面为简体中文。
 - **旧文件怎么办？** 首次打开 `.drawio` 时会在同目录生成 `.drawai`，保留原文件和媒体。[查看兼容性与当前限制](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/native-canvas.md)
 - **剪映里还能改什么？** 视频、叠加轨、音频与字幕按时间轴位置保留。程序化场景和转场会预渲染成片段，请保留原工程。
-- **Windows 上的 Edge 刚启动就退出怎么办？** 如果截图提示没有生成图片，或视频预览报 `Closed with 0 signal: null`，请记录浏览器路径和版本。开发版已针对宿主继承的 Windows 兼容标记做了处理。仍在使用旧版时，可将 `DRAWAI_CHROME_PATH` 指向已安装的 Chrome，完全退出并重启 DSH 后重试。[查看问题记录 #78](https://github.com/fourzkw/dsh-drawai/issues/78)
+- **Windows 上的 Edge 刚启动就退出怎么办？** 如果截图提示没有生成图片，或视频预览报 `Closed with 0 signal: null`，请先更新到 DrawAI `0.6.0` 或更高版本，完全退出并重启 DSH。新版会在启动浏览器时过滤从宿主继承的 Windows 兼容标记。若仍有问题，请记录浏览器路径和版本，也可将 `DRAWAI_CHROME_PATH` 指向已安装的 Chrome 后重启 DSH。[查看问题记录 #78](https://github.com/fourzkw/dsh-drawai/issues/78)
 - **怎样排查问题？** 先看[完整 FAQ](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-6)。提交 [Issue](https://github.com/fourzkw/dsh-drawai/issues) 时请附 DSH 版本、插件版本、操作步骤及脱敏后的报错。
 
 ## 文档导航
