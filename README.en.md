@@ -12,6 +12,8 @@ The plugin UI and the full guide are currently in Simplified Chinese. The [Engli
 
 ## Install the DSH plugin
 
+**Using DSH 0.4?** We verified installation, sidebar access and canvas reads and writes on DSH Web `0.4.0-rc.1`. The development build also accepts `0.4.x` releases, but we haven't tested the final `0.4.0` release yet. DrawAI `0.5.5` on npm doesn't include this update.
+
 Install and launch [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Run the command for **one** profile in a terminal.
 
 **Desktop**
@@ -26,7 +28,7 @@ dsh plugin --profile desktop add dsh-drawai@latest
 dsh plugin --profile web add dsh-drawai@latest
 ```
 
-Fully quit and restart the host. Open a session and select **DrawAI 画布** in the right sidebar. If it is missing, check the profile you installed to. For updates, replace `add` with `update`. See [package.json](package.json) for supported DSH versions.
+Fully quit and restart the host. Open a session and select **DrawAI 画布** in the right sidebar. If it is missing, check the profile you installed to. For updates, replace `add` with `update`. The supported ranges for DSH 0.1, 0.2 and 0.3 remain unchanged. See `engines.dsh` in [package.json](package.json) for details.
 
 ## Try DrawAI Studio on Windows
 

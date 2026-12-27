@@ -20,6 +20,8 @@
 
 ## 快速安装
 
+**使用 DSH 0.4？** DrawAI 开发版已在 DSH Web `0.4.0-rc.1` 验证安装、侧栏和画布读写。兼容范围包含 `0.4.0` 正式版及后续 `0.4.x`，正式版尚未实测。npm 版 DrawAI `0.5.5` 尚未包含这项适配。
+
 先安装并启动 [DeepSeek Harness（DSH）](https://www.deepseek.com/zh/harness/)。在终端运行与你使用的版本对应的**一条**命令。
 
 **桌面版**
@@ -41,7 +43,7 @@ dsh plugin --profile web add dsh-drawai@latest
 
 - 更新桌面版用 `dsh plugin --profile desktop update dsh-drawai@latest`，Web 版将 `desktop` 换成 `web`。
 - 找不到入口时，先确认安装的 profile。桌面版与 Web 版分开管理插件，仅刷新页面不会重新加载服务端插件。
-- 支持 DSH 0.3.x，已在 `0.3.0-rc.1` 验证。0.1 和 0.2 系列的具体范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/develop/package.json) 的 `engines.dsh`。
+- DSH 0.1、0.2、0.3 系列的兼容范围保持不变，已在 `0.3.0-rc.1` 验证。完整范围见 [package.json](https://github.com/fourzkw/dsh-drawai/blob/develop/package.json) 的 `engines.dsh`。
 - 从 GitHub 安装、打开旧画布与常见问题见[完整安装指南](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-1-2)。
 
 </details>

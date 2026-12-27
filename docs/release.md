@@ -4,6 +4,12 @@
 
 以下内容汇总自 `v0.5.5` 之后的改动。npm 安装命令获取已发布的 DSH 插件。Windows 独立工作台、便携版和离线插件仍按[本地预览指南](studio-preview.md)单独构建和验证。
 
+### DSH 0.4 兼容性
+
+- 开发版新增支持 DSH `0.4.0-rc.1` 至 `0.4.x`，保留 0.1、0.2、0.3 系列原有的兼容范围。DSH `0.4.0` 正式版尚未实测。npm 上的 DrawAI `0.5.5` 尚未包含这项适配。
+- 适配新版定时器服务，解决插件安装后右侧栏不显示画布入口的问题。已在 DSH Web `0.4.0-rc.1` 验证安装、21 个工具注册、侧栏打开、画布读写和外部改动自动刷新。
+- DrawAI 可识别 DSH 的绝对路径文件地址，按本地文件的绝对路径监听画布变更。遇到带 `?host=…` 的远程文件地址时，DrawAI 不会打开本地同名文件。
+
 ### 工程与协作
 
 - **在不同工作区继续同一份工程。** 在本机会话里用 **文件 → 打开…** 搜索工程。独立工作台与 DSH 使用同一系统用户的工程库。两个窗口同时编辑时，可以比较画布或时间线的修改，再决定保留哪些内容。
@@ -454,15 +460,13 @@ description:
 
 ## 四、DSH 版本兼容性
 
-DSH 0.3 在安装和启动时优先检查 `engines.dsh`。旧宿主会检查 `peerDependencies` 里的 `@deepseek-ai/dsh-tools`。两处使用[同一版本范围](../package.json)，修改后运行 `node tools/check-package.mjs` 检查。详见 [DSH 插件发布指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/user/develop/basic/publish.zh.md)。
+DSH 0.3 和 0.4 在安装和启动时优先检查 `engines.dsh`。旧宿主会检查 `peerDependencies` 里的 `@deepseek-ai/dsh-tools`。两处使用[同一版本范围](../package.json)，修改后运行 `node tools/check-package.mjs` 检查。详见 [DSH 插件发布指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
 
-保留既有的 0.1 和 0.2 范围，追加 `>=0.3.0-rc.1 <0.4.0-0`。npm 默认匹配预发布版时要求同一组比较符中有带预发布标识的相同主、次、补丁版本，因此下限显式写出 `0.3.0-rc.1`。上限的 `-0` 也能在宿主计入预发布版时排除整个 0.4 系列。
+在原有范围后追加 `|| >=0.4.0-rc.1 <0.5.0-0`。下限包含 `0.4.0-rc.1`，排除更早的 alpha 版。上限排除 0.5 系列及其预发布版。
 
-开发和 CI 用 `npm ci` 安装锁定的 `@deepseek-ai/dsh-tools@0.3.0-rc.1`。发布安装后由宿主提供 SDK。升级 SDK 时应在目标宿主安装打包后的插件，登录后访问同源的 `/drawai/api/diagnostics`，确认 `failed` 和 `pending` 都为空，并实际读写画布。
+开发和 CI 用 `npm ci` 安装锁定的 `@deepseek-ai/dsh-tools@0.4.0-rc.1`。发布安装后由宿主提供 SDK。升级 SDK 时应在目标宿主安装打包后的插件，登录后访问同源的 `/drawai/api/diagnostics`，确认 `failed` 和 `pending` 都为空，并实际读写画布。
 
-客户端变更流也按代兼容：DSH 0.1 的 `workspaceFiles.changes(sessionId, signal)` 与 0.2、0.3 的
-`changes(sessionId, path, signal)` 在 `src/client.js` 的 `openWorkspaceFileChanges` 里按 arity 分支
-（失败再退回两参 / 轮询兜底）。
+`src/client.js` 的 `openWorkspaceFileChanges` 在 DSH 0.4 上用 `workspaceFiles.changes(sessionId, { path: absolutePath }, signal)` 监听本地文件。0.2 和 0.3 使用路径字符串，0.1 按会话监听。订阅不可用时，客户端仍会轮询文件变更。
 
 ---
 
