@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const SKILL_BODY_VIDEO = `# DrawAI 画布与剪辑工作台
 
-一份 .drawai 文档的所有页面共用一个剪辑工程。画布用来整理素材，工作台按时间线安排画面和声音。先确定用户要改哪一处、看到哪一步。只要分镜就给分镜，只要工作台预览就留在工作台。
+一份 .drawai 文档的所有页面共用一个剪辑工程，工作台预览和导出使用同一份时间轴。按用户需要完成分镜、工作台预览或文件交付。旧 motion_task 记录只用于查看和清理历史。
 
 ## 开始或继续
 
@@ -15,19 +15,20 @@ const SKILL_BODY_VIDEO = `# DrawAI 画布与剪辑工作台
 
 - 整片风格用 mg_style 搜索和阅读。比如假如系列用 {action:"read",slug:"24-what-if"}，创建时传 style:"24-what-if"。单镜动效可参考 shotcraft_search 的镜头卡。两种参考均可选，默认给建议。保留已有严格约束和锁定项。
 - 本期人物、场景和情节按需记录。motion_project {action:"context"} 列清单，按 file 读 STYLE.md、PROJECT.md 或 components/名称.js。后两类可写，带 content、baseRevision 和 baseDigest。创作方向、逐镜偏好和用户明确要求的交付项用 creative。详细字段查 motion_edit {action:"help",select:"project"}。
-- motion_project 的 import 登记画布选区，import_image、import_video、import_lottie、import_glb、import_html 导入获准的文件。导入结果中的 sourceId 可作 shotId，格式限制查 help 的 media。真实 Windows 操作录制见 drawai-screen-capture。
-- motion_assets list 看已有素材，library 按关键词找内置素材，use 按 assetId 导入。声音上轨用 motion_audio，旁白用 motion_voice，踩点可用 motion_sync。
+- motion_project 的 import 登记画布选区，单独导入的音频按节点设置进入音轨。import_image、import_video、import_lottie、import_glb、import_html 导入文件，返回的 sourceId 可作 shotId。具体格式查 help 的 media，录屏见 drawai-screen-capture。
+- motion_assets {action:"list"} 看工程素材，{action:"library",query:"纸张"} 搜索素材库，{action:"use",assetId} 导入选中条目。不要猜测插件或上游目录、从其他工程复制同名文件。
+- 声音上轨用 motion_audio，旁白用 motion_voice，踩点用 motion_sync。
 
 ## 修改与预览
 
 - motion_edit {action:"apply",baseRevision,operations:[...]} 整批保存。需要时传 dryRun:true 预演。冲突后重读并按最新对象重算，保留用户改动。字幕按整片整数帧计，关键帧相对片段。复杂命令按需用 help 的 editing、code 或 assist。
-- 原生图层与代码可混排。create_code_scene 使用工程提供的帧号和素材，不发网络请求或启动独立计时器。React 场景用工程根目录的 scene-名称.tsx，默认导出组件，再用 register_scene 登记。按试绘错误局部修正。
+- 图层与代码可混排。create_code_scene 用工程提供的帧号和素材。React 场景默认导出组件，在工程根目录写 scene-名称.tsx 并用 register_scene 登记。共享组件放 components/，隔离预览按实际依赖更新。
 - 看画面用 motion_preview。对比草稿带 baseRevision、operations、compare:true 和至多 4 个 frames。单镜候选用 motion_edit propose，原稿保留到用户采用。静帧不能验证声音或整段动作。
 - 按需用工作台「检查」或 motion_qa audit 查看工程问题，inspect 检查已导出的整片。黑场、静止和文字重叠提示需结合内容判断。已有明确的交付要求以工程为准。
 
 ## 交付
 
-用户要 MP4 时用 motion_render {action:"start",range:[0,89]} 渲染前 90 帧样片，省略 range 渲染整片。环境缺项用 motion_setup status 定位，prepare 会联网安装。用返回的 jobId 查 status，完成并核对版本后交付实际路径。剪映工程用 motion_export 的 jianying-project。
+导出整片用 motion_render {action:"start"}。只要样片时可加 range，例如 [0,89] 表示前 90 帧。用 jobId 查 status，核对版本后交付实际路径。剪映草稿用 motion_export 的 jianying-project。环境缺项用 motion_setup status 定位，prepare 会联网安装。
 
 ## 画布最小集
 

@@ -28,7 +28,7 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 | ② 加素材 | 「从画布添加」「加入剪辑素材」或「导入本地视频」 | 画面进入素材库；画布音频直接进入对应音轨 |
 | ③ 排时间轴 | 素材卡上的「主轨」或「叠加轨」 | 从播放头插入；同一素材可多次使用 |
 | ④ 风格与转场 | 镜头卡可作动效参考；在场景或片段属性中选择局部风格，在相邻主轨片段之间添加转场 | 未指定时继承整片风格，转场窗口以原切点为中心 |
-| ⑤ 预览 | 工作台预览或 `motion_preview` | 与导出共用时间轴和 Remotion 合成 |
+| ⑤ 预览 | 工作台播放或 `motion_preview` | 预览和成片使用同一份时间轴 |
 | ⑥ 导出 | 工作台「导出成片」或「更多 → 导出剪映草稿」 | MP4 可直接播放；剪映草稿可继续分轨编辑 |
 
 没有“回填画布”步骤：导出不会新增、删除或改写画布节点。
@@ -36,7 +36,7 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 ## AI 联动
 
 - `motion_project` 的 `create`、`theme`、`import` 完成写操作后，默认请求宿主打开并聚焦对应 `.drawai` 画布，再进入剪辑工作台；`show` 可显式打开，`open` 仍只读取工程。传 `reveal:false` 可静默操作，包括首次创建。
-- 用 `motion_edit {action:"help"}` 查看命令示例。可加 select 指定 overview、timeline、code、graphics、animation、media、sequence 或 editing，无需先创建工程。
+- 用 `motion_edit {action:"help"}` 查命令示例。按需传 `select`，可选 overview、project、assist、timeline、code、graphics、animation、media、sequence 或 editing。帮助可在创建工程前查看。
 - `motion_edit` 负责时间线的细粒度读取和批量修改；每次 `apply` 都是一次原子事务，并推进工程 revision。工作台按 revision 自动载入没有本地草稿的 AI 修改。
 - 指令按会话和工程排队：目标画布已经打开时会切到它，尚未打开时会通过 DSH 右侧栏的文件资源入口打开。多个窗口同时运行时，由租约和确认避免重复弹出。
 - 工作台每 3 秒检查工程版本与成片任务版本。没有本地草稿时自动载入 AI 写入的新时间轴并就地更新播放器。有草稿时合并新增素材和音轨，遇到时间轴结构或音轨冲突会暂停同步并保留草稿。
@@ -46,8 +46,8 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 
 有两个入口，都会写入当前 `.drawai` 文档对应的工作台；可一次选择多个画布元素：
 
-- 在工作台「剪辑素材」区点「＋ 从画布添加」，从当前页元素列表中多选。工作台读取的是画布**已保存**的内容。
-- 回到画布选中节点或连线，点选区工具栏「加入剪辑素材」。
+- 在工作台「剪辑素材」区点「＋ 从画布添加」，从当前页选择多个元素。按画布顺序分别加入，父组和子节点都选中时，只导入最外层。
+- 在画布上选中节点或连线，点选区工具栏「加入剪辑素材」。整个选区合成一份素材，保留明确选中的连线。两个入口都使用当前页和已保存的画布版本。
 
 - **图表、文字、形状和成组静态元素**：按选区边界合成一份透明 SVG 快照，保留文字、内部连线和元素叠放，不铺整页白底。选中容器时会递归带上其子节点和内部连线。
 - **单张图片**：优先复制画布引用的原始媒体文件，不用画布上的 data URI 缩略图代替。
@@ -63,9 +63,7 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 3. 需要更新时重新选中并导入，生成同源的新版本。
 4. 在片段属性里主动「替换片段素材」；只有当前片段换成新版，旧片段继续引用旧版本。
 
-后续文生图、图生图和生视频 API 的结果也按普通图片或视频登记，复用同一个入口；本期先用现有文件验证。
-
-AI 调用 `motion_project {action:"import", nodeIds:[...]}` 与画布入口走同一套选区和快照逻辑。
+AI 调用 `motion_project {action:"import", nodeIds:[...]}` 时使用同一套分组与媒体识别规则。画面素材见 `sources`，单独导入的音频见 `cues`。用返回的 `revision` 可以继续编辑。
 
 ## 工程目录
 
@@ -208,7 +206,7 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `motion_setup` | `action: status\|prepare` | 检查或补齐视频运行时与 FFmpeg，不改剪辑工程 |
-| `motion_project` | `action: create\|open\|show\|theme\|import\|register_scene\|import_video`、`path`、`page`、`reveal`、`nodeIds`、`file`、`name`、`sourceId`、`durationFrames`、`spec{width,height,fps,duration}`、`prompt`、`theme`、`themeTokens`、`style` | 当前画布唯一工程。`create` 初始化或更新规格和风格；`show` 打开工作台；`import` 登记画布选区；`register_scene` 登记工程里的独立 TSX；`import_video` 导入工作区视频。首次创建和后续写入都可用 `reveal:false` 静默执行 |
+| `motion_project` | `create`、`open`、`show`、`context`、`creative`、`inspect`、`theme`、`import`、`register_scene` 等 | 设置工程规格和风格、读取项目笔记、导入素材、登记场景。写入可用 `reveal:false` 留在后台。详细参数见 `motion_edit` 的 `project` 和 `media` 帮助 |
 | `motion_edit` | `action: help\|get\|query\|assist\|assignments\|assignment\|propose\|proposals\|apply\|validate\|history\|undo\|redo`、`baseRevision`、`operations[]`、`dryRun`、`includeTimeline` | 用 `help` 按主题查看命令示例。`get` 返回轨道、片段、分组、素材、Scene、字幕和 revision；`query` 按类型、ID、时间范围分页读取，含 `keyframes`（片段级/元素级局部帧与全局帧）和 `quality`（最近质量报告）；`apply` 把一批 L1 命令作为一次事务执行，必须带 `baseRevision`；`undo/redo` 回退或重做仍与当前 revision 对齐的事务；`validate` 检查断引用、片段越界、视频超长、音轨越界、字幕重叠和原生制作引用 |
 | `motion_preview` | `path`、`page`、`frames[]`、`cols`、`crop` | 预览当前工程；省略 `frames` 时取主轨前 6 个片段的中点；`crop` 输出 1:1 局部 |
 | `motion_render` | `action: start\|status\|list\|cancel`、`jobId`、`frames`、`range` | `start` 立即返回；`range` 出样片，不传 `range` 出整片；没有 `apply`/回填 |
@@ -270,23 +268,23 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 ## 预览、渲染与成片
 
-- 工作台预览和 `motion_render` 使用同一份 `timeline.json` 与同一套 Remotion 合成；画面来源、裁入点、片段时长、透明度和叠放顺序一致。
+- 工作台和 `motion_render` 使用同一份 `timeline.json`。预览画质可以临时调低，成片仍按工程规格导出。
 - 每次渲染写入独立任务目录 `.out/jobs/<jobId>/`，不会覆盖上一版。样片和整片都保留在历史里。
 - 工作台显示渲染进度、任务历史与「打开成片」；成片不会写回画布。
 - 工作台返回画布后，后台任务继续轮询；再打开工作台仍能看到同一工程的历史。
-- 首次预览要打包 Remotion，通常 20–60 秒；之后复用缓存。源码或素材变化可使缓存失效。
-- 剪辑点、字幕、音量等数据直接更新当前播放器。场景源码或编译依赖变化时，工作台在后台构建新预览，等新播放器就绪后在当前播放帧切换，保留编辑焦点、草稿、选区和撤销/重做历史。打包或加载失败时继续显示上一版预览。
+- 剪辑点、字幕和音量直接在当前播放器更新。隔离预览支持场景和组件就地更新，保留播放头、编辑焦点、草稿和撤销历史。
+- 如果正在输入的代码有语法错误，工作台会尽量保留出错场景的上次画面并提示文件名。其他场景仍可更新，修正后提示自动消失。首次打开没有可复用画面时会显示错误。正式导出始终读取当前工程。
 
 ## 声音
 
-音频和画面共用 `timeline.json` 的 `audio[]`，由渲染入口统一挂 `<Audio>`，不是成片后再混。
+画面片段和 `audio[]` 使用同一份时间轴，音量、裁切和淡入淡出随工程保存。
 
 - `motion_audio add` 接受工程素材文件或画布音频节点。
 - `role:"bgm"` 默认降低音量，旁白区间可自动避让。
 - `motion_audio analyze` 分析节拍；`motion_sync bind` 把切点/动作/音效绑到音乐；渲染后用 `motion_audio_verify` 回测音画同步。
 - 工作台时间轴可拖动音频落点、改时长，在属性面板调音量和淡入淡出。
 
-## 质量闭环与剪映导出
+## 工程检查与剪映导出
 
 `motion_qa {action:"audit"}` 可直接检查时间线、缺失素材、场景、字幕、旁白和元素引用。需要核对实际成片时，用 `motion_qa {action:"inspect"}` 测量帧数、黑场、停顿、闪烁、画面边缘和响度。工作台、工具和音画同步核对都优先匹配当前时间线的整片。只有旧片时仍可检查工程，或显式传 `file` 做对照。对照片的时间点以当前时间线为参照，返回 `persisted:false`，保留工程原报告。
 
