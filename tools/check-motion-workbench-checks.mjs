@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { runFfmpeg } from '../lib/motion/ffmpeg.js'
 import { RenderJobs, jobFilmPath, ownedMovieFile } from '../lib/motion/jobs.js'
@@ -35,6 +35,12 @@ try {
   assert.equal(ownedMovieFile(a.dir, job), output)
   assert.throws(() => ownedMovieFile(a.dir, { ...job, output: join(a.dir, 'elsewhere.mp4') }), /路径/)
   assert.throws(() => ownedMovieFile(a.dir, { ...job, id: '../other' }), /不存在/)
+  // A different cut finished later. A late job must not displace this version.
+  const other = await jobs.create({ dir: a.dir, kind: 'film' })
+  const different = jobFilmPath(a.dir, other.id)
+  mkdirSync(dirname(different), { recursive: true })
+  copyFileSync(output, different)
+  jobs.update(other, { status: 'done', endedAt: new Date().toISOString(), timelineRevision: 'other', output: different, outputOwned: true })
   assert.equal((await b.call('check', { baseRevision })).filmId, job.id)
   assert.match((await b.request('check', { baseRevision, filmId: '../other' })).payload.error, /当前工程版本/)
   assert.match((await a.request('check', { timeline, filmId: job.id })).payload.error, /当前工程版本/)
@@ -139,9 +145,30 @@ try {
   assert.ok(!actions.some((body) => ['render', 'save', 'creative'].includes(body.action)))
   assert.equal(existsSync(join(qaDir(a.dir), 'report.json')), false)
   assert.equal((await a.call('reload')).revision, baseRevision)
+  const tool = (name, args) => fixture.host.tool('a', name, { path: fixture.project.path, ...args })
+  const inspect = (file) => tool('motion_qa', { action: 'inspect', ...(file && { file }) })
+  const checked = JSON.parse((await inspect()).details)
+  assert.equal(checked.file, output, '默认选择本版本的整片')
+  assert.equal(checked.timelineRevision, baseRevision)
+  assert.ok(checked.quality.analysis.frameQa)
+  const previous = readFileSync(join(qaDir(a.dir), 'report.json'), 'utf8')
   const change = await b.call('creative', { baseRevision, patch: { direction: '换一班车' } })
   const next = await a.call('check', { baseRevision: change.revision })
   assert.ok(next.stale && !next.filmId)
   assert.match((await a.request('check', { baseRevision: change.revision, filmId: job.id })).payload.error, /当前工程版本/)
+  await assert.rejects(inspect(), /当前版本/)
+  await assert.rejects(tool('motion_audio_verify', {}), /当前版本/)
+  await assert.rejects(tool('motion_export', { action: 'run' }), /当前版本/)
+  const reference = JSON.parse((await inspect(output)).details)
+  assert.equal(reference.persisted, false)
+  assert.notEqual(reference.timelineRevision, change.revision)
+  assert.equal(reference.quality.analysis.frameQa, false)
+  assert.equal(readFileSync(join(qaDir(a.dir), 'report.json'), 'utf8'), previous)
+  const saved = JSON.parse((await tool('motion_qa', { action: 'report' })).details)
+  assert.equal(saved.revision, baseRevision)
+  assert.equal(saved.stale, true)
+  assert.equal(saved.currentRevision, change.revision)
+  for (const select of ['qa', 'quality']) assert.equal((await a.edit({ action: 'query', select })).items[0].stale, true)
+  console.log('PASS 工具与工作台同选当前版本，指定旧片只作对照，旧报告与新时间线隔离')
   console.log('PASS Chrome 实测黑场定位、响度和峰值、窄屏布局、旧成片失效，未改时间线')
 } finally { await fixture.close() }

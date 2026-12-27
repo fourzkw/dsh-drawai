@@ -118,7 +118,12 @@ const cancelled = runFrameQa({ ...pending, signal: cancel.signal })
 cancel.abort(Error('取消测量'))
 await assert.rejects(cancelled, (err) => err === cancel.signal.reason || err.code === 'FFMPEG_CANCELLED')
 await assert.rejects(runFrameQa({ ...pending, verify: () => { throw Error('版本变化') } }), /版本变化/)
-const mismatch = await runFrameQa({ ...pending, timeline: whole(65), persist: false })
+const [mismatch, comparison] = await Promise.all([
+  runFrameQa({ ...pending, timeline: whole(65), persist: false }),
+  runFrameQa({ ...pending, persist: false }),
+])
+assert.equal(comparison.frames, 60)
+assert.equal(comparison.verdict, blackReport.verdict)
 check('取消、版本失效和临时检查都保留历史报告与其他文件', () => {
   assert.deepEqual(readQaReport(blackDir), savedReport)
   assert.equal(readFileSync(marker, 'utf8'), 'keep')

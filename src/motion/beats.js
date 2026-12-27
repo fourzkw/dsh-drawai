@@ -18,10 +18,11 @@ const SAMPLE_RATE = 22050
 const HOP = 512
 const WINDOW = 1024
 
-export async function decodePcm(file) {
+export async function decodePcm(file, { signal } = {}) {
+  signal?.throwIfAborted()
   if (!existsSync(file)) throw new Error('找不到音频文件：' + file)
-  const binary = await ensureFfmpeg()
-  const { stdout } = await exec(binary, ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', '-'], { encoding: 'buffer', windowsHide: true, timeout: 120000, maxBuffer: 256 * 1024 * 1024 })
+  const binary = await ensureFfmpeg({ signal })
+  const { stdout } = await exec(binary, ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', '-'], { signal, encoding: 'buffer', windowsHide: true, timeout: 120000, maxBuffer: 256 * 1024 * 1024 })
   return { pcm: stdout, sampleRate: SAMPLE_RATE, hop: HOP, window: WINDOW }
 }
 

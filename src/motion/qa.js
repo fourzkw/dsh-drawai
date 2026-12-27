@@ -17,11 +17,11 @@
 //
 // 报告落 .out/qa/framecq/report.json，同时给一份能直接读的 markdown 摘要。
 
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
 import { runFfmpeg } from './ffmpeg.js'
 import { pixelQuality } from './pixelqa.js'
-import { parseProjectJson } from './json.js'
+import { mirrorReport, readReport, runInspection } from './qa-files.js'
 import { editShotsOf } from './timeline.js'
 import { reservedBlankRanges, uncoveredRanges } from './placeholders.js'
 
@@ -82,25 +82,14 @@ function profile(values) {
   return { count: sorted.length, median: percentile(sorted, 0.5), p90: percentile(sorted, 0.9) }
 }
 
-// Each inspection owns its scratch files. A cancelled run cannot remove the
-// previous report or files another window is still measuring.
 export async function runFrameQa({ dir, file, timeline, options = {}, signal, verify, persist = true }) {
-  signal?.throwIfAborted()
-  const destination = qaDir(dir)
-  for (const path of [join(dir, '.out'), join(dir, '.out', 'qa'), destination]) {
-    mkdirSync(path, { recursive: true })
-    if (lstatSync(path).isSymbolicLink()) throw new Error('帧检目录不能使用链接')
+  const report = await runInspection(dir, 'framecq', { signal, verify, persist }, (work) =>
+    inspectFrames({ dir, file, timeline, options, signal, work }))
+  if (persist) {
+    const { generatedAt, timelineRevision, verdict, summary, checks, audio, pixels, motion } = report
+    mirrorReport(dir, 'frameQa', { generatedAt, timelineRevision, verdict, summary, checks, audio, pixels, motion })
   }
-  const work = mkdtempSync(join(destination, '.inspect-'))
-  try {
-    const report = await inspectFrames({ dir, file, timeline, options, signal, work })
-    signal?.throwIfAborted()
-    verify?.()
-    if (persist) publishReport(dir, work, report)
-    return report
-  } finally {
-    rmSync(work, { recursive: true, force: true, maxRetries: 3 })
-  }
+  return report
 }
 
 async function inspectFrames({ dir, file, timeline, options, signal, work }) {
@@ -398,26 +387,8 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   return report
 }
 
-function publishReport(dir, work, report) {
-  const { checks, audio, pixels } = report
-  const temp = join(work, 'report.json')
-  writeFileSync(temp, JSON.stringify(report, null, 2) + '\n', 'utf8')
-  renameSync(temp, join(qaDir(dir), 'report.json'))
-  // 统一入口：渲染期的 report（worker 写的渲染规格/采样帧）与帧检结论合成一份，
-  // 读报告的人不需要知道有两个目录。
-  try {
-    const merged = join(dir, '.out', 'qa', 'report.json')
-    const base = existsSync(merged) ? parseProjectJson(readFileSync(merged, 'utf8')) : {}
-    base.frameQa = { generatedAt: report.generatedAt, timelineRevision: report.timelineRevision, verdict: report.verdict, summary: report.summary, checks, audio, pixels, motion: report.motion }
-    writeFileSync(temp, JSON.stringify(base, null, 2) + '\n', 'utf8')
-    renameSync(temp, merged)
-  } catch { /* 合并失败不该影响帧检结论 */ }
-}
-
 export function readQaReport(dir) {
-  const file = join(qaDir(dir), 'report.json')
-  if (!existsSync(file)) return null
-  return parseProjectJson(readFileSync(file, 'utf8'))
+  return readReport(dir, 'framecq')
 }
 
 export function renderMarkdown(report) {

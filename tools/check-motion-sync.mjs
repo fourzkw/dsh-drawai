@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { resolveSync, matchTransient, visualPeak, verifySync, syncRevision, filmHash } from '../src/motion/sync.js'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
 import { buildComposition, readTimeline, writeTimeline } from '../src/motion/project.js'
@@ -36,40 +36,47 @@ function wav(file, data) {
   bytes.write('RIFF'); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVEfmt ', 8); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(data.length * 2, 40)
   data.forEach((x, i) => bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x)) * 32767), 44 + i * 2)); writeFileSync(file, bytes)
 }
+
+async function checkHost(film) {
+  const { motionProjectBrowser } = await import('./motion-project-browser.mjs')
+  const { RenderJobs, jobFilmPath } = await import('../lib/motion/jobs.js')
+  const { timelineRevision } = await import('../lib/motion/timeline.js')
+  const { host, project, a, session, close } = await motionProjectBrowser('音画回测')
+  const tool = (action, args = {}, id = 'a') => host.tool(id, 'motion_sync', { path: project.path, action, ...args })
+  try {
+    const folder = a.dir
+    mkdirSync(join(folder, 'assets'), { recursive: true })
+    for (const file of ['music.wav', 'hit.wav']) copyFileSync(join(dir, 'assets', file), join(folder, 'assets', file))
+    for (const shot of base.shots) copyFileSync(join(dir, shot.file), join(folder, shot.file))
+    writeTimeline(folder, { ...base, sync: undefined })
+    const anchors = base.sync.anchors.map(({ beat, ...a }) => beat === undefined ? a : { ...a, at: 1 })
+    const bind = { musicCueId: 'bgm', anchors }
+    await tool('bind', bind)
+    const listed = await tool('list')
+    check('真实注册的 motion_sync 在同一画布工程中绑定', () => assert.equal(JSON.parse(listed.details).resolved[1].frame, 60))
+    const snapshot = readFileSync(join(folder, 'timeline.json'), 'utf8')
+    await assert.rejects(tool('bind', { ...bind, anchors: [{ ...anchors[0], shotId: 'missing' }] }))
+    check('工具无效绑定不写盘', () => assert.equal(readFileSync(join(folder, 'timeline.json'), 'utf8'), snapshot))
+    const jobs = new RenderJobs()
+    const job = await jobs.create({ dir: folder, kind: 'film' })
+    const output = jobFilmPath(folder, job.id)
+    mkdirSync(dirname(output), { recursive: true })
+    await runFfmpeg(['-i', film, '-c', 'copy', output], { cwd: folder })
+    const current = readTimeline(folder)
+    writeFileSync(output + '.sync.json', JSON.stringify({ revision: syncRevision(folder, current), filmHash: filmHash(output) }))
+    jobs.update(job, { status: 'done', output, outputOwned: true, timelineRevision: timelineRevision(current) })
+    const result = await host.tool('a', 'motion_audio_verify', { path: project.path })
+    check('音画核对使用当前工程的真实成片与回执', () => assert.equal(JSON.parse(result.details).status, 'pass'))
+    await session('reader', 'read-only')
+    await assert.rejects(tool('clear', {}, 'reader'), /只读/)
+    await tool('clear')
+    check('解除绑定保留排期并受只读策略保护', () => assert.equal(readTimeline(folder).sync, undefined))
+    await assert.rejects(host.tool('a', 'motion_audio_verify', { path: project.path }), /当前版本/)
+  } finally { await close() }
+}
+
 try {
   wav(join(dir, 'assets', 'music.wav'), music); wav(join(dir, 'assets', 'hit.wav'), hit)
-  if (process.argv.includes('--host')) {
-    const { apply } = await import('../lib/index.js')
-    const { buildCanvas } = await import('../src/canvas-format.js')
-    const { readFileSync, existsSync } = await import('node:fs')
-    const { resolve, relative, isAbsolute } = await import('node:path')
-    const tools = new Map(); let readonly = false
-    const canvas = join(dir, 'canvas.drawai')
-    writeFileSync(canvas, buildCanvas({ version: 2, nodes: [{ id: 'movie', x: 0, y: 0, w: 320, h: 180, data: { motion: { project: '.' } } }], edges: [] }, { format: 'drawai' }).text)
-    writeTimeline(dir, { ...base, sync: undefined })
-    apply({ tools: { register: (tool) => { tools.set(tool.name, tool); return () => {} } }, webServer: { register: () => () => {} },
-      fs: { resolve: async (p) => typeof p === 'object' ? p : { path: resolve(dir, p) }, processPath: (p) => p.path,
-        contains: (a, b) => { const rel = relative(a.path, b.path); return !isAbsolute(rel) && !rel.startsWith('..') },
-        stat: async (p) => existsSync(p.path) ? { size: readFileSync(p.path).length } : undefined,
-        readText: async (p) => readFileSync(p.path, 'utf8'), writeText: async (p, text) => writeFileSync(p.path, text) },
-      sessions: { get: () => ({ header: { cwd: dir } }) }, sandboxPolicy: { resolve: () => ({ mode: readonly ? 'read-only' : 'workspace-write', workspaceRoot: dir }) },
-      effect: (fn) => fn(), get: () => undefined })
-    const tool = tools.get('motion_sync'), exec = { agent: { id: 's1' } }, common = { path: canvas, nodeId: 'movie' }
-    const anchors = base.sync.anchors.map((a) => a.beat === undefined ? a : { ...a, beat: undefined, at: 1 })
-    // Match the real JSON transport, which cannot contain undefined properties.
-    const bind = JSON.parse(JSON.stringify({ ...common, action: 'bind', musicCueId: 'bgm', anchors }))
-    await tool.execute(bind, exec)
-    const listed = await tool.execute({ ...common, action: 'list' }, exec)
-    check('真实注册的motion_sync工具写盘并返回统一解析结果', () => assert.equal(JSON.parse(listed.details).resolved[1].frame, 60))
-    const snapshot = readFileSync(join(dir, 'timeline.json'), 'utf8')
-    await assert.rejects(() => tool.execute({ ...bind, anchors: [{ ...bind.anchors[0], shotId: 'missing' }] }, exec))
-    check('工具无效绑定不写盘', () => assert.equal(readFileSync(join(dir, 'timeline.json'), 'utf8'), snapshot))
-    readonly = true
-    await assert.rejects(() => tool.execute({ ...common, action: 'clear' }, exec), /只读/)
-    readonly = false
-    await tool.execute({ ...common, action: 'clear' }, exec)
-    check('解除绑定保留排期并受只读策略保护', () => assert.equal(readTimeline(dir).sync, undefined))
-  }
   const mixed = Float64Array.from(music)
   hit.forEach((x, i) => { mixed[Math.round(1.9 * rate) + i] += x })
   wav(join(dir, 'mix.wav'), mixed)
@@ -84,8 +91,26 @@ try {
   const good = await verifySync(dir, film, timeline)
   check('验收仅留最终报告，临时帧和成功日志已清理', () => assert.deepEqual(readdirSync(join(dir, '.out', 'qa', 'sync')), ['report.json']))
   check('真实成片：音乐/切镜/动作/音效峰值一致通过', () => assert.equal(good.status, 'pass'))
+  if (process.argv.includes('--host')) await checkHost(film)
   const delayed = join(dir, 'delayed.mkv'); await render(delayed, 4)
-  const bad = await verifySync(dir, delayed, timeline)
+  const output = join(dir, '.out', 'qa', 'sync')
+  const saved = () => readFileSync(join(output, 'report.json'), 'utf8')
+  const before = saved()
+  const marker = join(output, 'keep.log')
+  writeFileSync(marker, 'unrelated')
+  const cancel = new AbortController()
+  const pending = verifySync(dir, delayed, timeline, { signal: cancel.signal })
+  cancel.abort(Error('取消同步检查'))
+  await assert.rejects(pending, (error) => error === cancel.signal.reason || error.name === 'AbortError')
+  await assert.rejects(verifySync(dir, delayed, timeline, { verify() { throw Error('版本变化') } }), /版本变化/)
+  check('取消或工程已变更时保留上次音画报告', () => assert.equal(saved(), before))
+  const [bad, parallel] = await Promise.all([verifySync(dir, delayed, timeline), verifySync(dir, film, timeline, { persist: false })])
+  check('并发测量互不干扰，临时核对不覆盖结果', () => {
+    assert.equal(parallel.status, 'pass')
+    assert.equal(JSON.parse(saved()).film, delayed)
+    assert.equal(readFileSync(marker, 'utf8'), 'unrelated')
+    assert.deepEqual(readdirSync(output).sort(), ['keep.log', 'report.json'])
+  })
   check('真实成片：画面晚4帧会失败，不能因音乐自身稳定而通过', () => assert.equal(bad.status, 'fail'))
   const delayedMix = Float64Array.from(music)
   hit.forEach((x, i) => { delayedMix[Math.round((1.9 + 4 / 30) * rate) + i] += x })

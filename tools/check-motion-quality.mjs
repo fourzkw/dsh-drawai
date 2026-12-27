@@ -191,6 +191,17 @@ check('旧 revision 的帧检只报 stale，不继续当作有效证据', () => 
   assert.equal(stale.analysis.heuristic.frameStale, true)
 })
 
+check('无法确认版本的帧检不会计入新工程', () => {
+  const legacy = auditTimelineQuality(diagnostic, {
+    projectDir: diagnosticDir,
+    revision: 'rev-1',
+    frameReport: { ...frameReport, timelineRevision: '' },
+  })
+  assert.equal(legacy.analysis.frameQa, false)
+  assert.equal(legacy.issues.some((issue) => issue.code === 'render_black'), false)
+  assert.ok(legacy.issues.some((issue) => issue.code === 'render_stale'))
+})
+
 check('keyframes 查询同时返回片段级和元素级全局帧', () => {
   const all = queryTimeline(diagnostic, { select: 'keyframes', limit: 50 })
   assert.equal(all.total, 5)
