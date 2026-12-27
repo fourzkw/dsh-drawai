@@ -23,12 +23,13 @@ window.fetch=async(_url,options)=>{
  if(req.doc){window.saved=JSON.parse(JSON.stringify(req.doc));window.writes++}
  return {ok:true,json:async()=>({ok:true,exists:true,doc:window.saved,revision:'test',pageIndex:0,pageCount:1,pageNames:['画布'],jobs:[],focus:null})};
 };
-document.head.appendChild(Object.assign(document.createElement('style'),{textContent:CSS+'body{margin:0;background:#f6f5f9;font:14px system-ui}'}));
+document.head.appendChild(Object.assign(document.createElement('style'),{textContent:CSS+(typeof creatorCss==='string'?creatorCss:'')+'body{margin:0;background:#f6f5f9;font:14px system-ui}'}));
 createRoot(document.getElementById('app')).render(React.createElement(CanvasView,{sessionId:'test',path:'demo.drawai',active:true}));`
   const bundle = await build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'js' },
     bundle: true, write: false, platform: 'browser', format: 'iife',
     define: { 'process.env.NODE_ENV': '"production"' }, logOverride: { 'duplicate-object-key': 'silent' } })
-  const server = createServer((_req, res) => {
+  const server = createServer((req, res) => {
+    if (options.serve?.(req, res)) return
     res.setHeader('Content-Type', 'text/html;charset=utf-8')
     res.end('<!doctype html><div id="app" style="position:absolute;inset:0"></div><script>' + bundle.outputFiles[0].text.replaceAll('</script', '<\\/script') + '</script>')
   })

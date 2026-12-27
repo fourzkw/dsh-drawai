@@ -62,6 +62,7 @@ try {
   assert.doesNotMatch(guide, /## 效果配方|## 引擎契约/)
   const md = await writeStrictGuide(dir, style)
   assert.ok(md.includes('## 效果配方（按本片需要运用）'), 'STYLE.md 缺效果配方段')
+  assert.doesNotMatch(md, /这里必须做到|不许用|至少三处|每一次落地/)
   assert.ok(md.includes('field wipe'), '效果配方没写转场做法')
   assert.ok(md.includes('motionBlur samples 4 / shutter 0.5'), '效果配方没写运动模糊参数')
   assert.ok(md.includes('逐像素颗粒 256²'), '效果配方没写颗粒规格')

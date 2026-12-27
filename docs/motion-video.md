@@ -174,14 +174,13 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 
 ### 风格卡
 
-风格卡是**整片视觉语言**，负责色板、字体、节奏、动效语法和渲染引擎要求：
+**整片风格**可以直接在工作台的「创作」中选择。视觉风格提供色板、字体、节奏和动效建议。系列还能提供叙事方法与工程模板。「假如系列」的本期设定、人物和动作都跟随工程保存。
 
-1. 用 `mg_style` 选择 slug，并读取施工包、参考帧说明和引擎契约。
-2. `diagram_apply` 建 `shape:"mgstyle"` 节点，同样**不需要连线**。
-3. 选中卡并「加入剪辑素材」。
-4. 在工作台素材区点「设为整片风格」。
+需要比较风格时，打开画布的「创作风格库」。库中直接显示本地封面，选择视觉风格后可点播样片，选择系列可看示例和创作要点。在窄屏里点击卡片进入详情，点「返回风格列表」继续选择。画布和 `mg_style search` 共用搜索，支持中英文、全角字符与多个关键词，例如「假如，剧情」或「包豪斯 几何」。
 
-设置会写入 `timeline.json`、`STYLE.md` 和 `theme.ts`；重新打开工程仍能查看。渲染前仍会执行引擎与质量检查。
+也可以将选中的风格卡「添加到画布」，再用「加入剪辑素材」登记，在工作台素材区点「设为整片风格」。使用工具时，`mg_style list` 和 `search` 的 `kind` 区分 `series` 与 `visual`，用 `read` 读详细指南。风格卡通过 `diagram_apply` 添加 `shape:"mgstyle"` 即可，无需连线。
+
+整片风格写入 `timeline.json`，创作指南保存在 `STYLE.md`。默认模式下，示例中的引擎和动作是参考。用户指定的交付项与已有严格模式继续生效。
 
 ### 场景和片段风格
 
@@ -218,7 +217,7 @@ AI 可用 `motion_edit` 的 `add_placeholder`、`update_placeholder`、`delete_p
 | `motion_assets` | `action: list\|library\|use\|capture\|gather\|collect\|fetch\|crop\|palette\|page` 等 | 当前工程素材库、捕获与采集 |
 | `motion_audio` | `action: list\|add\|remove\|analyze\|apply`、`file` 或 `audioNodeId`、`at`、`role` 等 | 声音上轨、旁白避让、节拍分析 |
 | `shotcraft_search` | `query`、`category`、`cardId`、`styleKey`、`limit`、`offset` | 搜索镜头卡；指定卡和样式时返回配方与示例源码 |
-| `mg_style` | `action: list\|search\|read\|source\|frames\|install` | 整片风格索引、施工包、上游源码与本地参考帧 |
+| `mg_style` | `action: list\|search\|read\|source\|frames\|install` | 系列和视觉风格索引、创作指南、示例源码与本地参考帧 |
 | `motion_spec` | `action: scaffold\|read\|validate` | 可选的画布文字规划；不是建工程前置条件 |
 | `motion_task` | `action: list\|status\|cancel\|focus\|remove` | 仅保留旧视频节点任务记录，不再作为新制作入口 |
 

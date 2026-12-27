@@ -29,6 +29,22 @@ try {
   assert.equal(catalog.styles.length, catalog.total)
   assert.ok(catalog.total >= 16)
   assert.equal((await style('search', { query: '假如' })).styles[0].slug, slug)
+  assert.equal(catalog.styles.filter((s) => s.kind === 'visual').length, 15)
+  assert.equal(catalog.styles.find((s) => s.slug === slug).kind, 'series')
+  for (const query of ['WHAT IF', 'Ｗｈａｔ　Ｉｆ', 'what_if', '假如，人物', '假如、剧情', '24-what-if']) {
+    const match = (await style('search', { query })).styles[0]
+    assert.equal(match.slug, slug, query)
+    assert.deepEqual(match, catalog.styles.find((s) => s.slug === slug))
+  }
+  for (const entry of catalog.styles) {
+    const match = (await style('search', { query: entry.slug })).styles[0]
+    assert.deepEqual(match, entry, '搜索应该保留完整的配方和引擎信息 ' + entry.slug)
+  }
+  assert.equal((await style('search', { query: '包豪斯 / 几何' })).styles[0].slug, '09-bauhaus')
+  assert.equal((await style('search', { query: '没有这个风格' })).total, 0)
+  assert.equal((await style('search', { query: 'what if' })).total, 1)
+  assert.equal((await style('search', { query: '假如、没有这个风格' })).total, 0)
+  assert.match((await style('read', { slug: '09-bauhaus' })).preservation, /guide.*strict/)
   const info = await style('read')
   assert.match(info.brief, /观众/)
   assert.match(info.prompt, /假如系列/)

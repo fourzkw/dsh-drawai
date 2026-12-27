@@ -186,7 +186,7 @@ export function mgStyleKit(selection) {
     demos: style.demos,
     preservation: style.origin?.source === 'DrawAI'
       ? '参考创作指南与示例，按本期设定独立设计人物、事件和结局。'
-      : 'brief 是这个风格的移植说明书；引擎以 engines 为准 —— three.js / WebGL2 必须真跑同一套引擎，不许用 CSS 3D、div 层叠或 Canvas2D 渐变简化替代（motion_render 启动前会扫工程源码拦截）。判据（signature）比形容词重要：做不出判据就不算这个风格。',
+      : '优先参考 signature、色板和节奏。guide 模式可按内容选择实现，strict 模式按工程设置核对引擎、字体和已指定的要求。示例参数可按本片需要调整。',
   }
 }
 

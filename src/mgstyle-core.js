@@ -28,30 +28,33 @@ export function resolveMgStyle(catalog, slug) {
   }
 }
 
-/** 按词打分：命中的词越多分越高；slug 精确命中、中文名命中权重最高。中文按字包含即可。 */
+// Keep the original entries. Both the host and the picker need the complete
+// recipe, including its preview, preferred engine and project notes.
+const foldStyleName = (value) => String(value || '').normalize('NFKC').toLowerCase()
+const compactStyleName = (value) => foldStyleName(value).replace(/[\s./·_–—-]+/g, '')
+
 export function searchMgStyles(catalog, query = '') {
-  const terms = String(query).toLowerCase().trim().split(/\s+/).filter(Boolean)
-  return catalog.styles
-    .map((style) => {
-      const haystack = [style.slug, style.name, style.en, style.heading, style.oneLiner,
-        (style.tags || []).join(' '), (style.signature || []).join(' ')].join(' ').toLowerCase()
-      const hit = terms.filter((term) => haystack.includes(term)).length
-      if (terms.length && hit === 0) return null
-      const exact = terms.includes(style.slug) || terms.includes(style.name.toLowerCase())
-      return { style, score: (exact ? 100 : 0) + hit * 10 + (terms.length && hit === terms.length ? 5 : 0) }
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.score - a.score)
-    .map(({ style }) => ({
-      slug: style.slug,
-      name: style.name,
-      en: style.en,
-      oneLiner: style.oneLiner,
-      tags: style.tags || [],
-      palette: style.palette,
-      rhythm: style.rhythm || null,
-      shot: style.shot || '',
-    }))
+  const words = [...new Set(foldStyleName(query).split(/[\s,、;/|]+/).filter(compactStyleName))]
+  if (!words.length) return catalog.styles.slice().sort((a, b) => Number(!!b.projectTemplate) - Number(!!a.projectTemplate))
+  const key = compactStyleName(words.join(''))
+  const ranked = []
+  for (const style of catalog.styles) {
+    const names = [style.slug, style.name, style.en, ...(style.tags || [])].map(foldStyleName)
+    const compact = names.map(compactStyleName)
+    const details = foldStyleName([style.heading, style.oneLiner, ...(style.signature || []),
+      ...(style.engines || []), style.projectTemplate ? '系列' : '视觉风格'].join(' '))
+    let score = 0
+    for (const word of words) {
+      const term = compactStyleName(word)
+      if (names.includes(word)) score += 4
+      else if (term && compact.some((name) => name.includes(term))) score += 2
+      else if (details.includes(word)) score += 1
+      else { score = 0; break }
+    }
+    if (key && compact.slice(0, 3).includes(key)) score += 100
+    if (score) ranked.push({ style, score })
+  }
+  return ranked.sort((a, b) => b.score - a.score).map((row) => row.style)
 }
 
 export function isMgStyleNode(node) { return node?.data?.drawaiMgStyle === '1' }

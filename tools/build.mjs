@@ -133,7 +133,7 @@ function composeClientBodyRaw() {
   const source = readFileSync('src/client.js', 'utf8').replace(/\s+$/, '')
   const cut = source.indexOf(CLIENT_SOURCE_START)
   const body = cut < 0 ? source : source.slice(cut)
-  const creatorCss = ['creator-center', 'creator-learning', 'creator-welcome', 'project-center'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
+  const creatorCss = ['creator-center', 'creator-learning', 'creator-welcome', 'project-center', 'mgstyle-panel'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
   const center = 'const creatorCss = ' + JSON.stringify(normalizeNewlines(creatorCss)) + '\n' +
     'const creatorPluginVersion = ' + JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) + '\n' +
     'const creatorArchive = ' + JSON.stringify(creatorArchive()).replaceAll(String.fromCharCode(96), '\\u0060') + '\n' +
