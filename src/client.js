@@ -429,34 +429,35 @@ const POLL_MS = 3000
 /**
  * 打开 workspaceFiles 变更流，兼容不同版本的 DSH：
  *   0.1：changes(sessionId, signal) —— 会话级观测写入
- *   0.2 起：changes(sessionId, path, signal) —— 按路径订阅
+ *   0.2 / 0.3：changes(sessionId, path, signal) —— 按路径订阅
+ *   0.4：changes(sessionId, { path: absolute }, signal) —— 本地文件位置
  *
- * `changes.length < 3` 时走 0.1；否则（含 length 为 0 / 不可靠的 Remote 代理）在
- * 有 path 时先试三参，迭代启动失败再退回两参。外层仍有轮询兜底。
+ * Remote 代理的 length 可能为 0。0.4 起服务名使用冒号，旧版仅注册 remote.workspaceFiles。
  */
-async function* openWorkspaceFileChanges(workspaceFiles, sessionId, path, signal) {
-  const changes = workspaceFiles.changes
-  const watchPath = typeof path === 'string' ? path : ''
-  const arity = typeof changes.length === 'number' ? changes.length : 0
-  if (arity > 0 && arity < 3) {
-    yield* changes.call(workspaceFiles, sessionId, signal)
+async function* openWorkspaceFileChanges(ctx, sessionId, path, absolute, signal) {
+  const locations = ctx.get?.('remote:workspaceFiles')
+  if (locations) {
+    if (typeof absolute !== 'string' || !/^(?:\/|[A-Za-z]:[/\\])/.test(absolute)) return
+    yield* locations.changes(sessionId, { path: absolute }, signal)
     return
   }
-  if (watchPath.length > 0) {
+  const workspaceFiles = ctx.remote?.workspaceFiles
+  if (typeof workspaceFiles?.changes !== 'function') return
+  const changes = workspaceFiles.changes
+  if (changes.length === 0 || changes.length >= 3) {
+    let started = false
     try {
-      const stream = changes.call(workspaceFiles, sessionId, watchPath, signal)
-      const iterator = stream[Symbol.asyncIterator]()
-      let first = await iterator.next()
-      while (true) {
-        if (first.done) return
-        yield first.value
-        first = await iterator.next()
+      for await (const frame of workspaceFiles.changes(sessionId, path, signal)) {
+        started = true
+        yield frame
       }
-    } catch {
-      // 三参被拒（老宿主 / 代理 length 说谎）→ 退回 0.1 两参
+      return
+    } catch (error) {
+      // 仅代理在首帧前拒绝三参时尝试 0.1 的会话级订阅。
+      if (changes.length !== 0 || started || signal?.aborted) throw error
     }
   }
-  yield* changes.call(workspaceFiles, sessionId, signal)
+  yield* workspaceFiles.changes(sessionId, signal)
 }
 /**
  * 选区上报的防抖时间（ms）。
@@ -8301,6 +8302,7 @@ function basename(address) {
  * 屏幕空白、AI 却会去改 demo.drawio）。所以这里按"形式"逐个处理，而不是只认一种：
  *
  *   dsh-resource://file/session/<id>/<rel>   → <rel>（相对工作区）
+ *   dsh-resource://file/absolute/<path>      → 本机绝对路径
  *   dsh-resource://file/<rel>                → <rel>
  *   file:///D:/x/y.drawio                 → 绝对路径
  *   /D:/x/y.drawio                        → 去掉前导斜杠（Windows 上多一个 / 就认不出）
@@ -8320,8 +8322,16 @@ function pathFromAddress(address) {
     if (parts.length === 0) return undefined
     let tail = parts
     if (parts[0] === 'file') {
-      if (parts[1] === 'session' && parts.length > 3) tail = parts.slice(3)
-      else tail = parts.slice(1)
+      // DSH 0.4 的 host 指向远程执行主机，不能拿同名本地文件代替。
+      const query = address.split('#')[0].split('?')[1]
+      if (query && new URLSearchParams(query).get('host')) return undefined
+      if (parts[1] === 'session') {
+        if (!parts[2]) return undefined
+        tail = parts.slice(3)
+      } else if (parts[1] === 'absolute') {
+        if (!parts[2]) return undefined
+        tail = ['', ...parts.slice(2)]
+      } else tail = parts.slice(1)
     }
     const joined = tail.join('/')
     candidate = joined.length === 0 ? null : joined
@@ -13776,6 +13786,7 @@ function CanvasView(props) {
     if (!active) return undefined
     const controller = typeof AbortController === 'function' ? new AbortController() : null
     const signal = controller === null ? undefined : controller.signal
+    let watching = false
 
     /**
      * 拉取当前文档：**经宿主读**（`action: 'read'`），客户端不碰 mxfile。
@@ -13806,6 +13817,11 @@ function CanvasView(props) {
         migratedPathState[1]({ source: props.path, path: payload.migratedTo })
         onRebind(payload.migratedTo)
         return
+      }
+      // 首次读取成功后再订阅，使用宿主校验并解析的绝对路径。
+      if (payload.ok && !watching) {
+        watching = true
+        void watchChanges(payload.absolute)
       }
       const parsed = docFromPayload(payload)
       if (payload.globalProject) props.onProjectMeta?.(payload.globalProject)
@@ -13931,27 +13947,19 @@ function CanvasView(props) {
       setSaveNote(notes.length === 0 ? '' : '⚠ ' + notes.join('；'))
     }
 
-    pull()
-
-    // 主通道：宿主变更流（只报告经 ctx.fs 的"被观测"写入）。
-    // 失败不致命 —— 下面的兜底轮询继续工作。
-    // 0.2 起按路径订阅（传当前标签的 target），0.1 仍是会话级两参，见 openWorkspaceFileChanges。
-    if (client.remote !== undefined && client.remote.workspaceFiles !== undefined && typeof client.remote.workspaceFiles.changes === 'function') {
-      ;(async () => {
-        try {
-          for await (const rawFrame of openWorkspaceFileChanges(client.remote.workspaceFiles, sessionId, target, signal)) {
-            if (!alive) break
-            // 变更流的帧同样可能被信封包着，防御性拆一次。
-            let frame = rawFrame
-            if (frame !== null && frame !== undefined && typeof frame === 'object' && typeof frame.ok === 'boolean') frame = frame.value
-            if (frame !== null && frame !== undefined && frame.kind === 'change') pull()
-          }
-        } catch (error) {
-          // 变更流不可用时静默降级到轮询
+    async function watchChanges(absolute) {
+      try {
+        for await (const rawFrame of openWorkspaceFileChanges(client, sessionId, target, absolute, signal)) {
+          if (!alive) break
+          const frame = typeof rawFrame?.ok === 'boolean' ? rawFrame.value : rawFrame
+          if (frame?.kind === 'change') pull()
         }
-      })()
+      } catch {
+        // 变更流不可用时仍可通过轮询刷新。
+      }
     }
 
+    pull()
     const dispose = client.interval(pull, POLL_MS)
     return () => {
       alive = false
@@ -17195,7 +17203,7 @@ function CanvasStage(props) {
     sessionId: props.sessionId,
     hostTabId: info && info.tab && typeof info.tab.id === 'string' ? info.tab.id : '',
     tabPath,
-    infoError: shown.length > 0 && !isPage && tabPath === undefined ? 'tab 地址无法解析为文件：' + shown : '',
+    infoError: shown.length > 0 && !isPage && tabPath === undefined ? '画布只能打开本地文件，无法解析该地址：' + shown : '',
   })
 }
 
@@ -17534,6 +17542,13 @@ function createCanvasEditor(ctx, bridge = null) {
 }
 
 function apply(ctx) {
+  // DSH 0.4 将 timer 改名为 std:timer。静态注入任一名称都会让另一代宿主一直等待。
+  // 与文件订阅一样，使用已注入的 Remote 服务名识别接口版本，允许定时器稍后就绪。
+  const timer = ctx.get('remote:workspaceFiles') ? 'std:timer' : 'timer'
+  ctx.inject([timer], activateCanvas)
+}
+
+function activateCanvas(ctx) {
   createCanvasEditor(ctx)
   ctx.effect(() =>
     ctx.sidebarRightTabs.register({
@@ -17571,7 +17586,7 @@ function apply(ctx) {
 }
 
 exports.name = 'drawai'
-exports.inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'timer', 'remote', 'remote.workspaceFiles']
+exports.inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'remote', 'remote.workspaceFiles']
 exports.apply = apply
 exports.createCanvasEditor = createCanvasEditor
 

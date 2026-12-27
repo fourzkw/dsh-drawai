@@ -26,6 +26,7 @@ const client = loadClient({}, () => React, document, localStorage)
 const slots = new Map(), cleanup = [], timers = [], actions = []
 let mounted = ''
 const ctx = {
+  inject(names, activate) { assert.deepEqual(names, ['timer']); activate(this) },
   effect(fn) { const dispose = fn(); if (dispose) cleanup.push(dispose) },
   interval() {},
   timeout(fn) { timers.push(fn) },

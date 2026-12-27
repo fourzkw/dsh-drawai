@@ -627,6 +627,13 @@ console.log('\n地址解析：要认得出绝对路径（否则 tab 永久停在
   // 屏幕空白、AI 却会去改 demo.drawio）。现在按形式逐个处理。
   const cases = [
     ['dsh-resource://file/session/abc/demo.drawio', 'demo.drawio'],
+    ['dsh-resource://file/absolute/C:/ws/a%20b.drawai', 'C:/ws/a b.drawai'],
+    ['dsh-resource://file/absolute/home/%E7%94%BB%E5%B8%83%23A.drawai#p2', '/home/画布#A.drawai'],
+    ['dsh-resource://file/absolute/', undefined],
+    ['dsh-resource://file/absolute//server/share/a.drawai', undefined],
+    ['dsh-resource://file/session/abc/demo.drawai?view=1&host=remote%2Ftest', undefined],
+    ['dsh-resource://file/session/abc/demo.drawai?view=1#?host=ignored', 'demo.drawai'],
+    ['dsh-resource://file/session//demo.drawai', undefined],
     ['dsh-resource://file/demo.drawio', 'demo.drawio'],
     ['file:///D:/ws/a.drawio', 'D:/ws/a.drawio'],
     ['/D:/ws/a.drawio', 'D:/ws/a.drawio'],

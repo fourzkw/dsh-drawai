@@ -31,6 +31,7 @@ function bootstrap() {
     const plugin = factory((name) => { if (name === 'react') return window.React; throw Error(name) })
     let Body
     plugin.apply(new Proxy({
+      inject(names, activate) { activate(this) },
       effect(fn) { return fn() },
       slots: { inject(name, fn) { return fn() }, register({ name }, component) {
         if (name === 'sidebar.right.pane.tab') Body = component
@@ -90,8 +91,9 @@ async function setup(id, width) {
       input.dispatchEvent(new Event('input', { bubbles: true }))
       await new Promise((ok) => setTimeout(ok, 40))
     }
-    window.activeProject = (name) => wait(() => window.findEl('.drawai-path')?.textContent === name &&
-      !window.findEl('.drawai-workbench-entry')?.disabled, '没有打开 ' + name)
+    // 侧栏窄屏会隐藏路径。检查可见画布的完整工程名，并确认工作台入口已就绪。
+    window.activeProject = (name) => wait(() => window.findEl('.drawai-head')?.querySelector('.drawai-path')?.textContent === name &&
+      window.findEl('.drawai-workbench-entry')?.disabled === false, '没有打开 ' + name)
     return wait(() => window.findEl('.drawai-head') != null, '画布未加载')
   })
   await page.evaluate(async () => {

@@ -100,11 +100,12 @@ const fakeDocument = {
   body: { appendChild() {}, removeChild() {} },
 }
 
-function loadClient() {
+function loadClient(timer = 'timer') {
   const React = makeReact()
   const mod = { exports: {} }
   // 注意：别把 React 当形参传进去 —— 源码里有 `const React = require('react')`，同名形参会撞。
-  const CanvasStage = new Function('module', 'exports', 'require', 'window', 'document', src + '\nreturn CanvasStage')(
+  const { CanvasStage, openWorkspaceFileChanges } = new Function('module', 'exports', 'require', 'window', 'document',
+    src + '\nreturn { CanvasStage, openWorkspaceFileChanges }')(
     mod,
     mod.exports,
     (s) => {
@@ -116,7 +117,11 @@ function loadClient() {
   )
   const slots = []
   let tab
+  if (mod.exports.inject.some(name => name === 'timer' || name === 'std:timer')) throw new Error('不同宿主不能共用静态定时器依赖')
   mod.exports.apply({
+    inject(names, activate) {
+      if (names.length === 1 && names[0] === timer) activate(this)
+    },
     effect: (fn) => {
       fn()
       return () => {}
@@ -137,9 +142,9 @@ function loadClient() {
     sidebarRight: { registerCloseHandler: () => () => {} },
     timeout: () => () => {},
     interval: () => () => {},
-    get: () => undefined,
+    get: name => name === 'remote:workspaceFiles' && timer === 'std:timer' ? {} : undefined,
   })
-  return { React, Comp: slots[0], tab, CanvasStage }
+  return { React, Comp: slots[0], tab, CanvasStage, openWorkspaceFileChanges }
 }
 
 /** 渲染一次；返回 { error } 表示渲染期抛了错。 */
@@ -184,13 +189,55 @@ console.log('DSH 右侧栏入口和文件地址')
   const { tab, CanvasStage } = loadClient()
   // DSH 以 kind:id 标识右侧栏可固定的入口。
   ok(tab?.kind === 'diagram' && tab.guide?.[0]?.id === 'canvas', '右侧栏画布入口有稳定标识 diagram:canvas')
+  ok(loadClient('std:timer').tab?.kind === 'diagram', '0.4 只有 std:timer 时也能挂载侧栏画布')
   const propsOf = (hostTab) => CanvasStage({ sessionId: 's1', useTabInfo: () => ({ tab: hostTab }) }).props
   const page = propsOf({ navigation: { address: 'sidebar://diagram' } })
   ok(page.tabPath === undefined && page.infoError === '', '从侧栏直接打开空画布时不读文件，也不报地址错误')
   const file = propsOf({ contentId: 'dsh-resource://file/session/s1/demo.drawai' })
   ok(file.tabPath === 'demo.drawai' && file.infoError === '', '从工作区打开文件时可从 contentId 取回路径')
+  const remote = propsOf({ navigation: { address: 'dsh-resource://file/session/s1/demo.drawai?host=dev' } })
+  ok(remote.tabPath === undefined && remote.infoError.includes('本地'), '远程文件给出提示，不误开本地画布')
   const invalid = propsOf({ navigation: { address: 'dsh-resource://file/session/s1/' } })
   ok(invalid.tabPath === undefined && invalid.infoError.length > 0, '缺失文件路径的资源地址仍有错误提示')
+}
+
+console.log('DSH 工作区文件订阅')
+{
+  const { openWorkspaceFileChanges } = loadClient()
+  const absolute = 'D:\\workspace\\画布.drawai'
+  const { signal } = new AbortController()
+  const watch = (ctx, resolved = absolute) => openWorkspaceFileChanges(ctx, 's1', '画布.drawai', resolved, signal)
+  const legacy = changes => ({ remote: { workspaceFiles: { changes } } })
+  const v01 = legacy(async function* (id, abort) { yield id === 's1' && abort === signal })
+  ok((await watch(v01).next()).value, '0.1 按会话订阅并传递取消信号')
+  const v03 = legacy(async function* (...args) { yield args })
+  const { value: args } = await watch(v03).next()
+  ok(args[0] === 's1' && args[1] === '画布.drawai' && args[2] === signal, '0.2 / 0.3 代理接收原路径字符串')
+  const proxy = legacy(async function* (...args) {
+    if (args.length === 3) throw new Error('不支持路径参数')
+    yield args[1] === signal
+  })
+  ok((await watch(proxy).next()).value, '无法从代理取得参数个数时仍能回退到 0.1')
+
+  const calls = []
+  const service = { async *changes(...args) {
+    calls.push(args)
+    yield { kind: 'ready' }
+    yield { kind: 'change' }
+  } }
+  const v04 = { get: name => name === 'remote:workspaceFiles' ? service : undefined, remote: { workspaceFiles: service } }
+  const frames = []
+  for await (const frame of watch(v04)) frames.push(frame.kind)
+  const [id, location, abort] = calls[0]
+  ok(id === 's1' && location?.path === absolute && !location.hostId && abort === signal && frames.join() === 'ready,change',
+    '0.4 代理接收宿主解析的本地绝对路径对象，并透传变更帧和取消信号')
+  ok((await watch(v04, '画布.drawai').next()).done && calls.length === 1, '缺少绝对路径时不发起无效订阅')
+  service.changes = async function* (...args) {
+    calls.push(args)
+    throw new Error('拒绝访问')
+  }
+  const error = await watch(v04).next().catch(error => error)
+  ok(error.message === '拒绝访问' && calls.length === 2, '0.4 订阅被拒后交给轮询，不尝试更大范围的会话订阅')
 }
 
 console.log('整组件渲染：状态形状不对时也不能整块降级\n')
