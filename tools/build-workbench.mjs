@@ -4,6 +4,7 @@ import { build } from 'esbuild'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { animationModules } from '../src/motion/animation-bundles.js'
+import { readStyleCatalog } from '../src/motion/style-catalog.js'
 
 export async function workbenchAssets() {
   const folder = resolve('src/motion')
@@ -44,7 +45,7 @@ export async function workbenchAssets() {
           api.onResolve({ filter: /-player\.js$/ }, ({ path }) =>
             animationModules.some((entry) => './' + entry.file === path) ? { path, external: true } : null)
           api.onLoad({ filter: /[/\\]style-catalog\.js$/ }, () => ({
-            contents: "export {default as mgStyleCatalog} from './mgstyles/catalog.json'",
+            contents: 'export const mgStyleCatalog = ' + JSON.stringify(readStyleCatalog()),
             resolveDir: folder, loader: 'js',
           }))
         },

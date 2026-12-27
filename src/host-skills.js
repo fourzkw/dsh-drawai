@@ -35,6 +35,7 @@ DrawAI 是同一个 DSH 插件里的两个页面：**画布**负责原生绘图�
 
 - 简单改动直接处理目标片段。长片可先列分镜表，标出镜头目的、时长、文案和素材来源。创作方向、参考和偏好按需写入 motion_project 的 creative，修改时带 baseRevision。尊重锁定的镜头、文字和素材。自动推断的偏好可以调整。
 - 需要参考时用 shotcraft_search 找镜头卡，用 mg_style 看风格与 STYLE.md。风格默认给建议，显式严格约束仍要遵守。先核对用户要求和工程原有设定，再决定是否更改主题。
+- 假如系列用 mg_style {action:"read",slug:"24-what-if"} 看指南，motion_project create 的 style 传 24-what-if。已有工程用 motion_project {action:"context"} 看本期 PROJECT.md 与组件清单，按 file 读内容。保存时给出 file、content、baseRevision 和该文件的 baseDigest。组件源码由镜头按需复用，先核对本期设定，再连看前后镜头。
 - 用 motion_project 的 import 把当前画布选区登记为素材，或用 import_image、import_video、import_lottie、import_glb、import_html 导入已有文件。只使用获准的素材。真实 Windows 操作录制另见 drawai-screen-capture。
 - 用 motion_assets {action:"list"} 查看当前工程素材。缺少素材时用 motion_assets {action:"library",query:"纸张"} 搜索插件素材库，再用 {action:"use",assetId:"返回的素材 ID"} 导入。不要猜测插件或上游目录、从其他工程复制同名文件。
 

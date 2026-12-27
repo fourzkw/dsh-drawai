@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, cpSync, mkdirSync, readdirSync } from 'nod
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { readStyleCatalog } from '../src/motion/style-catalog.js'
 import { resolve, join } from 'node:path'
 import { creatorArchive } from './creator-archive.mjs'
 
@@ -151,7 +152,7 @@ function composeClientBodyRaw() {
   const catalog = shotCatalog.cards.map(({ id, category, summary }) => ({ id, category, summary }))
   const shotCore = readFileSync('src/shotcard-core.js', 'utf8').replace(/^export /gm, '')
   const mgCore = readFileSync('src/mgstyle-core.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  const mgCatalogJson = readFileSync('src/motion/mgstyles/catalog.json', 'utf8')
+  const mgCatalogJson = JSON.stringify(readStyleCatalog(), null, 2)
   const motion = 'const catalog = ' + JSON.stringify(catalog).replaceAll('`', '\\u0060') + ';\n' + 'const shotCatalog = ' + JSON.stringify(shotCatalog).replaceAll(String.fromCharCode(96), '\\u0060') + ';\n' + shotCore + '\n'
     + 'const mgCatalog = ' + mgCatalogJson.replaceAll('`', '\\u0060') + ';\n' + mgCore + '\n' + readFileSync('src/motion-core.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
   return kernelInline() + routingInline() + '\n' + textLayout + '\nconst motionCore = (() => {\n' + motion + '\nreturn { catalog, shotCatalog, mgCatalog, resolveShotStyle, searchShotCards, isShotCardNode, shotCardData, shotCardSelections, resolveMgStyle, searchMgStyles, isMgStyleNode, mgStyleData, mgStyleSelection, MOTION_ROLES, isAudioNode, audioNodeData, audioNodeSettings, validateAudioTimeline, motionSettings, isMotionNode, motionNodeData, bindMotionReference, motionReferenceEdges, motionReferenceRole, motionInput, motionInputKey, assertMotionEditable, validateMotionPlan, applyMotionResult }\n})()\n' + '\nconst documentCore = (() => {\nconst normalizeDrawioDoc = styleKernel.normalizeDrawioDoc\n' + documentCore + '\nreturn { cloneDocument, emptyDocument, normalizeDocument, documentTransaction }\n})()\n' + commands.replaceAll('documentTransaction(current,', 'documentCore.documentTransaction(current,') + '\nconst documentCommands = createDocumentCommands({ mutate: (draft, command) => command.mutate(draft) })\n' + '\n\nfunction applyTaskPatches' + patches + '\n\n' + timing + '\n\n' + queue + '\nconst drawingQueue = createDrawingQueue()\n\nconst canvasSessions = (() => {\n' + sessions +

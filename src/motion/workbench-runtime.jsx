@@ -313,6 +313,7 @@ const SOURCE_CATEGORIES = [
 const EMPTY_SOURCE_USAGE = Object.freeze({ usedByClips: 0, referencedByClips: 0, referencedBySources: 0, versionCount: 0 })
 
 function sourceLabel(source) {
+  if (source?.styleName && source.name === '整片风格') return source.styleName
   return source?.name || source?.label || source?.cardLabel || source?.id || '未命名素材'
 }
 
@@ -3258,11 +3259,13 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
         ? '仍被 ' + referencedBySources + ' 个其它素材引用，先移除引用'
         : '从剪辑素材中删除；画布原件不受影响'
   const isCurrentStyle = source.styleSlug && timelineStyleSlug === source.styleSlug
+  const style = type === 'mgstyle' && builtinMotionStyles.find((item) => item.slug === source.styleSlug)
   const isLatest = latest.has(source.id)
   const versionCount = usage.versionCount
   const versionTime = source.versionAt ? new Date(source.versionAt) : null
   const versionLabel = versionTime && !Number.isNaN(versionTime.getTime()) ? versionTime.toLocaleString() : source.id
   const preview = source.previewUrl || ''
+  const thumbnail = style?.preview ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(style.preview) : preview
   const detailText = type === 'shotcard'
     ? [
         '卡片 ID：' + (source.cardId || '—'),
@@ -3276,15 +3279,15 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
           name: source.styleName || sourceLabel(source),
           palette: source.style?.palette || null,
           fonts: source.style?.fonts || null,
-          description: source.style?.description || source.style?.summary || '',
+          description: source.style?.description || source.style?.oneLiner || source.style?.summary || style?.oneLiner || '',
         }, null, 2)
       : ''
 
   return (
     <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
       <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
-        {preview ? <img src={preview} alt={sourceLabel(source) + ' 预览'} loading="lazy" decoding="async" draggable={false} /> : null}
-        {!preview && (type === 'graphic'
+        {thumbnail ? <img src={thumbnail} alt={sourceLabel(source) + ' 预览'} loading="lazy" decoding="async" draggable={false} /> : null}
+        {!thumbnail && (type === 'graphic'
           ? <GraphicThumbnail source={source} fps={fps} />
           : <span className="placeholder">{sourceTypeLabel(source)}</span>)}
         <span className="wb-source-kind">{sourceTypeLabel(source)}</span>
@@ -3328,7 +3331,7 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
         ) : null}
 
         <details className="wb-source-more">
-          <summary>{type === 'shotcard' ? '镜头参考与配方' : type === 'mgstyle' ? '色板、字体与风格' : '素材详情'}</summary>
+          <summary>{type === 'shotcard' ? '镜头参考与配方' : type === 'mgstyle' ? '创作风格与应用' : '素材详情'}</summary>
           {type === 'shotcard' ? <>
             {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
             <pre>{detailText}</pre>
@@ -3347,13 +3350,14 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
             {source.recipe ? <><div>配方</div><pre>{String(source.recipe)}</pre></> : null}
             {source.demoSource ? <><div>示例源码</div><pre>{String(source.demoSource)}</pre></> : null}
           </> : type === 'mgstyle' ? <>
-            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
-            <pre>{detailText}</pre>
             <div className="row">
               <button type="button" className="wb-btn primary" disabled={readOnly || styleBusy || isCurrentStyle} onClick={() => onStyle(source)}>
                 {isCurrentStyle ? '已是整片风格' : styleBusy ? '设置中…' : '设为整片风格'}
               </button>
             </div>
+            {style?.projectHint && <p>{style.projectHint}</p>}
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
+            <pre>{detailText}</pre>
           </> : <>
             <div>素材 ID：{source.id}</div>
             {source.file ? <div>工程文件　{type === 'scene' ? '' : 'assets/'}{source.file}</div> : null}

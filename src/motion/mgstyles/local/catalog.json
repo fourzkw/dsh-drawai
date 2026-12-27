@@ -1,0 +1,37 @@
+[
+  {
+    "slug": "24-what-if",
+    "name": "假如系列",
+    "en": "What If",
+    "oneLiner": "给日常生活加一条规则，让观众跟着人物的选择看见它的代价和可能。",
+    "tags": ["假如", "人生模拟", "脑洞", "剧情", "故事", "生活", "人物", "扁平插画", "叙事", "what if"],
+    "signature": [
+      "从一个具体动作切入，让主角通过经历发现规则。观众可以比主角先知道答案。",
+      "用扁平插画与分层光影区分时空。人物成长时保留能认出他的轮廓和配色。",
+      "对白要接得住上一拍。让视线、手势和道具交代清楚谁在和谁互动。",
+      "用选择推动转折，留出读懂反应的时间。按选题决定是否反转、留白或收束。"
+    ],
+    "palette": {
+      "page": "#193347", "surface": "#FFF4DC", "field": "#92B7C9", "text": "#182636",
+      "muted": "#648294", "accent": "#FFD36D", "border": "#284B61"
+    },
+    "colors": ["#193347", "#FFF4DC", "#92B7C9", "#287565", "#BA4F45", "#FFD36D"],
+    "fonts": {
+      "display": "\"Noto Sans SC\",sans-serif",
+      "text": "\"Noto Sans SC\",sans-serif",
+      "mono": "\"JetBrains Mono\",monospace"
+    },
+    "rhythm": { "fps": 30, "aspect": "16:9" },
+    "shot": "车窗告别 · Canvas 2D 示例，6 秒",
+    "engine": "canvas2d",
+    "engines": ["canvas2d"],
+    "engineNote": "示例使用 Canvas 2D 分层绘制。动作和停顿跟随人物反应，节奏由每期故事决定。",
+    "brief": "briefs/24-what-if.md",
+    "prompt": "local/24-what-if/prompt.md",
+    "demos": ["local/24-what-if/components.js", "local/24-what-if/scene.js"],
+    "projectTemplate": "local/24-what-if/PROJECT.md",
+    "projectHint": "本期设定记在 PROJECT.md，人物和动作可复用 components/what-if.js。",
+    "components": { "what-if.js": "local/24-what-if/components.js" },
+    "previewFile": "local/24-what-if/preview.svg"
+  }
+]

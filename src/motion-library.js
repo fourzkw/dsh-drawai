@@ -97,7 +97,7 @@ export function enforceMotionCards(composition, input) {
   return composition
 }
 
-// ── mg-styles：15 种整片风格（不是单镜卡；上游 15 支里的 04-3d-render 已移除，另接入 huashu 17_ink） ──
+// ── 创作风格库：上游 MG 资料与 DrawAI 自带的创作指南 ──
 // 上游是「HTML 页 + renderAt(t) + puppeteer 截帧」，这里是「提示词 + 移植 brief + 成片源码」，
 // 供 agent 在 Remotion 里照着写场景。源码只作阅读参考，不进 webpack（和镜头卡不同）。
 
@@ -106,6 +106,8 @@ const mgUpstream = new URL('upstream/', mgRoot)
 const mgReadCache = new Map()
 
 export const mgStyleLibrary = JSON.parse(readFileSync(new URL('manifest.json', mgUpstream), 'utf8'))
+const localFiles = new Set(mgStyleCatalog.styles.filter((s) => s.origin?.source === 'DrawAI')
+  .flatMap((s) => [s.prompt, ...s.demos]))
 
 function readMg(relative, base = mgUpstream) {
   if (mgReadCache.has(relative)) return mgReadCache.get(relative)
@@ -115,11 +117,13 @@ function readMg(relative, base = mgUpstream) {
 }
 
 export function mgStyleFile(path) {
+  if (localFiles.has(path)) return readMg(path, mgRoot)
   if (!Object.hasOwn(mgStyleLibrary.files, path)) throw new Error('未知 mg 风格源文件：' + path)
   return readMg(path)
 }
 
 export function mgStyleFileSize(path) {
+  if (localFiles.has(path)) return statSync(new URL(path, mgRoot)).size
   if (!Object.hasOwn(mgStyleLibrary.files, path)) throw new Error('未知 mg 风格源文件：' + path)
   return statSync(new URL(path, mgUpstream)).size
 }
@@ -153,12 +157,13 @@ export function mgStyleSources(slug, { limit = 200000 } = {}) {
     if (/\.css$/.test(name)) return 2
     return 3
   }
-  const paths = Object.keys(mgStyleLibrary.files).filter((path) => path.startsWith('demos/' + slug + '/')).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const paths = style.origin?.source === 'DrawAI' ? style.demos :
+    Object.keys(mgStyleLibrary.files).filter((path) => path.startsWith('demos/' + slug + '/')).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const documents = []
   let total = 0
   for (const path of paths) {
     if (total >= limit) break
-    const source = readMg(path)
+    const source = mgStyleFile(path)
     const slice = source.length > 60000 ? source.slice(0, 60000) + '\n/* …截断：' + (source.length - 60000) + ' 字符未显示，需要时用 mg_style action:"read" files:["' + path + '"]… */' : source
     documents.push({ path, chars: source.length, source: slice })
     total += slice.length
@@ -173,12 +178,15 @@ export function mgStyleKit(selection) {
   const prompt = mgStylePrompt(selection.slug)
   return {
     ...style,
+    briefPath: brief.path,
     brief: brief.source,
     briefSha256: brief.sha256,
     promptSource: prompt.source,
     promptSha256: prompt.sha256,
     demos: style.demos,
-    preservation: 'brief 是这个风格的移植说明书；引擎以 engines 为准 —— three.js / WebGL2 必须真跑同一套引擎，不许用 CSS 3D、div 层叠或 Canvas2D 渐变简化替代（motion_render 启动前会扫工程源码拦截）。判据（signature）比形容词重要：做不出判据就不算这个风格。',
+    preservation: style.origin?.source === 'DrawAI'
+      ? '参考创作指南与示例，按本期设定独立设计人物、事件和结局。'
+      : 'brief 是这个风格的移植说明书；引擎以 engines 为准 —— three.js / WebGL2 必须真跑同一套引擎，不许用 CSS 3D、div 层叠或 Canvas2D 渐变简化替代（motion_render 启动前会扫工程源码拦截）。判据（signature）比形容词重要：做不出判据就不算这个风格。',
   }
 }
 

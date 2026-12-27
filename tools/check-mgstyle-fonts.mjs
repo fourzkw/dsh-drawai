@@ -3,8 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { mgStyleKit } from '../lib/motion-library.js'
-import { createProject, buildComposition } from '../lib/motion/project.js'
+import { createProject, buildComposition, writeTimelineStyleFiles } from '../lib/motion/project.js'
 import { reviseCreative, assertCreativeDelivery } from '../lib/motion/creative-guard.js'
+import { commitTimeline } from '../lib/motion/timeline-commit.js'
 import { readTimeline } from '../lib/motion/timeline-store.js'
 import { fontFaces } from '../lib/motion/fonts.js'
 
@@ -26,6 +27,7 @@ for (const style of catalog.styles) {
 for (const [slug, expected] of [
   ['05-cel-boil', ['Caveat', 'LXGW Marker Gothic', 'Long Cang']],
   ['20-pixel', ['Press Start 2P', 'Fusion Pixel 12']],
+  ['24-what-if', ['Noto Sans SC', 'JetBrains Mono']],
 ]) {
   const tempRoot = tmpdir(), dir = mkdtempSync(join(tempRoot, 'drawai-style-font-'))
   try {
@@ -43,10 +45,21 @@ for (const [slug, expected] of [
       checked.creative.brief.rules[0].hash = 'changed'
       assert.throws(() => assertCreativeDelivery(dir, checked), /交付/)
     }
-    assert.ok(readFileSync(join(dir, 'STYLE.md'), 'utf8').includes('当前优先使用插件内置字体'))
+    const guide = readFileSync(join(dir, 'STYLE.md'), 'utf8')
+    if (slug === '24-what-if') {
+      assert.ok(guide.includes(style.brief.trim()))
+    } else {
+      assert.match(guide, /创意参考/)
+      assert.ok(guide.includes('参考字体 ' + Object.values(style.fonts).join('、')))
+      // 详细移植说明属于严格模式，默认创意参考只给出推荐字体。
+      await commitTimeline(dir, { creativeChange: true,
+        mutate: current => reviseCreative(dir, current, { reference: 'strict' }) })
+      writeTimelineStyleFiles(dir, style)
+      assert.ok(readFileSync(join(dir, 'STYLE.md'), 'utf8').includes('当前优先使用插件内置字体'))
+    }
   } finally {
     const rel = relative(tempRoot, dir)
     if (rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) rmSync(dir, { recursive: true, force: true })
   }
 }
-console.log('15 种风格的推荐字体与内置字体一致；手绘和像素工程的主题、说明与字体文件均通过')
+console.log('15 种 MG 风格的推荐字体与内置字体一致，手绘、像素和假如系列的主题、说明与字体文件均通过')

@@ -35,6 +35,7 @@ import { shotCardCatalog, enforceMotionCards, motionCardContract, mgStyleCatalog
 import { searchShotCards, resolveShotStyle, shotCardData, isShotCardNode } from './shotcard-core.js'
 import { searchMgStyles, resolveMgStyle, mgStyleData, isMgStyleNode } from './mgstyle-core.js'
 import { captureStyleFrames } from './motion/style-frames.js'
+import { prepareStyleGuide, projectContext } from './motion/project-context.js'
 import { assistWithPlacement } from './motion/assist-placement.js'
 import { candidateRevision, decideCandidate, listCandidates, proposeCandidate, reviewCandidate } from './motion/candidates.js'
 import { assignmentActor, assignmentRoute, listAssignments, manageAssignments, workAssignment } from './motion/agent-assignments.js'
@@ -7370,6 +7371,7 @@ function sanitizeNewName(raw) {
             const source = current.shots.find((item) => item.id === body.sourceId && item.recipeId === 'mgstyle')
             if (!source) throw new Error('找不到这张风格卡')
             style = source.style || resolveMgStyle(mgStyleCatalog, source.styleSlug)
+            prepareStyleGuide(session.dir, style.slug)
             return withTimelineStyle(current, style)
           },
           afterCommit() {
@@ -7608,12 +7610,12 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'mg_style',
-    description: '可选的动效参考库。list/search 按需检索，read 查看配色、字体、节奏、动作和示例实现，source 读参考源码，frames 读本地参考帧，install 安装参考帧。可取局部灵感，也可设为整片风格。具体要求以当前工程的创作设置为准。',
+    description: '创作风格库。list/search 检索，read 查看创作指南、视觉和叙事建议，source 读示例源码，frames 读本地参考图，install 安装可选参考帧。可取局部灵感，也可设为整片风格，例如假如系列 24-what-if。',
     parameters: { action: { type: 'string', enum: ['list', 'search', 'read', 'source', 'frames', 'install'], required: true },
       slug: { type: 'string', description: '风格 slug，如 09-bauhaus' },
       query: { type: 'string', description: 'search：关键词（中英文风格名、用途、视觉特征）' },
-      limit: { type: 'number', description: 'list/search 返回条数，默认 15/8' },
-      files: { type: 'array', items: { type: 'string' }, description: 'source：上游源码相对路径（如 demos/09-bauhaus/film.js）；不传则列出该风格全部文件' },
+      limit: { type: 'number', description: 'list 默认全部，search 默认 8 条' },
+      files: { type: 'array', items: { type: 'string' }, description: 'source：示例源码相对路径（如 demos/09-bauhaus/film.js）；不传则列出该风格全部文件' },
       times: { type: 'array', items: { type: 'number' }, description: 'frames：来源视频的时间点（秒），返回最接近的本地参考帧并去重；合集素材使用合集时间，见结果 timeBasis' },
       count: { type: 'number', description: 'frames：最多返回几张本地参考帧，默认 8；可用不足时返回实际数量' },
       file: { type: 'string', description: 'install：本地素材包路径，Release 里的 .tar.gz 或已经解压好的集合目录；给了就完全不联网，校验（大小/sha256/逐文件）与自动下载一致' } },
@@ -7628,7 +7630,8 @@ function sanitizeNewName(raw) {
         aspect: style.rhythm?.aspect || '16:9', bpm: style.rhythm?.bpm ?? null,
         node: { op: 'addNode', shape: 'mgstyle', slug: style.slug } })
       if (action === 'list' || action === 'search') {
-        const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit) || (action === 'list' ? 15 : 8))))
+        const size = mgStyleCatalog.styles.length
+        const limit = Math.min(size, Math.max(1, Math.floor(Number(args.limit) || (action === 'list' ? size : 8))))
         const matches = action === 'list' ? mgStyleCatalog.styles.map(pack) : searchMgStyles(mgStyleCatalog, args.query).map(pack)
         return { summary: action === 'list' ? '共 ' + matches.length + ' 种整片风格（' + mgStyleCatalog.commit.slice(0, 8) + '）'
             : '找到 ' + matches.length + ' 种风格',
@@ -7653,7 +7656,16 @@ function sanitizeNewName(raw) {
       }
       if (!args.slug) throw new Error('read/source/frames 需要 slug；可以先用 action:"list" 看全部')
       const style = resolveMgStyle(mgStyleCatalog, args.slug)
+      const entry = mgStyleCatalog.styles.find((s) => s.slug === style.slug)
       if (action === 'frames') {
+        if (entry.previewFile) {
+          const path = fileURLToPath(new URL('./motion/mgstyles/' + entry.previewFile, import.meta.url))
+          const bytes = Buffer.byteLength(entry.preview)
+          const sha256 = createHash('sha256').update(entry.preview).digest('hex')
+          return { summary: style.name + ' · 内置示意图', details: JSON.stringify({
+            slug: style.slug, source: 'DrawAI', files: [{ path, bytes, sha256 }],
+            hint: '本地 SVG 示意图，无需下载。可用 source 获取可播放的 Canvas 示例代码。' }) }
+        }
         await ensureMotionStyleFrames('读取风格参考帧')
         const captured = await captureStyleFrames({ slug: style.slug, times: jsonArray(args.times), count: args.count })
         return { summary: '已读取 ' + captured.files.length + ' 张本地参考帧：' + captured.slug,
@@ -7667,23 +7679,24 @@ function sanitizeNewName(raw) {
             signature: kit.signature, palette: kit.palette, colors: kit.colors, fonts: kit.fonts, rhythm: kit.rhythm,
             engine: kit.engine, engines: kit.engines, engineNote: kit.engineNote, engineFiles: kit.engineFiles,
             motion: kit.motion,
-            promptPath: kit.prompt, briefPath: kit.brief, briefSha256: kit.briefSha256,
+            promptPath: kit.prompt, briefPath: kit.briefPath, briefSha256: kit.briefSha256,
             sources: mgStyleSources(kit.slug).map((doc) => ({ path: doc.path, chars: doc.chars })),
-            frames: { action: 'frames', slug: kit.slug, install: { action: 'install' }, ready: styleFramesSummary().ready,
+            frames: entry.previewFile ? { action: 'frames', slug: kit.slug, ready: true, source: 'DrawAI' } :
+              { action: 'frames', slug: kit.slug, install: { action: 'install' }, ready: styleFramesSummary().ready,
               hint: '按需读取本地参考帧；没有素材包时 action:"frames" 会自动下载一次（约 40MB），也可以先跑 action:"install"。缺失时按施工包继续' },
-            hint: '下面的配方、示例提示和引擎均来自参考作品。以当前工程 creative.policy 为准。guide 允许自由实现，strict 沿用原检查。可用 action:"source" 和 action:"frames" 查询细节。',
+            hint: entry.projectHint || '下面的配方、示例提示和引擎均来自参考作品。以当前工程 creative.policy 为准。guide 允许自由实现，strict 沿用原检查。可用 action:"source" 和 action:"frames" 查询细节。',
             brief: kit.brief, prompt: kit.promptSource, preservation: kit.preservation }) }
       }
       if (action === 'source') {
         const files = Array.isArray(args.files) ? args.files.filter((item) => typeof item === 'string' && item) : []
         const available = style.demos.map((path) => ({ path, bytes: mgStyleFileSize(path) }))
-        if (!files.length) return { summary: style.slug + ' 有 ' + available.length + ' 个上游文件', details: JSON.stringify({ slug: style.slug, files: available }) }
+        if (!files.length) return { summary: style.slug + ' 有 ' + available.length + ' 个示例文件', details: JSON.stringify({ slug: style.slug, files: available }) }
         const documents = files.map((path) => {
-          if (!path.startsWith('demos/' + style.slug + '/') && path !== style.prompt) throw new Error('这个文件不属于 ' + style.slug + '：' + path)
+          if (!style.demos.includes(path) && !path.startsWith('demos/' + style.slug + '/') && path !== style.prompt) throw new Error('这个文件不属于 ' + style.slug + '：' + path)
           const source = mgStyleFile(path)
           return { path, chars: source.length, source: source.length > 120000 ? source.slice(0, 120000) + '\n/* …截断 ' + (source.length - 120000) + ' 字符… */' : source }
         })
-        return { summary: '已读 ' + documents.length + ' 个上游文件', details: JSON.stringify({ slug: style.slug, documents }) }
+        return { summary: '已读 ' + documents.length + ' 个示例文件', details: JSON.stringify({ slug: style.slug, documents }) }
       }
       throw new Error('未知 action：' + action)
     },
@@ -7874,9 +7887,11 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_image 和 import_video 导入工作区原件。feedback 记录实帧反馈，evidence 重放预览。analyze_reference 分析已登记图片或视频，静态盘点模板与程序化场景。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。写操作默认请求打开工作台，首次 create 也可传 reveal:false。时间线使用 motion_edit 编辑。',
+    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。context 查阅创作指南、读写本期记录和组件。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_image 和 import_video 导入工作区原件。feedback 记录实帧反馈，evidence 重放预览。analyze_reference 分析已登记图片或视频，静态盘点模板与程序化场景。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。写操作默认请求打开工作台，首次 create 也可传 reveal:false。时间线使用 motion_edit 编辑。',
     parameters: {
-      action: { type: 'string', enum: ['create', 'open', 'inspect', 'creative', 'analyze_reference', 'feedback', 'evidence', 'show', 'theme', 'import', 'register_scene', 'import_image', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
+      action: { type: 'string', enum: ['create', 'open', 'inspect', 'context', 'creative', 'analyze_reference', 'feedback', 'evidence', 'show', 'theme', 'import', 'register_scene', 'import_image', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
+      content: { type: 'string', description: 'context 不传 file 时查看本期记录和组件列表。传 file 读取 STYLE.md、PROJECT.md 或 components/名称.js。加 content 可保存工程记录或组件文本，需同时传 baseRevision 与 baseDigest。' },
+      baseDigest: { type: 'string', description: 'context 读取目标文件得到的 digest，新文件为 missing。' },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
@@ -7927,6 +7942,19 @@ function sanitizeNewName(raw) {
       const { scope, loaded } = await motionScope(args, exec)
       const readOnly = () => policyFor(scope.sessionId)?.mode === 'read-only'
       if (!loaded.exists) throw new Error('画布还没保存；先保存为 .drawai 文档')
+      if (args.action === 'context') {
+        const writing = args.content !== undefined
+        if (agentAccess || (writing && readOnly())) throw new Error('当前会话不允许此工程记录操作')
+        const { dir, lockKey } = library.location(scope.sessionId, loaded, workspaceRootOf(scope.sessionId), writing)
+        return withCanvasProjectLock(lockKey || dir, () => {
+          exec.signal?.throwIfAborted()
+          const revision = timelineRevision(readTimeline(dir))
+          if ((writing || args.baseRevision) && args.baseRevision !== revision) throw new Error('revision conflict，请重新读取工程')
+          const data = projectContext(dir, args)
+          return { summary: writing ? '已保存 ' + args.file : '工程创作记录与组件',
+            details: JSON.stringify({ projectId: loaded.projectId, revision, ...data }) }
+        })
+      }
       if (args.action === 'feedback' || args.action === 'evidence') {
         if (agentAccess || readOnly()) throw new Error('请在可写 DSH 会话中复核试制记录')
         const { dir, lockKey } = library.location(scope.sessionId, loaded, workspaceRootOf(scope.sessionId), true)
@@ -8207,7 +8235,10 @@ function sanitizeNewName(raw) {
         mutate(current) {
           let next = current
           if (Object.keys(specArg).length) next = updateProjectSpec(next, specArg)
-          if (style) next = withTimelineStyle(next, style)
+          if (style) {
+            prepareStyleGuide(dir, style.slug)
+            next = withTimelineStyle(next, style)
+          }
           if (resolvedTheme) next = { ...next, theme: resolvedTheme }
           if (args.creative !== undefined) next = reviseCreative(dir, next, jsonValue(args.creative))
           return next

@@ -9281,7 +9281,7 @@ function CanvasView(props) {
       ensureDrawOrder(next)
     })
     setSelectedIds(added ? [added] : [])
-    setSaveNote('已添加整片风格卡；用「加入剪辑素材」导入工程后，可在工作台设为整片风格')
+    setSaveNote('已添加「' + style.name + '」风格卡。选择「加入剪辑素材」后，可在工作台设为整片风格。')
   }
 
   function focusMotionWorkbench() {
@@ -15345,7 +15345,7 @@ function CanvasView(props) {
     chips.push(railIconButton('rail-table','table',placeTool==='table','表格',()=>{setPlaceTool(placeTool==='table'?null:'table');setPlaceEdgeKind(null);setMenu(null)},null))
     chips.push(railIconButton('rail-audio','audio',placeTool==='audio','音频：添加音效、音乐或旁白节点',()=>{setPlaceTool('audio');setPlaceEdgeKind(null);setMenu(null)},null))
     chips.push(railIconButton('rail-shotcards', 'shotcards', !!shotLibrary, '镜头卡库：搜索样式并添加到画布', () => setShotLibrary({}), null))
-    chips.push(railIconButton('rail-mgstyles', 'mgstyles', !!mgLibrary, '整片风格库：一条片子选一种 MG 视觉语言', () => setMgLibrary({}), null))
+    chips.push(railIconButton('rail-mgstyles', 'mgstyles', !!mgLibrary, '创作风格库', () => setMgLibrary({}), null))
 
     const activeTaskCount = backgroundDrawingJobs.concat(videoExportJobs, motionJobs).filter((job) =>
       !['succeeded', 'done', 'cancelled', 'failed', 'error', 'retained', 'interrupted'].includes(job.status)).length

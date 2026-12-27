@@ -4,6 +4,13 @@ import { checkDimensions } from './creative-brief.js'
 
 // Examples are selected by subject, never used as an allow-list of styles.
 const examples = [
+  [/假如系列|what if/i, {
+    visual: '给人物保留辨识特征，用生活场景的前后景和光线交代时间与地点。',
+    elements: '对照 PROJECT.md 中观众和主角分别知道的内容。检查气泡归属、对白来由和设定变化。',
+    assets: '从工程 components/ 读取可复用的人物与动作。选择符合本期故事的场景与声音。',
+    motion: '先做发现变化和作出选择的关键动作。连看相邻镜头，复核视线、手部接触和反应停顿。',
+    query: '人物',
+  }],
   [/剪纸|拼贴|纸雕|collage|paper[ -]?cut/i, {
     visual: '从参考挑纸底、主印色、套印色，按原比例分配。放大复核纸纤维和套色错位，避免只换米黄色背景。',
     elements: '前景用带缺口的纸边遮住部分主体，背纸与剪影错开，阴影方向一致。保留辨认产品所需的细节。',
@@ -54,7 +61,8 @@ export function creativeGuidance(timeline, suggestion, clipId, report) {
     ...(suggestion.fidelity !== 'open' && { palette: style.palette, fonts: style.fonts,
       traits: style.signature?.slice(0, 6), rhythm: style.rhythm }),
     ...(suggestion.mode !== 'free' && {
-      ...(style.slug ? { mg_style: { action: 'frames', slug: style.slug } } :
+      ...(style.slug === '24-what-if' ? { mg_style: { action: 'read', slug: style.slug },
+        motion_project: { action: 'context' } } : style.slug ? { mg_style: { action: 'frames', slug: style.slug } } :
         query && { mg_style: { action: 'search', query: query.slice(0, 60) } }),
       ...(sample && { shotcraft_search: { query: sample.query, limit: 3 } }),
     }),
