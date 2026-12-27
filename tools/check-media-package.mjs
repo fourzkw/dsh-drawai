@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ASSETS_LOCK } from '../src/motion/asset-pack-lock.js'
+import { inspectBuild } from './build-info.mjs'
 
 const command = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const result = spawnSync(command, ['pack', '--dry-run', '--json', '--ignore-scripts'], {
@@ -14,6 +15,8 @@ const result = spawnSync(command, ['pack', '--dry-run', '--json', '--ignore-scri
 assert.equal(result.status, 0, result.error?.message || result.stderr)
 const [packed] = JSON.parse(result.stdout)
 const files = new Set(packed.files.map(file => file.path))
+assert.ok(files.has('lib/build.json'), '构建编号未进入安装包')
+for (const file of inspectBuild().files.keys()) assert.ok(files.has('lib/' + file), '共用程序文件未进入安装包：' + file)
 const root = 'lib/motion/media-library/'
 assert.ok(files.has('lib/motion/asset-pack.js'), '按需下载器未进入安装包')
 assert.ok(files.has('lib/motion/asset-pack-lock.js'), '素材包校验信息未进入安装包')

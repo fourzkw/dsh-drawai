@@ -59,7 +59,9 @@ function Controls({ info, dismiss }) {
       }).catch((e) => { if (!pending.signal.aborted) setError(e.message) })
     return () => pending.abort()
   }, [])
-  const data = [['工程库', state?.library.reason || state?.library.directory || info.libraryError || info.library], ['本地文件目录', info.workspace], ['用户数据', info.home],
+  const data = [
+    ...(state?.build ? [['DrawAI 版本', state.build.version + ' · ' + state.build.id]] : []),
+    ['工程库', state?.library.reason || state?.library.directory || info.libraryError || info.library], ['本地文件目录', info.workspace], ['用户数据', info.home],
     ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
     ...(state ? [['合成浏览器', state.browser.path || state.browser.reason],
       ...(state.browser.failed?.length && state.browser.verified

@@ -13,8 +13,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import semver from 'semver'
-import { composeClientBody, dedentBody, extractBody } from './build.mjs'
+import { composeClientBody, dedentBody, extractBody, HOST_ONLY_MODULES } from './build.mjs'
+import { inspectBuild } from './build-info.mjs'
 
+const expectedBuild = inspectBuild().build
 const EXPECTED_INJECT = ['tools', 'fs', 'sessions', 'sandboxPolicy', 'webServer']
 const EXPECTED_TOOLS = ['shotcraft_search', 'mg_style', 'audio_asset', 'diagram_read', 'diagram_export', 'motion_task', 'motion_project', 'motion_edit', 'motion_spec', 'motion_setup', 'motion_preview', 'motion_render', 'motion_qa', 'motion_export', 'motion_assets', 'motion_sfx', 'motion_audio', 'motion_sync', 'motion_audio_verify', 'motion_voice', 'diagram_apply']
 const EXPECTED_ROUTE = '/drawai/api/save'
@@ -83,11 +85,12 @@ try {
     return readFileSync('src/creator-previews/' + name).equals(readFileSync('lib/creator-previews/' + name))
       && readFileSync('showcase/media/' + poster).equals(readFileSync('lib/creator-previews/' + poster))
   }))
-  for (const name of ['video-export', 'video-export-worker', 'drawing-tasks', 'drawing-runner', 'drawing-results', 'task-coordinator', 'task-patches', 'drawai-host', 'host-skills', 'drawai-paths', 'library-location', 'project-library', 'project-transfer', 'project-backup', 'project-versions']) {
-    const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
-    const built = readFileSync(new URL('../lib/' + name + '.js', import.meta.url), 'utf8')
-    check('lib/' + name + '.js 与宿主源码一致', built.includes(source))
-  }
+  const staleHost = HOST_ONLY_MODULES.filter((file) => {
+    const content = readFileSync(file, 'utf8')
+    const built = file.replace(/^src\//, 'lib/')
+    return !existsSync(built) || !readFileSync(built, 'utf8').endsWith(content)
+  })
+  check('全部 ' + HOST_ONLY_MODULES.length + ' 个宿主模块与源码同步', !staleHost.length, staleHost.join('、') || 'ok')
   check('SVG 宿主渲染器没有混进浏览器 bundle', !bundle.includes('@resvg/resvg-js'))
   for (const name of ['router.js', 'node-runtime.js', 'NOTICE.md', 'vendor/libavoid.min.js', 'vendor/libavoid-routing.js', 'vendor/LICENSE', 'vendor/DRAWIO-LICENSE']) {
     const source = readFileSync(new URL('../src/routing/' + name, import.meta.url))
@@ -193,6 +196,8 @@ if (diagnostics !== undefined) {
   let payload = null
   try { payload = JSON.parse(body) } catch (error) { payload = null }
   const detail = payload === null ? String(body).slice(0, 160) : JSON.stringify(payload.registered)
+  check('诊断路由报出的版本和构建编号匹配本地程序', payload?.build?.id === expectedBuild.id &&
+    payload.build.version === expectedBuild.version, expectedBuild.version + ' · ' + expectedBuild.id)
   check('诊断路由报出全部已注册工具', payload !== null && Array.isArray(payload.registered)
     && payload.registered.length === EXPECTED_TOOLS.length
     && EXPECTED_TOOLS.every((name) => payload.registered.includes(name)), detail)

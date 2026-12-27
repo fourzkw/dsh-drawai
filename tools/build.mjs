@@ -17,7 +17,6 @@
  * 用法：node tools/build.mjs     （watch 时由 tools/watch.mjs 直接 import buildAll，不 spawn）
  */
 import { readFileSync, writeFileSync, cpSync, mkdirSync, readdirSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { tokenizer } from 'acorn'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -26,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { readStyleCatalog } from '../src/motion/style-catalog.js'
 import { resolve, join } from 'node:path'
 import { creatorArchive } from './creator-archive.mjs'
+import { inspectBuild } from './build-info.mjs'
 
 const GENERATED = '/* 由 tools/build.mjs 生成 —— 请勿直接编辑；改 src/ 下的源文件。 */\n'
 
@@ -48,7 +48,7 @@ const MXFILE_PATH = 'src/mxfile.js'
  * 抛 MODULE_NOT_FOUND —— 而那一刻插件已经"装好了"，报错在启动期，很难联想到构建。
  * 所以新增这类模块时：源文件放 src/、在这里登记一行，构建器同时做存在性校验。
  */
-const HOST_ONLY_MODULES = ['src/ffmpeg-manager.js', 'src/shotcard-core.js', 'src/mgstyle-core.js', 'src/motion-session.js', 'src/motion-library.js', 'src/motion-source.js', 'src/motion-project.js', 'src/motion-core.js', 'src/motion-tasks.js', 'src/motion-render-worker.js', 'src/document-core.js', 'src/document-commands.js', 'src/canvas-format.js', 'src/raster.js', 'src/trace-image.js', 'src/media.js', 'src/video-trace-worker.js', 'src/video-trace-pool.js', 'src/video-export.js', 'src/video-export-worker.js', 'src/performance-log.js', 'src/performance-metrics.js', 'src/video-trace-reuse.js', 'src/task-coordinator.js', 'src/task-patches.js', 'src/drawing-tasks.js', 'src/drawing-runner.js', 'src/drawing-results.js', 'src/comfyui-workflow.mjs', 'src/comfyui-default-workflow.mjs', 'src/imagegen.mjs']
+export const HOST_ONLY_MODULES = ['src/ffmpeg-manager.js', 'src/shotcard-core.js', 'src/mgstyle-core.js', 'src/motion-session.js', 'src/motion-library.js', 'src/motion-source.js', 'src/motion-project.js', 'src/motion-core.js', 'src/motion-tasks.js', 'src/motion-render-worker.js', 'src/document-core.js', 'src/document-commands.js', 'src/canvas-format.js', 'src/raster.js', 'src/trace-image.js', 'src/media.js', 'src/video-trace-worker.js', 'src/video-trace-pool.js', 'src/video-export.js', 'src/video-export-worker.js', 'src/performance-log.js', 'src/performance-metrics.js', 'src/video-trace-reuse.js', 'src/task-coordinator.js', 'src/task-patches.js', 'src/drawing-tasks.js', 'src/drawing-runner.js', 'src/drawing-results.js', 'src/comfyui-workflow.mjs', 'src/comfyui-default-workflow.mjs', 'src/imagegen.mjs']
 HOST_ONLY_MODULES.push('src/motion-capture.js', 'src/motion-film-review.js', 'src/motion-agent-protocol.js', 'src/motion-agent-files.js', 'src/motion-vision.js', 'src/audio-media.js', 'src/audio-service.js')
 // 宿主侧导出（diagram_export）：要 node:fs 与 @resvg/resvg-js，绝不能进客户端 bundle。
 HOST_ONLY_MODULES.push('src/svg-export.js', 'src/text-layout.js', 'src/layout-review.js')
@@ -76,9 +76,6 @@ export const CLIENT_BODY_START = '/* drawai-style-kernel'
  */
 export const CLIENT_SOURCE_START = "const React = require('react')"
 
-function digest(text) {
-  return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12)
-}
 
 /**
  * 客户端 body 一律按 LF 归一。
@@ -318,7 +315,9 @@ export async function buildAll() {
 
   await assertParses(scriptOutputs('lib'))
 
-  console.log('构建完成  host ' + digest(host + readFileSync('src/drawai-host.js', 'utf8')) + '  client-body ' + digest(body) + '  kernel ' + digest(kernelBody()))
+  const { build } = inspectBuild()
+  writeFileSync('lib/build.json', JSON.stringify(build) + '\n')
+  console.log('构建完成  DrawAI ' + build.version + ' · ' + build.id)
 }
 
 const invokedDirectly =

@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { studioHealth } from '../lib/studio/health.js'
+import { inspectBuild } from './build-info.mjs'
 import { installedBrowsers } from '../lib/motion/capture.js'
 import { startBrowser } from '../lib/motion/browser-start.js'
 
@@ -20,6 +21,7 @@ try {
   process.env.DRAWAI_CHROME_PATH = missing
   process.env.DRAWAI_FFMPEG_PATH = missing
   const state = await studioHealth()
+  assert.deepEqual(state.build, inspectBuild().build)
   assert.equal(state.capabilities.nativeExport, false)
   assert.equal(state.browser.ready, false)
   assert.match(state.browser.reason, /DRAWAI_CHROME_PATH/)
@@ -31,6 +33,7 @@ try {
     .then(() => assert.fail('无效的显式路径必须使检查失败'), (err) => err)
   assert.equal(output.code, 1)
   assert.equal(JSON.parse(output.stdout).ffmpeg.ready, false)
+  assert.deepEqual(JSON.parse(output.stdout).build, state.build, '命令行与设置页同一版本')
   const paths = ['test-chrome.exe', 'test-edge.exe']
   const attempts = []
   const chosen = await startBrowser(async ({ executable, index, failed, hasNext }) => {

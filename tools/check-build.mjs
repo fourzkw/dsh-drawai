@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assertParses, dedentBody, indentBody } from './build.mjs'
+import { inspectBuild } from './build-info.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'drawai-build-'))
 try {
@@ -28,6 +30,30 @@ try {
   const nested = indentBody(body)
   assert.equal(new Function(nested)(), new Function(body)(), '嵌入 factory 后模板内容不变')
   assert.equal(dedentBody(nested), body, '提取后保留原始空白')
+
+  const label = () => inspectBuild(root).build.id
+  writeFileSync(join(root, 'package.json'), '{"version":"1.0.0"}')
+  mkdirSync(join(root, 'lib/motion/fonts'), { recursive: true })
+  const editor = join(root, 'lib/editor.js')
+  writeFileSync(editor, 'const editor = 1\n')
+  const before = label()
+  writeFileSync(editor, 'const editor = 1\r\n')
+  writeFileSync(join(root, 'lib/build.json'), '{"id":"old"}')
+  writeFileSync(join(root, 'lib/motion/fonts/local.json'), '{}')
+  assert.equal(label(), before, '换行符、上次编号和可选素材包不改变编号')
+  writeFileSync(editor, 'const editor = 2\n')
+  assert.notEqual(label(), before, '同版本同长度更新也能区分')
+  const paths = join(root, 'lib/drawai-paths.mjs')
+  copyFileSync(new URL('../src/drawai-paths.js', import.meta.url), paths)
+  const startup = pathToFileURL(paths).href
+  const meta = join(root, 'lib/build.json')
+  assert.equal((await import(startup + '?old')).buildInfo, null, '旧安装的无效编号不影响启动')
+  const first = inspectBuild(root).build
+  writeFileSync(meta, JSON.stringify(first))
+  const running = await import(startup)
+  writeFileSync(meta, JSON.stringify({ version: '1.1.0', id: 'abcdef123456' }))
+  assert.deepEqual(running.buildInfo, first, '运行中显示已加载的构建')
+  assert.equal((await import(startup + '?new')).buildInfo.version, '1.1.0', '重新加载后显示新版本')
 
   // 在临时目录中让构建期间再发生一次保存。第一次异步失败后仍需串行处理第二次。
   mkdirSync(join(root, 'src'))

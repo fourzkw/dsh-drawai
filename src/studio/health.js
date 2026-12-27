@@ -8,7 +8,7 @@ import { browserExecutable } from '../motion/capture.js'
 import { assetsState } from '../motion/asset-pack.js'
 import { videoRuntimeState } from '../motion/video-runtime.js'
 import { ensureFfmpeg, ffmpegState } from '../ffmpeg-manager.js'
-import { dataHome } from '../drawai-paths.js'
+import { buildInfo, dataHome } from '../drawai-paths.js'
 import { inspectLibraries } from '../library-location.js'
 import { radioStudy } from './study.js'
 
@@ -67,7 +67,7 @@ export async function studioHealth({ projectLibrary, allowProbe = true } = {}) {
   }
   const browser = await probe
   return {
-    platform: process.platform, arch: process.arch, node: process.version, home: dataHome(), library, browser,
+    build: buildInfo, platform: process.platform, arch: process.arch, node: process.version, home: dataHome(), library, browser,
     assets, ffmpeg, compatibility, sample: !!radioStudy(),
     capabilities: {
       editor: browser.ready, nativeExport: browser.verified && ffmpeg.ready, stock: assets.ready,

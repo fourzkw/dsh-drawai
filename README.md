@@ -153,6 +153,7 @@ npm run studio
 - **旧文件怎么办？** 首次打开 `.drawio` 时会在同目录生成 `.drawai`，保留原文件和媒体。[查看兼容性与当前限制](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/native-canvas.md)
 - **剪映里还能改什么？** 视频、叠加轨、音频与字幕按时间轴位置保留。程序化场景和转场会预渲染成片段，请保留原工程。
 - **Windows 上的 Edge 刚启动就退出怎么办？** 如果截图提示没有生成图片，或视频预览报 `Closed with 0 signal: null`，请先更新到 DrawAI `0.6.0` 或更高版本，完全退出并重启 DSH。新版会在启动浏览器时过滤从宿主继承的 Windows 兼容标记。若仍有问题，请记录浏览器路径和版本，也可将 `DRAWAI_CHROME_PATH` 指向已安装的 Chrome 后重启 DSH。[查看问题记录 #78](https://github.com/fourzkw/dsh-drawai/issues/78)
+- **版本号相同，为什么功能不同？** Studio 的「本机设置」和 DSH 的 `/drawai/api/diagnostics` 会显示版本号和 12 位构建编号。更新后请重启对应入口。开发时可在仓库执行 `node tools/build-info.mjs "另一份安装目录"`，比对两边实际使用的核心文件。
 - **怎样排查问题？** 先看[完整 FAQ](https://fourzkw.github.io/dsh-drawai/styles/guide/#ch-6)。提交 [Issue](https://github.com/fourzkw/dsh-drawai/issues) 时请附 DSH 版本、插件版本、操作步骤及脱敏后的报错。
 
 ## 文档导航
