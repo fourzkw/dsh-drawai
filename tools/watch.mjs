@@ -14,13 +14,11 @@
 import { watch } from 'node:fs'
 import { buildAll } from './build.mjs'
 
-buildAll()
-
 let timer = null
 let building = false
 let pending = false
 
-function run() {
+async function run() {
   timer = null
   if (building) {
     pending = true
@@ -28,7 +26,7 @@ function run() {
   }
   building = true
   try {
-    buildAll()
+    await buildAll()
   } catch (error) {
     console.error('构建失败：' + (error && error.message ? error.message : String(error)))
   } finally {
@@ -46,4 +44,5 @@ function schedule() {
 }
 
 watch('src', { recursive: true }, schedule)
+void run()
 console.log('监视 src/ 中…… 改动会自动重建 lib/（客户端半边经 dsh-client-hmr 免刷新重载）')

@@ -18,7 +18,10 @@
  */
 import { readFileSync, writeFileSync, cpSync, mkdirSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { tokenizer } from 'acorn'
 import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
 import { readStyleCatalog } from '../src/motion/style-catalog.js'
 import { resolve, join } from 'node:path'
@@ -92,13 +95,22 @@ function normalizeNewlines(text) {
   return text.replace(/\r\n/g, '\n')
 }
 
-/** 去掉 factory 的 4 空格基础缩进，得到干净的源形态。 */
-export function dedentBody(body) {
-  return body
-    .split('\n')
-    .map((line) => (line.startsWith(INDENT) ? line.slice(INDENT.length) : line))
-    .join('\n')
+// 只调整 JS 源码的缩进。跨行字符串和模板文本里的空格是数据，打包和回读均保持原样。
+function formatBody(body, indent) {
+  const literal = new Set()
+  for (const { type, loc } of tokenizer(body, { ecmaVersion: 'latest', locations: true })) {
+    if (type.label !== 'template' && type.label !== 'invalidTemplate' && type.label !== 'string') continue
+    for (let i = loc.start.line; i < loc.end.line; i++) literal.add(i)
+  }
+  return body.split('\n').map((line, index) => {
+    if (!line || literal.has(index)) return line
+    if (indent) return INDENT + line
+    return line.startsWith(INDENT) ? line.slice(INDENT.length) : line
+  }).join('\n')
 }
+
+export const indentBody = (body) => formatBody(body, true)
+export const dedentBody = (body) => formatBody(body, false)
 
 /**
  * 样式内核的正文：去掉末尾的 `export { ... }`（可能跨多行）。
@@ -212,61 +224,34 @@ export function extractBody(bundle) {
   return bundle.slice(start, end).replace(/\s+$/, '')
 }
 
-/**
- * 反引号配平检查。
- *
- * 为什么必须有：宿主半边的 `SKILL_BODY` 是一整段模板字符串，**在它里面写一个反引号**
- * （比如给 `rounded=1` 这种键名加行内代码标记）就会把模板字符串提前截断，
- * 于是整份 lib/index.js 语法错误 —— 而构建器照样"成功"写出产物，直到有人 import 它才发现。
- * 这个坑已经踩了三次（每次都靠 npm test 里的 SyntaxError 才暴露）。
- *
- * 判据是**每份源码里反引号总数必须是偶数**（模板字符串成对出现）。不完美，但足以
- * 在构建这一步就把"多写了一个反引号"钉住，并指出是哪一行。
- */
-function assertBackticksBalanced(file, text) {
-  const lines = text.split('\n')
-  const marks = []
-  for (const [index, line] of lines.entries()) {
-    for (let i = 0; i < line.length; i += 1) if (line[i] === '`') marks.push({ line: index + 1, text: line.trim() })
+// 用同一个 Node 解析全部模块。只为失败项启动 --check 取得文件名、行号和原始错误。
+// 运行环境不支持 VM 模块时，沿用逐文件检查。
+export async function assertParses(files) {
+  let candidates = files
+  if (process.allowedNodeEnvironmentFlags.has('--experimental-vm-modules')) {
+    const worker = new Worker(new URL('./parse-build.mjs', import.meta.url), {
+      workerData: files, execArgv: ['--experimental-vm-modules', '--no-warnings'],
+    })
+    const [failed] = await once(worker, 'message')
+    candidates = failed
   }
-  if (marks.length % 2 === 0) return
-  const last = marks[marks.length - 1]
-  throw new Error(
-    file + ' 里的反引号是奇数个（' + marks.length + '）：模板字符串很可能被截断了。' +
-      '最后一个在第 ' + last.line + ' 行：' + last.text + '\n' +
-      '（提示：模板字符串里不要写行内代码反引号 —— 用引号或直接写键名。）',
-  )
-}
-
-/**
- * 语法/绑定体检：对产物逐个跑 `node --check`。
- *
- * 为什么必须有：反引号配平只管"模板字符串被截断"，管不到别的语法错，
- * 更管不到**同一个模块里重复声明同一个名字**（例如从两个文件各 import 一个
- * `readManifest`）。那种错构建器照样写出产物、`构建完成` 照样打印，插件却在
- * 宿主启动时整片加载失败 —— 用户看到的是"插件没装上"，不是"少了个分号"。
- * `--check` 只解析不执行，不联网、不加载宿主依赖，几毫秒一个文件。
- */
-function assertParses(files) {
   const bad = []
-  for (const file of files) {
-    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
-    if (result.status !== 0) {
-      const message = String(result.stderr || '').split('\n').filter((line) => line && !line.startsWith('    at ')).slice(0, 4).join('\n')
-      bad.push(file + '\n' + message)
-    }
+  for (const file of candidates) {
+    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8', windowsHide: true })
+    if (result.error) throw result.error
+    if (result.status === 0) continue
+    const message = result.stderr.split('\n').filter((line) => line && !line.startsWith('    at ')).slice(0, 4).join('\n')
+    bad.push(file + '\n' + message)
   }
-  if (bad.length) {
-    throw new Error('产物的语法/绑定检查没过（宿主加载会直接失败）：\n\n' + bad.join('\n\n'))
-  }
+  if (bad.length) throw new Error('产物的语法检查失败\n\n' + bad.join('\n\n'))
 }
 
-/** lib/motion 下所有 .js（递归）—— 拷贝过去的那批也得体检。 */
-function motionOutputs(dir = 'lib/motion') {
+/** 按实际文件检查，跳过名称以 .js 结尾的目录。 */
+function scriptOutputs(dir) {
   const files = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
-    if (entry.isDirectory()) files.push(...motionOutputs(path))
+    if (entry.isDirectory()) files.push(...scriptOutputs(path))
     else if (entry.name.endsWith('.js') || entry.name.endsWith('.mjs')) files.push(path)
   }
   return files
@@ -295,7 +280,6 @@ export async function buildAll() {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 
   const host = readFileSync('src/index.js', 'utf8')
-  assertBackticksBalanced('src/index.js（宿主半边）', host)
   writeFileSync('lib/index.js', GENERATED + host, 'utf8')
 
   // 宿主半边 import 的样式内核：原样拷（保留 export），加生成横幅。
@@ -306,11 +290,8 @@ export async function buildAll() {
   writeFileSync('lib/mxfile.js', GENERATED + readFileSync(MXFILE_PATH, 'utf8'), 'utf8')
 
   // 其余宿主专用模块（逐像素矢量化那套）：原样拷贝。
-  // 顺手对每份源做一次语法体检（反引号配平）——这几份都进不了客户端 bundle，
-  // 客户端那条校验管不到它们，等宿主 import 才发现就太晚了。
   for (const source of HOST_ONLY_MODULES) {
     const text = readFileSync(source, 'utf8')
-    assertBackticksBalanced(source, text)
     const out = source.replace(/^src\//, 'lib/')
     writeFileSync(out, GENERATED + text, 'utf8')
   }
@@ -320,21 +301,7 @@ export async function buildAll() {
   }
 
   const body = composeClientBody()
-  let inRoutingVendor = false
-  for (const [index, line] of body.split('\n').entries()) {
-    if (line === '// drawai-routing-vendor-start') inRoutingVendor = true
-    if (line === '// drawai-routing-vendor-end') inRoutingVendor = false
-    if (inRoutingVendor) continue
-    if (!line.includes('`')) continue
-    const trimmed = line.trim()
-    const isComment = trimmed.startsWith('*') || trimmed.startsWith('/*') || trimmed.startsWith('//')
-    if (!isComment) throw new Error('客户端 body 第 ' + (index + 1) + ' 行代码里有反引号，缩进不安全：' + trimmed)
-  }
-
-  const indented = body
-    .split('\n')
-    .map((line) => (line.length > 0 ? INDENT + line : line))
-    .join('\n')
+  const indented = indentBody(body)
 
   const head = [
     'window.__ModuleLoader__.load({',
@@ -349,16 +316,7 @@ export async function buildAll() {
 
   writeFileSync('lib/client.js', GENERATED + head + indented + tail, 'utf8')
 
-  assertParses([
-    'lib/index.js',
-    'lib/client.js',
-    'lib/style-kernel.js',
-    'lib/mxfile.js',
-    ...HOST_ONLY_MODULES.map((source) => source.replace(/^src\//, 'lib/')),
-    ...motionOutputs(),
-    ...Object.keys(workbench),
-    ...Object.keys(studio).filter((file) => file.endsWith('.js')),
-  ])
+  await assertParses(scriptOutputs('lib'))
 
   console.log('构建完成  host ' + digest(host + readFileSync('src/drawai-host.js', 'utf8')) + '  client-body ' + digest(body) + '  kernel ' + digest(kernelBody()))
 }
