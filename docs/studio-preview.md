@@ -1,6 +1,6 @@
 # DrawAI Studio 与 DSH 双入口预览
 
-2026 年 12 月 15 日 · Windows x64 本机验证 · 尚未合入 `develop` 或发布
+Windows x64 本地预览 · 源码位于 `develop` · 独立安装包与离线插件单独构建
 
 同一位用户可以在 DSH 新建一份工程，在独立工作台剪辑，给 Codex 其中一个镜头的提案权限，再从 DSH 导出。任一入口都可以单独使用。程序文件各自安装，工程库和用户数据共用。
 
@@ -48,7 +48,8 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 ### 本机检查与目录
 
 - 独立版自带可执行启动器、Node、FFmpeg、字体、媒体和原生合成代码。离线插件使用 DSH 自己的宿主运行时。离线包各自保留完整运行文件以支持互相卸载。标准 npm 轻量包的媒体和编码器准备流程不同。
-- “本机设置”会实际启动合成浏览器并比较两张 PNG。在程序目录也可以运行 `.\drawai.cmd doctor`。Chrome 通过本机实测，Edge 在本机提前退出。可用 `DRAWAI_CHROME_PATH` 指定本机可执行文件。只读模式跳过主动探测。React / TSX 自定义场景仍可能需要联网准备兼容环境。
+- “本机设置”会实际启动合成浏览器并比较两张 PNG。在程序目录运行 `.\drawai.cmd doctor`，或在已构建的源码目录运行 `npm run agent -- doctor`，可查看浏览器路径、版本和检测结果。可用 `DRAWAI_CHROME_PATH` 指定本机浏览器。只读模式跳过主动探测。React / TSX 自定义场景仍可能需要联网准备兼容环境。
+- 如果 Edge 在截图或预览时提前退出，请核对 [#78](https://github.com/fourzkw/dsh-drawai/issues/78) 的现象。开发版会在启动浏览器时过滤继承的 `__COMPAT_LAYER`，无需修改系统环境。请保留检测结果和报错，反馈时隐去用户目录、令牌与临时地址。
 - 一个多页画布对应一个工程。工作区用于会话、导入权限和交付位置。更换工作区无需关联或制作副本。第一次遇到多个未选定的旧库会列出来源、路径和数量。选择只记录主目录，其他库留在原处。目录损坏、切盘和显式路径不一致时先核对配置。详见[工程库和恢复](global-projects.md)。
 - Windows 新用户默认在 `%LOCALAPPDATA%\DrawAI` 保存用户数据，工程库位置记录在 `library.json`。覆盖用户目录的 `DRAWAI_HOME` 与覆盖工程库的 `DRAWAI_PROJECT_LIBRARY` 含义不同。两个入口应使用一致的显式配置。常规卸载保留工程、历史、缓存与连接授权。不要把工程库放在程序安装目录内。
 - 工作台在回环地址启动，每次打开使用单独会话。临时启动地址与连接配置都只应留在本机。窗口关闭后当前实例的服务退出。需要长期保存的修改请明确保存到工程。
@@ -181,7 +182,7 @@ drawai preview --project ID --allow-edit --input draft.json --frames 16,46,64,95
 
 ## 从源码复核
 
-本地开发使用 Node 22.19.0 和已安装的 Chrome。在仓库根目录完成开发依赖安装后运行下列命令。
+本地开发使用 Node 22.19.0 和已安装的 Chrome 或 Edge。在仓库根目录运行 `npm ci` 和 `npm run build`，然后用 `npm run studio` 打开窗口。以下命令用于专项验证。安装 Edge、视频运行时和 FFmpeg 后，可以单独运行 `npm run test:edge` 复测 Windows 兼容层问题。
 
 ~~~powershell
 node tools/build.mjs

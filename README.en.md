@@ -1,6 +1,6 @@
 # DrawAI
 
-**Draw, animate and edit video with AI inside DeepSeek Harness.**
+**Draw, animate and edit video with AI in DeepSeek Harness or the standalone DrawAI Studio preview.**
 
 [中文](README.md) · [Try the editable poster](https://fourzkw.github.io/dsh-drawai/en/) · [Watch the 24-second tour](https://fourzkw.github.io/dsh-drawai/en/#tour) · [Browse 15 films](https://fourzkw.github.io/dsh-drawai/styles/)
 
@@ -10,7 +10,7 @@ DrawAI gives you and the assistant the same editable project. Change the discoun
 
 The plugin UI and the full guide are currently in Simplified Chinese. The [English home page](https://fourzkw.github.io/dsh-drawai/en/) includes a subtitled tour and starter prompts.
 
-## Install
+## Install the DSH plugin
 
 Install and launch [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Run the command for **one** profile in a terminal.
 
@@ -27,6 +27,20 @@ dsh plugin --profile web add dsh-drawai@latest
 ```
 
 Fully quit and restart the host. Open a session and select **DrawAI 画布** in the right sidebar. If it is missing, check the profile you installed to. For updates, replace `add` with `update`. See [package.json](package.json) for supported DSH versions.
+
+## Try DrawAI Studio on Windows
+
+The standalone workspace is available as a local preview on the `develop` branch. The `@latest` commands above install the published DSH plugin. For the preview, install Node.js 22 and Chrome or Edge, check out `develop`, and run these commands from the repository root.
+
+```powershell
+npm ci
+npm run build
+npm run studio
+```
+
+Studio and the development version of the DSH plugin can open the same project under the same local user account. Choose **文件 → 打开…** to search the library or **文件 → 打开工作区文件…** to open a workspace file. You can give Codex permission to propose edits for a single clip, compare frames with the original, then choose which changes to keep.
+
+Run `npm run agent -- doctor` to check the browser, FFmpeg and local assets. For setup details, see the [Windows preview guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/studio-preview.md) and [upcoming changes](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/release.md) in Chinese.
 
 ## Try a project
 
@@ -68,14 +82,17 @@ Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an
 
 ## What to keep
 
-- Save the `.drawai` file, its adjacent media folder and the workspace's `.drawai-motion/` directory when moving a video project.
+- For a library project, save your edits and use **工程备份** to create and verify a backup before moving to another machine. See the [project library guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/global-projects.md).
+- For a workspace project, keep the `.drawai` file, its adjacent media folder and the workspace's `.drawai-motion/` directory together.
 - Opening a legacy `.drawio` document creates a native copy and preserves the original. Some draw.io styles may not render.
 - Text-to-image generation is currently disabled. AI can still draw shapes, connectors and SVGs, and you can trace images or import footage.
 
 ## Resources and development
 
-[Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](https://github.com/fourzkw/dsh-drawai/blob/master/AGENTS.md)
+On Windows, an inherited compatibility flag can cause Edge to exit before a screenshot or preview is ready. The development build filters this flag when launching the browser. To run the regression test for [#78](https://github.com/fourzkw/dsh-drawai/issues/78), run `npm run test:edge` after building, with Edge, the DrawAI video runtime and FFmpeg installed.
+
+[Style library](https://fourzkw.github.io/dsh-drawai/styles/) · [Illustrated guide in Chinese](https://fourzkw.github.io/dsh-drawai/styles/guide/) · [Issues](https://github.com/fourzkw/dsh-drawai/issues) · [Contributing](https://github.com/fourzkw/dsh-drawai/blob/develop/AGENTS.md)
 
 Branch from `develop`. Use `npm ci`, `npm run build`, `npm run check` and `npm test`. Commit source and generated library changes together. To preview the site, run `npm run showcase:dev`.
 
-MIT © 2026 fourzkw. See [LICENSE](LICENSE) and [third-party notices](https://github.com/fourzkw/dsh-drawai/blob/master/showcase/THIRD_PARTY_NOTICES.md) for the terms covering fonts, media, styles and other components.
+MIT © 2026 fourzkw. See [LICENSE](LICENSE) and [third-party notices](https://github.com/fourzkw/dsh-drawai/blob/develop/showcase/THIRD_PARTY_NOTICES.md) for the terms covering fonts, media, styles and other components.

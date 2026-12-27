@@ -1,8 +1,16 @@
 # Studio 预览验证记录
 
-2026 年 12 月 15 日 · Windows x64 · 仅记录本次验证的范围
+2026 年 12 月 15 日 · Windows x64 · 12 月 27 日补充 Edge 专项验证
 
 [安装与使用](studio-preview.md) · [完整 P0–P10 对照](motion-architecture-status.md) · [全局工程库](global-projects.md)
+
+## Edge 截图、预览与导出（12 月 27 日）
+
+在 Windows x64、Node.js 22.19.0 和 Edge 159.0.4402.78 上复测 [#78](https://github.com/fourzkw/dsh-drawai/issues/78)。此前，测试进程设置 `__COMPAT_LAYER=DetectorsAppHealth` 后，两次截图都在 PNG 写出前报错。移除该标记后，同一页面两次均成功。
+
+重新构建并将 npm 包安装到空目录后，保留宿主兼容标记，指定同一个 Edge 执行测试。页面截图、布局采集、单页视口截图、两页导航扫描、DrawAI 与 Remotion 预览、Remotion MP4 导出均通过。Studio 的 `doctor` 也通过了两帧画面对比。可在源码目录构建后运行 `npm run test:edge` 复测。
+
+本次使用本机视频运行时、FFmpeg 和本地测试页，未在报告人的 DSH 桌面配置或其他电脑上复测。下文为 12 月 15 日的原始记录。
 
 ## 按整体规划核对
 
