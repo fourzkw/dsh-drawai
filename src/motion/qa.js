@@ -17,7 +17,7 @@
 //
 // 报告落 .out/qa/framecq/report.json，同时给一份能直接读的 markdown 摘要。
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
 import { runFfmpeg } from './ffmpeg.js'
 import { pixelQuality } from './pixelqa.js'
@@ -82,15 +82,28 @@ function profile(values) {
   return { count: sorted.length, median: percentile(sorted, 0.5), p90: percentile(sorted, 0.9) }
 }
 
-// 最长连续命中：连续两个镜头都像翻页，就不是"某一镜的问题"，是全片的问题。
-function longestRun(flags) {
-  let longest = 0
-  let open = 0
-  for (const flag of flags) { open = flag ? open + 1 : 0; if (open > longest) longest = open }
-  return longest
+// Each inspection owns its scratch files. A cancelled run cannot remove the
+// previous report or files another window is still measuring.
+export async function runFrameQa({ dir, file, timeline, options = {}, signal, verify, persist = true }) {
+  signal?.throwIfAborted()
+  const destination = qaDir(dir)
+  for (const path of [join(dir, '.out'), join(dir, '.out', 'qa'), destination]) {
+    mkdirSync(path, { recursive: true })
+    if (lstatSync(path).isSymbolicLink()) throw new Error('帧检目录不能使用链接')
+  }
+  const work = mkdtempSync(join(destination, '.inspect-'))
+  try {
+    const report = await inspectFrames({ dir, file, timeline, options, signal, work })
+    signal?.throwIfAborted()
+    verify?.()
+    if (persist) publishReport(dir, work, report)
+    return report
+  } finally {
+    rmSync(work, { recursive: true, force: true, maxRetries: 3 })
+  }
 }
 
-export async function runFrameQa({ dir, file, timeline, options = {} }) {
+async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   // 工具层会把没传的参数也写成 undefined 传进来，展开时会把默认值顶掉（freezeSeconds 变 undefined，
   // 静止判定就整段失效）—— 所以先剔掉 undefined 再合。
   const given = Object.fromEntries(Object.entries(options).filter(([key, value]) => value !== undefined && key !== 'timelineRevision'))
@@ -112,10 +125,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
       seconds: (range.endFrame - range.startFrame) / fps,
     }))
   }
-  const work = qaDir(dir)
-  rmSync(work, { recursive: true, force: true })
-  mkdirSync(work, { recursive: true })
-  const call = (args, extra = {}) => runFfmpeg(args, { cwd: work, ...extra })
+  const call = (args, extra = {}) => runFfmpeg(args, { cwd: work, signal, ...extra })
   const read = (name) => existsSync(join(work, name)) ? readFileSync(join(work, name), 'utf8') : ''
 
   // 缩成 480 宽再做统计：统计量对分辨率不敏感，解码却快一个量级。
@@ -164,6 +174,9 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   const blacks = [...detected.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)/g)]
     .map((match) => ({ from: Number(match[1]), to: Number(match[2]), seconds: Number(match[3]) }))
     .flatMap(outsideReserved)
+  // FFmpeg may report the last frame timestamp rather than the end of
+  // its display interval. Group redundant findings within one frame.
+  const covered = (list, from, to) => list.some((row) => row.from <= from + 1 / fps && row.to >= to - 1 / fps)
   // freezedetect 三行分开打：start → duration → end。按出现顺序串起来。
   const detectedFreezes = []
   let open = null
@@ -189,7 +202,6 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
     const low = values.filter((value) => value < settings.lowDiff).length / values.length
     return { median: second(median), p90: second(p90), low: second(low) }
   })
-  const slides = energies.map((energy) => !!energy && energy.median < settings.slideDiff && energy.low > settings.slideLowRatio)
 
   // 单帧突变：比前后两帧都跳、而前后两帧彼此接近 —— 那是闪，不是运动。
   const flashes = []
@@ -224,7 +236,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   let pixels = null
   if (settings.pixels !== false) {
     try {
-      pixels = await pixelQuality({ source, work, timeline, dir, samples: settings.pixelSamples || 3 })
+      pixels = await pixelQuality({ source, work, timeline, dir, signal, samples: settings.pixelSamples || 3 })
     } catch (error) {
       pixels = { error: error.message || String(error) }
     }
@@ -238,7 +250,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
     const summary = measured.slice(measured.lastIndexOf('Summary:'))
     const grab = (pattern) => { const found = pattern.exec(summary); return found ? Number(found[1]) : null }
     audio = {
-      hasAudio, checked: true,
+      hasAudio, checked: measured.includes('Summary:'),
       integratedLufs: grab(/I:\s*(-?[\d.]+) LUFS/), truePeakDb: grab(/Peak:\s*(-?[\d.]+) dBFS/),
       silence: [...measured.matchAll(/silence_start:\s*([\d.]+)/g)].map((m) => Number(m[1])).slice(0, 12),
     }
@@ -257,11 +269,11 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   if (!blacks.length) add('pass', 'black', reserved.length ? '只有预期留白' : '没有纯黑段')
   if (reserved.length) add('info', 'reserved-blank', '工程预留了 ' + reserved.length + ' 段空白', reserved)
 
-  const longFreezes = freezes.filter((item) => item.seconds >= settings.freezeSeconds)
+  const longFreezes = freezes.filter((item) => item.seconds >= settings.freezeSeconds && !covered(blacks, item.from, item.to ?? item.from + item.seconds))
   for (const freeze of longFreezes) {
     const heavy = freeze.seconds >= settings.freezeSeconds * 2
     add(heavy ? 'warn' : 'info', 'freeze',
-      '画面静止 ' + second(freeze.seconds) + 's（' + second(freeze.from) + 's–' + second(freeze.to ?? freeze.from + freeze.seconds) + 's）'
+      '画面静止 ' + second(freeze.from) + 's–' + second(freeze.to ?? freeze.from + freeze.seconds) + 's（' + second(freeze.seconds) + 's）'
       + (heavy ? '' : '，像是设计停留'), shotAt(freeze.from))
   }
   if (!longFreezes.length) add('pass', 'freeze', '没有超过 ' + settings.freezeSeconds + 's 的静止段')
@@ -269,16 +281,20 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
 
   // 动能量：这一条和 freeze 是两回事。freeze 只看"完全不动"，Ken Burns 式缓慢缩放
   // 每帧都在动、永远触发不了 freeze，但整镜没有一次加速——那正是翻页感的来源。
-  for (const [index, energy] of energies.entries()) {
-    if (!slides[index]) continue
-    add('warn', 'energy', '第 ' + (index + 1) + ' 镜 ' + shots[index].id + ' 整镜动能量偏低：中位 '
-      + energy.median + '、低动帧占 ' + Math.round(energy.low * 100) + '%，请确认停留时间是否合适', shots[index].id)
+  const stills = [...blacks, ...blanks, ...longFreezes]
+  const slides = energies.map((energy, i) => {
+    const { startFrame, durationFrames } = shots[i]
+    return energy && energy.median < settings.slideDiff && energy.low > settings.slideLowRatio &&
+      !covered(stills, startFrame / fps, (startFrame + durationFrames) / fps) &&
+      !reserved.some((r) => r.startFrame <= startFrame && r.endFrame >= startFrame + durationFrames)
+  })
+  for (const run of runs(slides)) {
+    const first = shots[run.from], last = shots[run.to]
+    if (run.length === 1) add('warn', 'energy', '第 ' + (run.from + 1) + ' 镜画面变化很少，可确认停留时长', first.id)
+    else add('warn', 'energy-ppt', '第 ' + (run.from + 1) + '–' + (run.to + 1) + ' 镜画面变化很少，可确认节奏',
+      [{ from: first.startFrame / fps, to: (last.startFrame + last.durationFrames) / fps }])
   }
-  const slideRun = longestRun(slides)
-  if (slideRun >= 2)
-    add('warn', 'energy-ppt', '连续 ' + slideRun + ' 个镜头几乎没有运动（中位 < ' + settings.slideDiff
-      + '、低动帧 > ' + Math.round(settings.slideLowRatio * 100) + '%），可结合片段内容确认节奏')
-  else if (energies.some(Boolean) && !slides.some(Boolean)) {
+  if (energies.some(Boolean) && !slides.some(Boolean) && !stills.length) {
     const lowest = energies.filter(Boolean).reduce((min, item) => (min === null || item.median < min ? item.median : min), null)
     add('pass', 'energy', '镜头动能量正常（最低一镜中位 ' + lowest + '）')
   }
@@ -288,7 +304,7 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
   for (const flash of flashes.slice(0, 8)) add('warn', 'flash', '第 ' + flash.frame + ' 帧亮度突变（' + second(flash.t) + 's，Y≈' + second(flash.yavg) + '）', shotAt(flash.t))
   if (!flashes.length) add('pass', 'flash', '没有单帧闪烁')
 
-  for (const blank of blanks) add('warn', 'blank', '近乎空白 ' + second(blank.from) + 's–' + second(blank.to) + 's（' + blank.frames + ' 帧）', shotAt(blank.from))
+  for (const blank of blanks) if (!covered(blacks, blank.from, blank.to)) add('warn', 'blank', '近乎空白 ' + second(blank.from) + 's–' + second(blank.to) + 's（' + blank.frames + ' 帧）', shotAt(blank.from))
   if (!blanks.length) add('pass', 'blank', '没有连续空白帧')
 
   // 空画面：blank 判的是"亮度极差小"，只能抓近乎纯色。底色是渐变时极差很大，
@@ -346,7 +362,8 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
     if (audio.integratedLufs !== null && audio.integratedLufs < -45) add('warn', 'audio-level', '综合响度 ' + audio.integratedLufs + ' LUFS，整片近乎无声')
     else if (audio.integratedLufs !== null) add('pass', 'audio-level', '综合响度 ' + audio.integratedLufs + ' LUFS')
     if (audio.silence.length > 2) add('info', 'audio-silence', '有 ' + audio.silence.length + ' 处静音起点（设计上的空拍请忽略）', audio.silence)
-  } else add('info', 'audio', '成片没有音轨')
+  } else if (audio.hasAudio) add('warn', 'audio', '音轨存在，未能测得响度和峰值')
+  else add('info', 'audio', '成片没有音轨')
 
   const byShot = shots.map((shot, index) => {
     const from = shot.startFrame / fps, to = (shot.startFrame + shot.durationFrames) / fps
@@ -378,19 +395,23 @@ export async function runFrameQa({ dir, file, timeline, options = {} }) {
     freezeSegments: freezes.map((item) => ({ from: second(item.from), to: item.to === undefined ? null : second(item.to), seconds: second(item.seconds || 0) })).filter((item) => item.seconds >= settings.freezeSeconds),
     settings,
   }
-  writeFileSync(join(work, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8')
+  return report
+}
+
+function publishReport(dir, work, report) {
+  const { checks, audio, pixels } = report
+  const temp = join(work, 'report.json')
+  writeFileSync(temp, JSON.stringify(report, null, 2) + '\n', 'utf8')
+  renameSync(temp, join(qaDir(dir), 'report.json'))
   // 统一入口：渲染期的 report（worker 写的渲染规格/采样帧）与帧检结论合成一份，
   // 读报告的人不需要知道有两个目录。
   try {
     const merged = join(dir, '.out', 'qa', 'report.json')
     const base = existsSync(merged) ? parseProjectJson(readFileSync(merged, 'utf8')) : {}
     base.frameQa = { generatedAt: report.generatedAt, timelineRevision: report.timelineRevision, verdict: report.verdict, summary: report.summary, checks, audio, pixels, motion: report.motion }
-    writeFileSync(merged, JSON.stringify(base, null, 2) + '\n', 'utf8')
+    writeFileSync(temp, JSON.stringify(base, null, 2) + '\n', 'utf8')
+    renameSync(temp, merged)
   } catch { /* 合并失败不该影响帧检结论 */ }
-  for (const name of readdirSync(work)) if (/\.(raw|log)$/.test(name)) rmSync(join(work, name), { force: true })
-  for (const name of ['stats.txt', 'diff.txt', 'edge.txt', 'm-left.txt', 'm-right.txt', 'm-top.txt', 'm-bottom.txt', 'scaled.mp4', 'ff.log'])
-    rmSync(join(work, name), { force: true })
-  return report
 }
 
 export function readQaReport(dir) {

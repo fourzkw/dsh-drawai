@@ -153,6 +153,7 @@
     "test:motion-timeline": "node tools/check-motion-timeline.mjs",
     "test:motion-native-production": "node tools/check-motion-native-production.mjs",
     "test:motion-workbench": "node tools/check-render-recovery.mjs && node tools/check-motion-workbench-host.mjs",
+    "test:motion-workbench:checks": "node tools/check-motion-workbench-checks.mjs",
     "test:motion-workbench-inline": "node tools/check-motion-workbench-inline.mjs",
     "test:motion-workbench-status": "node tools/check-motion-workbench-status.mjs",
     "test:motion-video-prewarm": "node tools/check-motion-video-prewarm.mjs",

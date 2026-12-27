@@ -6,10 +6,10 @@
 // 所以这里的重点是两个方向都测：故意做的 PPT 片要被抓，真正在动的片子不许报。
 
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runFfmpeg } from '../src/motion/ffmpeg.js'
-import { runFrameQa } from '../src/motion/qa.js'
+import { qaDir, runFrameQa, readQaReport } from '../src/motion/qa.js'
 
 let passed = 0
 const check = (name, fn) => { fn(); passed++; console.log('PASS ' + name) }
@@ -91,6 +91,7 @@ const twoDir = await make('two', async (dir) => {
 const twoReport = await run(twoDir, { fps: 30, durationInFrames: 180,
   shots: [{ id: 's1', startFrame: 0, durationFrames: 90 }, { id: 's2', startFrame: 90, durationFrames: 90 }] })
 check('连续两镜静止有提示，不判成片失败', () => {
+  assert.equal(findings(twoReport, 'energy').length, 0)
   assert.equal(findings(twoReport, 'energy-ppt').length, 1)
   assert.equal(findings(twoReport, 'energy-ppt')[0].level, 'warn')
   assert.equal(twoReport.verdict, 'warn')
@@ -106,8 +107,23 @@ check('黑场有时间定位，只有帧数错误会导致本例失败', () => {
   assert.equal(findings(blackReport, 'black').length, 1)
   assert.equal(findings(blackReport, 'black')[0].level, 'warn')
   assert.equal(blackReport.verdict, 'warn')
+  for (const id of ['blank', 'content', 'energy', 'freeze']) assert.equal(findings(blackReport, id).length, 0, id)
 })
-const mismatch = await run(blackDir, whole(65))
+const savedReport = readQaReport(blackDir)
+const marker = join(qaDir(blackDir), 'previous.log')
+writeFileSync(marker, 'keep')
+const pending = { dir: blackDir, file: join(blackDir, 'film.mp4'), timeline: whole(60), options: { pixels: false } }
+const cancel = new AbortController()
+const cancelled = runFrameQa({ ...pending, signal: cancel.signal })
+cancel.abort(Error('取消测量'))
+await assert.rejects(cancelled, (err) => err === cancel.signal.reason || err.code === 'FFMPEG_CANCELLED')
+await assert.rejects(runFrameQa({ ...pending, verify: () => { throw Error('版本变化') } }), /版本变化/)
+const mismatch = await runFrameQa({ ...pending, timeline: whole(65), persist: false })
+check('取消、版本失效和临时检查都保留历史报告与其他文件', () => {
+  assert.deepEqual(readQaReport(blackDir), savedReport)
+  assert.equal(readFileSync(marker, 'utf8'), 'keep')
+  assert.ok(!readdirSync(qaDir(blackDir)).some((v) => v.startsWith('.inspect-')))
+})
 check('成片帧数不符仍是错误', () => {
   assert.equal(findings(mismatch, 'frames')[0].level, 'fail')
   assert.equal(mismatch.verdict, 'fail')
@@ -119,6 +135,8 @@ const reservedReport = await run(blackDir, {
   placeholders: [{ id: 'draft', name: '待补录屏', startFrame: 0, endFrame: 60 }],
 })
 check('预期留白不报黑场，已填素材的黑场有提醒', () => {
+  assert.equal(readFileSync(marker, 'utf8'), 'keep')
+  assert.equal(readQaReport(blackDir).generatedAt, reservedReport.generatedAt)
   assert.deepEqual(findings(reservedReport, 'reserved-blank')[0].detail, [{ startFrame: 0, endFrame: 30 }])
   const blacks = findings(reservedReport, 'black')
   assert.equal(blacks.length, 1)

@@ -57,7 +57,7 @@ import { samplePixels } from './motion/pilot-review.js'
 import { compileScenePack, hasProjectScenes } from './motion/scene-compiler.js'
 import { inspectComposition, previewSamples } from './motion/review.js'
 import { filmEvidenceImage } from './motion/creative-film.js'
-import { RenderJobs, jobFilmPath, jobOutputPath } from './motion/jobs.js'
+import { RenderJobs, jobFilmPath, jobOutputPath, ownedMovieFile } from './motion/jobs.js'
 import { assetsDirectory, captureAsset, cropAsset, fetchAsset, listAssets, colorsOf, probeAudio, MAX_VIDEO_BYTES, VIDEO_EXT } from './motion/assets.js'
 import { listMediaLibrary, importMediaLibrary } from './motion/media-catalog.js'
 import { assetsSummary, ensureAssets, installStyleFramesFromFile, requireAssets, requireStyleFrames, styleFramesSummary } from './motion/asset-pack.js'
@@ -7059,6 +7059,43 @@ function sanitizeNewName(raw) {
         }
         return
       }
+      if (action === 'check') {
+        const { dir } = session
+        const draft = Object.hasOwn(body, 'timeline')
+        const timeline = draft ? body.timeline : readTimeline(dir)
+        const revision = draft ? null : timelineRevision(timeline)
+        if (!draft && revision !== body.baseRevision) throw new Error('工程已变化，请更新后再检查')
+        const movies = draft || readOnly() ? [] : motionJobs.list(dir)
+          .filter((job) => job.kind === 'film' && job.status === 'done' && job.outputOwned === true)
+        const film = movies.find((job) => job.timelineRevision === revision)
+        let frameReport
+        if (Object.hasOwn(body, 'filmId')) {
+          if (readOnly()) throw new Error('只读会话无法检查成片')
+          if (!film || film.id !== body.filmId) throw new Error('请检查当前工程版本的成片')
+          const file = ownedMovieFile(dir, film)
+          const task = new AbortController()
+          const abort = () => task.abort(new Error('已取消成片检查'))
+          if (res.destroyed) abort()
+          res.once?.('close', abort)
+          try {
+            await assertMotionEnvironment(undefined, { need: ['ffmpeg'] })
+            frameReport = await runFrameQa({ dir, file, timeline, signal: task.signal, persist: false,
+              options: { timelineRevision: revision }, verify() {
+                session.lockKey?.verify?.()
+                if (readOnly() || timelineRevision(readTimeline(dir)) !== revision) throw new Error('检查期间工程或权限已变化，请重新检查')
+              } })
+          } finally { res.off?.('close', abort) }
+        }
+        // The browser can send an unsaved cut for structural checks. Never
+        // resolve files from that draft or write it to the project.
+        const audit = auditTimelineQuality(timeline, { projectDir: draft ? undefined : dir, revision, frameReport })
+        const issues = audit.issues.filter((v) => v.severity !== 'info').map(({ issueId, severity, evidence, message, range }) =>
+          ({ issueId, severity, fromFilm: !!evidence?.frameCheckId, message, frame: range?.startFrame }))
+        sendJson(res, 200, { ok: true, revision, issues,
+          filmId: film?.id, stale: !film && movies.length > 0,
+          measured: frameReport && { frames: frameReport.frames, audio: frameReport.audio } })
+        return
+      }
       if (action === 'exposure-preview') {
         if (readOnly() || agentAccess) throw new Error('当前会话不允许精确抽帧')
         const timeline = readTimeline(session.dir)
@@ -7550,9 +7587,7 @@ function sanitizeNewName(raw) {
     try {
       const session = workbenchSession(token)
       const job = motionJobs.list(session.dir).find((item) => item.id === jobId)
-      if (!job || job.status !== 'done' || job.outputOwned !== true || !job.output || !['film', 'pilot'].includes(job.kind)) throw new Error('成片不存在')
-      const expected = jobOutputPath(session.dir, job.id, basenamePath(job.output))
-      if (resolvePath(job.output) !== resolvePath(expected) || !existsSync(expected)) throw new Error('成片路径无效')
+      const expected = ownedMovieFile(session.dir, job)
       if (new URL(req.url, 'http://localhost').searchParams.get('proof') === '1') {
         const image = filmEvidenceImage(session.dir, job)
         res.writeHead(200, { 'content-type': 'image/png', 'content-length': image.length, 'cache-control': 'private, no-store' })
@@ -9083,7 +9118,11 @@ function sanitizeNewName(raw) {
         dir,
         file: film,
         timeline,
-        options: { freezeSeconds: args.freezeSeconds, timelineRevision: revision },
+        signal: exec.signal, options: { freezeSeconds: args.freezeSeconds, timelineRevision: revision },
+        verify() {
+          if (policyFor(scope.sessionId)?.mode === 'read-only' || timelineRevision(readTimeline(dir)) !== revision)
+            throw new Error('帧检期间工程或权限已变化，请重新检查')
+        },
       })
       const audit = auditTimelineQuality(timeline, {
         projectDir: dir,

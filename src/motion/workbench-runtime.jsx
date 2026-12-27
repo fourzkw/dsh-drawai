@@ -27,7 +27,7 @@ import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { TitleLayout } from './workbench-titles.jsx'
-import { creativeModes } from './creative-policy.js'
+import { CheckDialog } from './workbench-checks.jsx'
 import { ElementStagger } from './workbench-stagger.jsx'
 import { PathEditor } from './workbench-path.jsx'
 import { hasMotionPath, isPosition } from './spatial-path.js'
@@ -922,6 +922,7 @@ function App() {
   const [conflict, setConflict] = React.useState(() => RESTORED_UI && RESTORED_UI.revision !== BOOT.revision
     ? { revision: BOOT.revision, error: '已恢复未保存草稿，原工程已有新版本，请比较后保存' } : null)
   const [creativeOpen, setCreativeOpen] = React.useState(false)
+  const [checksOpen, setChecksOpen] = React.useState(false)
   const [titleLayout, setTitleLayout] = React.useState(null)
   const [candidatesOpen, showCandidates] = React.useState(false)
   const [candidateCount, setCandidateCount] = React.useState(0)
@@ -2096,7 +2097,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-review, .wb-candidates, .wb-path')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-checks, .wb-review, .wb-candidates, .wb-path')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -2136,7 +2137,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative,.wb-review,.wb-candidates,.wb-path')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-checks,.wb-review,.wb-candidates,.wb-path')) return
     const tag = target?.tagName?.toLowerCase()
     if (target?.closest?.('[role="separator"]') || tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -2274,8 +2275,10 @@ function App() {
         }}>工程规格</button>
         <button type="button" className="wb-btn wb-creative-toggle" aria-label="创作设置" disabled={saving}
           title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
-          创作 · {creativeModes[timeline.creative?.mode] || '自动选择'}
+          创作
         </button>
+        <button type="button" className="wb-btn wb-check-toggle" title="检查工程、画面和声音" disabled={saving}
+          onClick={() => { playerRef.current?.pause(); setChecksOpen(true) }}>检查</button>
         <button type="button" className="wb-btn wb-candidate-toggle" title="派发镜头任务和比较 Agent 提交的候选" aria-label="镜头候选"
           disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
           候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
@@ -2323,6 +2326,8 @@ function App() {
         preview={{ url: previewUrl, fontFaces, scenePack, theme: projectTheme, backend, proxyMode, resourceProfile,
           mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase }}
         onCount={setCandidateCount} onDecide={decideCandidate} onClose={() => showCandidates(false)} />}
+      {checksOpen && <CheckDialog key={revision} timeline={timeline} revision={revision} dirty={dirty || !!conflict}
+        readOnly={readOnly} request={request} seek={seek} onClose={() => setChecksOpen(false)} />}
       {creativeOpen && <CreativeDialog timeline={timeline} selected={selected} dirty={dirty}
         readOnly={readOnly} revision={revision} request={request} onSave={saveCreative} onClose={() => setCreativeOpen(false)} />}
       {titleLayout && <TitleLayout context={titleLayout} fps={fps} total={total} request={request}
