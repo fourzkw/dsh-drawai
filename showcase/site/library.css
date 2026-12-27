@@ -115,7 +115,7 @@
 .setup[open] { padding-bottom: 18px; }
 .briefing-body { display: grid; grid-template-columns: 1fr 1.1fr; gap: 5%; margin-top: 30px; align-items: start; }
 .slots { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
-.slot { display: grid; gap: 7px; font-size: 14px; color: var(--text); }
+.slot { display: grid; min-width: 0; gap: 7px; font-size: 14px; color: var(--text); }
 .slot:not(:nth-child(3),:nth-child(4)) { grid-column: 1/-1; }
 .slot :is(input,textarea)::placeholder { color: #9c9fa3; }
 .slot :is(input,textarea,select) { width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid #414447; border-radius: 8px; background: var(--panel); color: var(--ink); resize: vertical; }
@@ -123,9 +123,7 @@
 .briefing-doc { min-width: 0; }
 .doc-bar { font-size: 15px; margin-bottom: 14px; }
 .doc-bar > :first-child { margin-right: auto; }
-.doc-view { position: relative; }
-.doc-view:not(.is-open) { max-height: 445px; overflow: hidden; mask-image: linear-gradient(black 90%,transparent); }
-.doc-toggle { padding: 12px; width: 100%; font-size: 14px; color: var(--gold); }
+#template-text { overflow-wrap: anywhere; }
 @media (max-width: 1130px) {
   .filter-bar { flex-direction: column-reverse; align-items: stretch; gap: 13px; }
   .find { flex-direction: row-reverse; justify-content: space-between; }

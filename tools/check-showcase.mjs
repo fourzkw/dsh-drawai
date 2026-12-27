@@ -124,16 +124,23 @@ if (!fs.existsSync(INDEX)) {
   if (!/id="template-text"/.test(html)) fail('通用制作模板没有正文');
   if (!/id="template-fill"/.test(html)) fail('通用制作模板没有可复制的填空段');
   if (!html.includes('data-copy-fill')) fail('通用制作模板缺少“复制填空段”按钮');
-  const templateSlots = (html.match(/class="slot"/g) || []).length;
-  if (templateSlots !== 7) fail(`通用制作模板填空项应为 7，实际 ${templateSlots}`);
+  const choices = html.match(/<select[^>]*data-slot="风格"[^>]*>([\s\S]*?)<\/select>/)?.[1] || '';
+  for (const { slug, name } of [...styles, ...JSON.parse(fs.readFileSync(path.join(MG, 'local/catalog.json'), 'utf8'))]) {
+    if (!choices.includes('value="' + slug + '"')) fail('制作模板缺少风格选项 ' + name);
+  }
+  if (!/data-slot="交付"><option>在剪辑工作台预览，暂不导出<\/option><option>导出 MP4 成片<\/option><option>导出剪映草稿/.test(html)) {
+    fail('制作模板需默认预览，支持 MP4 和剪映草稿');
+  }
   const templatePresets = (html.match(/data-template-style="/g) || []).length;
   if (templatePresets !== promptCount) fail(`“用此风格创作”按钮数量应为 ${promptCount}，实际 ${templatePresets}`);
-  if (/data-fill-style=""/.test(html)) fail('“用此风格创作”按钮缺少本节风格名');
+  for (const [, slug] of html.matchAll(/data-template-style="([^"]*)"/g)) {
+    if (!slug || !choices.includes('value="' + slug + '"')) fail('创作按钮缺少预设 ' + slug);
+  }
   if (!html.includes('href="#template"')) fail('页面里没有指向通用制作模板的入口链接');
   if (!exists('native/prompt-template.md')) fail('缺少 showcase/native/prompt-template.md');
   const currentTemplate = html.match(/<pre[^>]*id="template-text"[^>]*>([\s\S]*?)<\/pre>/)?.[1] || '';
-  if (!currentTemplate.includes('剪辑工作台') || !currentTemplate.includes('渲染任务与成片')) {
-    fail('通用制作模板必须说明工作台入口与成片交付');
+  if (!currentTemplate.includes('剪辑工作台') || !currentTemplate.includes('导出') || !currentTemplate.includes('核对文件')) {
+    fail('通用制作模板必须说明工作台入口与导出核实');
   }
   if (/添加视频节点和指定风格节点并连接|motion_render\s+apply|创建独立样片视频节点并回填/.test(currentTemplate)) {
     fail('通用制作模板仍包含旧版视频节点或回填步骤');

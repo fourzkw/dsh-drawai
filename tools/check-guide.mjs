@@ -119,7 +119,7 @@ const required = [
   'motion_setup',
   '剪辑工作台',
   '导出剪映草稿',
-  '设为整片风格',
+  '设为整片风格', '假如系列', '检查成片', '制作模板',
   'diagram_apply',
   '常见问题',
 ];
@@ -129,7 +129,7 @@ for (const text of required) {
 
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'motion', 'mgstyles', 'catalog.json'), 'utf8'));
 const styleCount = (Array.isArray(catalog) ? catalog : catalog.styles).length;
-if (!html.includes(`${styleCount} 种整片风格`)) fail(`正文里的风格数量与 catalog 不一致（应为 ${styleCount}）`);
+if (!html.includes(`${styleCount} 种视觉风格`)) fail(`正文里的风格数量与 catalog 不一致（应为 ${styleCount}）`);
 
 /* ---------- 模板占位符 ---------- */
 const template = fs.readFileSync(path.join(GUIDE, 'template.html'), 'utf8');

@@ -219,28 +219,11 @@ function renderFeature([slug, copy], index) {
 /* ---------- 通用制作模板 ---------- */
 
 function templateFillBlock(body) {
-  const start = body.indexOf('【本次内容】');
-  if (start < 0) return '';
-  const closing = body.indexOf('以上信息已经确定', start);
-  if (closing < 0) return body.slice(start).trim();
-  const stop = body.indexOf('\n\n', closing);
-  return body.slice(start, stop < 0 ? body.length : stop).trim();
+  return body.match(/【本次内容】[\s\S]*?(?=\n\n|$)/)?.[0] || '';
 }
 
 function templateSlots(fill) {
-  const lines = fill.split('\n');
-  const slots = [];
-
-  lines.forEach((line, index) => {
-    const match = /^-\s*([^：:]+?)\s*[：:]\s*(.*)$/.exec(line);
-    if (!match) return;
-    let hint = match[2].trim();
-    if (!hint) hint = (lines[index + 1] || '').trim().replace(/^-\s*/, '');
-    hint = hint.replace(/^\[/, '').replace(/\]$/, '').replace(/^填写/, '').trim();
-    if (hint) slots.push([match[1].trim(), hint]);
-  });
-
-  return slots.slice(0, 10);
+  return [...fill.matchAll(/^- ([^：\n]+)：\[([^\n]+)\]$/gm)].map(([, label, hint]) => [label, hint]);
 }
 
 function templateSpec(style) {
@@ -257,21 +240,28 @@ function renderTemplate(markdown) {
   if (!body) return '';
   const fill = templateFillBlock(body);
   const slots = templateSlots(fill);
-  const presets = styles.map(style => `<option value="${esc(style.slug)}">${esc(style.name)}</option>`).join('');
+  const option = style => {
+    const duration = Number(style.rhythm?.duration);
+    return `<option value="${esc(style.slug)}" data-fill-spec="${esc(templateSpec(style))}"
+      data-fill-duration="${duration > 0 ? esc(duration + ' 秒') : ''}">${esc(style.name)}</option>`;
+  };
+  const series = JSON.parse(readText(path.join(MG, 'local/catalog.json'), '系列目录'));
+  const presets = `<optgroup label="系列">${series.map(option).join('')}</optgroup>
+    <optgroup label="视觉风格">${styles.map(option).join('')}</optgroup>`;
   const fields = slots.map(([label, hint], i) => {
     const attrs = `name="slot${i}" data-slot="${esc(label)}"`;
     const placeholder = `placeholder="${esc(hint)}"`;
-    const control = i === 0
-      ? `<select ${attrs}><option value="">选择一种风格</option>${presets}</select>`
-      : i === 4 ? `<textarea ${attrs} ${placeholder} rows="2"></textarea>`
-        : `<input ${attrs} ${placeholder}>`;
+    let control = `<input ${attrs} ${placeholder}>`;
+    if (label === '主题') control = `<textarea ${attrs} ${placeholder} rows="3"></textarea>`;
+    if (label === '风格') control = `<select ${attrs}><option value="">${esc(hint)}</option>${presets}</select>`;
+    if (label === '交付') control = `<select ${attrs}><option>${esc(hint)}</option><option>导出 MP4 成片</option><option>导出剪映草稿</option></select>`;
     return `<label class="slot"><span>${esc(label)}</span>${control}</label>`;
   }).join('');
   return `<section class="briefing" id="template" aria-labelledby="template-title">
     <div class="wrap">
       <p class="eyebrow">制作短片</p>
       <h2 id="template-title">通用制作模板</h2>
-      <p>选择风格，填入故事，再复制到 DSH 会话。未填项会保留示例。<a href="#start">准备视频环境 ↑</a></p>
+      <p>只填主题就能开始。默认在剪辑工作台预览，也可以选导出 MP4 或剪映草稿。<a href="#start">准备视频环境 ↑</a></p>
       <div class="briefing-body">
         <div class="slots" hidden>${fields}<button type="button" class="link" data-reset>重置模板</button></div>
         <div class="briefing-doc">
@@ -280,8 +270,7 @@ function renderTemplate(markdown) {
             <button class="copy" type="button" data-copy-fill>复制填空段</button>
             <button class="copy is-accent" type="button" data-copy="template-text">复制完整模板</button>
           </div>
-          <div class="doc-view" data-doc><pre class="code doc-text" id="template-text">${esc(body)}</pre></div>
-          <button class="doc-toggle" type="button" data-expand aria-expanded="false" aria-controls="template-text">展开全文</button>
+          <pre class="code" id="template-text">${esc(body)}</pre>
           <pre id="template-fill" hidden>${esc(fill)}</pre>
         </div>
       </div>
@@ -299,7 +288,7 @@ function renderStart(prompt) {
       <ol class="start-steps">
         <li class="start-step"><h3>准备视频环境</h3><p><a href="guide/#ch-1-2">安装插件</a>后，将下方提示词发给 AI，检查视频运行时和 FFmpeg。</p></li>
         <li class="start-step"><h3>选一支样片</h3><p>打开<a href="#index">样片详情</a>，点「用此风格创作」。复制的模板已填入风格、时长和画幅。</p></li>
-        <li class="start-step"><h3>换成你的故事</h3><p>在<a href="#template">制作模板</a>里补上主题和结尾文字。发给 AI 后，在剪辑工作台调整和导出。</p></li>
+        <li class="start-step"><h3>换成你的故事</h3><p>在<a href="#template">制作模板</a>里写下主题，复制给 AI。先在工作台看效果，也可以直接选择导出。</p></li>
       </ol>
       <details class="setup"><summary>环境检查提示词与下载说明</summary>
         <div class="doc-bar"><a href="guide/#ch-3-3">查看组件大小和安装位置 ↗</a><button class="copy is-accent" type="button" data-copy="start-prompt">复制提示词</button></div>
@@ -316,8 +305,6 @@ function renderPrompt(style, markdown) {
 
   const body = nativePromptBody(markdown);
   const bodyId = `prompt-${style.slug}`;
-  const duration = Number(style.rhythm?.duration);
-  const durationLabel = Number.isFinite(duration) && duration > 0 ? `${duration} 秒` : '';
 
   return `<div class="prompt-wrap">
     <div class="prompt-bar">
@@ -328,9 +315,6 @@ function renderPrompt(style, markdown) {
       <div class="prompt-actions">
         <button class="copy" type="button" data-copy="${bodyId}">复制原提示词</button>
         <button class="copy is-accent" type="button" data-template-style="${esc(style.slug)}"
-          data-fill-style="${esc(`${style.name}（${style.slug}）`)}"
-          data-fill-spec="${esc(templateSpec(style))}"
-          data-fill-duration="${esc(durationLabel)}"
           title="复制模板，填写自己的主题">用此风格创作</button>
       </div>
     </div>

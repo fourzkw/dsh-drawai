@@ -81,7 +81,7 @@ for (const [path, { nodes, ids, html }] of pages) {
       assert(pages.get('styles/guide/').nodes.some(n => n.attrs.href === '../#' + slug), '指南缺少对应样片 ' + slug);
     }
     assert.deepEqual(nodes.map(n => n.attrs['data-slot']).filter(Boolean),
-      ['风格', '主题', '时长', '画幅与帧率', '画面内容与节奏', '结尾文字', '其他要求']);
+      ['主题', '风格', '时长', '画幅与帧率', '交付']);
     continue;
   }
   assert(!html.includes('{{') && !html.includes('undefined'), page + ' 模板未填完整');

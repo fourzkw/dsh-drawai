@@ -131,52 +131,52 @@
   });
   filter();
 
-  // Fill only the seven lines from the original brief. Never treat user input
-  // as HTML, a regular expression or a replacement string.
+  // Only replace original template fields. Preserve typed text, including newlines and $ signs.
   const full = one('#template-text');
   const fill = one('#template-fill');
   const original = full.textContent;
   const block = fill.textContent;
   const fields = all('[data-slot]');
-  const select = one('.slots select');
-  const presets = new Map(all('[data-template-style]').map(el => [el.dataset.templateStyle, el.dataset]));
-  function render(values, source = original) {
-    return source.replace(/^- ([^：\n]+)：(?:\n  )?\[[^\n]+\]$/gm, (line, key) =>
-      values[key] ? '- ' + key + '：' + values[key] : line);
-  }
-  function preset(slug) {
-    const data = presets.get(slug);
-    if (!data) return {};
-    return { '风格': data.fillStyle, '画幅与帧率': data.fillSpec, '时长': data.fillDuration };
-  }
+  const select = one('[data-slot="风格"]');
+  const manual = new Set();
   function refresh() {
     const values = Object.fromEntries(fields.map(el => [el.dataset.slot, el.value.trim()]));
-    values['风格'] = preset(select.value)['风格'];
-    full.textContent = render(values);
-    fill.textContent = render(values, block);
+    values['风格'] = select.value ? select.selectedOptions[0].textContent + '（' + select.value + '）' : '';
+    const render = source => source.split('\n').flatMap(line => {
+      const key = line.match(/^- ([^：]+)：\[.+\]$/)?.[1];
+      if (!key) return [line];
+      if (!values[key]) return key === '主题' ? [line] : [];
+      return ['- ' + key + '：' + values[key]];
+    }).join('\n');
+    full.textContent = render(original);
+    fill.textContent = render(block);
   }
   function setStyle(slug) {
     select.value = slug;
-    const defaults = preset(slug);
+    const preset = select.selectedOptions[0].dataset;
+    const specs = { '时长': preset.fillDuration, '画幅与帧率': preset.fillSpec };
     for (const el of fields) {
-      if (['时长', '画幅与帧率'].includes(el.dataset.slot)) el.value = defaults[el.dataset.slot] || '';
+      const key = el.dataset.slot;
+      if (Object.hasOwn(specs, key) && !manual.has(key)) el.value = specs[key] || '';
     }
     refresh();
   }
   one('.slots').hidden = false;
   select.addEventListener('change', () => setStyle(select.value));
-  fields.forEach(el => el.addEventListener('input', refresh));
-  one('[data-reset]').addEventListener('click', () => {
-    fields.forEach(el => { el.value = ''; });
+  for (const el of fields) if (el !== select) el.addEventListener('input', () => {
+    manual.add(el.dataset.slot);
     refresh();
-    select.focus();
   });
-  one('[data-expand]').addEventListener('click', event => {
-    const open = one('[data-doc]').classList.toggle('is-open');
-    event.currentTarget.setAttribute('aria-expanded', String(open));
-    event.currentTarget.textContent = open ? '收起全文' : '展开全文';
-    if (!open) one('#template').scrollIntoView();
+  one('[data-reset]').addEventListener('click', () => {
+    manual.clear();
+    for (const el of fields) {
+      if (el.tagName === 'SELECT') el.selectedIndex = 0;
+      else el.value = '';
+    }
+    refresh();
+    fields[0].focus();
   });
+  refresh();
 
   function showTab(section, name) {
     if (!one('[data-tab="' + name + '"]', section)) name = one('.tab', section).dataset.tab;
@@ -251,8 +251,10 @@
       showTab(selected, dataset.tab);
       history.replaceState(null, '', '#' + selected.id + ':' + dataset.tab);
     } else if (dataset.hex) copy(dataset.hex, '已复制 ' + dataset.hex);
-    else if (dataset.templateStyle) copy(render(preset(dataset.templateStyle)), '已复制风格模板，粘贴后填入你的主题');
-    else if (target.hasAttribute('data-copy-fill')) copy(fill.textContent, '已复制填空段');
+    else if (dataset.templateStyle) {
+      setStyle(dataset.templateStyle);
+      copy(full.textContent, fields[0].value.trim() ? '已复制制作模板' : '已复制风格模板，粘贴后填入你的主题');
+    } else if (target.hasAttribute('data-copy-fill')) copy(fill.textContent, '已复制填空段');
     else if (target.hasAttribute('data-share')) copy(location.href, '已复制样片链接');
   });
   screening.addEventListener('keydown', event => {
