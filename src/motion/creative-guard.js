@@ -86,8 +86,9 @@ export function reviseCreative(dir, timeline, patch, { desktop = false } = {}) {
     next[field] = choice(field === 'mode' ? creativeModes : referenceModes, patch[field])
   }
   if (patch.evidence !== undefined) {
-    if (!desktop || typeof patch.evidence !== 'boolean') throw conflict('请在工作台选择是否保存试制记录')
-    next.evidence = patch.evidence
+    if (!desktop || (patch.evidence !== null && typeof patch.evidence !== 'boolean')) throw conflict('请在工作台选择是否保存试制记录')
+    if (patch.evidence === null) delete next.evidence
+    else next.evidence = patch.evidence
   }
   if (patch.fidelity !== undefined) {
     if (!desktop && next.fidelity && next.fidelity !== patch.fidelity) throw conflict('请在工作台修改已有参考遵循')

@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { builtinMotionStyles } from '../lib/motion/style-resolver.js'
 import { motionProjectBrowser } from './motion-project-browser.mjs'
 
 const fixture = await motionProjectBrowser()
@@ -35,7 +38,7 @@ try {
     change(one('[aria-label="复核内容"]'), '刻度逐格亮起')
     btn('交付要求').click()
     await until(() => one('.wb-creative input[type="number"]'), '交付要求')
-    change(one('.wb-creative textarea'), '拾音')
+    change(one('[aria-label="指定文案"]'), '拾音')
     change(document.querySelectorAll('.wb-creative input[type="number"]')[1], '1')
     btn('锁定内容 · 0').click()
     await until(() => one('.wb-creative input[type="checkbox"]'), '锁定内容')
@@ -56,6 +59,10 @@ try {
   assert.deepEqual(creative.requirements.texts, ['拾音'])
   assert.equal(creative.requirements.minLayers, 1)
   assert.equal(creative.locks[0].id, clipId)
+  const blocked = await b.request('creative', { baseRevision: state.revision, patch: {}, styleSlug: '24-what-if' })
+  assert.match(blocked.payload.error, /锁定/)
+  assert.equal((await b.call('reload')).revision, state.revision)
+  assert.ok(!existsSync(join(b.dir, 'PROJECT.md')))
   console.log('PASS Chrome 创作方向、片段偏好、交付要求和锁定跨工作区读取')
 
   const next = await b.open()
@@ -75,6 +82,8 @@ try {
   assert.equal(narrow.direction, direction)
   assert.ok(narrow.trigger[0] >= 0 && narrow.trigger[1] <= 390 && narrow.trigger[2] > 0)
   await next.page.evaluate(async () => {
+    one('.wb-cr-more summary').click()
+    await until(() => btn('稳定制作')?.offsetWidth, '更多设置')
     btn('稳定制作').click()
     await until(() => btn('稳定制作').getAttribute('aria-pressed') === 'true', '修改未提交设置')
     btn('关闭').click()
@@ -82,6 +91,8 @@ try {
     btn('确认放弃设置').click()
     await until(() => !one('.wb-creative'), '关闭创作设置')
     one('.wb-creative-toggle').click()
+    await until(() => one('.wb-cr-more'), '重新打开设置')
+    one('.wb-cr-more summary').click()
     await until(() => btn('自由创作')?.getAttribute('aria-pressed') === 'true', '放弃草稿')
     btn('锁定内容 · 1').click()
     await until(() => btn('解除锁定'), '已有锁定')
@@ -102,6 +113,97 @@ try {
   })
   assert.deepEqual(forbidden, { save: false, writable: false })
   console.log('PASS Chrome 只读工程设置')
+  await read.stop()
+
+  const dir = a.dir
+  const file = (...parts) => join(dir, ...parts)
+  const readText = (...parts) => readFileSync(file(...parts), 'utf8')
+  const manual = '// 这个主题由上一版工程维护。\n'
+  writeFileSync(file('theme.ts'), manual)
+  const calls = []
+  const desktop = await a.open((body, send) => {
+    if (body.action === 'creative') calls.push(body)
+    return send()
+  })
+  const ui = desktop.page
+  const openCreative = () => ui.evaluate(async () => {
+    one('.wb-creative-toggle').click()
+    await until(() => one('.wb-creative[open]'), '打开简洁设置')
+    if (one('.wb-cr-more').open || !one('.wb-creative button[type=submit]').disabled) throw Error('默认展开高级项或打开即产生修改')
+  })
+  await ui.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 })
+  await openCreative()
+  const options = await ui.evaluate(async () => {
+    const styles = one('.wb-creative [aria-label="整片风格"]')
+    const labels = Array.from(styles.querySelectorAll('optgroup')).map((s) => s.label)
+    change(styles, '24-what-if')
+    await until(() => one('.wb-cr-style')?.textContent.includes('日常生活'), '系列使用说明')
+    return { labels, choices: Array.from(styles.options).map((s) => s.value).filter(Boolean) }
+  })
+  assert.deepEqual(options.labels, ['系列', '视觉风格'])
+  assert.deepEqual(options.choices.sort(), builtinMotionStyles.map((s) => s.slug).sort())
+  assert.equal(calls.length, 0, '选择风格前无需加载复核历史')
+  await desktop.screenshot('creative-style')
+  const saveSettings = () => ui.evaluate(async () => {
+    one('.wb-creative button[type=submit]').click()
+    await until(() => !one('.wb-creative') || one('.wb-creative [role=alert]'), '保存创作设置')
+    if (one('.wb-creative [role=alert]')) throw Error(one('.wb-creative [role=alert]').textContent)
+  })
+  await saveSettings()
+  assert.deepEqual(calls[0].patch, {})
+  assert.equal(calls[0].styleSlug, '24-what-if')
+  const styled = await b.call('reload')
+  assert.equal(styled.timeline.style.slug, '24-what-if')
+  assert.equal(styled.timeline.creative.direction, direction)
+  assert.match(readText('STYLE.md'), /假如系列/)
+  assert.ok(existsSync(file('PROJECT.md')) && existsSync(file('components', 'what-if.js')))
+  assert.equal(readText('theme.ts'), manual)
+  await openCreative()
+  await ui.evaluate(async () => {
+    const note = one('.wb-creative textarea')
+    const original = note.value
+    change(note, '临时试写')
+    change(note, original)
+    await until(() => one('.wb-creative button[type=submit]').disabled, '撤回修改后不产生新版本')
+    change(note, '夜色从车窗外慢慢退去。')
+  })
+  await saveSettings()
+  assert.deepEqual(calls[1].patch, { direction: '夜色从车窗外慢慢退去。' })
+  assert.ok(!Object.hasOwn(calls[1], 'styleSlug'))
+  const current = await b.call('reload')
+  assert.deepEqual(current.timeline.creative, { ...styled.timeline.creative, ...calls[1].patch })
+  await openCreative()
+  await ui.evaluate(async () => {
+    const picker = one('[aria-label="参考素材"]')
+    change(picker, picker.options[1].value)
+    await until(() => one('[aria-label="要保留的参考特征"]'), '添加参考说明')
+    change(one('[aria-label="要保留的参考特征"]'), '只参考配色')
+  })
+  await saveSettings()
+  const pinned = await b.call('reload')
+  assert.deepEqual(Object.keys(calls[2].patch), ['brief'])
+  assert.equal(pinned.timeline.creative.brief.references[0].use, '只参考配色')
+  assert.deepEqual(pinned.timeline.creative.brief.rules, current.timeline.creative.brief.rules)
+  await desktop.stop()
+
+  appendFileSync(file('PROJECT.md'), '\n本期保留线索。\n')
+  appendFileSync(file('components', 'what-if.js'), '\n// 本期特有动作\n')
+  appendFileSync(file('STYLE.md'), '\n另加手写备注。\n')
+  const notes = readText('PROJECT.md'), component = readText('components', 'what-if.js')
+  const choose = (baseRevision, styleSlug, patch = {}) => b.call('creative', { baseRevision, styleSlug, patch, summary: true })
+  const clear = await choose(pinned.revision, '', { evidence: true })
+  assert.equal(clear.timeline.style, undefined)
+  assert.equal(clear.policy.evidence, true)
+  assert.doesNotMatch(readText('STYLE.md'), /<!-- drawai-style /)
+  const again = await choose(clear.revision, '24-what-if', { evidence: null })
+  assert.equal(again.policy.evidence, undefined)
+  assert.equal(readText('PROJECT.md'), notes)
+  assert.equal(readText('components', 'what-if.js'), component)
+  assert.match(readText('STYLE.md'), /另加手写备注/)
+  assert.equal(readText('theme.ts'), manual)
+  await assert.rejects(choose(again.revision, 'not-a-style'), /未知/)
+  assert.equal((await a.call('reload')).revision, again.revision)
+  console.log('PASS Chrome 直接选择系列、稀疏保存和退出模板，保留本期人物动作、手写备注和主题')
 } finally {
   await fixture.close()
 }

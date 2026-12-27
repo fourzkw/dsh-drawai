@@ -1448,7 +1448,7 @@ function App() {
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly])
 
-  const saveCreative = React.useCallback(async (patch) => {
+  const saveCreative = React.useCallback(async (patch, styleSlug) => {
     if (readOnly || writePending.current) throw new Error('当前工程不可写或正在保存')
     if (conflictRef.current) throw new Error('请先比较时间线修改')
     const submitted = timelineRef.current
@@ -1456,15 +1456,21 @@ function App() {
     writePending.current = true
     setSaving(true)
     try {
-      const result = await request('creative', { patch, baseRevision, ...(dirtyRef.current ? { timeline: submitted } : {}) })
+      const result = await request('creative', { patch, styleSlug, summary: true, baseRevision,
+        ...(dirtyRef.current ? { timeline: submitted } : {}) })
       if (result.conflict || revisionRef.current !== baseRevision) {
         setConflict({ revision: result.revision, error: result.error })
         throw new Error(result.error || '工程已变化，请比较修改')
       }
-      const creative = result.policy
-      const saved = result.timeline || { ...submitted, creative }
+      const settings = { creative: result.policy }
+      if (styleSlug !== undefined) {
+        settings.style = result.timeline.style
+        settings.theme = result.timeline.theme
+        setBundleStale(result.bundleStale === true)
+      }
+      const saved = result.timeline || { ...submitted, ...settings }
       const newer = timelineRef.current !== submitted
-      const updated = newer ? { ...timelineRef.current, creative } : saved
+      const updated = newer ? { ...timelineRef.current, ...settings } : saved
       timelineRef.current = updated
       LIVE_TIMELINE = updated
       baseTimelineRef.current = clone(saved)
@@ -1477,14 +1483,14 @@ function App() {
       dirtyRef.current = newer
       setDirty(newer)
       // Undo must never restore a previous set of approvals.
-      if (patch.lock.length || patch.unlock.length) {
+      if (patch.lock?.length || patch.unlock?.length) {
         setPast([]); setFuture([])
       } else {
-        setPast((list) => list.map((entry) => ({ ...entry, creative })))
-        setFuture((list) => list.map((entry) => ({ ...entry, creative })))
+        setPast((list) => list.map((entry) => ({ ...entry, ...settings })))
+        setFuture((list) => list.map((entry) => ({ ...entry, ...settings })))
       }
       setCreativeOpen(false)
-      setMessage(result.issues.length ? '创作设置已保存 · ' + result.issues.length + ' 项交付要求待核对' : '创作设置已保存')
+      setMessage('创作设置已保存')
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly])
 
@@ -1791,9 +1797,9 @@ function App() {
       revisionRef.current = result.revision
       setBindings(result.bindings || {})
       // 整片风格不是某一段轨道的历史；保留撤销栈，但让它保持工程级不变。
-      const style = result.timeline?.style
-      setPast((list) => list.map((item) => ({ ...item, style })))
-      setFuture((list) => list.map((item) => ({ ...item, style })))
+      const { style, theme } = result.timeline
+      setPast((list) => list.map((item) => ({ ...item, style, theme })))
+      setFuture((list) => list.map((item) => ({ ...item, style, theme })))
       setDirty(false)
       setConflict(null)
       setBundleStale(result.bundleStale === true)

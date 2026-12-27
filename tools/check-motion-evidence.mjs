@@ -183,7 +183,9 @@ async function browser() {
     await page.evaluate(async () => {
       one('.wb-creative-toggle').click()
       const btn = (text) => button(text, '.wb-creative')
-      await until(() => btn('视觉规范'), '规范')
+      await until(() => one('.wb-cr-more'), '更多设置')
+      one('.wb-cr-more summary').click()
+      await until(() => btn('视觉规范')?.offsetWidth, '规范')
       btn('视觉规范').click()
       await until(() => btn('整片 · 预览 · 1 帧'), '有图的试制记录')
       btn('整片 · 预览 · 1 帧').click()
