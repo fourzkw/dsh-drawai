@@ -3850,17 +3850,6 @@ function expandDragIds(doc, ids) {
   return out
 }
 
-/** 分组导入剪辑素材时展开全部后代；只展开容器，不会把同页无关节点带进来。 */
-function expandSelectionIds(doc, ids) {
-  let out = expandDragIds(doc, ids)
-  for (let pass = 0; pass < 32; pass += 1) {
-    const next = expandDragIds(doc, out)
-    if (next.length === out.length) return next
-    out = next
-  }
-  return out
-}
-
 /**
  * 画序：节点与边交错的 id 列表。缺省 = 先全部边再全部节点（旧行为）；
  * 有 drawOrder 时按它画，于是边可以压在节点上面。
@@ -11481,81 +11470,35 @@ function CanvasView(props) {
     return String(node?.label || '').trim().split(/\r?\n/)[0].slice(0, 80) || fallback
   }
 
-  function motionImportItemForNode(currentDoc, node) {
-    const groupIds = expandSelectionIds(currentDoc, [node.id])
-    const groupSet = new Set(groupIds)
-    const nodes = currentDoc.nodes.filter((item) => groupSet.has(item.id))
-    const edges = currentDoc.edges.filter((edge) => groupSet.has(edge.from) && groupSet.has(edge.to))
-    const common = {
-      page: pageIndex,
-      revision: revisionRef.current,
-      projectId: projectIdRef.current,
-      sourceNodeId: node.id,
-      nodeIds: nodes.map((item) => item.id),
-    }
-    const label = motionLabelOfNode(node, motionNodeKind(node))
-    if (motionCore.isAudioNode(node)) {
-      if (!node.data?.audioClip) throw new Error('音频节点还没有上传音频：' + label)
-      const settings = motionCore.audioNodeSettings(node.data)
-      return { ...common, type: 'audio', label, mediaClip: node.data.audioClip, settings }
-    }
-    const only = nodes.length === 1 ? nodes[0] : null
-    const videoMeta = only ? videoMetaOf(only) : null
-    if (videoMeta?.kind === 'raster') {
-      return { ...common, type: 'video', label, mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip,
-        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-    }
-    const imageMedia = only && !isVideoNodeData(only.data) ? only.data?.mediaClip || '' : ''
-    if (imageMedia) {
-      return { ...common, type: 'image', label, mediaClip: imageMedia, originKey: 'media:' + imageMedia,
-        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-    }
-    const imageData = only && !isVideoNodeData(only.data) ? imageValueFromStyle(only.style || '') : ''
-    if (/^data:image\//i.test(String(imageData || ''))) {
-      return { ...common, type: 'image', label, dataUri: imageData, originKey: 'image:' + only.id,
-        width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-    }
-    const ids = nodes.map((item) => item.id).concat(edges.map((item) => item.id))
+  function canvasSelectionSnapshot(nodes, edges) {
+    const ids = nodes.concat(edges).map((item) => item.id)
     const built = buildExportSvg({ ids, transparent: true, grid: false, padding: 0 })
-    if (!built) throw new Error('画布元素没有可导出的内容：' + label)
-    const snapshot = new XMLSerializer().serializeToString(built.node)
-    const bounds = { width: built.width, height: built.height }
-    if (only && motionCore.isShotCardNode(only)) {
-      return { ...common, ...bounds, type: 'shotcard', label, snapshot,
-        cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }
-    }
-    if (only && motionCore.isMgStyleNode(only)) {
-      return { ...common, ...bounds, type: 'mgstyle', label, snapshot, slug: only.data.mgStyleSlug }
-    }
-    return { ...common, ...bounds, type: 'static', label, snapshot, originKey: 'node:' + node.id }
+    if (!built) throw new Error('选区范围内没有可导出的内容')
+    return { width: built.width, height: built.height, snapshot: new XMLSerializer().serializeToString(built.node) }
   }
 
-  async function addCanvasNodesToMotion(nodeIds, atFrame) {
+  // 工作台按根节点逐项加入。画布工具栏保留明确选中的连线，把整个选区合成一份。
+  async function addCanvasNodesToMotion(nodeIds, { atFrame, edgeIds = [], separate = true } = {}) {
     if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
-    const requested = Array.isArray(nodeIds) ? nodeIds.filter((id) => typeof id === 'string' && id) : []
-    if (!requested.length) throw new Error('请先选择要加入剪辑的画布元素')
-    if (requested.length > 32) throw new Error('一次最多加入 32 个元素')
-    await saveNow()
+    const requested = Array.isArray(nodeIds) ? [...new Set(nodeIds.filter((id) => typeof id === 'string' && id))] : []
+    if (!requested.length && !edgeIds.length) throw new Error('请先选择要加入剪辑的画布元素')
+    const saveError = await saveNow()
+    if (saveError) throw new Error(saveError)
     if (dirtyRef.current || saveInFlightRef.current) throw new Error('请等待画布保存完成后再加入剪辑素材')
     const currentDoc = docRef.current
     if (!currentDoc) throw new Error('画布还没有载入')
-    const editable = new Set(filterEditableIds(currentDoc, requested))
-    const missing = requested.filter((id) => !editable.has(id))
+    const ids = requested.concat(edgeIds)
+    const editable = new Set(filterEditableIds(currentDoc, ids))
+    const missing = ids.filter((id) => !editable.has(id))
     if (missing.length) throw new Error('有元素已删除或在锁定图层上：' + missing.join('、'))
-    const chosen = new Set(requested)
-    const roots = currentDoc.nodes.filter((node) => {
-      if (!chosen.has(node.id)) return false
-      let parent = node.parent
-      while (parent) {
-        if (chosen.has(parent)) return false
-        parent = currentDoc.nodes.find((item) => item.id === parent)?.parent
-      }
-      return true
-    })
-    const items = roots.map((node) => motionImportItemForNode(currentDoc, node))
+    const groups = separate
+      ? motionCore.motionSelectionRoots(currentDoc, requested).map((node) => ({ nodeIds: [node.id], separate: true }))
+      : [{ nodeIds: requested, edgeIds }]
+    if (groups.length > 32) throw new Error('一次最多加入 32 个素材')
+    const items = groups.map((selection) => motionCore.canvasMotionItem(currentDoc, selection, canvasSelectionSnapshot))
     const frame = Number.isFinite(Number(atFrame)) ? Math.max(0, Math.round(Number(atFrame))) : undefined
     const result = await mediaAction('workbench-import', {
-      items,
+      items, page: pageIndex, revision: revisionRef.current, projectId: projectIdRef.current,
       ...(frame === undefined ? {} : { atFrame: frame }),
     }, { throwOnError: true })
     const sourceCount = Array.isArray(result.sources) ? result.sources.length : 0
@@ -11604,78 +11547,12 @@ function CanvasView(props) {
 
   async function importWorkbenchCanvasNodes(nodeIds, atFrame) {
     try {
-      return await addCanvasNodesToMotion(nodeIds, atFrame)
+      return await addCanvasNodesToMotion(nodeIds, { atFrame })
     } catch (error) {
       const message = '加入剪辑工程失败：' + (error?.message || String(error))
       setSaveNote(message)
       return { ok: false, message }
     }
-  }
-
-  async function addSelectionToMotion(selectedNodes, selectedEdges) {
-    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
-    if (selectedNodes.length + selectedEdges.length === 0) throw new Error('请先选择要加入剪辑的素材')
-    await saveNow()
-    if (dirtyRef.current || saveInFlightRef.current) throw new Error('请等待画布保存完成后再加入剪辑素材')
-    const currentDoc = docRef.current
-    const nodeSet = new Set(expandSelectionIds(currentDoc, selectedNodes.map((node) => node.id)))
-    const expandedNodes = currentDoc.nodes.filter((node) => nodeSet.has(node.id))
-    const selectedEdgeIds = new Set(selectedEdges.map((edge) => edge.id))
-    const expandedEdges = currentDoc.edges.filter((edge) =>
-      selectedEdgeIds.has(edge.id) || (typeof edge.from === 'string' && typeof edge.to === 'string' &&
-        nodeSet.has(edge.from) && nodeSet.has(edge.to)))
-    const ids = expandedNodes.map((node) => node.id).concat(expandedEdges.map((edge) => edge.id))
-    const common = {
-      page: pageIndex,
-      revision: revisionRef.current,
-      projectId: projectIdRef.current,
-      nodeIds: expandedNodes.map((node) => node.id),
-    }
-    const only = expandedNodes.length === 1 && expandedEdges.length === 0 ? expandedNodes[0] : null
-    const videoMeta = only ? videoMetaOf(only) : null
-    const imageData = only && !isVideoNodeData(only.data) ? imageValueFromStyle(only.style || '') : ''
-    const imageMedia = only && !isVideoNodeData(only.data) ? only.data?.mediaClip || '' : ''
-    const direct = videoMeta?.kind === 'raster'
-      ? { ...common, type: 'video', label: only.label || '视频', mediaClip: videoMeta.clip, originKey: 'media:' + videoMeta.clip,
-          width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-      : imageMedia
-        ? { ...common, type: 'image', label: only.label || '图片', mediaClip: imageMedia,
-            originKey: 'media:' + imageMedia, width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-        : /^data:image\//i.test(String(imageData || ''))
-          ? { ...common, type: 'image', label: only.label || '图片', dataUri: imageData,
-              originKey: 'image:' + only.id, width: Math.max(1, Number(only.w) || 1), height: Math.max(1, Number(only.h) || 1) }
-          : null
-    let items = direct ? [direct] : []
-    if (!items.length) {
-      // 静态选区必须按**选区边界**裁切并保留透明底；图片/视频已经在上面的原文件分支里，
-      // 不再为它们多做一次无用的 SVG 渲染。
-      const built = buildExportSvg({ ids, transparent: true, grid: false, padding: 0 })
-      if (!built) throw new Error('选区范围内没有可导出的内容')
-      const snapshot = new XMLSerializer().serializeToString(built.node)
-      const bounds = { width: built.width, height: built.height }
-      if (only && motionCore.isShotCardNode(only)) {
-        items = [{ ...common, ...bounds, type: 'shotcard', label: (only.label || only.data.shotCardId || '镜头卡').split('\n')[0], snapshot,
-          cardId: only.data.shotCardId, styleKey: only.data.shotStyleKey }]
-      } else if (only && motionCore.isMgStyleNode(only)) {
-        items = [{ ...common, ...bounds, type: 'mgstyle', label: (only.label || only.data.mgStyleSlug || '风格卡').split('\n')[0], snapshot,
-          slug: only.data.mgStyleSlug }]
-      } else {
-        const labelNode = expandedNodes.find((node) => String(node.label || '').trim())
-        items = [{
-          ...common,
-          ...bounds,
-          type: 'static',
-          label: labelNode ? String(labelNode.label).trim().split('\n')[0].slice(0, 80) : '画布选区',
-          snapshot,
-          originKey: 'selection:' + ids.slice().sort().join('|'),
-        }]
-      }
-    }
-    const result = await mediaAction('workbench-import', { items }, { throwOnError: true })
-    const names = (result.sources || []).map((source) => source.name || source.label || source.id)
-    try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-sources' }, window.location.origin) } catch { /* 工作台未打开 */ }
-    setSaveNote('已加入剪辑素材：' + (names.join('、') || items.map((item) => item.label).join('、')) + '。顶栏「剪辑工作台」可继续上轨。')
-    return result
   }
 
   function prepareExport(request) {
@@ -14726,7 +14603,8 @@ function CanvasView(props) {
     }
     const { ids, chosen, nodes, edges, cells, bounds } = info
     const importSelection = () => {
-      addSelectionToMotion(nodes, edges).catch((error) => setSaveNote('加入剪辑素材失败：' + (error?.message || String(error))))
+      addCanvasNodesToMotion(nodes.map((node) => node.id), { separate: false, edgeIds: edges.map((edge) => edge.id) })
+        .catch((error) => setSaveNote('加入剪辑素材失败：' + (error?.message || String(error))))
     }
     const importButton = (key) => React.createElement('button', {
       key,
@@ -17653,7 +17531,7 @@ exports.__routeInternals = {
   docFilteredToIds: docFilteredToIds,
   isContainerNode: isContainerNode,
   expandDragIds: expandDragIds,
-  expandSelectionIds: expandSelectionIds,
+  expandSelectionIds: motionCore.expandSelectionIds,
   sectionAtPoint: sectionAtPoint,
   drawOrderOf: drawOrderOf,
   ensureDrawOrder: ensureDrawOrder,

@@ -1385,13 +1385,15 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
   const controls = flatten(tree)
   const control = (label) => controls.find((el) => el.props.label === label || el.props['aria-label'] === label)
   ok(control('加入剪辑素材') && control('加入剪辑素材').props.disabled !== true, '已保存的画布选区提供「加入剪辑素材」入口')
-  const selectionImport = bodyOf('addSelectionToMotion') || ''
-  const directStart = selectionImport.indexOf('const direct =')
-  const mediaBranch = selectionImport.indexOf(': imageMedia', directStart)
-  const dataBranch = selectionImport.indexOf(': /^data:image', directStart)
-  ok(directStart >= 0 && mediaBranch > directStart && dataBranch > mediaBranch &&
-    !selectionImport.slice(mediaBranch, dataBranch).includes('dataUri:'),
-  '同时有原文件和 data URI 时，客户端先提交原文件媒体')
+  const candidate = { id: 'raw', style: 'shape=image;image=data:image/png;base64,YQ==;', data: { mediaClip: 'clip-a' } }
+  const source = () => motionCore.canvasMotionItem({ nodes: [candidate], edges: [] }, { nodeIds: ['raw'] }, () => {
+    throw new Error('单个原始媒体不必绘制 SVG')
+  })
+  ok(source().mediaClip === 'clip-a' && !source().dataUri, '原文件和 data URI 并存时先用原件')
+  delete candidate.data.mediaClip
+  ok(source().type === 'image' && source().dataUri.endsWith('YQ=='), '纯嵌入图片保留 data URI')
+  candidate.data = { drawaiMedia: '1', mediaKind: 'raster', mediaClip: 'clip-b' }
+  ok(source().type === 'video' && source().mediaClip === 'clip-b', '栅格视频不能误用海报')
   ok(control('字号').props.value === '', '节点与边字号不同，显示混合状态')
   control('字号').props.onChange('24')
   ok(doc.nodes.concat(doc.edges).every((cell) => styleKernel.styleGet(cell.style, 'fontSize') === '24'), '字号一次应用到混合选区所有对象')

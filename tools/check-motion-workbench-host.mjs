@@ -83,7 +83,7 @@ const pageTwoNode = { id: 'page-two-chart', label: '第二页图表', x: 0, y: 0
 const firstText = buildCanvas({ meta: {}, nodes: [videoNode, shotNode, styleNode, chartNode, imageNode, audioNode],
   edges: [], layers: [{ id: '1' }] }, { format: 'drawai', name: '第一页' }).text
 const firstProject = JSON.parse(firstText)
-const secondPageDoc = JSON.parse(buildCanvas({ meta: {}, nodes: [pageTwoNode], edges: [], layers: [{ id: '1' }] },
+const secondPageDoc = JSON.parse(buildCanvas({ meta: {}, nodes: [pageTwoNode, { ...videoNode, id: 'image' }], edges: [], layers: [{ id: '1' }] },
   { format: 'drawai', name: '第二页' }).text).pages[0].doc
 firstProject.pages.push({ id: 'page-two', name: '第二页', doc: secondPageDoc })
 writeFileSync(join(root, 'first.drawai'), JSON.stringify(firstProject, null, 2) + '\n', 'utf8')
@@ -415,6 +415,19 @@ try {
   assert.deepEqual(JSON.parse(readFileSync(join(assetsDir, 'manifest.json'), 'utf8')).items, manifestBeforeDuplicate,
     '重复导入不能重复登记素材清单')
 
+  // 同一文档的两页都有 image。第一页是图片，第二页是视频。
+  const version = parseCanvas(readFileSync(join(root, 'first.drawai'), 'utf8')).doc.revision
+  const pageItem = { type: 'video', label: '第二页视频', sourceNodeId: 'image', nodeIds: ['image'],
+    mediaClip: 'clip-video', originKey: 'media:clip-video' }
+  const pageImport = await importItems([pageItem], 1, 'first.drawai', { revision: version, projectId: documentId })
+  assert.equal(pageImport.sources[0].id, video.id)
+  await assert.rejects(importItems([pageItem], 0), /视频素材已被删除或改变/)
+  await assert.rejects(importItems([pageItem], 1, 'first.drawai', { revision: 'stale' }), /画布已更新/)
+  const importPage = async (page) => JSON.parse((await motionProjectTool.execute({
+    action: 'import', path: 'first.drawai', page, nodeIds: ['image'], reveal: false,
+  }, { agent: { id: 's' } })).details)
+  assert.equal((await importPage(0)).sources[0].id, image.id, '工具从第一页导入原图')
+  assert.equal((await importPage(1)).sources[0].id, video.id, '第二页同名节点对应视频')
   const audioImport = await importItems([
     { type: 'audio', label: '画布配乐', nodeIds: ['audio-node'], sourceNodeId: 'audio-node',
       mediaClip: 'clip-audio', settings: { role: 'sfx', gainDb: 18, trimStart: 0, trimEnd: 0, fadeIn: 0, fadeOut: 0, loop: true },
@@ -856,6 +869,13 @@ try {
   assert.ok((await sourcesOf(otherInfo.token)).timeline.shots.some((source) => source.id === localVideo.id))
   assert.equal(parseCanvas(readFileSync(join(root, 'other.drawai'), 'utf8')).doc.nodes.length, 0)
 
+  const fromAudio = JSON.parse((await motionProjectTool.execute({
+    action: 'import', path: 'first.drawai', page: 0, nodeIds: ['audio-node'], reveal: false,
+  }, { agent: { id: 's' } })).details)
+  assert.equal(fromAudio.sources.length, 0)
+  assert.equal(fromAudio.cues[0].role, 'bgm')
+  assert.equal(fromAudio.cues[0].gainDb, -20)
+  assert.equal(fromAudio.revision, (await sourcesOf(firstInfo.token)).revision, '工具回传可继续编辑的当前时间轴版本')
   console.log('Motion workbench host checks passed: document project identity, cross-page isolation, canvas imports, multi-track drafts, card references/style, independent films, and canvas immutability')
 } finally {
   try { rmSync(root, { recursive: true, force: true }) } catch { /* 文件占用不影响断言 */ }

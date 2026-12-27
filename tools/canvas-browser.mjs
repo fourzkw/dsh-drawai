@@ -21,7 +21,7 @@ window.canvasErrors=[];window.addEventListener('error',e=>window.canvasErrors.pu
 window.fetch=async(_url,options)=>{
  const req=JSON.parse(options.body);
  if(req.doc){window.saved=JSON.parse(JSON.stringify(req.doc));window.writes++}
- return {ok:true,json:async()=>({ok:true,exists:true,doc:window.saved,revision:'test',pageIndex:0,pageCount:1,pageNames:['画布'],jobs:[],focus:null})};
+ return {ok:true,json:async()=>({ok:true,exists:true,doc:window.saved,revision:'test',pageIndex:0,pageCount:1,pageNames:['画布'],jobs:[],focus:null,...${JSON.stringify(options.host || {})}})};
 };
 document.head.appendChild(Object.assign(document.createElement('style'),{textContent:CSS+(typeof creatorCss==='string'?creatorCss:'')+'body{margin:0;background:#f6f5f9;font:14px system-ui}'}));
 createRoot(document.getElementById('app')).render(React.createElement(CanvasView,{sessionId:'test',path:'demo.drawai',active:true}));`

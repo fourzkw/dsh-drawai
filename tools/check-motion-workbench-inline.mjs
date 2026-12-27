@@ -1,6 +1,7 @@
 // 画布内剪辑视图的回归：会话身份、双挂载、返回/暂停、主题同步、窄栏属性面板与快捷键边界。
 import assert from 'node:assert/strict'
 import { mediaFile } from '../src/motion/source-adapters.js'
+import { canvasMotionItem, motionSelectionRoots } from '../src/motion-core.js'
 import { readFileSync } from 'node:fs'
 
 const client = readFileSync('src/client.js', 'utf8')
@@ -271,9 +272,31 @@ assert.match(host, /action === 'remove-source'/, '宿主必须处理删除素材
 assert.match(host, /removed = removeSource\(current, sourceId\)/, '宿主删除前要检查素材引用')
 assert.match(host, /commitTimeline\(session\.dir,[\s\S]{0,220}mutate\(current\)[\s\S]{0,120}removeSource\(current, sourceId\)/,
   '删除素材必须经过统一提交边界')
-assert.match(client, /function motionImportItemForNode\(/, '画布工作台选择器要复用同一套素材分类')
-assert.match(client, /sourceNodeId: node\.id/, '每个导入项要带上真正的根节点，不能依赖数组顺序')
-assert.match(client, /type: 'audio'[\s\S]{0,120}mediaClip: node\.data\.audioClip/, '音频节点要作为音轨素材导入')
+assert.match(client, /motionCore\.canvasMotionItem\(/, '画布与工作台共用选区分类')
+assert.match(host, /canvasMotionItem\(loaded\.doc/, '工具和画布共用同一套素材分类')
+{
+  const nodes = Array.from({ length: 65 }, (_, i) => ({ id: 'n' + i, parent: i ? 'n' + (i - 1) : undefined })).reverse()
+  const audio = { id: 'sound', data: { drawaiAudio: '1', audioClip: 'clip', audioRole: 'voice', audioAt: '2' } }
+  const doc = { nodes: [...nodes, audio], edges: [{ id: 'edge', from: 'n0', to: 'n2' }, { id: 'outside', from: 'n2', to: 'sound' }] }
+  assert.deepEqual(motionSelectionRoots(doc, ['sound', 'n64', 'n0']).map((n) => n.id), ['n0', 'sound'])
+  const view = (nodes, edges) => ({ snapshot: edges.map((e) => e.id).join(',') })
+  const group = canvasMotionItem(doc, { nodeIds: ['n0'], separate: true }, view)
+  assert.equal(group.nodeIds.length, 65, '逆序深层分组保留全部后代')
+  assert.equal(group.sourceNodeId, 'n0')
+  assert.equal(group.nodeIds[0], 'n0', '来源保留根节点，与文档排列无关')
+  assert.equal(group.snapshot, 'edge', '只带入内部连线')
+  assert.equal(group.originKey, 'node:n0')
+  const chosen = canvasMotionItem(doc, { nodeIds: ['n0'], edgeIds: ['outside'] }, view)
+  assert.equal(chosen.snapshot, 'edge,outside', '显式勾选外部连线也可以导入')
+  const cue = canvasMotionItem(doc, { nodeIds: ['sound'] })
+  assert.equal(cue.type, 'audio')
+  assert.equal(cue.mediaClip, 'clip')
+  assert.equal(cue.settings.role, 'voice')
+  assert.equal(cue.settings.at, 2)
+  nodes.at(-1).parent = 'n1'
+  assert.throws(() => motionSelectionRoots(doc, ['n64']), /循环/)
+  assert.throws(() => canvasMotionItem(doc, { nodeIds: ['missing'] }, view), /删除/)
+}
 assert.match(runtime, /drawai-workbench-pick-canvas/, '工作台素材区要能请求当前画布元素')
 assert.match(client, /drawai-workbench-canvas-nodes/, '画布要返回当前页元素清单')
 assert.match(panel, /drawai-workbench-import-canvas/, 'iframe 外壳要转发工作台导入请求')
