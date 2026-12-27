@@ -65,6 +65,12 @@ const detailsOf = (result) => JSON.parse(result.details)
 const help = detailsOf(await editTool.execute({ action: 'help' }, {}))
 assert.match(help.code, /create_code_scene/)
 assert.match(help.editing, /add_audio/)
+for (const [select, recipe] of [['project', /baseDigest/], ['assist', /totalFrames/], ['media', /import_html/]]) {
+  const topic = detailsOf(await editTool.execute({ action: 'help', select }, {}))
+  assert.deepEqual(topic, { [select]: help[select] })
+  assert.match(topic[select], recipe)
+  assert.ok(editTool.parameters.properties.select.description.includes(select))
+}
 assert.deepEqual(detailsOf(await edit({ action: 'help', select: 'code' })), { code: help.code })
 await assert.rejects(edit({ action: 'help', select: 'constructor' }), /帮助主题/)
 assert.ok(editTool.description.length + editTool.parameters.properties.operations.description.length < 1000)

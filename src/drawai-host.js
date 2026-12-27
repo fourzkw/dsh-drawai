@@ -2873,51 +2873,33 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
   const readTool = defineTool({
     name: 'diagram_read',
     description:
-      '读取 DrawAI 画布（.drawai 或 .drawio）：节点 id/标签/形状/style 键，边 id/起点/终点/标签/画法/折点。做任何修改前先用它确认当前图。' +
-      '文档存的是 drawio 的 style 键（dashed/dashPattern/edgeStyle/jettySize/libavoidRouting/exitX…/endArrow/strokeColor/shape=…），默认值省略；' +
-      '返回体的 shape/dash/arrow/color/exit/entry/fontColor 是**从 style 串推导出来的便于阅读的名字**，改图请改 style 或对应 op 参数；' +
-      'shape 为 svg 的节点（内容是一段内嵌 SVG 图形）额外带 svg 字段 = 那段标记，' +
-      '而它 style 里的 image= 被省略成 «svg N 字符»（**别把省略后的 style 原样写回**，会被拦下；改内容用 diagram_apply 的 svg 参数）。' +
-      'shape 为 image 的节点是用户粘贴/拖入的位图（png/jpeg/gif/webp），带 image:true，style 里的 image= 省略成 «image N 字符»。' +
-      'notes 是这个文件里画布表示不了、但会原样保留的东西（多页、分组层级、外链图片…）。' +
-      'layers 是图层表（顺序 = 叠放顺序；visible:false 的层在画布上不画，但里面的单元照旧读得到它们带 layer 字段）；加层/移层/改名/显示隐藏用 addLayer、setLayer、setLayerProps。' +
-      '节点带 parent 说明它在某个容器（分组）里 —— 画布按绝对位置显示，所以移动容器不会带走子单元，要整组动就把它们一起写进 ids。' +
-      'selection 是**用户此刻在画布上选中的单元 id**（按文件配对、按存在过滤；没人选就是空数组）—— 用户说"把这几个挪一下/换个颜色"时，"这几个"就是它们，别靠坐标猜。' +
-      '返回的 revision 可以直接当 diagram_apply 的 expectRevision 用（读→改之间被别人动过就会被拦下）。' +
-      '不传 path 时读的是**用户当前打开的那张画布**（返回里的 path 就是它）。' +
-      '多页文件用 page（0 起）指定页；不传 = 用户正在看的那一页（没上报过则 0）。' +
-      '返回里的 pageIndex / pageCount / pageNames 说明当前读到哪一页；page 字段仍是纸张尺寸 {w,h}（有写才有）。',
+      '读取 .drawai / .drawio 的节点、连线、图层、选区和 revision。按 selection 定位用户所选对象。改图用 diagram_apply，传回 revision 作为 expectRevision。shape 等便读字段来自 drawio style，切勿把省略了图像的 style 写回。SVG 原文见 svg。容器与子节点使用绝对坐标，整组移动需列出子节点 ID。图层顺序即叠放顺序，隐藏图层的对象仍可读。',
     parameters: {
       path: {
         type: 'string',
         description:
-          '工作区相对路径或绝对路径。不传时读取当前会话明确聚焦的画布；没有焦点时请指定 path。',
+          '工作区内画布路径，默认当前聚焦画布。',
       },
       page: {
         type: 'number',
         description:
-          '多页文件里要读的页下标（从 0 起）。不传 = 用户画布当前页（聚焦上报）；越界会夹到合法范围。单页文件忽略。',
+          '页号从 0 起，默认当前页。结果的 pageIndex 是页号，page 是纸张尺寸。',
       },
       layer: {
         type: 'string',
         description:
-          '只看某一层（层 id 或层名）：大图上先看一层能省掉一大段上下文。层表照旧整份回。不传 = 全部层。',
+          '按图层 ID 或名称筛选，仍返回完整图层表。',
       },
       ids: {
         type: 'array',
         items: { type: 'string' },
-        description: '只看这几个单元（节点/连线 id）：想确认"刚改的那几个现在什么样"时用它，别把整张图再读一遍。',
+        description: '只读取指定节点或连线。',
       },
-      checkLayout: { type: 'boolean', description: '检查可见节点的文字越界与重叠，遵循 ids 和 layer 过滤，字体尺寸为估算。' },
+      checkLayout: { type: 'boolean', description: '估算可见文字越界和重叠，遵循筛选条件。' },
       render: {
         type: 'boolean',
         description:
-          '**看一眼这张画布的渲染结果**（正交路由、避让、圆角、文字断线这些只有看图才知道的东西）。' +
-          '渲染在浏览器那一半做，只有用户**在右侧栏打开着这张画布**时才有人接：没打开会回 look.status="not-open"（别重试）；' +
-          '打开了第一次调用回 look.status="pending"（已请求，带 waitedMs），**等几秒再调一次**就会带上图片块；' +
-          '挂着的请求 25 秒没人接就变成 look.status="timeout"（带已等待秒数），别傻等。' +
-          '图片经附件通道直接进上下文 —— **不会在你的工作区里生成任何文件**。' +
-          '只在确实需要"看"的时候用（判断重叠/压线/观感），纯粹改图不需要它。',
+          '请求右侧画布的实际截图，不写文件。look.status 为 pending 时稍后再取，not-open 或 timeout 时停止等待。',
       },
     },
     output: {
@@ -3485,40 +3467,36 @@ export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) =
   const applyTool = defineTool({
     name: 'diagram_apply',
     description:
-      '按 ops 顺序编辑 .drawai / .drawio 画布。先 diagram_read 获取 path、revision 和对象 id，传 path 与 expectRevision 防止覆盖。锁定图层需用户允许解锁。' +
-      '新增用 {op:"addNode",label,shape?,x?,y?,w?,h?,as?}，同批可用 as 别名。自定义图形用 shape:"svg" 和带 viewBox 的 svg。' +
-      '连线用 {op:"addEdge",from,to,points?}，端点用节点 id 或 fromPoint/toPoint 自由点，points 只放中间折点。改接用 setEdge。' +
-      'setStyle、setLabel、move、remove 支持 id 或 ids。还可用 setLabelPos、duplicate、order、highlight、addLayer、setLayer、setLayerProps、export、traceImage（默认保留背景）。' +
-      '显式坐标用 layout:"none"。返回 created、changed、removed。详细参数与例子见 drawai-canvas。',
+      '按顺序编辑画布。先用 diagram_read 确认对象，传 path 与 expectRevision。仅经授权解锁图层。新增用 addNode，批内可用 as 别名。自定义图用 shape:svg 和带 viewBox 的 svg。addEdge 用 from/to 节点或 fromPoint/toPoint 自由点，points 只含中间折点。改接用 setEdge。返回 created、changed、removed。图层、复制、排序、高亮和 traceImage 等用法见 drawai-canvas。',
     parameters: {
       path: {
         type: 'string',
         required: true,
         description:
-          '必填：目标画布的工作区相对路径或绝对路径；先用 diagram_read 确定当前画布。',
+          '目标画布的工作区路径。',
       },
       page: {
         type: 'number',
         description:
-          '多页文件里要改的页下标（从 0 起）。不传 = 用户画布当前页；写回只动这一页，其它页原样保留。',
+          '只改指定页，从 0 起，默认当前页。',
       },
       ops: {
         type: 'array',
         required: true,
         items: { type: 'json' },
-        description: '结构化编辑数组，见工具描述里的 ops 语法',
+        description: '操作数组，如 [{op:"addNode",label:"开始",x:30,y:60}]。setStyle、setLabel、move、remove 接受 id 或 ids。',
       },
       layout: {
         type: 'string',
         enum: ['dagre-lr', 'dagre-tb', 'grid', 'none'],
-        description: '自动布局：dagre-tb 上到下（默认，贴合右栏窄高形状）、dagre-lr 左到右、grid 网格、none 保留现有坐标（只给无坐标的新节点补位）',
+        description: '默认 dagre-tb。显式坐标用 none，另有 dagre-lr 和 grid。',
       },
-      dryRun: { type: 'boolean', description: '预演普通图形、图层、连线操作并返回 layoutCheck，不写入、不更新历史，不能与媒体、导出或高亮操作混用。' },
-      checkLayout: { type: 'boolean', description: '返回文字溢出和图形重叠提示。普通改图默认在有提示时返回，false 可关闭，预演总会检查。' },
+      dryRun: { type: 'boolean', description: '只预演图形、图层、连线并返回 layoutCheck，不能混用媒体、导出或高亮。' },
+      checkLayout: { type: 'boolean', description: '提示文字溢出和重叠，预演时总会检查。' },
       expectRevision: {
         type: 'string',
         description:
-          '乐观锁：上一次 diagram_read 返回的 revision（文件内容指纹）。对不上说明这份文件在你会话中途被别人改过（用户同时在 drawio 里编辑），本次调用**直接失败且不写盘**，重新读一次再改。不传 = 不检查。',
+          '用上次读取的 revision 防止覆盖。冲突时重读并重新计算操作。',
       },
     },
     output: {
@@ -3984,46 +3962,39 @@ function sanitizeNewName(raw) {
   const exportTool = defineTool({
     name: 'diagram_export',
     description:
-      '把画布**在宿主侧**导出成成品图：SVG（矢量、零依赖）或 PNG（`@resvg/resvg-js` 栅格化）——' +
-      '**不需要浏览器、不需要用户打开画布**。QQ / CLI 这类没有右侧栏的通道里，想要"把图发给用户"就用它。' +
-      '与 `diagram_read {render:true}` 的分工：render 由浏览器真渲染、保真度最高（判断压线/重叠/观感靠它）；' +
-      '这个工具是宿主按文档**重画的近似版本**（返回 fidelity="approximate"），用来交付成品图，别拿它判断像素级观感。' +
-      '几何照同一套规则算：形状/圆角/虚线/箭头、标签换行与"文字撑高节点"、正交走线（用文档里存的折点）、' +
-      '连线标签的落点与"字的位置不画线"；但文字量宽是按字符估算的（中文 1em、其余 0.55em），长标签可能差一行；' +
-      '视频/卡片/音频节点只画通用形状（它们的内容在浏览器组件里）。所有降级项都在 warnings 里列出。' +
-      '缺省写到画布旁边（同名，只换扩展名 .svg/.png），可用 out 指定；PNG 的 scale 缺省 2。',
+      '无需打开画布即可导出 SVG 或 PNG。宿主近似渲染，换行和媒体卡片可能有差异，详见 warnings。要判断实际画面用 diagram_read 的 render。',
     parameters: {
       path: {
         type: 'string',
-        description: '画布路径（.drawio / .drawai）。不传 = 当前会话聚焦的画布。',
+        description: '画布路径，默认聚焦画布。',
       },
       page: {
         type: 'number',
-        description: '多页画布导哪一页（0 起）。不传 = 用户画布当前页（没上报过则第 1 页）。',
+        description: '页号从 0 起，默认当前页。',
       },
       format: {
         type: 'string',
         enum: ['svg', 'png'],
         description:
-          'svg = 矢量（零依赖、可再编辑、放大不糊）；png = 位图（发给用户 / 贴进文档 / 进PPT）。缺省 svg。',
+          '默认 svg 矢量图，png 输出位图。',
       },
       scale: {
         type: 'number',
-        description: 'PNG 的缩放倍数（缺省 2，1 = 1:1）。SVG 忽略这个参数。',
+        description: 'PNG 缩放倍数，默认 2。',
       },
       out: {
         type: 'string',
         description:
-          '输出文件路径（必须在工作区内；相对路径按**画布所在目录**解析）。缺省 = 与画布同名、只换扩展名。',
+          '工作区内路径，相对画布目录，默认同名换扩展名。',
       },
       theme: {
         type: 'string',
         enum: ['light', 'dark'],
-        description: '配色：light 白纸黑线（缺省，适合交付）；dark 透明底 + 浅色字线。',
+        description: 'light 白底深字（默认），dark 透明底浅字。',
       },
       background: {
         type: 'string',
-        description: '背景色：缺省 light 主题白底、dark 主题透明；也可给 #rrggbb 或 "transparent"。',
+        description: '可指定 #rrggbb 或 transparent。',
       },
       padding: {
         type: 'number',
@@ -7636,9 +7607,9 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'shotcraft_search',
-    description: '搜索 DrawAI 内置的 124 张 Shotcraft 镜头卡 / 150 个准确样式。按关键词（中英文卡名、样式、用途）和分类检索；返回唯一 demo、样片及可用于 diagram_apply 的节点参数。把选中的卡作为 shape:shotcard 节点摆到画布上即可，不需要连线；之后通过「加入剪辑素材」导入当前画布工程，在工作台设为指定镜头的动效参考。',
-    parameters: { query: { type: 'string' }, category: { type: 'string' }, cardId: { type: 'string', description: '精确卡名，查看该卡所有样式；配合 styleKey 会直接返回这张卡的配方与 demo 源码' },
-      styleKey: { type: 'string', description: '精确样式 key（与 cardId 一起用，等于"读这张卡"）' },
+    description: '按关键词和分类找镜头卡与动效。返回样片和画布节点参数。用 diagram_apply 添加 shotcard 后可导入工程，用作单镜参考。',
+    parameters: { query: { type: 'string' }, category: { type: 'string' }, cardId: { type: 'string', description: '卡名，列出其全部样式。' },
+      styleKey: { type: 'string', description: '与 cardId 一起传，读配方和 demo 源码。' },
       offset: { type: 'number' }, limit: { type: 'number', description: '每页 1–30，默认 12' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -7663,15 +7634,15 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'mg_style',
-    description: '创作风格库。list/search 检索，read 查看创作指南、视觉和叙事建议，source 读示例源码，frames 读本地参考图，install 安装可选参考帧。可取局部灵感，也可设为整片风格，例如假如系列 24-what-if。',
+    description: 'list 或 search 查整片风格，read 读视觉和叙事建议。source 看示例，frames 取本地参考图，install 安装参考帧。',
     parameters: { action: { type: 'string', enum: ['list', 'search', 'read', 'source', 'frames', 'install'], required: true },
-      slug: { type: 'string', description: '风格 slug，如 09-bauhaus' },
-      query: { type: 'string', description: 'search：关键词（中英文风格名、用途、视觉特征）' },
+      slug: { type: 'string', description: '如 24-what-if（假如系列）。' },
+      query: { type: 'string', description: '中英文名称、用途或特征。' },
       limit: { type: 'number', description: 'list 默认全部，search 默认 8 条' },
-      files: { type: 'array', items: { type: 'string' }, description: 'source：示例源码相对路径（如 demos/09-bauhaus/film.js）；不传则列出该风格全部文件' },
-      times: { type: 'array', items: { type: 'number' }, description: 'frames：来源视频的时间点（秒），返回最接近的本地参考帧并去重；合集素材使用合集时间，见结果 timeBasis' },
-      count: { type: 'number', description: 'frames：最多返回几张本地参考帧，默认 8；可用不足时返回实际数量' },
-      file: { type: 'string', description: 'install：本地素材包路径，Release 里的 .tar.gz 或已经解压好的集合目录；给了就完全不联网，校验（大小/sha256/逐文件）与自动下载一致' } },
+      files: { type: 'array', items: { type: 'string' }, description: '示例相对路径。省略则列文件。' },
+      times: { type: 'array', items: { type: 'number' }, description: '时间点（秒），取最近帧并去重。时间基准见 timeBasis。' },
+      count: { type: 'number', description: '最多取图数，默认 8。' },
+      file: { type: 'string', description: 'install 离线校验并安装本地 .tar.gz 或解压目录。省略则联网。' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
     async execute(args) {
@@ -7756,8 +7727,8 @@ function sanitizeNewName(raw) {
   })))
   ctx.effect(() => registerHostTool(defineTool({
     name:'audio_asset',
-    description:'为画布搜索和导入音频。search 从 Freesound 搜索；get 按 fs:数字 下载并创建音频节点；import 从当前工作区导入 mp3/wav/m4a/aac/ogg/flac/webm，32MB/10分钟以内。音频节点作为可试听、可导入的画布素材，不需要连线；新剪辑流程用 motion_audio {action:"add",audioNodeId} 把它加入当前画布对应的工程时间轴。configure 修改音频节点的 audioRole(sfx/bgm/voice)、audioGainDb、audioTrimStart/End(秒，End=0至末尾)、audioAt(全片秒)、audioFadeIn/Out(秒)、audioLoop(字符串0/1)。inspect 返回素材来源、哈希和检测结果。targetId 与 motion_task audioMode 仅保留给旧视频任务迁移兼容。没有真实试听不得宣称听感通过。',
-    parameters:{action:{type:'string',enum:['search','get','import','configure','inspect'],required:true},path:{type:'string'},page:{type:'number'},query:{type:'string'},limit:{type:'number'},id:{type:'string'},file:{type:'string'},nodeId:{type:'string'},targetId:{type:'string',description:'仅旧 motion_task 迁移兼容：自动连到该视频节点；新剪辑流程不需要连线'},role:{type:'string',enum:['sfx','bgm','voice']},settings:{type:'object',additionalProperties:false,properties:{audioRole:{type:'string',enum:['sfx','bgm','voice']},audioGainDb:{type:'number'},audioTrimStart:{type:'number'},audioTrimEnd:{type:'number'},audioAt:{type:'number'},audioFadeIn:{type:'number'},audioFadeOut:{type:'number'},audioLoop:{type:'string',enum:['0','1']}},description:'configure：要改的音频设置，键名就是节点 data 里的名字（audioRole / audioGainDb / audioTrimStart…）'},x:{type:'number'},y:{type:'number'}},
+    description:'画布音频节点。search 搜 Freesound，get 按 fs:数字 获取。import 导入工作区 mp3/wav/m4a/aac/ogg/flac/webm，限 32 MB、10 分钟。inspect 查来源与检测，configure 改设置。上轨用 motion_audio add 的 audioNodeId。听感需实际试听。',
+    parameters:{action:{type:'string',enum:['search','get','import','configure','inspect'],required:true},path:{type:'string'},page:{type:'number'},query:{type:'string'},limit:{type:'number'},id:{type:'string'},file:{type:'string'},nodeId:{type:'string'},targetId:{type:'string',description:'仅旧视频节点任务需要。'},role:{type:'string',enum:['sfx','bgm','voice']},settings:{type:'object',additionalProperties:false,properties:{audioRole:{type:'string',enum:['sfx','bgm','voice']},audioGainDb:{type:'number'},audioTrimStart:{type:'number'},audioTrimEnd:{type:'number'},audioAt:{type:'number'},audioFadeIn:{type:'number'},audioFadeOut:{type:'number'},audioLoop:{type:'string',enum:['0','1']}},description:'可设 audioRole（sfx/bgm/voice）、audioGainDb、audioLoop（字符串 0/1）、audioTrimStart/End（End=0 至末尾）、audioAt、audioFadeIn/Out，时间用秒。'},x:{type:'number'},y:{type:'number'}},
     output:{schema:{type:'object',additionalProperties:false,properties:{summary:{type:'string',required:true},details:{type:'string',required:true}}},render:(_args,value)=>[{type:'text',text:value.summary+'\n'+value.details}]},
     async execute(args,exec){
       const sessionId=sessionIdOf(exec),path=args.path||focusedPathFor(sessionId)
@@ -7806,14 +7777,14 @@ function sanitizeNewName(raw) {
   ctx.effect(() => registerHostTool(exportTool))
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_task',
-    description: '旧视频节点任务记录（迁移兼容）：list 列出任务、status 查某个任务、cancel 取消、focus 在面板定位、remove 移除记录。新制作不再从空视频节点或 motion_task 启动；请使用当前画布对应的剪辑工程、剪辑工作台和 motion_project / motion_preview / motion_render。历史成片不会回填画布。',
+    description: '管理旧视频节点任务。list 查列表，status 查状态，focus 定位，cancel 取消，remove 移除记录。新剪辑用 motion_project、motion_preview 和 motion_render。',
     parameters: {
       action: { type: 'string', enum: ['list', 'status', 'cancel', 'focus', 'remove'], required: true },
-      path: { type: 'string', description: '画布路径，省略时使用当前画布' },
+      path: { type: 'string', description: '默认当前画布。' },
       taskId: { type: 'string', description: '视频任务 ID' },
-      nodeId: { type: 'string', description: '未指定 taskId 时，定位此视频节点的最新任务' },
+      nodeId: { type: 'string', description: '未传 taskId 时取该节点最新任务。' },
       page: { type: 'number' },
-      includeSource: { type: 'boolean', description: '需要检查或讨论场景代码时才开启' },
+      includeSource: { type: 'boolean', description: '附场景源码。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: {
       summary: { type: 'string', required: true }, details: { type: 'string', required: true },
@@ -7940,34 +7911,34 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_project',
-    description: '当前 .drawai 画布唯一的剪辑工程。一份文档所有画布页共用工程，按持久 ID 定位。create 初始化或更新规格、主题和风格。creative 读取或按 baseRevision 更新创作方向、镜头偏好、交付要求与锁定。open 读工程与文件目录。context 查阅创作指南、读写本期记录和组件。inspect 只读检查已有工程，返回自动模式的合成引擎、回退原因和建议预览帧，无需渲染。show 打开剪辑工作台。theme 换配色。import 把当前页选区登记为素材。register_scene 登记独立 scene-*.tsx。import_image 和 import_video 导入工作区原件。feedback 记录实帧反馈，evidence 重放预览。analyze_reference 分析已登记图片或视频，静态盘点模板与程序化场景。import_lottie 导入本地自包含矢量 JSON 动画。import_html 导入本地 HTML/CSS 关键帧动画。import_glb 导入静态三维模型。导入后返回可用作 shotId 的 sourceId。写操作默认请求打开工作台，首次 create 也可传 reveal:false。时间线使用 motion_edit 编辑。',
+    description: '一份画布文档共用一个剪辑工程。create 创建或更新，open 读概览与文件，show 打开工作台，inspect 详查工程。creative 查询或更新创作设置，context 读写本期记录。analyze_reference 分析素材，feedback 和 evidence 用于实帧反馈。import 导入选区，import_* 导入文件，返回的 sourceId 可作 shotId。时间线用 motion_edit，详细参数见其 help 的 project 和 media 主题。',
     parameters: {
       action: { type: 'string', enum: ['create', 'open', 'inspect', 'context', 'creative', 'analyze_reference', 'feedback', 'evidence', 'show', 'theme', 'import', 'register_scene', 'import_image', 'import_video', 'import_lottie', 'import_html', 'import_glb'], required: true },
-      content: { type: 'string', description: 'context 不传 file 时查看本期记录和组件列表。传 file 读取 STYLE.md、PROJECT.md 或 components/名称.js。加 content 可保存工程记录或组件文本，需同时传 baseRevision 与 baseDigest。' },
-      baseDigest: { type: 'string', description: 'context 读取目标文件得到的 digest，新文件为 missing。' },
+      content: { type: 'string', description: 'context 省略 file 列目录，指定 file 读文件。写 PROJECT.md 或 components/名称.js 时传 content、baseRevision、baseDigest。STYLE.md 只读。' },
+      baseDigest: { type: 'string', description: '目标文件的 digest，新建用 missing。' },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
-      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；写入前不一致会拒绝，避免覆盖并发修改' },
-      reveal: { type: 'boolean', description: 'create/theme/import 完成后是否自动打开画布并进入剪辑工作台，默认 true，传 false 可静默操作。show 始终打开' },
-      nodeIds: { type: 'array', items: { type: 'string' }, description: 'import：当前页要加入工程素材的节点 id；静态元素按选区边界合成一份，单张图片/视频优先用原文件' },
-      animationId: { type: 'string', description: 'import_lottie 可指定包内动画 ID，默认采用清单初始动画或首项。' },
-      file: { type: 'string', description: 'register_scene 使用工程根目录的场景 TSX。import_image 使用不超过 16 MiB 的 PNG 或 JPEG。import_video 使用 MP4/WebM/MOV/MKV。import_lottie 使用不超过 512 KiB 的自包含 JSON 或不超过 2 MiB 的 .lottie v1/v2，选定动画含内嵌 PNG/JPEG 总计不超过 512 KiB。import_glb 使用不超过 1 MiB 的自包含二进制 glTF 2.0 三角网格，可保留内嵌 PNG/JPEG 的基础色、金属粗糙度、法线、自发光和遮蔽贴图（TEXCOORD_0）和节点位移、旋转及缩放动画。支持稀疏形变、动作混合与关节蒙皮（每骨架 128 关节，每顶点 4 项），不支持压缩扩展。import_html 使用不超过 192 KiB 的自包含 HTML 动画，根容器声明 data-width、data-height、data-duration（秒），用 CSS @keyframes 驱动。data-layer 指定可做元素动画的图层名，data-editable 绑定可编辑纯文本。支持静态转换一条 gsap.timeline 的 fromTo、起始 set 和有明确初值的 to，选择器须唯一，支持 x、y、rotation、scale、scaleX、scaleY、opacity，时间用秒。不执行脚本。导入路径相对工作区根目录，也接受工作区内绝对路径。' },
+      baseRevision: { type: 'string', description: '写入所依据的 revision，冲突后重读。' },
+      reveal: { type: 'boolean', description: '写入后默认显示工作台，false 静默，show 始终打开。' },
+      nodeIds: { type: 'array', items: { type: 'string' }, description: '当前页节点 ID。静态选区合成一份，单张图片或视频优先原件。' },
+      animationId: { type: 'string', description: '包内动画 ID，默认初始动画或首项。' },
+      file: { type: 'string', description: '工作区内原件路径。支持 PNG/JPEG、MP4/WebM/MOV/MKV、自包含 Lottie、GLB 和 HTML。register_scene 用工程根目录的 scene-*.tsx。格式限制见 motion_edit help 的 media。' },
       name: { type: 'string', description: '素材显示名称' },
-      referenceIds: { type: 'array', items: { type: 'string' }, description: 'register_scene 可引用的已登记 PNG/JPEG/WebP 图片来源 ID，组件可通过 assets[id] 和 Img 使用' },
-      evidenceId: { type: 'string', description: 'feedback 或 evidence 需要 motion_preview 返回的 proof.evidenceId' },
+      referenceIds: { type: 'array', items: { type: 'string' }, description: '场景可引用的图片来源 ID，通过 assets[id] 使用。' },
+      evidenceId: { type: 'string', description: '重放或反馈用 motion_preview 返回的 proof.evidenceId。' },
       results: { type: 'array', items: { type: 'object', additionalProperties: true },
-        description: 'feedback 需要当前 baseRevision 和 [{dimension:visual|elements|assets|motion,frame,status:pass|fail|unrated|blocked,detail,observed?}]。每次最多 4 条，可同一维度评价不同帧，相同帧同维度只提交一个结论。只在已经看到对应附件时传 observed:true，detail 只写具体画面差异。' },
-      analysis: { type: 'object', additionalProperties: true, description: 'analyze_reference 按来源帧号分析 {area?:[x,y,w,h],frames?:[最多9帧],startFrame?,endFrame?}。区域为归一化坐标。视频默认前 20 秒，最多 60 秒，抽取至多 360 个时间点。' },
-      sourceId: { type: 'string', description: 'analyze_reference 需要已登记的 ID。register_scene：要更新的既有场景素材 ID，省略则按文件查找' },
-      durationFrames: { type: 'number', description: 'register_scene：场景来源的默认上轨时长（帧），首次省略时为 5 秒' },
+        description: 'feedback 带 baseRevision 和至多 4 条 {dimension,frame,status,detail,observed}。实际看过附件才传 observed:true，无画面时标 unrated。' },
+      analysis: { type: 'object', additionalProperties: true, description: 'analyze_reference 参数 {frames?,area?,startFrame?,endFrame?}。来源帧最多 9 个，区域归一化。' },
+      sourceId: { type: 'string', description: '分析参考用登记 ID。更新场景时可按 ID 或文件定位。' },
+      durationFrames: { type: 'number', description: '场景上轨帧数，首次默认 5 秒。' },
       spec: {
         type: 'object',
         additionalProperties: true,
         properties: { width: { type: 'number' }, height: { type: 'number' }, fps: { type: 'number' }, duration: { type: 'number' } },
-        description: '工程规格 {width,height,fps,duration}（像素与秒），只覆盖显式给出的项',
+        description: '{width,height,fps,duration}，尺寸用像素，时长用秒，只更新所传字段。',
       },
-      prompt: { type: 'string', description: '这条片子的目标或制作说明，会写进 BRIEF.md' },
-      theme: { type: 'string', description: '配色主题名：vintage-kraft / deep-ocean / obsidian-violet / modern-light / midnight / solar-pop / coral-burst / color-play / paper-ink。给了就在工程里生成 theme.ts，场景里从 ./theme 导入 PAPER、INK、DUST、STAMP 引用。' },
+      prompt: { type: 'string', description: '写入 BRIEF.md 的目标或说明。' },
+      theme: { type: 'string', description: '配色主题名，会生成 theme.ts。可选名称见 motion_edit help 的 project。' },
       themeTokens: {
         type: 'object',
         additionalProperties: true,
@@ -7975,14 +7946,14 @@ function sanitizeNewName(raw) {
           page: { type: 'string' }, text: { type: 'string' }, muted: { type: 'string' }, accent: { type: 'string' },
           surface: { type: 'string' }, field: { type: 'string' }, border: { type: 'string' },
         },
-        description: '直接给一套色 {page,text,muted,accent,surface,field,border}（#RRGGBB，优先于 theme；也认 paper/card/ink 这些别名）。',
+        description: '自定义 #RRGGBB 色板 {page,text,muted,accent,surface,field,border}，优先于 theme。',
       },
       creative: { type: 'object', additionalProperties: true,
-        description: 'creative 或 create 可传。mode 为 auto/free/assisted/stable，direction、avoid 为自由文本。fidelity 为 open/style/match/replica。clips 为 [{clipId,mode,fidelity,direction}]。brief 可增量写入 references:[{sourceId,use?,ignore?,frames?,area?}] 和 rules:[{id,check,description,origin?:user|reference|inferred,level?:guide|required,clipId?,...ruleFields[check]}]。帧号用整片时间，area=[x,y,w,h] 均为 0..1。仅按用户明确要求写 requirements {durationFrames,texts:[完整文案],audioRoles:[voice或bgm或sfx],assetIds:[已登记原件ID],threeD,minLayers}，lock:[{kind:clip或audio或subtitle,id}]。clip 锁保护整个区间含音画和相关转场。解除锁定仅在工作台。' },
+        description: 'create 或 creative 按需传 direction、avoid、mode、fidelity、clips 或 brief。仅为用户明确要求设置 requirements、required 规则和 lock。解锁用工作台。详见 motion_edit help 的 project。' },
       capabilities: { type: 'object', additionalProperties: true,
-        description: '仅用于本次建议 {vision,code,tools,budget:compact或balanced或open,pilot:passed或failed,failedPilots}。不持久保存，不按模型名称分级。' },
-      clipId: { type: 'string', description: 'creative 可指定一个剪辑片段，返回其独立建议' },
-      style: { type: 'string', description: '整片风格 slug（mg_style list 里的 slug，如 09-bauhaus）。写进工程设置、STYLE.md 和主题，供预览与导出复用。' },
+        description: '本次创作能力与试制观察，不持久化。' },
+      clipId: { type: 'string', description: '读取片段偏好和建议。' },
+      style: { type: 'string', description: 'mg_style 列出的整片风格 slug，如假如系列 24-what-if。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: {
       summary: { type: 'string', required: true },
@@ -8322,18 +8293,18 @@ function sanitizeNewName(raw) {
   // 一个工具承载读取、批量操作和结构校验，避免把十几个原子命令各暴露成一个工具。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_edit',
-    description: '编辑当前 .drawai 剪辑工程。get 取对象 ID 和 revision，query 分页查细节。apply 按顺序原子执行 operations，先用 dryRun 可预检。写入、撤销和重做要传 baseRevision，冲突后重读。validate 检查时间线，history 查记录，assist 提供可选辅助。assignment 领取镜头，propose 交候选供用户比较。用 action:"help" 按需查命令、参数和示例，无需工程。',
+    description: 'get 取对象 ID 和 revision，query 分页查询。apply 按顺序整批编辑，dryRun 可预演。undo/redo 撤销或重做，history 查记录，validate 验证。assist 提供排版辅助，assignment 领取任务，propose 提交单镜头候选。help 按主题查参数和例子，无需工程。',
     parameters: {
       action: { type: 'string', enum: ['help', 'get', 'query', 'assist', 'assignments', 'assignment', 'propose', 'proposals', 'apply', 'validate', 'history', 'undo', 'redo'], required: true },
-      assignmentId: { type: 'string', description: 'assignments 返回的镜头任务 ID，领取后将它与 claimId 一起传给 propose' },
+      assignmentId: { type: 'string', description: '领取和交稿用 assignments 返回的任务 ID。' },
       taskAction: { type: 'string', enum: ['claim', 'renew', 'release'], description: 'assignment 领取、续期或归还，领取有效期 30 分钟' },
-      claimId: { type: 'string', description: '领取凭据，仅在操作本次任务时传入，不能与其他连接共用' },
+      claimId: { type: 'string', description: '本连接领取的任务凭据。' },
       path: { type: 'string', description: '画布路径，省略时使用当前画布' },
       page: { type: 'number' },
       assist: { type: 'object', additionalProperties: true,
-        description: 'assist 生成可编辑命令并试运行，保持原稿。可传 {title,subtitle,assetId,startFrame,durationFrames,cueId,color,background,accent} 或 {totalFrames:240,sections:[...]}。可选 totalFrames 指定组内总帧数，保留音频对齐和固定时长，按阅读量分配剩余时间。未覆盖区间见 schedule.gaps。整组 autoPlace:true 可抽检底图，避开字幕和密集细节。信息条也可指定 placement 为 top-left、top-right、bottom-left、bottom-right。每段可传 typography:{unit:"glyph",motion:"rise",order:"center",staggerFrames:2}。cueId 对齐既有旁白。已有画面默认叠加文字，叠加素材需明确 allowOverlay。' },
-      requestId: { type: 'string', description: 'assignment 或 propose 每次操作使用新 ID，重试复用同一个 ID。最多 96 个字母、数字、短横线或下划线' },
-      baseRevision: { type: 'string', description: 'propose/apply/undo/redo 必填：get 或其他读取结果返回的 revision，用来阻止覆盖别人在同一时间做出的修改' },
+        description: '按 {title,subtitle,assetId,cueId} 或 {totalFrames,sections} 生成可编辑命令并试排，不改原稿。详见 help 的 assist。' },
+      requestId: { type: 'string', description: 'assignment、propose 用唯一 ID，重试复用。限 96 个字母、数字、短横线或下划线。' },
+      baseRevision: { type: 'string', description: 'apply、undo、redo、propose 传最新 revision，冲突后重读。' },
       query: {
         type: 'object',
         additionalProperties: true,
@@ -8349,23 +8320,23 @@ function sanitizeNewName(raw) {
           limit: { type: 'number' },
           cursor: { type: 'string' },
         },
-        description: 'query：按对象类型读取。range 使用全片整数帧 [startFrame,endFrame)；ids 过滤稳定 ID；limit 默认 50（上限 200），cursor 取上一页 nextCursor。',
+        description: '按 select、ids 和整片帧范围 [startFrame,endFrame) 分页。limit 默认 50，上限 200，续查用 nextCursor。',
       },
-      select: { type: 'string', description: 'query.select 的简写。help 可选 overview、timeline、code、graphics、animation、media、sequence、editing，默认全部' },
+      select: { type: 'string', description: '查询类型或帮助主题。help 可选 overview、project、assist、timeline、code、graphics、animation、media、sequence、editing。' },
       range: { type: 'object', additionalProperties: true, description: 'query.range 的顶层简写 {startFrame,endFrame}' },
       ids: { type: 'array', items: { type: 'string' }, description: 'query.ids 的顶层简写' },
       limit: { type: 'number' },
       cursor: { type: 'string' },
       operations: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: '最多 200 项，例如 [{op:"update_clip",clipId:"c1",patch:{opacity:0.8}}]。支持片段剪辑、轨道和分组、素材编排、场景、子序列、关键帧、转场、字幕和音频。帧号用整数，关键帧相对片段。create_code_scene / update_code_scene 写入前会试绘可见实例。详见 action:"help"。',
+        description: '最多 200 项，如 [{op:"update_clip",clipId:"c1",patch:{opacity:0.8}}]。关键帧相对片段，代码场景写入前自动试绘。',
       },
       codeRepairs: { type: 'array', items: { type: 'json' },
-        description: '可选。最多两项 {sourceId,file,source}。只在试绘定位到相同源和文件失败时按顺序试用，整批试绘通过才写入。' },
-      dryRun: { type: 'boolean', description: 'apply：只校验并返回将产生的新时间线摘要，不写盘' },
-      description: { type: 'string', description: 'apply：事务说明，写入持久历史，便于多轮修改追溯' },
-      transactionId: { type: 'string', description: 'undo/redo：指定事务；省略时取当前 revision 可撤销/重做的最新一笔' },
-      includeTimeline: { type: 'boolean', description: 'get：同时返回规范化后的完整 timeline；默认只返回轻量视图' },
+        description: '至多两项 {sourceId,file,source}，仅用于对应的试绘错误。' },
+      dryRun: { type: 'boolean', description: '预检操作并返回摘要，不写入。' },
+      description: { type: 'string', description: '写入历史的事务说明。' },
+      transactionId: { type: 'string', description: '默认撤销或重做当前版本最近一笔。' },
+      includeTimeline: { type: 'boolean', description: 'get 同时返回完整时间线。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true },
       details: { type: 'string', required: true },
@@ -8660,26 +8631,26 @@ function sanitizeNewName(raw) {
   // 这里给一个工具：建（scaffold）、读（read）、验（validate）。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_spec',
-    description: '可选的画布文字规划工具：把分镜表、风格笔记和旁白集中写在一个文本节点附近，便于人阅读。它不是新建剪辑工程的前置条件，也不再要求镜头卡连线；实际镜头顺序、时长和素材以工作台时间轴为准。scaffold 返回 diagram_apply ops，read/validate 检查文字块。',
+    description: '可选的画布分镜表、风格与旁白文字。scaffold 生成 diagram_apply 操作，read 或 validate 核对文字块。剪辑以时间线为准。',
     parameters: {
       action: { type: 'string', enum: ['scaffold', 'read', 'validate'], required: true },
-      path: { type: 'string', description: '画布路径，省略时使用当前画布' },
-      nodeId: { type: 'string', description: '可选的规格块锚点；不再要求视频节点，空白画布也可直接写规格文字块' },
+      path: { type: 'string', description: '默认当前画布。' },
+      nodeId: { type: 'string', description: '文字块锚点，可省略。' },
       page: { type: 'number' },
       storyboard: {
         oneOf: [{ type: 'array', items: { type: 'json' } }, { type: 'string' }],
-        description: '分镜行 [{intent,onScreen,copy,card,durationFrames}]，或一段 markdown 表；省略时 scaffold 只出表头',
+        description: '[{intent,onScreen,copy,card,durationFrames}] 或 Markdown 表。',
       },
       style: {
         oneOf: [{ type: 'string' }, { type: 'object', additionalProperties: true }],
-        description: '风格：一段文本，或 {palette,fonts,materials}',
+        description: '文本或 {palette,fonts,materials}。',
       },
-      narration: { type: 'string', description: '旁白脚本（## shot-N 分节，一句一行）' },
+      narration: { type: 'string', description: '按 ## shot-N 分节，一句一行。' },
       spec: {
         type: 'object',
         additionalProperties: true,
         properties: { width: { type: 'number' }, height: { type: 'number' }, fps: { type: 'number' }, duration: { type: 'number' } },
-        description: '视频规格 {width,height,fps,duration}（像素与秒）；省略时使用 1280×720 / 30fps / 5s，不读取视频节点',
+        description: '{width,height,fps,duration}，默认 1280×720、30fps、5 秒。',
       },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
@@ -8807,7 +8778,7 @@ function sanitizeNewName(raw) {
   // 显式准备视频环境：把"装 260MB 运行时 + 110MB FFmpeg"从 preview 的 await 里挪到一次用户看得见的调用。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_setup',
-    description: '检查或准备视频环境（独立的 Remotion 运行时 + FFmpeg），**不渲染、不改工程**。status 只读：报两件组件是否就绪、装在哪、缺什么；prepare 联网补齐缺失部分（首次约 260MB 运行时 + 110MB FFmpeg），返回每一步进度与最终版本，可随时取消。motion_preview / motion_render / motion_qa / motion_export 在环境未就绪时会直接拒绝并提示先跑这里——不再在工具调用里静默下载大文件（issue #57）。',
+    description: 'status 只读检查 Remotion 和 FFmpeg。prepare 联网安装缺失组件（首次约 260 MB 和 110 MB），可取消，不改工程。',
     parameters: { action: { type: 'string', enum: ['status', 'prepare'], required: true } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -8858,24 +8829,24 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_preview',
-    description: '预览当前工程的画面。省略 frames 时自动挑选最多 9 帧。传 baseRevision 和 operations 可先试制未保存的改动，compare=true 左右对比原稿和草稿。试制可自动合成受控 JS、TSX 和原生图层，不改时间线。普通预览支持 crop 查看 1:1 局部。',
+    description: '预览帧拼图，不改时间线。试制传 baseRevision、operations，可与原稿对照。普通预览支持 1:1 裁切。需保存证据时查 motion_edit help 的 project。',
     parameters: {
       path: { type: 'string' }, page: { type: 'number' },
-      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai'], description: 'auto 优先 DrawAI 独立合成，遇到不支持的片段切换到 Remotion。省略时沿用已安装的标准渲染，未安装时使用 auto' },
-      samples: { type: 'number', description: 'DrawAI 每帧 1–16 次时间采样，默认 1。运动模糊常用 4 或 8' },
-      shutter: { type: 'number', description: '快门占当前输出帧的比例 0–1，默认 0.5，0 保留单次采样' },
-      sampleCaptions: { type: 'boolean', description: '字幕是否随时间采样，默认保持清晰' },
-      sampling: { type: 'string', enum: ['auto', 'main', 'timeline'], description: 'auto 兼顾多轨、子序列、字幕和转场，简单工程沿用主轨规则。main 仅看主轨前 6 段，timeline 按全片分布选帧。传 frames 时忽略' },
-      frames: { type: 'array', items: { type: 'number' }, description: '绝对帧号数组，最多 9 帧，优先于 sampling' },
-      clipId: { type: 'string', description: '将本次复核限定在对应根片段，取样须覆盖此片段' },
-      trial: { type: 'object', additionalProperties: true, description: 'DSH 自动试制 {id,limit?,maxMs?}。同一轮固定 id，默认 3 次、累计渲染 180000 毫秒。普通预览可省略。' },
-      capabilities: { type: 'object', additionalProperties: true, description: '可选的能力观察，已确认模型版本时传 modelVersion，后续 creative 查询使用同一值' },
-      review: { type: 'boolean', description: '按帧号制作带时间标记的拼图和画面变化报告。留白及静帧仅提示。' },
-      baseRevision: { type: 'string', description: '试制必填，取自 motion_edit get' },
+      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai'], description: 'auto 优先 DrawAI，不支持时用 Remotion。省略时沿用已安装的标准引擎，否则选 auto。' },
+      samples: { type: 'number', description: '每帧采样 1–16 次，默认 1。' },
+      shutter: { type: 'number', description: '快门比例 0–1，默认 0.5。' },
+      sampleCaptions: { type: 'boolean', description: '字幕参与多次采样，默认关闭。' },
+      sampling: { type: 'string', enum: ['auto', 'main', 'timeline'], description: 'auto 兼顾多轨和转场，main 取主轨前 6 段，timeline 覆盖整片。' },
+      frames: { type: 'array', items: { type: 'number' }, description: '整片绝对帧号，最多 9 个。留空按 sampling 选取。' },
+      clipId: { type: 'string', description: '限定复核的根片段，所选帧须覆盖它。' },
+      trial: { type: 'object', additionalProperties: true, description: '可选的试制轮次 {id,limit?,maxMs?}。同轮复用 id，默认 3 次共 180000 毫秒。' },
+      capabilities: { type: 'object', additionalProperties: true, description: '能力观察。已知 modelVersion 时与 creative 查询保持一致。' },
+      review: { type: 'boolean', description: '标注帧号并提示留白和静帧。' },
+      baseRevision: { type: 'string', description: '试制用 motion_edit get 的 revision。' },
       operations: { type: 'array', items: { type: 'object', additionalProperties: true },
-        description: '用 motion_edit apply 同格式的操作试制草稿，不保存。支持 create_web_scene 与 create_code_scene。' },
-      compare: { type: 'boolean', description: '与已保存的时间线同帧对照，需要 operations。最多 4 组。' },
-      cols: { type: 'number', description: '拼图列数 1 至 4，省略时按选帧数量排版' },
+        description: '同 motion_edit apply，草稿不保存。' },
+      compare: { type: 'boolean', description: '原稿和草稿并排，需 operations，最多 4 组。' },
+      cols: { type: 'number', description: '拼图列数 1–4，默认自动。' },
       crop: {
         type: 'object',
         additionalProperties: false,
@@ -8883,7 +8854,7 @@ function sanitizeNewName(raw) {
           x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' },
           cx: { type: 'number' }, cy: { type: 'number' },
         },
-        description: '只出局部：{x,y,w,h} 或 {cx,cy,w,h}，像素。传了就按 1:1 原尺寸返回（不缩放），用来判断 AA / 色带 / 字体',
+        description: '原尺寸局部 {x,y,w,h} 或 {cx,cy,w,h}，单位像素。',
       },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: {
@@ -8969,19 +8940,19 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_render',
-    description: '渲染当前画布对应剪辑工程。start 立即返回 jobId，range 出样片（kind=pilot），不传 range 出整片（kind=film）。每次渲染写进独立任务目录。status 查进度，list 列任务，cancel 取消。预览和导出使用同一份时间轴。完整成片会检查指定交付项，缺少时仍可单独试制。对混合代码工程优先使用隔离合成。可为其他工程指定引擎。成片只留在工程里，工作台任务卡和历史成片可打开，不会新增或改写画布节点。',
+    description: 'start 渲染 MP4 并返回 jobId。传 range 出样片，省略出整片并核对指定交付项。每次独立保存到工程。status 查进度，list 列历史，cancel 取消。',
     parameters: {
       action: { type: 'string', enum: ['start', 'status', 'list', 'cancel'], required: true },
       path: { type: 'string' }, page: { type: 'number' }, jobId: { type: 'string' },
-      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai', 'ffmpeg'], description: 'auto 依次判断 DrawAI 独立合成、FFmpeg 整片直剪、Remotion 兼容渲染。drawai 和 ffmpeg 仅在不支持时回退 Remotion 并说明原因' },
+      backend: { type: 'string', enum: ['auto', 'remotion', 'drawai', 'ffmpeg'], description: 'auto 依次尝试 DrawAI、FFmpeg 直剪、Remotion。指定引擎不支持时提示回退。' },
       frames: { type: 'array', items: { type: 'number' }, description: '只渲染这些帧' },
-      review: { type: 'boolean', description: 'status 查已完成的规范工程，可带回解码后的成片抽帧拼图。' },
-      samples: { type: 'number', description: 'DrawAI 每帧 1–16 次时间采样，默认 1。运动模糊常用 4 或 8' },
-      shutter: { type: 'number', description: '快门占当前输出帧的比例 0–1，默认 0.5，0 保留单次采样' },
-      sampleCaptions: { type: 'boolean', description: '字幕是否随时间采样，默认保持清晰' },
-      reuseFrames: { type:'boolean', description:'样片与成片默认在内存复用内容一致的无损帧，设 false 强制全部重算。完成后见 frameReuse。' },
-      scale: { type: 'number', enum: [1, 2], description: '整片和样片的空间采样倍率。2 会按两倍宽高绘制再缩回工程画幅，抽帧仍按原尺寸' },
-      range: { type: 'array', items: { type: 'number' }, description: '帧区间 [from,to]：渲样片（写 pilot.mp4）' },
+      review: { type: 'boolean', description: 'status 可附上已存的抽帧拼图。' },
+      samples: { type: 'number', description: '每帧采样 1–16 次，默认 1。' },
+      shutter: { type: 'number', description: '快门比例 0–1，默认 0.5。' },
+      sampleCaptions: { type: 'boolean', description: '字幕参与多次采样，默认关闭。' },
+      reuseFrames: { type:'boolean', description:'默认复用相同无损帧，false 强制重算。' },
+      scale: { type: 'number', enum: [1, 2], description: '2 按双倍宽高绘制再缩回，抽帧不变。' },
+      range: { type: 'array', items: { type: 'number' }, description: '样片起止帧 [from,to]，含两端。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: {
       summary: { type: 'string', required: true },
@@ -9074,12 +9045,12 @@ function sanitizeNewName(raw) {
   // 质量闭环：工程校验 + 帧检 + 可定位问题 + 持久修复轮次。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_qa',
-    description: '检查当前画布对应剪辑工程。audit 不读成片，只做确定性工程校验、素材/引用检查和已有帧检归并，返回稳定 issueId、severity、objectType/objectId、sceneId/clipId/elementId、帧范围、证据、建议和置信度；inspect 对最新完成整片做帧检（帧数、黑场、静止、整镜无运动、空画面、闪烁、安全区、像素与音频），再自动执行同一套质量审计；report 优先读最近质量报告，兼容旧帧检报告。质量报告写到 .out/qa/quality/report.json 和 report.md，并镜像到 .out/qa/report.json 的 quality 字段。工具不会自动修改时间线；修复必须用 motion_edit apply 携带 baseRevision，同一 revision 重复审计不重复计数，最多 3 轮，超过仍有问题会标记 exhausted 并要求人工介入。',
+    description: '按需检查，不修改时间线。audit 核对工程、素材与已有帧检，inspect 分析整片的画面和声音，report 读上次结果。audit 与 inspect 会保存报告。按问题 ID 和帧范围定位。黑场、停顿和可能的文字重叠仅供参考。',
     parameters: {
       action: { type: 'string', enum: ['audit', 'inspect', 'report'], required: true },
       path: { type: 'string' }, page: { type: 'number' },
-      file: { type: 'string', description: '要检的片子：绝对路径，或工程目录里的相对路径（默认最近一次完成的整片）' },
-      freezeSeconds: { type: 'number', description: '静止多久算一笔记账，默认 1.2 秒' },
+      file: { type: 'string', description: '工作区绝对路径或工程相对路径，默认最近完成的整片。' },
+      freezeSeconds: { type: 'number', description: '静止提示阈值，默认 1.2 秒。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -9165,13 +9136,13 @@ function sanitizeNewName(raw) {
   // 剪映导出：从时间线生成工程，或按镜头拆已有成片。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_export',
-    description: '导出剪映工程或素材包。run 的 format:"jianying-project" 按工程时间线导出主轨、叠加、独立声音和字幕，立即返回任务 ID，用 motion_render status 查进度。默认 format:"materials" 仍会把成片切成无声镜头并附音频与字幕。list 查看历史导出。',
+    description: 'run 导出剪映多轨工程或素材包。剪映工程用 motion_render status 跟进。素材包按成片拆出无声镜头、音频和字幕。list 查历史。',
     parameters: {
       action: { type: 'string', enum: ['run', 'list'], required: true },
       path: { type: 'string' }, page: { type: 'number' },
-      format: { type: 'string', enum: ['materials', 'jianying-project'], description: '剪映多轨工程或素材包，默认 materials' },
+      format: { type: 'string', enum: ['materials', 'jianying-project'], description: '默认 materials。' },
       name: { type: 'string', description: '导出名称' },
-      draft: { type: 'boolean', description: '素材包附带实验性的 draft_content.json' },
+      draft: { type: 'boolean', description: '素材包附实验性草稿。' },
       subtitles: {
         type: 'array',
         items: {
@@ -9179,9 +9150,9 @@ function sanitizeNewName(raw) {
           additionalProperties: true,
           properties: { startFrame: { type: 'number' }, endFrame: { type: 'number' }, text: { type: 'string' } },
         },
-        description: '字幕数组 [{startFrame,endFrame,text}]；工程 timeline 里有 subtitles 就不用传',
+        description: '[{startFrame,endFrame,text}]，默认用时间线字幕。',
       },
-      file: { type: 'string', description: '当成片对照的 mp4，默认最近一次完成的整片' },
+      file: { type: 'string', description: '对照 MP4，默认最近完成的整片。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -9236,31 +9207,31 @@ function sanitizeNewName(raw) {
   //   motion_assets   真素材进工程（原字节 + 尺寸 + 色板），场景用 staticFile 取
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_assets',
-    description: '当前画布剪辑工程的素材库与素材捕获：list 查看工程素材；library 按 query/category 搜索纹理、采样和本地风格参考帧；use 按 assetId 导入；capture 收本地文件；fetch/page/gather/collect 收集图片、网页或品牌素材；crop 裁切；palette 读色板。工程由画布文档 ID 定位，不需要视频节点；音频捕获后另用 motion_audio add 上时间轴。',
+    description: '管理当前工程的素材。list 看已导入，library 搜内置资源，use 导入选中项。capture 收本地素材，fetch 取图片，page 截网页，collect 和 gather 收集站点素材。crop 裁切，palette 读色板。',
     parameters: {
-      action: { type: 'string', enum: ['list', 'library', 'use', 'capture', 'gather', 'collect', 'fetch', 'crop', 'palette', 'page'], required: true, description: 'library 浏览纹理、乐器采样与已准备的风格参考帧；use 按 assetId 将选定素材导入工程；list 查看工程内素材' },
-      path: { type: 'string', description: '画布路径，省略时用当前画布' },
+      action: { type: 'string', enum: ['list', 'library', 'use', 'capture', 'gather', 'collect', 'fetch', 'crop', 'palette', 'page'], required: true, description: '按用途选择。音频上轨用 motion_audio add。' },
+      path: { type: 'string', description: '默认当前画布。' },
       page: { type: 'number' },
-      file: { type: 'string', description: '工作区里的图片路径（相对画布目录）' },
-      sourceNodeId: { type: 'string', description: '画布上的位图素材节点 id（与 file 二选一）' },
+      file: { type: 'string', description: '图片相对画布目录，限工作区。' },
+      sourceNodeId: { type: 'string', description: '位图节点 ID，与 file 二选一。' },
       name: { type: 'string', description: '落地文件名（不含扩展名）' },
-      caption: { type: 'string', description: '这条素材是什么，写进 manifest 供后续参考' },
-      assetId: { type: 'string', description: 'use：从 library 返回结果中选择的素材 id' },
-      query: { type: 'string', description: 'library：按文件名或中英文类别筛选' },
-      category: { type: 'string', description: 'library：精确类别（如 piano、paper、audio、image、style-reference）' },
-      x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number', description: 'crop 的区域（像素）' },
-      html: { type: 'string', description: 'page：直接给 HTML 源文本（推荐，里面就是待截的界面）' },
-      url: { type: 'string', description: 'gather：站点首页网址（会顺带扫导航里的内页）；collect：要收集素材的页面网址（http(s)）；fetch：要下载的素材地址（官方 logo 的 .svg/.png 直链）；page：要截的网址，http(s) 或 file:' },
-      urls: { type: 'array', items: { type: 'string' }, description: 'gather：直接指定要扫的多个页面（产品页/文档页/定价页各一张，最多 6 页）' },
-      brand: { type: 'string', description: 'gather：品牌名或域名（如 "github" / "github.com"），用来补 Simple Icons / Clearbit / 高清 favicon 三条 logo 来源' },
-      pages: { type: 'number', description: 'gather：最多扫几个页面，默认 4（上限 6）' },
-      limit: { type: 'number', description: 'gather 默认 12、collect 默认 8：最多下载几张' },
+      caption: { type: 'string', description: '素材说明，存入清单。' },
+      assetId: { type: 'string', description: 'use 传 library 的素材 ID。' },
+      query: { type: 'string', description: 'library 按文件名或类别搜索。' },
+      category: { type: 'string', description: '类别，如 paper、piano、audio、image、style-reference。' },
+      x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number', description: '裁切坐标与宽高用像素。' },
+      html: { type: 'string', description: 'page 可直接截 HTML 源码。' },
+      url: { type: 'string', description: 'gather 传首页，collect 传页面，fetch 传图片直链。使用 HTTP(S)，page 还支持 file:。' },
+      urls: { type: 'array', items: { type: 'string' }, description: 'gather 指定最多 6 页。' },
+      brand: { type: 'string', description: 'gather 传品牌名或域名，补充标志来源。' },
+      pages: { type: 'number', description: 'gather 默认 4 页，最多 6 页。' },
+      limit: { type: 'number', description: '下载数，gather 默认 12，collect 默认 8。' },
       minWidth: { type: 'number', description: '候选图片的最小宽度，默认 240' },
-      dryRun: { type: 'boolean', description: 'gather/collect：只扫描不下载，先看候选清单' },
+      dryRun: { type: 'boolean', description: 'gather/collect 只列候选。' },
       width: { type: 'number', description: 'page：视口宽，默认 1440' },
       height: { type: 'number', description: 'page：视口高，默认 900' },
-      scale: { type: 'number', description: 'page：像素比，默认 2（截出来是 2 倍图）' },
-      wait: { type: 'number', description: 'page：等页面稳定的毫秒数，默认 1200' },
+      scale: { type: 'number', description: 'page 像素比，默认 2。' },
+      wait: { type: 'number', description: 'page 等待毫秒数，默认 1200。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -9343,16 +9314,16 @@ function sanitizeNewName(raw) {
   //   motion_sfx      音效采购：Freesound 搜索/下载与素材索引
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_sfx',
-    description: '音效采购（Freesound）。search 按英文关键词搜，返回时长与作者；get 按 id 下载 HQ mp3 预览到 <工程>/assets/sfx/，量峰值与有效区间，维护一份 assets/audio-manifest.json；list 看已下载的音效。下载完用 motion_audio {action:"add", file:"sfx/xxx.mp3", role:"sfx"} 挂到轴上。',
+    description: 'search 搜 Freesound 音效。get 下载 MP3 预览到工程 assets/sfx 并测峰值。list 查看本地音效。上轨用 motion_audio add。',
     parameters: {
       action: { type: 'string', enum: ['search', 'get', 'list'], required: true },
       path: { type: 'string' },
       page: { type: 'number' },
-      query: { type: 'string', description: 'search：英文查询词，短而具体更好（"paper whoosh"、"ui click"）' },
+      query: { type: 'string', description: '英文短语，如 paper whoosh。' },
       minDuration: { type: 'number', description: 'search：最短秒数，默认 0' },
       maxDuration: { type: 'number', description: 'search：最长秒数' },
       limit: { type: 'number', description: 'search：最多返回几条，默认 8' },
-      ids: { type: 'array', items: { type: 'string' }, description: 'get：音效 id 数组，例如 ["fs:12345"]' },
+      ids: { type: 'array', items: { type: 'string' }, description: '音效 ID 数组，如 ["fs:12345"]。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -9385,25 +9356,25 @@ function sanitizeNewName(raw) {
   //   motion_audio    音频轴：加/删/列音轨，量节拍，把切镜和目标音钉到拍子上
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_audio',
-    description: '音频轴工具。list 列出时间轴上的音轨；add 把一条音频放到指定秒（默认写进 <工程>/assets/，素材没进工程会自动捕获）；remove 按 cueId 删；analyze 量 BPM/网格/重音（返回 bpm、grid 残差、hits 三分类、peakLag）；apply 写 beats.json 并把切点吸到拍子上，给 cueId 时改把这条音轨钉到拍子（自动扣掉音源峰值滞后与输出偏移）。bpm 为 null 说明量不出稳定网格——不要硬对。',
+    description: 'list 查音轨，add 添加，remove 按 cueId 移除。analyze 测节拍、重音和峰值延迟。apply 保存 beats.json，可将切点或指定音轨吸到拍点。bpm 为空时没有稳定节拍。',
     parameters: {
       action: { type: 'string', enum: ['list', 'add', 'remove', 'analyze', 'apply'], required: true },
       path: { type: 'string' },
       page: { type: 'number' },
-      file: { type: 'string', description: '音频文件（绝对路径，或相对画布目录）；也可以直接写 <工程>/assets/ 下的文件名' },
-      audioNodeId: { type: 'string', description: '画布上的音频节点 id（与 file 二选一）' },
-      at: { type: 'number', description: 'add：放到第几秒（默认 0）' },
-      duration: { type: 'number', description: 'add：播放多少秒（默认取素材时长）' },
+      file: { type: 'string', description: '绝对路径、相对画布的路径或工程 assets 下文件名。' },
+      audioNodeId: { type: 'string', description: '画布音频节点，与 file 二选一。' },
+      at: { type: 'number', description: '起点秒数，默认 0。' },
+      duration: { type: 'number', description: '播放秒数，默认素材全长。' },
       role: { type: 'string', enum: ['bgm', 'voice', 'sfx'], description: 'add：音轨角色，默认 sfx' },
-      gainDb: { type: 'number', description: 'add：增益 dB（bgm 默认 -10）' },
+      gainDb: { type: 'number', description: '增益 dB，bgm 默认 -10。' },
       fadeIn: { type: 'number', description: 'add：淡入秒数' },
       fadeOut: { type: 'number', description: 'add：淡出秒数' },
       loop: { type: 'boolean', description: 'add：循环' },
-      duck: { type: 'boolean', description: 'add：旁白区间自动压低（bgm 默认 true）' },
-      cueId: { type: 'string', description: 'apply：把这条音轨钉到最近的拍子' },
-      snap: { type: 'boolean', description: 'apply 时是否改时间轴，默认 true' },
+      duck: { type: 'boolean', description: '遇旁白自动压低，bgm 默认开启。' },
+      cueId: { type: 'string', description: 'apply 指定要吸附的音轨。' },
+      snap: { type: 'boolean', description: 'apply 是否调整时间线，默认是。' },
       tolerance: { type: 'number', description: '吸附容差（帧），默认 4' },
-      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免异步分析后覆盖并发修改' },
+      baseRevision: { type: 'string', description: '填已读 revision。省略时按调用开始时的版本检查。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
@@ -9548,7 +9519,7 @@ function sanitizeNewName(raw) {
 
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_sync',
-    description: '音乐拍点→切镜/动作→音效峰值统一绑定。bind 替换绑定表并分析音乐；list 查看解析结果；clear 解除绑定、保留当前排期。anchors:[{id,type:"cut"|"action",shotId,beat?:0起拍号,at?:源音乐秒,name?:动作名,visual?:{metric:"change"|"brightness",roi:{x,y,w,h}},sfx?:[{cueId,peakSeconds:素材源峰值秒}]}]。beat/at 二选一；动作场景接收 anchors，使用 anchors.<name> 本镜局部帧写关键帧。动作验收要选 ROI/metric，切镜默认测帧差。绑定后 motion_audio_verify 对照成片。音乐需要非循环音轨，音乐 from/trimStart 参与换算。',
+    description: 'bind 替换切镜、动作和音效的音乐绑定，list 查看，clear 解绑并保留排期。musicCueId 选非循环音乐。锚点填 id、type、shotId 和 beat（从 0 起）或 at（源秒）。动作名 name 对应场景局部帧 anchors.<name>，核对动作需 visual.metric 和 roi。sfx 的 peakSeconds 为素材源峰值秒。',
     parameters: {
       action: {type:'string',enum:['bind','list','clear'],required:true},
       path:{type:'string'},page:{type:'number'},
@@ -9577,9 +9548,9 @@ function sanitizeNewName(raw) {
           },
         },
       },
-      outputOffsetSeconds:{type:'number',description:'具体渲染管线实测音轨延迟（秒），默认0；验收报告给出多点测得的偏移参考'},
-      toleranceFrames:{type:'number',description:'音画及音效误差容差，默认2帧，最大3帧'},
-      baseRevision:{type:'string',description:'可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免分析期间覆盖并发修改'},
+      outputOffsetSeconds:{type:'number',description:'实测输出音轨延迟秒数，默认 0。'},
+      toleranceFrames:{type:'number',description:'误差容差默认 2 帧，最大 3 帧。'},
+      baseRevision:{type:'string',description:'填已读 revision。省略时按调用开始时的版本检查。'},
     },
     output: {schema:{type:'object',additionalProperties:false,properties:{summary:{type:'string',required:true},details:{type:'string',required:true}}},
       render:(_args,value)=>[{type:'text',text:value.summary+'\n'+value.details}]},
@@ -9621,7 +9592,7 @@ function sanitizeNewName(raw) {
   //   motion_audio verify    渲后回测：成片里的声音到底偏了多少帧
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_audio_verify',
-    description: '音画对照验收：按 motion_sync 锚点，从成片匹配源音乐和音效波形、测切镜或动作ROI的实际变化帧，逐项报告音画及音效误差。无证据标 unverified，超容差 fail。报告写入 .out/qa/sync/report.json。',
+    description: '按 motion_sync 锚点对照成片里的音乐、音效与动作。超差标 fail，证据不足标 unverified。报告在 .out/qa/sync/report.json。',
     parameters: {
       path: { type: 'string' },
       page: { type: 'number' },
@@ -9650,20 +9621,20 @@ function sanitizeNewName(raw) {
   //     （先定死镜头再塞旁白）只能靠变速或砍句，两个都难看。
   ctx.effect(() => registerHostTool(defineTool({
     name: 'motion_voice',
-    description: '旁白（TTS）：把 voice.script.md（## shot-N 分节、一句一行）变成 voice 音轨 + 字幕，并让镜头时长跟着句子走。action=list 看现状/音色；plan 只估算与重排（不合成，先看排期是否合理）；say 真合成（edge-tts，拿不到就退 SAPI）+ 用真实时长重排；align 已有音频只按真实时长重排。合成结果按台词哈希缓存，改一句只重合成一句。字幕写进 timeline.subtitles，导出 SRT / 剪映字幕轨零改动。',
+    description: '旁白和字幕按 ## shot-N 分节，一句一行。list 查音色，plan 估时排期，say 通过 edge-tts 合成（可回退 SAPI）并按实长排期，align 用已有录音重排。改句后复用其余缓存。',
     parameters: {
       path: { type: 'string' },
       page: { type: 'number' },
       action: { type: 'string', required: true, description: 'list | plan | say | align' },
-      script: { type: 'string', description: '脚本正文（以 # 开头）或文件路径；默认 <工程>/voice.script.md' },
-      voice: { type: 'string', description: '音色，默认 zh-CN-XiaoxiaoNeural（list 看全部）' },
+      script: { type: 'string', description: '以 # 开头的正文或路径，默认工程 voice.script.md。' },
+      voice: { type: 'string', description: '默认 zh-CN-XiaoxiaoNeural。' },
       rate: { type: 'string', description: '语速，默认 +0%（+8% 更紧凑）' },
       pitch: { type: 'string', description: '音高，默认 +0Hz' },
       cps: { type: 'number', description: '估算用的字/秒，中文默认 4.8' },
-      fit: { type: 'string', description: 'grow（默认，镜头只增不减）| exact（按旁白收紧）| none（不动时长）' },
-      gainDb: { type: 'number', description: '旁白增益，默认 0（BGM 侧有 duck 让路）' },
+      fit: { type: 'string', description: 'grow 只延长（默认），exact 收紧，none 不改时长。' },
+      gainDb: { type: 'number', description: '旁白增益，默认 0 dB。' },
       force: { type: 'boolean', description: '忽略缓存重新合成' },
-      baseRevision: { type: 'string', description: '可选：调用方已读到的工程 revision；省略时使用本次读取的版本，避免合成期间覆盖并发修改' },
+      baseRevision: { type: 'string', description: '填已读 revision。省略时按调用开始时的版本检查。' },
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { summary: { type: 'string', required: true }, details: { type: 'string', required: true } } },
       render: (_args, value) => [{ type: 'text', text: value.summary + '\n' + value.details }] },
