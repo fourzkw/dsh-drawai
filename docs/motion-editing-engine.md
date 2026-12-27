@@ -272,7 +272,7 @@ AI 在 `update_clip` 的 `patch.appearance` 内传 `grade`。亮度和对比度�
 
 ### 使用 DrawAI 独立合成
 
-在工作台顶部的成片导出引擎选择「DrawAI 合成」，然后点「导出成片」。工具调用也支持指定同一引擎。
+在工作台顶部打开「更多」，将成片导出引擎设为「DrawAI 合成」，然后点「导出成片」。工具调用也支持指定同一引擎。
 
 ```json
 {"tool":"motion_preview","backend":"drawai","frames":[0,12,23]}

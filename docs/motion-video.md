@@ -29,7 +29,7 @@ DrawAI 仍是同一个 DSH 插件，包含两个页面：
 | ③ 排时间轴 | 素材卡上的「主轨」或「叠加轨」 | 从播放头插入；同一素材可多次使用 |
 | ④ 风格与转场 | 镜头卡可作动效参考；在场景或片段属性中选择局部风格，在相邻主轨片段之间添加转场 | 未指定时继承整片风格，转场窗口以原切点为中心 |
 | ⑤ 预览 | 工作台预览或 `motion_preview` | 与导出共用时间轴和 Remotion 合成 |
-| ⑥ 导出 | 工作台「导出成片」或「导出剪映草稿」 | MP4 可直接播放；剪映草稿可继续分轨编辑 |
+| ⑥ 导出 | 工作台「导出成片」或「更多 → 导出剪映草稿」 | MP4 可直接播放；剪映草稿可继续分轨编辑 |
 
 没有“回填画布”步骤：导出不会新增、删除或改写画布节点。
 
@@ -295,7 +295,7 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 每条问题包含 `issueId`、`severity`、`objectType/objectId`、可定位时的 `sceneId/clipId/elementId`、`range`、`evidence`、`recommendation` 和 `confidence`。同一工程 revision 重复审计不增加轮次；每变化一次 revision 记一轮，最多 3 轮，仍未通过则标记 `exhausted`，需要人工介入。工具不会自动修改时间线：AI 应用 `motion_edit query keyframes/quality` 定位，再以 `motion_edit apply` 携带 `baseRevision` 做局部修复；回执中的 `affected` 用来核对无关片段、字幕和音轨没有被改动。
 
-工作台的「导出剪映草稿」与 `motion_export {action:"run", format:"jianying-project"}` 从已保存的时间线生成工程，工具返回任务 ID，用 `motion_render status` 查看结果。草稿按原落点保留主轨、画面叠加、配音、BGM、音效和可编辑字幕，重叠的同类音效自动分轨。普通视频保留素材裁入点，SVG 转为透明 PNG，程序化场景和转场渲染为单独片段，动态叠加用带透明通道的 MOV。
+工作台的「更多 → 导出剪映草稿」与 `motion_export {action:"run", format:"jianying-project"}` 从已保存的时间线生成工程，工具返回任务 ID，用 `motion_render status` 查看结果。草稿按原落点保留主轨、画面叠加、配音、BGM、音效和可编辑字幕，重叠的同类音效自动分轨。普通视频保留素材裁入点，SVG 转为透明 PNG，程序化场景和转场渲染为单独片段，动态叠加用带透明通道的 MOV。
 
 导出目录包含草稿 JSON、`Resources/`、安装脚本和 `drawai-export.json`。在剪映专业版设置中找到「草稿位置」，在导出目录运行 `node ./install-jianying-draft.mjs "剪映草稿位置的绝对路径"`，再从剪映首页的「本地草稿」打开。安装时会创建独立草稿，时间线和素材面板均使用草稿自带的文件。换电脑时，把完整导出目录复制到目标电脑再安装。清单中会记录预渲染、关键帧缓动、音频处理和字幕样式的差异。
 
@@ -303,7 +303,7 @@ AI 不模拟鼠标拖拽，也不直接改 `timeline.json`。先读 revision，�
 
 ## 渲染规格与主题
 
-- 剪辑工作台可在「工程规格」里直接设置片长。AI 可在 `motion_project create` 传 `spec.duration`，或用 `motion_edit` 的 `set_project_spec` 设置。时长按整数帧存储，支持 230 秒等长片。仅改尺寸或帧率时保留原帧数，缩短时若现有内容会越界则拒绝。
+- 剪辑工作台可在「更多 → 工程规格」里直接设置片长。AI 可在 `motion_project create` 传 `spec.duration`，或用 `motion_edit` 的 `set_project_spec` 设置。时长按整数帧存储，支持 230 秒等长片。仅改尺寸或帧率时保留原帧数，缩短时若现有内容会越界则拒绝。
 - 规格支持 12–30 fps、偶数边长 256–1920，默认 1920×1080 / 30fps。旧短动画规格仍为 2–60 秒。
 - `timeline.json` 的 `render` 控制编码与采样，默认 `crf 14 / preset slow / bt709 / scale 1 / samples 1`。`scale² × samples` 预算不超过 8。
 - `motion_project create` 的 `theme` / `themeTokens` 写入 `theme.ts`；风格卡会把自身色板和字体合入主题。

@@ -48,7 +48,58 @@ try {
     actions.push(body)
     return send()
   })
+  const widths = [320, 375, 390, 480, 560, 580, 640, 768, 910, 940, 1180, 1210, 1280, 1366, 1540, 1920]
+  const failures = []
+  for (const width of widths) {
+    await page.setViewport({ width, height: 790, deviceScaleFactor: 1 })
+    const size = await page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(done))
+      const bar = one('.wb-header')
+      const title = one('.wb-title')
+      if (!title.dataset.original) title.dataset.original = title.textContent
+      title.textContent = '假如你能看到和每个人剩余的见面次数 · 这是一段很长的工程名'
+      const triggers = ['.wb-check-toggle', '.wb-creative-toggle', '.wb-save', '.wb-export', '.wb-more summary']
+        .map((name) => document.querySelector(name).getBoundingClientRect())
+      const height = bar.offsetHeight
+      const overflow = Math.max(bar.scrollWidth - bar.clientWidth, ...triggers.map((r) => r.right - innerWidth))
+      const visible = triggers.every((r) => r.left >= 0 && r.width > 16 && r.height > 20)
+      title.textContent = title.dataset.original
+      return { width: innerWidth, height, overflow, visible }
+    })
+    if (size.height > 53 || size.overflow > 1 || !size.visible) failures.push(size)
+  }
+  assert.deepEqual(failures, [], '顶部操作换行或溢出 ' + JSON.stringify(failures))
+  await page.setViewport({ width: 390, height: 695, deviceScaleFactor: 1 })
+  await page.evaluate(async () => {
+    document.documentElement.dataset.drawaiTheme = 'light'
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const drawers = [one('.wb-inspector'), one('.wb-library')].filter(Boolean)
+    await Promise.all(drawers.flatMap((el) => el.getAnimations()).map((animation) => animation.finished.catch(() => {})))
+    if (document.querySelectorAll('button[aria-label="撤销"]').length !== 1 ||
+      document.querySelectorAll('button[aria-label="重做"]').length !== 1) throw Error('撤销或重做入口重复')
+    const menu = one('.wb-more')
+    if (menu.open || one('.wb-candidate-toggle').offsetWidth) throw Error('非常用操作没有默认收起')
+    menu.querySelector('summary').click()
+    await until(() => menu.open && button('导出剪映草稿').offsetWidth, '导出设置')
+    for (const text of ['工程规格', '镜头候选', '时间采样与精确抽帧', '导出剪映草稿']) {
+      const el = button(text, '.wb-more')
+      if (!el || !el.offsetWidth || !menu.contains(document.elementFromPoint(el.getBoundingClientRect().x + 10,
+        el.getBoundingClientRect().y + 8))) throw Error(text + ' 不可操作')
+    }
+  })
+  await screenshot('workbench-menu-mobile')
+  await page.evaluate(async () => {
+    const summary = one('.wb-more summary')
+    summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    if (one('.wb-more').open || document.activeElement !== summary) throw Error('Esc 应收起菜单并回到更多')
+    summary.click()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    if (one('.wb-more').open) throw Error('点击外部没有关闭菜单')
+    document.documentElement.dataset.drawaiTheme = 'dark'
+  })
+  console.log('PASS 16 种宽度的单行工具栏、窄屏菜单、按键与焦点')
   await page.setViewport({ width: 1366, height: 790, deviceScaleFactor: 1 })
+  await screenshot('workbench-compact')
   await page.evaluate(async () => {
     one('.wb-check-toggle').click()
     await until(() => one('.wb-check-film'), '工程检查')

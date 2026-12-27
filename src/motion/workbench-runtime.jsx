@@ -27,6 +27,7 @@ import { TimelineReview } from './workbench-review.jsx'
 import { CandidateDialog } from './workbench-candidates.jsx'
 import { CreativeDialog } from './workbench-creative.jsx'
 import { TitleLayout } from './workbench-titles.jsx'
+import { MoreMenu } from './workbench-more.jsx'
 import { CheckDialog } from './workbench-checks.jsx'
 import { ElementStagger } from './workbench-stagger.jsx'
 import { PathEditor } from './workbench-path.jsx'
@@ -461,8 +462,8 @@ html,body,#root{height:100%;margin:0}
 body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
 .wb-root{height:100%;display:flex;overflow:auto;flex-direction:column;background:var(--wb-bg)}
 .wb-root:focus{outline:none}
-.wb-header{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev);flex-wrap:wrap;min-height:46px}
-.wb-heading{display:flex;align-items:center;gap:7px;min-width:120px;max-width:min(46vw,460px);overflow:hidden}
+.wb-header{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev);flex:0 0 auto;min-height:46px}
+.wb-heading{display:flex;align-items:center;gap:7px;min-width:0;max-width:min(46vw,460px);overflow:hidden}
 .wb-title{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wb-page{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 7px;color:var(--wb-muted);font-size:10.5px;white-space:nowrap}
 .wb-meta{font-size:11.5px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw}
@@ -568,9 +569,9 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
   .wb-preview-col .wb-res-open{max-width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wb-preview-col .wb-transport select[aria-label="预览引擎"]{max-width:95px}
 }
-@media(max-width:1490px){.wb-header .wb-meta{display:none}.wb-heading{max-width:18vw}.wb-header{gap:6px}.wb-header .wb-btn{padding-inline:8px}}
-@media(max-width:1230px){.wb-header .wb-page,.wb-header .wb-btn.icon.optional{display:none}.wb-heading{max-width:14vw;min-width:86px}.wb-header select.wb-btn{max-width:125px}}
-@media(max-width:1090px){.wb-header .wb-heading{max-width:12vw;min-width:65px}.wb-header .wb-btn{padding-inline:6px}}
+@media(max-width:1190px){.wb-header .wb-meta{display:none}.wb-heading{max-width:22vw}.wb-header{gap:6px}.wb-header>.wb-btn{padding-inline:8px}}
+@media(max-width:915px){.wb-header .wb-page{display:none}.wb-heading{max-width:18vw}}
+@media(max-width:890px){.wb-header>.wb-btn,.wb-more>summary.wb-btn{padding-inline:6px}}
 @media(max-width:980px),(max-height:650px){
   .wb-header,.wb-tl-toolbar{gap:5px}
   .wb-preview-col .wb-transport{gap:5px}
@@ -2103,7 +2104,7 @@ function App() {
 
   React.useEffect(() => {
     const onKey = (event) => {
-      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-checks, .wb-review, .wb-candidates, .wb-path')) return
+      if (event.target?.closest?.('.wb-seq, .wb-resources, .wb-creative, .wb-checks, .wb-more, .wb-review, .wb-candidates, .wb-path')) return
       const tag = event.target?.tagName?.toLowerCase()
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable === true
       if (event.key === 'Escape') {
@@ -2143,7 +2144,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative,.wb-checks,.wb-review,.wb-candidates,.wb-path')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-checks,.wb-more,.wb-review,.wb-candidates,.wb-path')) return
     const tag = target?.tagName?.toLowerCase()
     if (target?.closest?.('[role="separator"]') || tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -2267,28 +2268,18 @@ function App() {
     <PlayheadContext.Provider value={playheadStore}>
       <div className="wb-root" style={layout.style} data-expanded={expanded} ref={rootRef} tabIndex={-1} onPointerDownCapture={focusWorkbench} onPointerUpCapture={focusWorkbench}>
       <header className="wb-header">
-        <button type="button" className="wb-btn back" onClick={backToCanvas} title="返回画布；草稿、播放头和撤销历史都会保留" aria-label="返回画布">← 返回画布</button>
+        <button type="button" className="wb-btn back" onClick={backToCanvas} title="返回画布，保留草稿、播放头和撤销历史" aria-label="返回画布">←<span> 返回画布</span></button>
         <div className="wb-heading" title={BOOT.project?.canvas || BOOT.project?.dir || ''}>
           <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
           {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
         </div>
         <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{(timeline.subtitles || []).length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}{(timeline.scenes || []).length ? ' · ' + timeline.scenes.length + ' Scene' : ''}{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
-        <button type="button" className="wb-btn optional" aria-pressed={selected?.kind === 'project'} onClick={() => {
-          setSelected({ kind: 'project' })
-          setSelectedClipIds([])
-          setInspectorOpen(true)
-          if (window.innerWidth <= 980) setLibraryOpen(false)
-        }}>工程规格</button>
         <button type="button" className="wb-btn wb-creative-toggle" aria-label="创作设置" disabled={saving}
           title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
           创作
         </button>
         <button type="button" className="wb-btn wb-check-toggle" title="检查工程、画面和声音" disabled={saving}
           onClick={() => { playerRef.current?.pause(); setChecksOpen(true) }}>检查</button>
-        <button type="button" className="wb-btn wb-candidate-toggle" title="派发镜头任务和比较 Agent 提交的候选" aria-label="镜头候选"
-          disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
-          候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
-        </button>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
           title="展开或收起剪辑素材" onClick={() => {
@@ -2296,28 +2287,41 @@ function App() {
             setLibraryOpen(next)
             if (next && inspectorDrawer) setInspectorOpen(false)
           }}>素材</button>
-        <button type="button" className="wb-btn icon optional" onClick={undo} disabled={!past.length} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
-        <button type="button" className="wb-btn icon optional" onClick={redo} disabled={!future.length} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
-        <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => conflict ? showReview() : save()} disabled={readOnly || saving || !dirty}
-          title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
         <button type="button" className="wb-btn inspector-toggle" onClick={() => {
           const next = !inspectorOpen
           setInspectorOpen(next)
           if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
-        <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
-        <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
-          title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。">
-          <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
-          <option value="auto">自动（优先 DrawAI）</option>
-          <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
-          <option value="ffmpeg">优先直剪</option>
-        </select>
-        <button className="wb-btn" type="button" disabled={readOnly || !!conflict || renderBusy || playing || someActive}
-          aria-label="时间采样与精确抽帧" title="按当前时间采样检查画面。不会改变实时播放预算。"
-          onClick={() => setProofFrame(getPlayhead())}>{sampling && exportEngine.startsWith('drawai')
-            ? (sampling.shutter ? sampling.samples : 1) + ' 采样' : '采样'}</button>
-        <button className="wb-btn primary" onClick={() => startRender()} disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : '导出成片'}</button>
+        <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => conflict ? showReview() : save()} disabled={readOnly || saving || !dirty}
+          title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
+        <button className="wb-btn primary wb-export" aria-label={someActive ? '导出中' : '导出成片'} onClick={() => startRender()}
+          disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : <>导出<span>成片</span></>}</button>
+        <MoreMenu count={candidateCount}>
+          <button type="button" className="wb-btn" aria-pressed={selected?.kind === 'project'} onClick={() => {
+            setSelected({ kind: 'project' })
+            setSelectedClipIds([])
+            setInspectorOpen(true)
+            if (window.innerWidth <= 980) setLibraryOpen(false)
+          }}>工程规格</button>
+          <button type="button" className="wb-btn wb-candidate-toggle" title="派发镜头任务和比较 Agent 提交的候选" aria-label="镜头候选"
+            disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
+            镜头候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
+          </button>
+          <label>成片导出引擎
+            <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
+              title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。">
+              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
+              <option value="auto">自动（优先 DrawAI）</option>
+              <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
+              <option value="ffmpeg">优先直剪</option>
+            </select>
+          </label>
+          <button className="wb-btn" type="button" disabled={readOnly || !!conflict || renderBusy || playing || someActive}
+            aria-label="时间采样与精确抽帧" title="按当前时间采样检查画面。不会改变实时播放预算。"
+            onClick={() => setProofFrame(getPlayhead())}>{sampling && exportEngine.startsWith('drawai')
+              ? '时间采样 · ' + (sampling.shutter ? sampling.samples : 1) + ' 次' : '时间采样与精确抽帧'}</button>
+          <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
+        </MoreMenu>
       </header>
 
       {proofFrame != null && <SamplingDialog frame={proofFrame} revision={revision} request={request}
@@ -3546,8 +3550,8 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
   return (
     <section className="wb-timeline">
       <div className="wb-tl-toolbar">
-        <button className="wb-btn" onClick={onUndo} disabled={!canUndo}>撤销</button>
-        <button className="wb-btn" onClick={onRedo} disabled={!canRedo}>重做</button>
+        <button className="wb-btn" onClick={onUndo} disabled={!canUndo} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
+        <button className="wb-btn" onClick={onRedo} disabled={!canRedo} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
         <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selected.kind === 'project' || selectionLocked || readOnly && selected.kind === 'placeholder'}>删除</button>
