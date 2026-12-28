@@ -54,15 +54,11 @@ HOST_ONLY_MODULES.push('src/motion-capture.js', 'src/motion-film-review.js', 'sr
 HOST_ONLY_MODULES.push('src/svg-export.js', 'src/text-layout.js', 'src/layout-review.js')
 HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/host-skills.js', 'src/drawai-paths.js', 'src/library-location.js', 'src/project-library.js', 'src/project-transfer.js', 'src/project-backup.js', 'src/project-versions.js')
 
-HOST_ONLY_MODULES.push('src/diagram-layout.js')
-
-HOST_ONLY_MODULES.push('src/host-http.js', 'src/host-media.js')
-
-HOST_ONLY_MODULES.push('src/diagram-operations.js')
-
-HOST_ONLY_MODULES.push('src/host-canvas.js')
-
-HOST_ONLY_MODULES.push('src/host-workbench.js')
+HOST_ONLY_MODULES.push(
+  'src/diagram-layout.js', 'src/diagram-operations.js',
+  'src/host-http.js', 'src/host-canvas.js', 'src/host-media.js',
+  'src/host-workbench.js', 'src/host-motion-tools.js',
+)
 
 /**
  * 随宿主半边一起分发的非 JS 资源。

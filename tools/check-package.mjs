@@ -384,7 +384,7 @@ console.log('\n[7] json 参数兼容（宿主可能把 json 参数按字符串�
 {
   // json 参数编译成 JSON Schema `{}`（没有类型），有的模型/宿主会送 "[0, 120]" 这样的字符串。
   // 不做还原的话 Array.isArray(字符串) 恒假，参数会被静默忽略、退回默认值。
-  const host = readFileSync('lib/drawai-host.js', 'utf8')
+  const host = readFileSync('lib/host-motion-tools.js', 'utf8')
   check('有统一的还原函数', /function jsonValue\(value\)/.test(host) && /function jsonObject\(value\)/.test(host) && /function jsonArray\(value\)/.test(host))
   check('预览的 frames 走 jsonArray', /jsonArray\(args\.frames\)/.test(host))
   check('预览的 crop 走 jsonValue', /jsonValue\(args\.crop\)/.test(host))

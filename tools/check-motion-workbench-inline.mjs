@@ -9,7 +9,7 @@ const panel = readFileSync('src/motion-panel.js', 'utf8')
 const runtime = readFileSync('src/motion/workbench-runtime.jsx', 'utf8')
 const previewFrame = readFileSync('src/motion/workbench-preview-frame.js', 'utf8')
 const picture = readFileSync('src/motion/motion-picture.jsx', 'utf8')
-const host = ['src/drawai-host.js', 'src/host-workbench.js'].map(file => readFileSync(file, 'utf8')).join('\n')
+const host = ['src/drawai-host.js', 'src/host-workbench.js', 'src/host-motion-tools.js'].map(file => readFileSync(file, 'utf8')).join('\n')
 
 function functionSource(source, name) {
   const start = source.indexOf('function ' + name + '(')
