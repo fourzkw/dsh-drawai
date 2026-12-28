@@ -10,7 +10,7 @@ const module = {exports:{}}; const require = () => ReactRuntime;
 ${composeClientBody()}
 const node={id:'rich',label:'Hello World',labelHtml:'Hello <b>World</b>',style:'text;html=1;whiteSpace=wrap;',x:20,y:20,w:250,h:100};
 const doc={nodes:[node],edges:[]};
-window.richTest={sanitizeLabelHtml,labelHtmlText,plainLabelHtml,clearRichLabelFormatting,svgTreeToDom,renderDiagram,cloneClipNode,cloneDoc,doc};
+window.richTest={sanitizeLabelHtml,labelHtmlText,plainLabelHtml,clearRichLabelFormatting,svgTreeToDom,renderDiagram,collectClipboard,cloneDoc,doc};
 createRoot(document.getElementById('app')).render(renderDiagram(doc,'light','rich',{current:null},{showGrid:false},{x:0,y:0,w:300,h:150}));`
 const bundled = await build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'js' }, bundle: true, write: false, platform: 'browser', format: 'iife', logOverride: { 'duplicate-object-key': 'silent' } })
 const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<div id="app"></div><script>' + bundled.outputFiles[0].text.replaceAll('</script', '<\\/script') + '</script>') })
@@ -52,7 +52,7 @@ try {
     let ink = 0
     if (loaded) { const canvas=document.createElement('canvas'); canvas.width=300; canvas.height=150; const ctx=canvas.getContext('2d'); ctx.drawImage(image,0,0); const pixels=ctx.getImageData(0,0,300,150).data; for(let i=0;i<pixels.length;i+=4) if(pixels[i+3] && pixels[i]<100 && pixels[i+1]<100 && pixels[i+2]<100) ink++ }
     URL.revokeObjectURL(url)
-    return {safe, imported, shapeRich:shapeRich.labelHtml, wholeColor, wholeSize, shorthandSize, snapshot:snapshot.nodes[0].labelHtml, text:api.labelHtmlText(safe), boldApplied, edited, editedText:api.labelHtmlText(edited), shown:shown && shown.textContent, xml, loaded, ink, copy:api.cloneClipNode(api.doc.nodes[0]).labelHtml}
+    return {safe, imported, shapeRich:shapeRich.labelHtml, wholeColor, wholeSize, shorthandSize, snapshot:snapshot.nodes[0].labelHtml, text:api.labelHtmlText(safe), boldApplied, edited, editedText:api.labelHtmlText(edited), shown:shown && shown.textContent, xml, loaded, ink, copy:api.collectClipboard(api.doc, [api.doc.nodes[0].id]).nodes[0].labelHtml}
   })
   assert.match(result.safe, /<b>bold<\/b>/)
   assert.doesNotMatch(result.safe, /script|onclick|img|background-image/i)

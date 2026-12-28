@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { composeClientBody } from './build.mjs'
 import { applyDocToMxfile, buildMxfile, parseMxfile } from '../src/mxfile.js'
 import { normalizeDrawioDoc, styleWithImageDataUri, styleWithSvgMarkup } from '../src/style-kernel.js'
 
 const React = { Component: class {}, createElement(type, props, ...children) { return { type, props: props || {}, children } } }
 const mod = { exports: {} }
-const api = new Function('module', 'exports', 'require', composeClientBody() + '\nreturn { ...module.exports.__routeInternals, cloneClipNode }')(mod, mod.exports, () => React)
+const api = new Function('module', 'exports', 'require', composeClientBody() + '\nreturn module.exports.__routeInternals')(mod, mod.exports, () => React)
 const flatten = (n) => Array.isArray(n) ? n.flatMap(flatten) : n && typeof n === 'object' ? [n, ...flatten(n.children || [])] : []
 const base = { nodes: [{ id: 'n1', label: '图片说明', x: 100, y: 60, w: 160, h: 100, layer: 'L',
   style: styleWithImageDataUri('', 'data:image/png;base64,AA==') }], edges: [], layers: [{ id: 'L', name: '内容' }], meta: {} }
@@ -38,7 +37,7 @@ assert.ok(changed.includes('<mxRectangle x="1" y="2" width="3" height="4" as="al
 assert.ok(changed.includes('extra="keep"'))
 assert.equal(parseMxfile(changed).doc.nodes[0].labelOffsetX, -220)
 
-const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
+const source = composeClientBody()
 assert.equal(source.indexOf('function onNodeLabelPointerDown('), -1, '节点文字不再可拖')
 assert.equal(source.indexOf('function moveNodeLabel('), -1)
 
