@@ -534,7 +534,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-source-manage{display:flex;margin-top:7px;padding-top:6px;border-top:1px solid var(--wb-border)}
 .wb-source-manage .wb-btn{width:100%;padding:3px 5px;font-size:10px;color:var(--wb-danger);border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
 .wb-source-manage .wb-btn:disabled{color:var(--wb-faint);border-color:var(--wb-border);background:transparent}
-.wb-source-empty{grid-column:1/-1;min-height:150px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-faint);font-size:11.5px;line-height:1.7}
+.wb-source-empty{grid-column:1/-1;min-height:150px;border:1px dashed var(--wb-border);border-radius:8px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--wb-muted);font-size:11.5px;line-height:1.7}
 .wb-stage{flex:1;min-height:120px;background:var(--wb-bg-stage);border:1px solid var(--wb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 
 .wb-stage-tools,.wb-source-monitor{position:absolute;inset:0;z-index:3;touch-action:none;overflow:hidden}
@@ -798,7 +798,10 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-job .stale{color:var(--wb-warn)}
 .wb-job .wb-open-film{display:inline-flex;align-items:center;text-decoration:none;margin-top:5px}
 .wb-job .wb-output-path{word-break:break-all;font-size:10px;color:var(--wb-dim);margin-top:4px}
-.wb-empty{color:var(--wb-faint);font-size:12px;line-height:1.7;padding:8px 2px}
+.wb-empty{color:var(--wb-muted);font-size:12px;line-height:1.7;padding:8px 2px}
+.wb-tips{margin-top:9px}
+.wb-tips summary{cursor:pointer;color:var(--wb-accent-soft)}
+.wb-tips p{margin:6px 0 0}
 .wb-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--wb-toast);border:1px solid var(--wb-border-strong);color:var(--wb-text);padding:8px 14px;border-radius:9px;font-size:12px;z-index:30;box-shadow:var(--wb-shadow);max-width:80vw}
 .wb-error{color:var(--wb-danger);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .wb-mini{font-size:10.5px;color:var(--wb-dim);line-height:1.5}
@@ -2128,7 +2131,7 @@ function App() {
         event.preventDefault(); if (event.shiftKey) redo(); else undo(); return
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return }
-      if (event.code === 'Space') { event.preventDefault(); togglePlay(event); return }
+      if (event.code === 'Space' && !event.target?.closest?.('summary')) { event.preventDefault(); togglePlay(event); return }
       if (event.key === 'ArrowLeft') { event.preventDefault(); seek(playheadStore.getFrame() - (event.shiftKey ? fps : 1)); return }
       if (event.key === 'ArrowRight') { event.preventDefault(); seek(playheadStore.getFrame() + (event.shiftKey ? fps : 1)); return }
       if (event.key === 's' || event.key === 'S') { event.preventDefault(); splitSelected(); return }
@@ -2238,11 +2241,17 @@ function App() {
     }
     setMessage('已加入 ' + ranges.length + ' 段可编辑标题，可整体撤销')
   }
-  const openSequence = (source, clip) => {
+  const openSequence = React.useCallback((source, clip) => {
     playerRef.current?.pause()
     showSource(null)
     editSequence({ sourceId: source.id, clipId: clip?.id, projectFrame: getPlayhead() })
-  }
+  }, [getPlayhead, playerRef])
+  const monitorSource = React.useCallback((source) => {
+    if (source.recipeId === 'sequence') return openSequence(source)
+    playerRef.current?.pause()
+    showSource(source)
+    if (libraryDrawer) closeLibrary()
+  }, [closeLibrary, libraryDrawer, openSequence, playerRef])
   const commitSequence = (sourceId, local, operation, record, instancePath) => {
     const prepared = commandWithStableIds(local, operation)
     const next = runCommand(timelineRef.current, { op: 'edit_sequence', sourceId, ...(instancePath && { instancePath }), operations: [prepared] })
@@ -2261,7 +2270,6 @@ function App() {
   const overlays = React.useMemo(() => overlayTracksOf(timeline), [timeline])
   const main = React.useMemo(() => mainTrackOf(timeline), [timeline])
   const overlayClipCount = React.useMemo(() => overlays.reduce((count, track) => count + track.clips.length, 0), [overlays])
-  const unused = timeline.shots.filter((s) => OPS.isPlayableSource(s) && !sourceUsageById.get(s.id)?.usedByClips && !sourceUsageById.get(s.id)?.referencedBySources)
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
 
   return (
@@ -2343,7 +2351,7 @@ function App() {
       {titleLayout && <TitleLayout context={titleLayout} fps={fps} total={total} request={request}
         blocked={dirty || readOnly || !!conflict || saving || revision !== titleLayout.revision}
         onApply={adoptTitles} onClose={() => setTitleLayout(null)} />}
-      {readOnly ? <div className="wb-banner">当前画布是只读的：可以查看和试编，保存与导出会被宿主拒绝。</div> : null}
+      {readOnly ? <div className="wb-banner">只读模式下可以预览和试编，改动不会保存。</div> : null}
       {conflict && <div className="wb-banner wb-draft-conflict">
         <span>{conflict.error || '另一窗口已保存新版本，当前草稿已保留'}</span>
         <button className="wb-btn" disabled={saving} onClick={showReview}>比较修改</button>
@@ -2353,13 +2361,8 @@ function App() {
       {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
       <div className="wb-main">
         {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
-        <SourceMonitorContext.Provider value={(source) => {
-          if (source.recipeId === 'sequence') return openSequence(source)
-          playerRef.current?.pause(); showSource(source)
-          if (libraryDrawer) setLibraryOpen(false)
-        }}>
-        <SourceLibrary arrange={!readOnly && unused.length && unused.length <= 200
-          ? () => editNative({ op: 'arrange_sources', shotIds: unused.map((s) => s.id), idPrefix: OPS.newClipId('arrange') }) : null}
+        <SourceMonitorContext.Provider value={monitorSource}>
+        <SourceLibrary arrange={readOnly ? null : editNative}
           open={libraryOpen} onClose={closeLibrary}
           sources={sourceList} fps={fps} latest={latestSourceIds} usageById={sourceUsageById}
           referenceTargets={sourceReferenceTargets} timelineStyleSlug={timeline.style?.slug || ''}
@@ -2471,22 +2474,24 @@ function App() {
             />
           ) : (
             <div className="wb-empty">
-              选中时间轴上的片段查看轨道、裁入点和透明度。按住 Ctrl/⌘ 或 Shift 可多选，随后在时间轴工具栏「编组」。<br /><br />
-              主镜头轨：拖动片段重排，拖两端裁剪，按 S 在播放头处分割。<br />
-              字幕轨：拖动或裁剪时间，在属性面板改文字、颜色和词级高亮。<br />
-              剪辑素材：从素材区把图表、图片、视频或动画场景添加到播放头，主轨与叠加轨可各放一份。<br />
-              音频轨：拖动落点、拖右边缘改时长、在属性里调音量。带 🔒 的是卡点绑定，先解除绑定再动位置。<br />
-              分组：点任一成员会选中整组；纯叠加轨分组可整体拖动，主轨分组可整体删除但不能自由平移。
+              选中时间轴上的片段、字幕或音频，在这里调整属性。
+              <details className="wb-tips">
+                <summary>剪辑快捷键与操作</summary>
+                <p>空格播放或暂停。← → 逐帧移动，按住 Shift 每次跳一秒。</p>
+                <p>拖动主轨片段重排，拖两端裁剪。选中片段后按 S 在播放头处分割。</p>
+                <p>按住 Ctrl、⌘ 或 Shift 多选，再点「编组」。叠加轨分组可一起移动。</p>
+                <p>拖动字幕调时间，选中后改文字和颜色。音频可调音量和时长，卡点音频要先解除绑定才能移动。</p>
+              </details>
             </div>
           )}
 
           <div className="wb-render">
             <div className="wb-inspector-head" style={{ marginBottom: 4 }}>
-              <h3 style={{ margin: 0 }}>导出任务</h3>
+              <h3 style={{ margin: 0 }}>{renderJob || jobs.length ? '导出任务' : '暂无导出任务'}</h3>
               <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新导出任务">刷新</button>
             </div>
             {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender}
-              retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} /> : <div className="wb-empty">还没有从工作台提交的渲染。</div>}
+              retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} /> : null}
             {jobs.filter((job) => job.id !== renderJob?.id).slice(0, 6).map((job) => (
               <JobCard key={job.id} job={job} currentRevision={revision} dirty={dirty}
                 retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} />
@@ -2504,7 +2509,7 @@ function App() {
         onAddPlaceholder={addPlaceholder} readOnly={readOnly}
         onAddCaption={addCaptionAtPlayhead}
         onGroup={groupSelected} onUngroup={ungroupSelected} seek={seek} resolution={resolution}
-        dirty={dirty} snapshot={snapshot} apply={apply} run={run} message={setMessage}
+        snapshot={snapshot} apply={apply} run={run} message={setMessage}
         main={main} overlays={overlays} drag={drag} setDrag={setDrag}
         onSplit={splitSelected} onRemove={removeSelected} onUndo={undo} onRedo={redo} canUndo={!!past.length} canRedo={!!future.length}
       />
@@ -3400,19 +3405,25 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
   const [query, setQuery] = React.useState('')
   const [category, setCategory] = React.useState('all')
   const videoInput = React.useRef(null)
-  const needle = query.trim().toLowerCase()
-  const categoryCounts = React.useMemo(() => new Map(SOURCE_CATEGORIES.map((item) => [
-    item.id, sources.filter(item.match).length,
-  ])), [sources])
-  const filtered = React.useMemo(() => {
-    const activeCategory = SOURCE_CATEGORIES.find((item) => item.id === category) || SOURCE_CATEGORIES[0]
+  const needle = query.normalize('NFKC').trim().toLowerCase()
+  const matches = React.useMemo(() => {
+    if (!needle) return sources
+    const terms = needle.split(/\s+/)
     return sources.filter((source) => {
-      if (!activeCategory.match(source)) return false
-      if (!needle) return true
-      return [sourceLabel(source), source.id, sourceTypeLabel(source), source.cardId, source.styleKey, source.styleSlug]
-        .filter(Boolean).join('\n').toLowerCase().includes(needle)
+      const text = [sourceLabel(source), source.id, sourceTypeLabel(source), source.file, source.cardId, source.styleKey, source.styleSlug]
+        .filter(Boolean).join('\n').normalize('NFKC').toLowerCase()
+      return terms.every((word) => text.includes(word))
     })
-  }, [category, needle, sources])
+  }, [needle, sources])
+  const categoryCounts = React.useMemo(() => new Map(SOURCE_CATEGORIES.map((item) => [
+    item.id, matches.filter(item.match).length,
+  ])), [matches])
+  const current = SOURCE_CATEGORIES.find((item) => item.id === category) || SOURCE_CATEGORIES[0]
+  const filtered = current.id === 'all' ? matches : matches.filter(current.match)
+  const unused = arrange ? filtered.filter((s) => {
+    const usage = usageById.get(s.id)
+    return latest.has(s.id) && isPlayableSource(s) && !usage?.usedByClips && !usage?.referencedBySources
+  }) : []
   return (
     <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} inert={!open} aria-label="剪辑素材">
       {open ? <>
@@ -3434,20 +3445,27 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
             void onImportVideo(file)
           }} />
         </div>
-        <label className="wb-library-search">
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
-        </label>
-        <div className="wb-library-filters" role="group" aria-label="素材分类">
-          {SOURCE_CATEGORIES.map((item) => {
-            const count = categoryCounts.get(item.id) || 0
-            return (
-              <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
-                onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
-            )
-          })}
-        </div>
+        {Boolean(sources.length || query || category !== 'all') && <>
+          <label className="wb-library-search">
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
+          </label>
+          <div className="wb-library-filters" role="group" aria-label="素材分类">
+            {SOURCE_CATEGORIES.map((item) => {
+              const count = categoryCounts.get(item.id) || 0
+              return (
+                <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
+                  onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
+              )
+            })}
+          </div>
+        </>}
       </div>
-      {arrange && <button type="button" className="wb-btn" onClick={arrange}>按顺序追加未上轨素材</button>}
+      {unused.length > 0 && (unused.length <= 200
+        ? <button type="button" className="wb-btn wb-arrange" title="按当前列表顺序，把未使用的最新版素材追加到主轨末尾"
+            onClick={() => arrange({ op: 'arrange_sources', shotIds: unused.map((s) => s.id), idPrefix: OPS.newClipId('arrange') })}>
+            追加 {unused.length} 项未用素材到主轨
+          </button>
+        : <div className="wb-mini">未用素材超过 200 项，筛选后可批量追加。</div>)}
       <div className="wb-library-grid">
         {filtered.length ? filtered.map((source) => (
           <SourceCard key={source.id} source={source} fps={fps} latest={latest} usage={usageById.get(source.id) || EMPTY_SOURCE_USAGE}
@@ -3456,7 +3474,10 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
             deleting={deletingSourceId === source.id} styleBusy={styleBusy} />
         )) : (
           <div className="wb-source-empty">
-            {sources.length ? '没有匹配的素材。换个分类或清除搜索后再试。' : '还没有剪辑素材。点上方「从画布添加」选择当前页元素；也可以返回画布选中后点「加入剪辑素材」。'}
+            {sources.length ? <>
+              没有匹配的素材
+              <button type="button" className="wb-btn" onClick={() => { setQuery(''); setCategory('all') }}>清除筛选</button>
+            </> : readOnly ? '工程里还没有素材。' : '从画布添加元素或导入视频，再点「＋ 主轨」开始剪辑。'}
           </div>
         )}
       </div>
@@ -3481,7 +3502,7 @@ function TimelinePlayhead({ ppf }) {
 }
 
 const TimelinePanel = React.memo(function TimelinePanel(props) {
-  const { timeline, sources, ppf, setPpf, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, dirty, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
+  const { timeline, sources, ppf, setPpf, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const { readOnly, placeholders, onSelectPlaceholder, onAddPlaceholder } = props
   const scrollerRef = React.useRef(null)
   const contentW = Math.max(600, total * ppf + 140)
@@ -3572,7 +3593,6 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
         <button className="wb-btn" onClick={fit}>适配</button>
         <span className="wb-mini">缩放</span>
         <input type="range" min={0.02} max={9} step={0.01} value={ppf} onChange={(event) => setPpf(Number(event.target.value))} style={{ width: 110, accentColor: '#7d6ae0' }} />
-        <span className="wb-mini">{dirty ? '未保存' : '已保存'}</span>
       </div>
       <div className="wb-tl-scroll" ref={scrollerRef}>
         <div className="wb-tl-content" style={{ width: HEADER_W + contentW }}>
