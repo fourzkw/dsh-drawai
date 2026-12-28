@@ -56,6 +56,8 @@ HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/host-skills.js', 'src/drawai-p
 
 HOST_ONLY_MODULES.push('src/diagram-layout.js')
 
+HOST_ONLY_MODULES.push('src/host-http.js', 'src/host-media.js')
+
 /**
  * 随宿主半边一起分发的非 JS 资源。
  *
