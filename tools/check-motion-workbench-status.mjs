@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { apply } from '../src/index.js'
 import { buildCanvas } from '../src/canvas-format.js'
 import { workbenchBundleKey } from '../src/motion/workbench.js'
+import { compileScenePack, sceneDependencies } from '../src/motion/scene-compiler.js'
 import { readTimeline } from '../src/motion/timeline-store.js'
 import { timelineRevision } from '../src/motion/timeline.js'
 
@@ -145,7 +146,48 @@ try {
   fs.symlinkSync(join(root, 'external'), file('linked'), process.platform === 'win32' ? 'junction' : 'dir')
   assert.equal((await poll(beforeLink)).bundleStale, true)
   assert.throws(currentKey, /预览依赖不在工程目录内/)
-  console.log('ok: preview-status 热轮询零内容读取，修订/场景/依赖/动态目录/真实路径校验通过')
+  // 原生预览需要读取场景内容，但同一次更新里每个共享脚本只读取一次。
+  const shared = file('components', 'actors')
+  fs.mkdirSync(shared, { recursive: true })
+  const piece = 'components/actors/figure.ts'
+  const code = 'export const x = 1'
+  write(piece, code)
+  const scenes = Array.from({ length: 12 }, (_, i) => {
+    const name = 'scene-' + i + '.tsx'
+    write(name, 'import {x} from "./components/actors/figure"; export default function V(){return <div>{x}</div>}')
+    return { recipeId: 'scene', file: name }
+  })
+  const compile = () => compileScenePack(dir, scenes)
+  let first
+  try {
+    fs.readFileSync = (...args) => { reads.push(args[0]); return read(...args) }
+    syncBuiltinESMExports()
+    first = compile()
+  } finally {
+    fs.readFileSync = read
+    syncBuiltinESMExports()
+  }
+  assert.equal(reads.filter((path) => path === file(piece)).length, 1)
+  assert.equal(reads.length, scenes.length + 1)
+  assert.ok(Object.values(first.modules).every((mod) => mod.body))
+  const entry = scenes[0].file
+  const before = sceneDependencies(dir, entry)
+  const stamp = fs.statSync(file(piece)).mtime
+  write(piece, code.replace('1', '2'))
+  fs.utimesSync(file(piece), stamp, stamp)
+  const next = compile()
+  assert.ok(scenes.every(({ file }) => next.modules[file].revision !== first.modules[file].revision))
+  assert.notDeepEqual(sceneDependencies(dir, entry), before)
+  write(piece + 'x', 'export const x =')
+  assert.ok(compile().modules[entry].syntax, '新增的 .tsx 优先于 .ts')
+  fs.unlinkSync(file(piece + 'x'))
+  assert.equal(compile().revision, next.revision)
+  fs.unlinkSync(file(piece))
+  assert.match(compile().modules[entry].error, /找不到工程组件/)
+  fs.rmdirSync(shared)
+  fs.symlinkSync(join(root, 'external'), shared, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.match(compile().modules[entry].error, /符号链接/)
+  console.log('ok: 兼容预览无变更零内容读取，原生预览每轮按文件去重，验证内容与真实路径')
 } finally {
   fs.rmSync(root, { recursive: true, force: true })
 }
