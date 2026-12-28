@@ -2440,7 +2440,7 @@ console.log('\n暗色外观不该改节点里的字色（浅底浅字 = 看不�
 
 console.log('\n字号/字色菜单里不再有「默认」那一项')
 {
-  const srcText = readFileSync(source, 'utf8')
+  const srcText = clientBody
   const bodyOf = (name) => {
     const start = srcText.indexOf('function ' + name + '(')
     if (start < 0) return ''

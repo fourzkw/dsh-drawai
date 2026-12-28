@@ -832,7 +832,7 @@ console.log('\n右键菜单：几类只显示当前值，并排成一行')
   // 需求："右键时不要把所有元素的所有类型都展示出来……仅展示每一类的当前值，每一类可通过下拉列表切换"，
   // 随后确认："三个「类：当前值」并排成一行"。
   // 以前一屏铺着 形状 10 个缩略图 + 配色 8 个色块 + 字号 6 个 + 线型 4 个 + 样式 3 个 + 箭头 4 个。
-  ok(/function menuSelectRow\(cats\)/.test(src), '有 menuSelectRow（一次给出若干类）')
+  ok(/function menuSelectRow\(cats, menu, setMenu\)/.test(src), '有 menuSelectRow（一次给出若干类）')
   ok(/menu\.openKey === cat\.key/.test(src), '展开状态记在 menu.openKey 上（换元素右键自动收起、点另一类收起上一类）')
   ok(/className: 'drawai-btn drawai-select-chip'/.test(src), '每一类是一个 chip 按钮（不是整行）')
   ok(/cat\.label \+ '：' \+ cat\.value/.test(src), 'chip 上显示的就是「类名：当前值」')

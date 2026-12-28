@@ -86,7 +86,8 @@ assert.equal(state, idle, 'empty queue does not force a new render')
 assert.deepEqual(selections, [['v1']], 'restored legacy task focuses a node only once')
 cleanup()
 
-const panelCode = source.slice(source.indexOf('function VideoExportJobs('), source.indexOf('function DrawingQueuePanel('))
+const toolbar = readFileSync(new URL('../src/canvas-toolbar.js', import.meta.url), 'utf8')
+const panelCode = toolbar.slice(toolbar.indexOf('function VideoExportJobs('), toolbar.indexOf('function DrawingQueuePanel('))
 const React = { useState: (value) => [value, () => {}], createElement: (type, props, ...children) => ({ type, props: props || {}, children }) }
 const Panel = new Function('React', panelCode + '\nreturn VideoExportJobs')(React)
 const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node, ...flatten(node.children)] : []

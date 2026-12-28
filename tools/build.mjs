@@ -147,6 +147,7 @@ export function composeClientBody() {
 // Canvas modules share the client factory scope, like the existing panels.
 // No extra runtime requests. Keep code that reads editor state inside functions.
 const CANVAS_MODULES = [
+  'canvas-toolbar',
   'canvas-geometry',
   'canvas-routing',
   'canvas-render',

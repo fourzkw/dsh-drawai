@@ -97,7 +97,7 @@ assert.ok(cancelled)
 
 // 视频绘制和导出使用与图片同一个悬停卡片，验证真正的展开/延迟关闭行为。
 {
-  const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src/canvas-toolbar.js', import.meta.url), 'utf8')
   const popoverSource = source.slice(source.indexOf('function positionStylePanel('), source.indexOf('function ColorPalette(')) +
     source.slice(source.indexOf('function ToolbarPopover(props)'), source.indexOf('const ImageTraceControl = ToolbarPopover'))
   const refs = [], effects = [], timers = new Map(), listeners = new Map()
