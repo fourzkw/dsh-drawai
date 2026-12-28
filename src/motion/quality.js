@@ -63,7 +63,7 @@ const RECOMMENDATIONS = {
   invalid_subtitle: '把字幕限制在片长内，并保证 endFrame 大于 startFrame。',
   invalid_subtitle_word: '重算词时间戳，使其落在字幕的文字时长内。',
   audio_out_of_range: '缩短音轨或前移起点，避免导出时被裁掉。',
-  empty_main_track: '先把至少一个可播放素材加入主镜头轨。',
+  empty_main_track: '可把素材添加到主轨或叠加轨。',
   invalid_scene_range: '调整 Scene 的绑定片段或时间范围。',
   missing_scene_clip: '移除失效 clipId，或恢复被引用的片段。',
   missing_scene_card: '把镜头卡重新导入工程，或清除失效来源引用。',

@@ -483,6 +483,17 @@ check('叠加轨层级操作只交换轨道顺序', () => {
   assert.deepEqual(overlayTracksOf(moved).map((track) => track.id), [before[1], before[0]])
 })
 
+check('只有叠加画面时不提示缺主镜头，画面轨全空时保留一次提示', () => {
+  const input = fixture()
+  const [main, overlay] = input.tracks
+  overlay.clips = main.clips.splice(0)
+  const result = validateProjectTimeline(input)
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.warnings, [])
+  overlay.clips = []
+  assert.deepEqual(validateProjectTimeline(input).warnings.map((issue) => issue.code), ['empty_main_track'])
+})
+
 check('结构校验能定位视频超长、断引用与字幕问题', () => {
   const broken = fixture()
   broken.shots.push({ id: 'video-2', recipeId: 'video', kind: 'video', file: 'short.mp4', sourceDurationFrames: 30 })

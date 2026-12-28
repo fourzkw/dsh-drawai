@@ -2281,7 +2281,13 @@ function App() {
           <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
           {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
         </div>
-        <div className="wb-meta">{timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s · {main.clips.length} 镜{(timeline.subtitles || []).length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}{(timeline.scenes || []).length ? ' · ' + timeline.scenes.length + ' Scene' : ''}{overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}</div>
+        <div className="wb-meta">
+          {timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s
+          {main.clips.length ? ' · ' + main.clips.length + ' 镜' : ''}
+          {timeline.subtitles?.length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}
+          {timeline.scenes?.length ? ' · ' + timeline.scenes.length + ' Scene' : ''}
+          {overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}
+        </div>
         <button type="button" className="wb-btn wb-creative-toggle" aria-label="创作设置" disabled={saving}
           title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
           创作
