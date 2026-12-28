@@ -28,6 +28,7 @@ for (const [slug, expected] of [
   ['05-cel-boil', ['Caveat', 'LXGW Marker Gothic', 'Long Cang']],
   ['20-pixel', ['Press Start 2P', 'Fusion Pixel 12']],
   ['24-what-if', ['Noto Sans SC', 'JetBrains Mono']],
+  ['25-biography', ['Noto Serif SC', 'Noto Sans SC', 'JetBrains Mono']],
 ]) {
   const tempRoot = tmpdir(), dir = mkdtempSync(join(tempRoot, 'drawai-style-font-'))
   try {
@@ -46,7 +47,7 @@ for (const [slug, expected] of [
       assert.throws(() => assertCreativeDelivery(dir, checked), /交付/)
     }
     const guide = readFileSync(join(dir, 'STYLE.md'), 'utf8')
-    if (slug === '24-what-if') {
+    if (style.origin?.source === 'DrawAI') {
       assert.ok(guide.includes(style.brief.trim()))
     } else {
       assert.match(guide, /创意参考/)
@@ -62,4 +63,4 @@ for (const [slug, expected] of [
     if (rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) rmSync(dir, { recursive: true, force: true })
   }
 }
-console.log('15 种 MG 风格的推荐字体与内置字体一致，手绘、像素和假如系列的主题、说明与字体文件均通过')
+console.log('15 种视觉风格的推荐字体与内置字体一致，手绘、像素、假如系列和人物志的主题、说明与字体文件均通过')

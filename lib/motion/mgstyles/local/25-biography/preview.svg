@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <title>人物志 · 架桥人林岚（虚构人物）</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#222436"/><stop offset=".65" stop-color="#AC6152"/><stop offset="1" stop-color="#FFD78D"/></linearGradient>
+    <linearGradient id="water" x2="0" y2="1"><stop stop-color="#EEAE7E"/><stop offset="1" stop-color="#172536"/></linearGradient>
+    <linearGradient id="skin" x2="0" y2="1"><stop stop-color="#FCD197"/><stop offset=".5" stop-color="#F5B47A"/><stop offset="1" stop-color="#F1A063"/></linearGradient>
+    <radialGradient id="sun"><stop stop-color="#FFF1C6"/><stop offset="1" stop-color="#FFC072" stop-opacity="0"/></radialGradient>
+    <g id="span" fill="none" stroke="#302B39">
+      <path d="M-30 0H30L40 134H-40Z" fill="#513E48"/>
+      <path d="M-47 11H47M-50 135H50" stroke-width="15"/>
+      <path d="M0 12C117-186 443-186 560 12M0 24C121-168 439-168 560 24" stroke-width="7"/>
+      <path d="M0 8C117-190 443-190 560 8" stroke="#EFC47F" stroke-width="3"/>
+      <path d="M61-53V10M126-96V10M199-119V10M280-134V10M361-119V10M434-96V10M499-53V10" stroke-width="5"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1920V760H0Z"/>
+  <circle cx="982" cy="350" r="477" fill="url(#sun)"/>
+  <circle cx="982" cy="350" r="106" fill="#FFF1C6"/>
+  <path d="M0 470L312 378L445 398L537 359L682 412L846 339L963 438L1055 421L1160 345L1296 393L1836 161L1920 232V710H0Z" fill="#A46458"/>
+  <path d="M0 258L216 432L338 495L431 468L668 556L789 508L886 548L1160 407L1234 439L1561 518L1883 377L1920 385V738H0Z" fill="#69404B"/>
+  <path d="M0 430L294 621L425 644L586 597L907 680L1120 628L1408 650L1920 438V738H0Z" fill="#3B3042"/>
+  <path d="M0 711H1920V1080H0Z" fill="url(#water)"/>
+  <path d="M831 732H1132L955 753L1072 767L978 784L1089 803L801 809L985 792L865 765L991 749Z" fill="#FFE4A8" opacity=".74"/>
+  <use href="#span" x="-180" y="642"/><use href="#span" x="380" y="642"/><use href="#span" x="940" y="642"/>
+  <path d="M0 640H1920V664H0Z" fill="#302B39"/><path d="M0 640H1920" stroke="#F3C482" stroke-width="5"/>
+  <path d="M0 823L260 927L191 931L660 1080H0Z" fill="#172536"/>
+  <path d="M509 828Q627 842 791 822L738 858H547ZM575 827V792L601 768H684L720 792V829Z" fill="#211D2D"/>
+  <path d="M595 797H671V821H595Z" fill="#FFCA6C"/>
+  <path d="M735 171q19-8 35 10q17-17 35-12M835 121q21 2 34 21q12-20 31-21M942 173q18-8 26 10q10-18 28-10" fill="none" stroke="#352939" stroke-width="7"/>
+  <g fill="#FFF1D6" font-family="Noto Serif SC,SimSun,serif" text-anchor="middle" font-weight="bold">
+    <text x="440" y="201" font-size="66" fill="#FFDB94">架桥人</text>
+    <path d="M138 177H296M582 177H742" stroke="#FFDB94" stroke-width="4"/>
+    <text x="440" y="417" font-size="194">林 岚</text>
+  </g>
+  <g transform="translate(1440 414)">
+    <g transform="scale(1.28 1.28)">
+      <path d="M-57 192 L115 87 L145 303 L23 419 L-76 297Z" fill="#DF8D59"/>
+      <path d="M-57 187 L116 101 L37 271 L-63 249Z" fill="#984C3D"/>
+      <path d="M-59 251 L-128 284 Q-152 357-259 397 Q-368 442-395 559 L-436 828 H540 L458 568 Q441 461 344 397 L167 272 L70 349 L-69 325Z" fill="#495D72"/>
+      <path d="M-130 312 L-66 825 H-429 L-398 561 Q-384 466-275 407Z" fill="#F7C98E36"/>
+      <path d="M-263 412 Q-338 486-327 576 L-248 803 H-386 Q-406 510-350 469Z M242 423 Q365 496 419 805 H278Z" fill="#1B2B40"/>
+      <path d="M-117 279 L-232 381 L-178 390 L-207 433 L-32 638Z" fill="#8191A0"/>
+      <path d="M152 277 L298 388 L223 393 L264 433 L-62 694Z" fill="#263A53"/>
+      <path d="M155 263 L273 368 L192 380 L233 419 L-62 663Z" fill="#627488"/>
+      <path d="M-131 285 Q-191 363-270 401 Q-378 459-392 538" fill="none" stroke="#FFE1A0" stroke-width="6"/>
+      <g transform="translate(109 293)">
+        <path d="M-12-16 Q88-42 188 18 T416 32 L375 65 L439 90 Q322 137 181 67 Q91 22-5 46Z" fill="#B33D32"/>
+        <path d="M10 7 Q95-33 183 19 T394 46 Q300 81 183 36 T10 7" fill="#E96C43"/>
+      </g>
+      <path d="M-65 215 L-123 275 Q-152 368-61 444 Q5 432 159 270 L138 192 Q39 272-68 295Z" fill="#B33D32"/>
+      <path d="M-80 323 Q47 273 138 207 Q118 260-80 347Z M-69 232 L-111 269 L-90 296Z" fill="#FA9458"/>
+      <path d="M-55 412 Q12 338 120 292 Q42 369-55 443 L-93 425 L-125 348Z" fill="#782637"/>
+      <path d="M-102 345 L-47 332 L-19 378 L-65 425 L-122 394Z" fill="#D74D36"/>
+      <path d="M-101 346 L-47 332 L-76 353 L-118 376Z" fill="#FFB268"/>
+      <path d="M-108 399 L-52 422 L-74 560 L-104 516 L-139 528Z" fill="#B33D32"/>
+      <g transform="translate(48 188)">
+        <g transform="translate(-48 -188)">
+          <ellipse cx="211" cy="-91" rx="97" ry="109" fill="#3C3440"/>
+          <path d="M152-169 Q220-221 275-169 Q231-193 203-168 Q299-187 308-94 Q255-168 178-131Z" fill="#8B8180"/>
+          <path d="M231-2 Q284-38 302-100 Q312-28 242 9Z" fill="#251D29"/>
+          <path d="M-202-30 Q-266-163-139-239 C-27-313 192-253 201-99 Q244 27 123 141 L14 187Z" fill="#3C3440"/>
+          <path d="M-182-115 Q-154-194-21-186 Q112-176 138-68 L126 92 L95 151 Q58 188-54 227 Q-116 245-142 179 L-169 114 L-181 94 L-209 79 Q-222 71-206 51 L-185 14 L-199-26Z" fill="url(#skin)"/>
+          <path d="M-180-113 Q-124-185-10-174 Q-130-150-191-56 L-199-26Z M-180 14 L-212 70 L-204 76 L-175 79 L-189 69Z" fill="#FFE4AC"/>
+          <path d="M45-98 L133-40 L122 102 L92 149 L-39 222 L26 154 L-6 100 L56 49Z" fill="#D88458"/>
+          <path d="M-7-142 Q94-159 104-69 L86 31 L118 7 L162 4 Q170-170 32-197Z" fill="#3C3440"/>
+          <path d="M-207-26 C-246-142-179-239-36-254 Q136-267 184-119 Q73-225-17-152 Q-120-92-187-109Z" fill="#3C3440"/>
+          <path d="M-219-86 Q-158-255-8-223 Q-95-215-131-162 Q-37-235 80-196 Q-6-202-56-154 Q-148-108-186-125 Q-123-134-96-166 Q-180-114-203-124Z" fill="#8B8180"/>
+          <path d="M-218-65 Q-229-199-100-250 Q-6-290 108-215 Q-2-262-79-223 Q-156-200-201-132 L-147-185 Q-197-120-218-65Z" fill="#FFDC99"/>
+          <path d="M-24-150 Q55-208 116-167 Q78-181 50-158 Q122-160 149-44 L129-10 Q81-111-24-150Z" fill="#8B8180"/>
+          <path d="M-44-154 Q57-181 97-58 L99-2 Q84-102 4-130 L54-98Z M-181-147 Q-69-204-40-204 L-93-201Z" fill="#DCC4A4"/>
+          <ellipse cx="113" cy="49" rx="43" ry="60" fill="#EEA268"/>
+          <path d="M87 35 Q97-10 129 7 Q160 31 121 82 Q95 93 103 61 Q132 49 122 31 Q113 19 87 35Z" fill="#944839"/>
+          <path d="M88 44 Q104 15 123 29 Q107 23 103 50 L90 66Z" fill="#FFD495"/>
+          <ellipse cx="106" cy="102" rx="10" ry="10" fill="#FFE1A0"/>
+          <g transform="translate(-162 -6)">
+            <g transform="scale(0.52 1)">
+              <path d="M-44-35 Q-2-66 53-40 L22-39 Q-12-45-38-24Z" fill="#3C3440"/>
+              <path d="M-32 11 L26 3 L4 20Z" fill="#CD7350"/>
+              <g transform="scale(1 1)">
+                <path d="M-36 3 Q-10-22 34-2 Q-1 13-36 3Z" fill="#FFEBCD"/>
+                <ellipse cx="-10" cy="-2" rx="11" ry="11" fill="#251D29"/>
+                <ellipse cx="-14" cy="-6" rx="3" ry="3" fill="#FFF4DD"/>
+                <path d="M-41 7 Q-14-27 36-5 L48-11 L36-1 Q-9-14-41 7Z" fill="#251D29"/>
+              </g>
+            </g>
+          </g>
+          <g transform="translate(-62 -4)">
+            <g transform="scale(1 1)">
+              <path d="M-44-35 Q-2-66 53-40 L22-39 Q-12-45-38-24Z" fill="#3C3440"/>
+              <path d="M-32 11 L26 3 L4 20Z" fill="#CD7350"/>
+              <g transform="scale(1 1)">
+                <path d="M-36 3 Q-10-22 34-2 Q-1 13-36 3Z" fill="#FFEBCD"/>
+                <ellipse cx="-10" cy="-2" rx="11" ry="11" fill="#251D29"/>
+                <ellipse cx="-14" cy="-6" rx="3" ry="3" fill="#FFF4DD"/>
+                <path d="M-41 7 Q-14-27 36-5 L48-11 L36-1 Q-9-14-41 7Z" fill="#251D29"/>
+              </g>
+            </g>
+          </g>
+          <path d="M-130-22 L-159 62 Q-139 57-120 69 Q-142 35-130-22Z" fill="#D38052"/>
+          <path d="M-203 76 Q-177 70-153 80 L-145 88 L-167 83 Q-195 87-203 76Z" fill="#A14F38"/>
+          <path d="M-187 82 Q-177 73-164 82Z" fill="#251D29"/>
+          <path d="M-168 123 Q-154 111-141 119 Q-123 111-88 116 L-137 132 L-162 131Z" fill="#A33E34"/>
+          <path d="M-162 130 L-104 122 Q-132 157-162 130Z" fill="#DC6B4C"/>
+          <path d="M-167 128 Q-133 129-89 116" fill="none" stroke="#702F32" stroke-width="4"/>
+          <path d="M-144 157 Q-123 153-112 156 Q-128 166-144 157Z" fill="#BF6541"/>
+          <path d="M-140 85 L-115 90 L-96 107 M-21 7 L0 2 M-23 12 L-4 14" fill="none" stroke="#C67450" stroke-width="3"/>
+          <path d="M-197-23 L-126-20 Q-118-12-110-20 L-14-24 L96 7 M-194-21 Q-186 46-152 37 Q-129 36-126-20 M-110-20 Q-108 49-57 38 Q-13 36-14-24" fill="none" stroke="#563F36" stroke-width="5"/>
+          <path d="M-105 2 L-94 24 M-91 2 L-85 15" fill="none" stroke="#FFF2C080" stroke-width="4"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

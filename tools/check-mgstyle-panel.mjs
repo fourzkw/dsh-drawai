@@ -31,16 +31,20 @@ try {
     await click('button[aria-label="创作风格库"]')
     await waitFor(() => document.querySelector('.drawai-mgstyles')?.open)
     await waitFor(() => document.querySelector('.mg-grid img[src$=".jpg"]')?.naturalWidth > 0)
-    assert.equal(await evaluate(() => document.querySelectorAll('.mg-card').length), 16)
+    const catalog = JSON.parse((await host.tool('canvas', 'mg_style', { action: 'list' })).details)
+    assert.equal(await evaluate(() => document.querySelectorAll('.mg-card').length), catalog.total)
     assert.equal(await active(), slug)
     assert.equal(requests.filter((path) => path.endsWith('.mp4')).length, 0)
     await shot('mgstyle-desktop')
-    for (const query of ['WHAT IF', '假如，剧情', '水墨、国风', '包豪斯 / 几何', '09-bauhaus', '假如系列']) {
+    for (const query of ['WHAT IF', '假如，剧情', '水墨、国风', '包豪斯 / 几何', '09-bauhaus', '假如系列', '人物志']) {
       await search(query)
       const hostMatches = await host.tool('canvas', 'mg_style', { action: 'search', query, limit: 30 })
       const slugs = JSON.parse(hostMatches.details).styles.map((item) => item.slug)
       assert.deepEqual(await evaluate(() => [...document.querySelectorAll('.mg-card')].map((card) => card.dataset.slug)), slugs)
     }
+    assert.equal(await active(), '25-biography')
+    await waitFor(() => document.querySelector('.drawai-mgstyles aside img')?.naturalWidth > 0)
+    await shot('mgstyle-biography')
     await search('查询不存在的画风')
     assert.ok(!await visible('.mg-add'))
     await click('.mg-empty button')

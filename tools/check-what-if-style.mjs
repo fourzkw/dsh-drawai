@@ -9,6 +9,7 @@ process.env.DRAWAI_HOME = join(root, 'profile')
 const host = projectHost(root)
 const session = host.connect('dsh')
 const slug = '24-what-if'
+const biography = '25-biography'
 const call = async (name, args) => JSON.parse((await host.tool('dsh', name, args)).details)
 const style = (action, args) => call('mg_style', { action, slug, ...args })
 async function post(action, args) {
@@ -24,13 +25,38 @@ async function episode(title) {
   return { path, project, context }
 }
 
+async function seriesDemo(slug) {
+  const info = await style('read', { slug })
+  assert.equal(info.frames.ready, true)
+  const preview = (await style('frames', { slug })).files[0]
+  assert.match(readFileSync(preview.path, 'utf8'), /<svg/)
+  const files = (await style('source', { slug })).files.map((item) => item.path)
+  const { documents } = await style('source', { slug, files })
+  const source = documents.map((doc) => doc.source).join('\n')
+  await assert.rejects(style('source', { slug, files: ['local/' + slug + '/PROJECT.md'] }), /不属于/)
+  return { info, documents, source }
+}
+
+async function applyDemo(path, baseRevision, source, durationFrames) {
+  const result = await call('motion_edit', { path, baseRevision, action: 'apply',
+    operations: [{ op: 'create_code_scene', sourceId: 'demo', clipId: 'demo-a',
+      runtime: 'canvas', durationFrames, source }] })
+  assert.equal(result.codePreview.status, 'passed', JSON.stringify(result.codePreview))
+  assert.ok(new Set(result.codePreview.frames.map((frame) => frame.sha256)).size > 1, '样片的首、中、尾帧不应完全相同')
+}
+
 try {
   const catalog = await style('list')
   assert.equal(catalog.styles.length, catalog.total)
-  assert.ok(catalog.total >= 16)
+  assert.ok(catalog.total >= 17)
   assert.equal((await style('search', { query: '假如' })).styles[0].slug, slug)
   assert.equal(catalog.styles.filter((s) => s.kind === 'visual').length, 15)
   assert.equal(catalog.styles.find((s) => s.slug === slug).kind, 'series')
+  const profile = catalog.styles.find((s) => s.slug === biography)
+  assert.equal(profile.kind, 'series')
+  for (const query of ['人物志', '人物传记', '一生山河', 'biography']) {
+    assert.deepEqual((await style('search', { query })).styles[0], profile, query)
+  }
   for (const query of ['WHAT IF', 'Ｗｈａｔ　Ｉｆ', 'what_if', '假如，人物', '假如、剧情', '24-what-if']) {
     const match = (await style('search', { query })).styles[0]
     assert.equal(match.slug, slug, query)
@@ -45,17 +71,29 @@ try {
   assert.equal((await style('search', { query: 'what if' })).total, 1)
   assert.equal((await style('search', { query: '假如、没有这个风格' })).total, 0)
   assert.match((await style('read', { slug: '09-bauhaus' })).preservation, /guide.*strict/)
-  const info = await style('read')
+  const { info, documents, source } = await seriesDemo(slug)
   assert.match(info.brief, /观众/)
   assert.match(info.prompt, /假如系列/)
-  assert.equal(info.frames.ready, true)
-  const preview = (await style('frames')).files[0]
-  assert.match(readFileSync(preview.path, 'utf8'), /<svg/)
-  const files = (await style('source')).files.map((item) => item.path)
-  const { documents } = await style('source', { files })
-  const source = documents.map((doc) => doc.source).join('\n')
   assert.match(source, /whatIf\(ctx\)/)
-  await assert.rejects(style('source', { files: ['local/24-what-if/PROJECT.md'] }), /不属于/)
+
+  const bio = await seriesDemo(biography)
+  assert.match(bio.info.brief, /人物志/)
+  assert.match(bio.info.prompt, /出处/)
+  assert.match(bio.info.preservation, /出处/)
+  assert.match(bio.source, /biography\(ctx\)/)
+  const film = await episode('架桥人')
+  await film.project('create', { style: biography, spec: { width: 640, height: 360, fps: 30, duration: 8 } })
+  const { plan } = await film.project('creative', { capabilities: { failedPilots: 2 } })
+  assert.deepEqual(plan.reference.mg_style, { action: 'read', slug: biography })
+  assert.equal(plan.reference.motion_project.action, 'context')
+  assert.match(plan.tasks.find((task) => task.dimension === 'elements').guidance, /PROJECT\.md/)
+  const record = await film.context()
+  assert.match(record.notes.content, /事实与出处/)
+  assert.ok((await film.context(record.guide)).content.includes(bio.info.brief.trim()))
+  assert.deepEqual(record.components, ['components/biography.js'])
+  assert.equal((await film.context(record.components[0])).content, bio.documents[0].source)
+  await applyDemo(film.path, record.revision, bio.source, 240)
+  assert.equal((await film.project('open')).timeline.style.slug, biography)
 
   const { project, context, path } = await episode('假如能看见次数')
   const initial = await project('create', { style: slug })
@@ -81,12 +119,13 @@ try {
   await assert.rejects(context('components/linked.js'), /链接/)
   rmSync(join(initial.dir, 'components', 'linked.js'))
 
-  for (const name of [slug, '09-bauhaus', slug]) {
+  for (const name of [slug, '09-bauhaus', biography, slug]) {
     await project('create', { style: name, baseRevision: (await context()).revision })
     assert.equal((await project('open')).timeline.style.slug, name)
     assert.equal((await context()).notes.content, content)
     assert.equal((await context(component.file)).content, edited)
   }
+  assert.deepEqual((await context()).components, ['components/biography.js', 'components/what-if.js'])
   const other = await episode('假如时间可以暂停')
   await other.project('create', { style: '09-bauhaus' })
   assert.equal((await other.context()).notes.digest, 'missing')
@@ -104,15 +143,13 @@ try {
   assert.equal(payload.timeline.style.slug, slug)
   assert.equal((await other.context()).notes.content, notes.content)
   assert.equal((await other.context(component.file)).content, component.content)
-  await call('motion_edit', { path, baseRevision: (await context()).revision, action: 'apply',
-    operations: [{ op: 'create_code_scene', sourceId: 'departure', clipId: 'departure-a',
-      runtime: 'canvas', durationFrames: 180, source }] })
+  await applyDemo(path, (await context()).revision, source, 180)
   const reopened = await project('open')
-  assert.ok(reopened.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === 'departure-a')))
+  assert.ok(reopened.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === 'demo-a')))
   session.mode = 'read-only'
   await assert.rejects(context('components/人物.js', { ...write, baseDigest: 'missing' }), /不允许|未获工程访问权/)
   session.mode = 'workspace-write'
-  console.log('假如系列：离线参考、工程隔离、记录与组件保护、风格切换和 Canvas 示例通过')
+  console.log('假如系列和人物志的离线参考、工程隔离、记录与组件保护、风格切换和 Canvas 示例通过')
 } finally {
   host.dispose()
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 })

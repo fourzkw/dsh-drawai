@@ -1,9 +1,16 @@
-import { resolveTimelineStyles } from './style-resolver.js'
+import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { creativePolicyOf, clipInterval, overlaps } from './creative-policy.js'
 import { checkDimensions } from './creative-brief.js'
 
 // Examples are selected by subject, never used as an allow-list of styles.
 const examples = [
+  [/人物志|人物传记|人物纪传|biography/i, {
+    visual: '对照不同年龄的眉眼和侧影。保留角色特征，用发际、面部明暗和衣着交代时间变化。',
+    elements: '把生平转折、地点和引文逐项对照 PROJECT.md 中的资料。复核姓名卡、字幕和地图标注是否遮挡人物动作。',
+    assets: '比对本期人物参考和工程组件。标出档案、演绎与示意图，核对原始出处和素材使用范围。',
+    motion: '先让视线引出下一镜，再跟随人物或路线移动。复看跨年龄切点、乐句落点和引文完整停留时间。',
+    query: '路径',
+  }],
   [/假如系列|what if/i, {
     visual: '给人物保留辨识特征，用生活场景的前后景和光线交代时间与地点。',
     elements: '对照 PROJECT.md 中观众和主角分别知道的内容。检查气泡归属、对白来由和设定变化。',
@@ -61,7 +68,7 @@ export function creativeGuidance(timeline, suggestion, clipId, report) {
     ...(suggestion.fidelity !== 'open' && { palette: style.palette, fonts: style.fonts,
       traits: style.signature?.slice(0, 6), rhythm: style.rhythm }),
     ...(suggestion.mode !== 'free' && {
-      ...(style.slug === '24-what-if' ? { mg_style: { action: 'read', slug: style.slug },
+      ...(builtinMotionStyles.some((s) => s.slug === style.slug && s.projectTemplate) ? { mg_style: { action: 'read', slug: style.slug },
         motion_project: { action: 'context' } } : style.slug ? { mg_style: { action: 'frames', slug: style.slug } } :
         query && { mg_style: { action: 'search', query: query.slice(0, 60) } }),
       ...(sample && { shotcraft_search: { query: sample.query, limit: 3 } }),

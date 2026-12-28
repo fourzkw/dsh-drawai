@@ -34,7 +34,7 @@
 .drawai-mgstyles .mg-card small{padding:2px 11px 10px;max-width:100%;overflow-wrap:anywhere}
 .drawai-mgstyles .mg-media{position:relative;width:100%;display:block;aspect-ratio:16/9;overflow:hidden;flex:none}
 .drawai-mgstyles .mg-media img,.drawai-mgstyles video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
-.drawai-mgstyles .mg-tag{position:absolute;top:8px;left:8px;background:#172940df;color:#fff;padding:2px 8px;border-radius:5px;font-size:12px}
+.drawai-mgstyles .mg-tag{position:absolute;bottom:8px;left:8px;background:#172940df;color:#fff;padding:2px 8px;border-radius:5px;font-size:12px}
 .drawai-mgstyles aside{min-width:0;overflow:auto;padding:18px;background:var(--mg-card);border-left:1px solid var(--mg-line);overflow-wrap:anywhere}
 .drawai-mgstyles aside .mg-media{border-radius:10px}
 .drawai-mgstyles h3{font-size:18px;line-height:1.45;margin:16px 0 3px}

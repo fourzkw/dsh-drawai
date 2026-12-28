@@ -58,7 +58,7 @@ function MgStyleLibrary({ mode, initialSelection, replaceId, onAdd, onClose }) {
       h('header', null,
         h('h2', null, replaceId ? '更换创作风格' : '创作风格库'),
         h('small', { role: 'status' }, (query.trim() ? '找到 ' : '共 ') + results.length + ' 种'),
-        h('input', { type: 'search', autoFocus: true, 'aria-label': '搜索风格', placeholder: '搜索假如系列、像素、包豪斯等风格',
+        h('input', { type: 'search', autoFocus: true, 'aria-label': '搜索风格', placeholder: '搜索人物志、假如系列、像素等风格',
           value: query, onChange: (event) => search(event.target.value) }),
         h('button', { type: 'button', className: 'mg-close', 'aria-label': '关闭风格库', onClick: onClose }, '×')),
       active ? h('div', { className: 'mg-body' },
