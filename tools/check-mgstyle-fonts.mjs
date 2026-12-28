@@ -63,4 +63,4 @@ for (const [slug, expected] of [
     if (rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) rmSync(dir, { recursive: true, force: true })
   }
 }
-console.log('15 种视觉风格的推荐字体与内置字体一致，手绘、像素、假如系列和人物志的主题、说明与字体文件均通过')
+console.log('15 种视觉风格的推荐字体与内置字体一致，手绘、像素、假如系列和光影人物志的主题、说明与字体文件均通过')

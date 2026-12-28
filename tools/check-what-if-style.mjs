@@ -29,7 +29,12 @@ async function seriesDemo(slug) {
   const info = await style('read', { slug })
   assert.equal(info.frames.ready, true)
   const preview = (await style('frames', { slug })).files[0]
-  assert.match(readFileSync(preview.path, 'utf8'), /<svg/)
+  if (slug === biography) {
+    assert.match(preview.path, /\.jpg$/i)
+    assert.equal(readFileSync(preview.path).subarray(0, 3).toString('hex'), 'ffd8ff')
+  } else {
+    assert.match(readFileSync(preview.path, 'utf8'), /<svg/)
+  }
   const files = (await style('source', { slug })).files.map((item) => item.path)
   const { documents } = await style('source', { slug, files })
   const source = documents.map((doc) => doc.source).join('\n')
@@ -54,7 +59,7 @@ try {
   assert.equal(catalog.styles.find((s) => s.slug === slug).kind, 'series')
   const profile = catalog.styles.find((s) => s.slug === biography)
   assert.equal(profile.kind, 'series')
-  for (const query of ['人物志', '人物传记', '一生山河', 'biography']) {
+  for (const query of ['光影人物志', '光影扁平插画人物志', '人物志', '人物传记', '一生山河', '毛泽东', 'biography']) {
     assert.deepEqual((await style('search', { query })).styles[0], profile, query)
   }
   for (const query of ['WHAT IF', 'Ｗｈａｔ　Ｉｆ', 'what_if', '假如，人物', '假如、剧情', '24-what-if']) {
@@ -77,11 +82,17 @@ try {
   assert.match(source, /whatIf\(ctx\)/)
 
   const bio = await seriesDemo(biography)
-  assert.match(bio.info.brief, /人物志/)
+  assert.match(bio.info.brief, /一生山河/)
   assert.match(bio.info.prompt, /出处/)
   assert.match(bio.info.preservation, /出处/)
-  assert.match(bio.source, /biography\(ctx\)/)
-  const film = await episode('架桥人')
+  assert.equal(bio.info.name, '光影人物志')
+  assert.equal(bio.info.subtitle, '扁平插画 · 人物传记')
+  assert.equal(bio.info.sampleTitle, '一生山河｜毛泽东·十三章')
+  assert.match(bio.documents[0].source, /function biography\(/)
+  const study = bio.documents.find((doc) => doc.path.endsWith('/scene.js')).source
+  assert.match(study, /毛泽东/)
+  assert.match(study, /一生山河/)
+  const film = await episode('人物传记练习')
   await film.project('create', { style: biography, spec: { width: 640, height: 360, fps: 30, duration: 8 } })
   const { plan } = await film.project('creative', { capabilities: { failedPilots: 2 } })
   assert.deepEqual(plan.reference.mg_style, { action: 'read', slug: biography })
@@ -92,7 +103,7 @@ try {
   assert.ok((await film.context(record.guide)).content.includes(bio.info.brief.trim()))
   assert.deepEqual(record.components, ['components/biography.js'])
   assert.equal((await film.context(record.components[0])).content, bio.documents[0].source)
-  await applyDemo(film.path, record.revision, bio.source, 240)
+  await applyDemo(film.path, record.revision, study, 240)
   assert.equal((await film.project('open')).timeline.style.slug, biography)
 
   const { project, context, path } = await episode('假如能看见次数')
@@ -149,7 +160,7 @@ try {
   session.mode = 'read-only'
   await assert.rejects(context('components/人物.js', { ...write, baseDigest: 'missing' }), /不允许|未获工程访问权/)
   session.mode = 'workspace-write'
-  console.log('假如系列和人物志的离线参考、工程隔离、记录与组件保护、风格切换和 Canvas 示例通过')
+  console.log('假如系列和人物传记的离线参考、工程隔离、记录与组件保护、风格切换和 Canvas 示例通过')
 } finally {
   host.dispose()
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 })

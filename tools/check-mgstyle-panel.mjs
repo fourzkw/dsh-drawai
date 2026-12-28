@@ -28,6 +28,24 @@ try {
     }
     const visible = (selector) => evaluate((s) => !!document.querySelector(s)?.offsetWidth, selector)
     const active = () => evaluate(() => document.querySelector('.mg-card[aria-pressed=true]')?.dataset.slug)
+    const playPreview = async (id) => {
+      const url = media + '/' + id
+      assert.ok(await visible('.drawai-mgstyles video'))
+      const player = await evaluate(() => {
+        const v = document.querySelector('.drawai-mgstyles video')
+        return [new URL(v.src).pathname, new URL(v.poster).pathname, v.preload]
+      })
+      assert.deepEqual(player, [url + '.mp4', url + '.jpg', 'none'])
+      assert.ok(!requests.includes(url + '.mp4'), '播放前不应请求视频 ' + id)
+      await evaluate(async () => {
+        const video = document.querySelector('.drawai-mgstyles video')
+        video.muted = true
+        await video.play()
+      })
+      await waitFor(() => document.querySelector('.drawai-mgstyles video').currentTime > .08)
+      await evaluate(() => document.querySelector('.drawai-mgstyles video').pause())
+      assert.ok(requests.includes(url + '.mp4'))
+    }
     await click('button[aria-label="创作风格库"]')
     await waitFor(() => document.querySelector('.drawai-mgstyles')?.open)
     await waitFor(() => document.querySelector('.mg-grid img[src$=".jpg"]')?.naturalWidth > 0)
@@ -36,31 +54,40 @@ try {
     assert.equal(await active(), slug)
     assert.equal(requests.filter((path) => path.endsWith('.mp4')).length, 0)
     await shot('mgstyle-desktop')
-    for (const query of ['WHAT IF', '假如，剧情', '水墨、国风', '包豪斯 / 几何', '09-bauhaus', '假如系列', '人物志']) {
+    for (const query of ['WHAT IF', '假如，剧情', '水墨、国风', '包豪斯 / 几何', '09-bauhaus', '假如系列', '人物志', '毛泽东']) {
       await search(query)
       const hostMatches = await host.tool('canvas', 'mg_style', { action: 'search', query, limit: 30 })
       const slugs = JSON.parse(hostMatches.details).styles.map((item) => item.slug)
       assert.deepEqual(await evaluate(() => [...document.querySelectorAll('.mg-card')].map((card) => card.dataset.slug)), slugs)
     }
     assert.equal(await active(), '25-biography')
-    await waitFor(() => document.querySelector('.drawai-mgstyles aside img')?.naturalWidth > 0)
+    await waitFor(() => document.querySelector('.mg-card[data-slug="25-biography"] img[src$="/25-biography.jpg"]')?.naturalWidth > 0)
+    assert.ok(requests.includes(media + '/25-biography.jpg'))
     await shot('mgstyle-biography')
+    await playPreview('25-biography')
+    const duration = await evaluate(() => {
+      const video = document.querySelector('.drawai-mgstyles video')
+      video.currentTime = 14.5
+      return video.duration
+    })
+    assert.ok(Math.abs(duration - 3592 / 30) < .05, '预览应保留全诗版片尾')
+    await waitFor(() => {
+      const video = document.querySelector('.drawai-mgstyles video')
+      return !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - 14.5) < .1
+    })
+    await tick()
+    await shot('mgstyle-biography-film')
+    await search('假如系列')
+    await waitFor(() => document.querySelector('.drawai-mgstyles aside img')?.naturalWidth > 0)
+    assert.ok(!await visible('.drawai-mgstyles video'))
     await search('查询不存在的画风')
     assert.ok(!await visible('.mg-add'))
     await click('.mg-empty button')
     await search('包豪斯')
     await click(choice('09-bauhaus'))
-    assert.ok(await visible('.drawai-mgstyles video'))
-    await evaluate(async () => {
-      const video = document.querySelector('.drawai-mgstyles video')
-      video.muted = true
-      await video.play()
-    })
-    await waitFor(() => document.querySelector('.drawai-mgstyles video').currentTime > .08)
-    await evaluate(() => document.querySelector('.drawai-mgstyles video').pause())
+    await playPreview('09-bauhaus')
     await shot('mgstyle-visual')
-    assert.ok(requests.includes(media + '/09-bauhaus.mp4'))
-    console.log('PASS 工具和画布搜索顺序一致，选择前不加载样片，在本地可播放')
+    console.log('PASS 工具和画布搜索顺序一致，《一生山河》与包豪斯样片按需播放，可切回静态示意图')
     await search('无此风格')
     await click('.mg-empty button')
     await click(choice(slug))

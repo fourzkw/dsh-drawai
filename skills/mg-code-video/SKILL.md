@@ -21,7 +21,7 @@ description: 在 DrawAI 里用画布素材、镜头卡与风格卡组织剪辑�
 
 内容复杂时先按段落梳理镜头。每一镜让观众得到什么信息，动作从何而来，上一镜如何引到下一镜。观众和角色可以在不同时间理解同一线索。画面、台词和音效各自承担信息，给阅读和反应留时间。用共同形状、运动方向、空间位置或语义关系衔接镜头。
 
-- `mg_style` 提供整片视觉风格与系列指南。人物志可读 `25-biography`，假如系列可读 `24-what-if`，通过 `motion_project create` 的 `style` 使用。需要时用 `motion_project context` 读 `STYLE.md`、本期 `PROJECT.md` 和组件。人物志先核对生平与引文，再试画同一人物在不同年龄的动作。只在当前工程存相关资料与设定。
+- `mg_style` 提供整片视觉风格与系列指南。光影人物志可读 `25-biography`，假如系列可读 `24-what-if`，通过 `motion_project create` 的 `style` 使用。需要时用 `motion_project context` 读 `STYLE.md`、本期 `PROJECT.md` 和组件。光影人物志先核对生平与引文，再试画同一人物在不同年龄的动作。只在当前工程存相关资料与设定。
 - `shotcraft_search` 可选单镜动效，`cardId` 和 `styleKey` 查配方及示例。卡片的数量和摆位不决定片段顺序或时长。
 - 已有创作摘要通常足够。按需用 `motion_project creative` 看详情或传 `baseRevision` 更新方向、参考、逐镜偏好和交付项。只把用户明确要求设为硬性条件。保留已有的 `strict` 约束，`guide` 允许其他实现。
 - `free` 可自主设计画面，`assisted` 可结合组件和自定义层，`stable` 可用 `motion_edit assist` 试排。自动建议按本次真实能力与预览结果调整。程序化场景试绘失败时保留源码，优先局部修正。备选方案可通过 `propose` 提交。

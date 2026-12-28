@@ -36,14 +36,15 @@
   },
   {
     "slug": "25-biography",
-    "name": "人物志",
-    "en": "Biography",
-    "oneLiner": "用不同年龄的 MG 人物、山河远景和反复出现的物件，讲述改变一生的几次选择。",
-    "tags": ["人物志", "人物传记", "人物纪传", "人物小传", "一生山河", "历史人物", "纪实", "生平", "年代", "人物动画", "MG", "传记", "biography", "portrait"],
+    "name": "光影人物志",
+    "subtitle": "扁平插画 · 人物传记",
+    "en": "Illustrated Biography",
+    "oneLiner": "用明暗色块勾勒侧脸，让光线、衣着和动作随年龄变化。回到熟悉的地点，看见一次选择如何改变一生。",
+    "tags": ["人物志", "光影扁平插画人物志", "光影", "扁平插画", "人物传记", "人物纪传", "人物小传", "一生山河", "毛泽东", "历史人物", "纪实", "生平", "年代", "人物动画", "MG", "传记", "biography", "portrait"],
     "signature": [
       "从一处故地或一个晚年动作切入。沿人生转折推进，结尾回到同一地点，让观众看见变化。",
       "用明暗色块塑造侧脸，跨年龄保留眉眼与轮廓。让视线、头部、衣摆和手中物件分别运动。",
-      "暖金天光衬出冷色山影。用宋体排姓名与引文，给人物视线和地标留出空间。",
+      "用暖色轮廓光分开人物与冷色背景。用宋体排姓名与引文，给人物视线和关键动作留出空间。",
       "动作落点、路线推进与乐句一起切换。一个镜头只跟随一个动作，给关键句留足阅读时间。",
       "按资料核对年代、地点和引文，区分档案、动画演绎与路线示意。"
     ],
@@ -58,16 +59,16 @@
       "mono": "\"JetBrains Mono\",monospace"
     },
     "rhythm": { "fps": 30, "aspect": "16:9" },
-    "shot": "架桥人 · 林岚（虚构人物） · Canvas 2D 示例，8 秒",
+    "shot": "晚年回望与青年姓名卡 · Canvas 2D 练习，8 秒",
     "engine": "canvas2d",
     "engines": ["canvas2d"],
-    "engineNote": "用 Canvas 2D 分层绘制人物、江面与桥梁。以视线转移、图纸展线和同景换时推动叙事。",
+    "engineNote": "用 Canvas 2D 分层绘制面部、衣着与环境。让目光带动头颈，配合光线与景别切换年代。",
     "brief": "briefs/25-biography.md",
     "prompt": "local/25-biography/prompt.md",
     "demos": ["local/25-biography/components.js", "local/25-biography/scene.js"],
     "projectTemplate": "local/25-biography/PROJECT.md",
-    "projectHint": "用 PROJECT.md 记录史料和人物各时期的造型。可用 components/biography.js 试绘人物、场景与姓名卡。",
+    "projectHint": "用 PROJECT.md 记录资料出处与分龄造型。可通过 mg_style 的 source 读取样片中的晚年回望与青年姓名卡。",
     "components": { "biography.js": "local/25-biography/components.js" },
-    "previewFile": "local/25-biography/preview.svg"
+    "sampleTitle": "一生山河｜毛泽东·十三章"
   }
 ]
