@@ -62,6 +62,8 @@ HOST_ONLY_MODULES.push('src/diagram-operations.js')
 
 HOST_ONLY_MODULES.push('src/host-canvas.js')
 
+HOST_ONLY_MODULES.push('src/host-workbench.js')
+
 /**
  * 随宿主半边一起分发的非 JS 资源。
  *
