@@ -2957,8 +2957,9 @@ function CanvasView(props) {
     newNameRequestRef.current += 1
   }
   // 撤销/重做：快照栈。文档只有几十 KB，压快照比逐条写 undo/redo 逻辑可靠得多，也不会漏项。
-  const historyRef = React.useRef({ past: [], future: [] })
-  const lastCoalesceRef = React.useRef(null) // 同一次手势内的连续改动只记一个快照
+  const historyRef = React.useRef(null)
+  if (historyRef.current === null) historyRef.current = createCanvasHistory(cloneDoc, applyTaskPatches)
+  const history = historyRef.current
   const previewState = React.useState(null) // 改接端点的完整路径和落点
   const edgePreview = previewState[0]
   const setEdgePreview = previewState[1]
@@ -3473,10 +3474,6 @@ function CanvasView(props) {
   }
 
   // ---- 撤销 / 重做（快照栈）------------------------------------------------
-  const HISTORY_LIMIT = 60
-
-  // cloneDoc 在模块作用域（纯函数，且自测要能直接调它 —— 它曾经在这里静默吃掉 layers）。
-
   /** 落一份文档：更新工作副本、标脏、排一次防抖保存。撤销/重做也走这里。 */
   function commitDoc(next) {
     docRef.current = next
@@ -3485,45 +3482,27 @@ function CanvasView(props) {
     scheduleSave()
   }
 
-  function undo() {
-    const history = historyRef.current
-    const current = docRef.current
-    if (history.past.length === 0 || current === null) return
-    history.future.push(cloneDoc(current))
-    commitDoc(cloneDoc(history.past.pop()))
-    lastCoalesceRef.current = null
+  function restoreSnapshot(next) {
+    if (next === null) return
+    commitDoc(next)
     setSelectedIds([])
     setEditing(null)
     setMenu(null)
   }
 
-  function redo() {
-    const history = historyRef.current
-    const current = docRef.current
-    if (history.future.length === 0 || current === null) return
-    history.past.push(cloneDoc(current))
-    commitDoc(cloneDoc(history.future.pop()))
-    lastCoalesceRef.current = null
-    setSelectedIds([])
-    setEditing(null)
-    setMenu(null)
-  }
+  function undo() { restoreSnapshot(history.undo(docRef.current)) }
+  function redo() { restoreSnapshot(history.redo(docRef.current)) }
 
-  /** 服务端推来新版本时清空历史 —— 否则一次撤销会把别人（或 AI）刚写的改动悄悄顶掉。 */
   function mergeBackgroundHistory(patch) {
-    for (const document of historyRef.current.past.concat(historyRef.current.future)) applyTaskPatches(document, patch)
-    if (docRef.current) {
-      const next = applyTaskPatches(cloneDoc(docRef.current), patch)
-      docRef.current = next; setDoc(next)
+    const next = history.mergeBackground(docRef.current, patch)
+    if (next) {
+      docRef.current = next
+      setDoc(next)
     }
-    lastCoalesceRef.current = null
   }
 
-  function resetHistory() {
-    historyRef.current.past.length = 0
-    historyRef.current.future.length = 0
-    lastCoalesceRef.current = null
-  }
+  // An incoming document revision replaces the baseline for local edits.
+  function resetHistory() { history.reset() }
 
   /** 本地乐观改动：先压快照，再改，立刻反映到界面并排一次防抖落盘。 */
   function applyLocal(mutate, coalesceKey) {
@@ -3552,14 +3531,7 @@ function CanvasView(props) {
     const routeResult = updateDocumentRoutes(current, transaction.doc, routeBoxes, geometryRef.current.get(current)?.boxes)
     geometryRef.current.set(transaction.doc, geometry)
     if (routeResult.failed.length) setSaveNote('部分自动连线暂无可用通道：' + routeResult.failed.join('、'))
-    const key = coalesceKey === undefined ? null : coalesceKey
-    if (key === null || lastCoalesceRef.current !== key) {
-      const past = historyRef.current.past
-      past.push(cloneDoc(current))
-      if (past.length > HISTORY_LIMIT) past.shift()
-      historyRef.current.future.length = 0
-      lastCoalesceRef.current = key
-    }
+    history.record(current, coalesceKey)
     commitDoc(transaction.doc)
   }
 
@@ -4122,7 +4094,7 @@ function CanvasView(props) {
     setCanvasConflict(false)
     setCanvasReview(null)
     if (merged) {
-      historyRef.current.past.push(current)
+      history.record(current)
       commitDoc(next)
       saveNow()
     } else {
@@ -5343,7 +5315,7 @@ function CanvasView(props) {
     finishMarquee()
     // 手势结束必须清掉合并键：否则下一次拖同一个节点会命中同一个 key，
     // 不再压快照 —— 表现为"第二次拖动撤销不了"。
-    lastCoalesceRef.current = null
+    history.endGroup()
     // 拖完节点：中心点落在分区里就挂进分区，拖出则脱离（飞书分区语义）。
     if (linkRef.current !== null) {
       const link = linkRef.current
@@ -8723,7 +8695,7 @@ function CanvasView(props) {
         ) : null,
         opacity: uniform(targets, (cell) => String(styleNumber(styleOf(cell), opacityKey, 100))),
         onOpacityChange: (value) => patch({ [opacityKey]: String(clampNumber(value, 0, 100)) }, targets.map((cell) => cell.id), 'opacity:' + key + ':' + ids.join(',')),
-        onOpacityEnd: () => { lastCoalesceRef.current = null },
+        onOpacityEnd: () => { history.endGroup() },
         customColors: prefs.customColors,
         onOpen: () => setPrefs((current) => Object.assign({}, current, { customColors: customColorList(loadDrawaiPrefs().customColors) })),
         onPick: (color) => {
@@ -9976,8 +9948,8 @@ function CanvasView(props) {
   }
 
   const modeTag = mode === 'light' ? 'draw.io 外观' : '暗色外观'
-  const canUndo = historyRef.current.past.length > 0
-  const canRedo = historyRef.current.future.length > 0
+  const canUndo = history.canUndo
+  const canRedo = history.canRedo
   const canSave = hasPath && dirtyRef.current === true
 
   /** 打开「另存为」面板。 */

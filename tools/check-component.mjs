@@ -1353,7 +1353,7 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
     has: (value, key) => Object.prototype.hasOwnProperty.call(value, key),
     applyLineKind: (ids, kind) => { lineChange = { ids, kind } },
     updateEdge: () => {},
-    lastCoalesceRef: { current: null },
+    history: { endGroup() {} },
     ColorPalette: 'color-palette', uid: 'test', prefs: { customColors: [] },
     customColorList: new Function('normalizeCustomColor', 'value', bodyOf('customColorList')).bind(null, new Function('value', bodyOf('normalizeCustomColor'))),
     loadDrawaiPrefs: () => ({ customColors: [] }), patchPrefs: () => {},

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { applyTaskPatches } from '../src/task-patches.js'
+import { createCanvasHistory } from '../src/canvas-history.js'
 
 // Run the actual queue component and invoke its controls with persistent hooks.
 const states = []; let cursor = 0
@@ -82,13 +83,36 @@ toggle.props.onClick(); assert.equal(preference.showTaskList, true)
 toggle = taskButtons(true).find((node) => node.type === 'button')
 assert.equal(toggle.props['aria-expanded'], true)
 toggle.props.onClick(); assert.equal(preference.showTaskList, false)
-const merger = client.slice(client.indexOf('  function mergeBackgroundHistory('), client.indexOf('  function resetHistory('))
-const historyRef = { current: { past: [{ nodes: [{ id: 'source', x: 1 }], edges: [] }], future: [{ nodes: [{ id: 'source', x: 3 }], edges: [] }] } }
-const docRef = { current: { nodes: [{ id: 'source', x: 2 }], edges: [] } }, lastCoalesceRef = { current: 'drag' }
-new Function('historyRef', 'docRef', 'lastCoalesceRef', 'applyTaskPatches', 'cloneDoc', 'setDoc', merger + '\nmergeBackgroundHistory({added:[{id:"generated"}]})')(historyRef, docRef, lastCoalesceRef, applyTaskPatches, structuredClone, () => {})
-assert.equal(docRef.current.nodes[0].x, 2)
-assert.equal(historyRef.current.past[0].nodes[0].x, 1)
-assert.ok(historyRef.current.past.concat(historyRef.current.future, docRef.current).every((doc) => doc.nodes.some((node) => node.id === 'generated')), 'ordinary undo retains separately generated nodes')
+const history = createCanvasHistory(structuredClone, applyTaskPatches)
+const otherTab = createCanvasHistory(structuredClone, applyTaskPatches)
+const snapshot = x => ({ nodes: [{ id: 'source', x }], edges: [] })
+const before = snapshot(1)
+history.record(before, 'drag')
+before.nodes[0].x = 500
+history.record(snapshot(1.5), 'drag')
+history.endGroup()
+history.record(snapshot(2), 'drag')
+const middle = history.undo(snapshot(3))
+assert.equal(middle.nodes[0].x, 2)
+assert.ok(history.canUndo && history.canRedo)
+assert.ok(!otherTab.canUndo && !otherTab.canRedo)
+const patched = history.mergeBackground(middle, { added: [{ id: 'generated' }] })
+const past = history.undo(patched)
+assert.equal(past.nodes[0].x, 1, 'one gesture records one isolated snapshot')
+assert.equal(history.undo(past), null)
+const future = history.redo(history.redo(past))
+assert.equal(future.nodes[0].x, 3)
+assert.ok([past, patched, future].every(doc => doc.nodes.some(node => node.id === 'generated')), 'ordinary undo retains separately generated nodes')
+assert.equal(middle.nodes.length, 1, 'the original current document stays unchanged')
+history.undo(future)
+history.record(snapshot(4))
+assert.equal(history.canRedo, false, 'editing a restored version discards redo')
+history.reset()
+assert.ok(!history.canUndo && !history.canRedo)
+for (let i = 0; i < 61; i++) history.record(snapshot(i))
+let latest = snapshot(61)
+while (history.canUndo) latest = history.undo(latest)
+assert.equal(latest.nodes[0].x, 1, 'retain at most 60 undo steps')
 const submitCode = client.slice(client.indexOf('  async function submitBackgroundDrawing('), client.indexOf('  async function enqueueImageTrace('))
 const sent = [], revisionRef = { current: 'old' }
 const environment = { async saveNow() { sent.push('save'); revisionRef.current = 'saved' }, dirtyRef: { current: false }, saveInFlightRef: { current: null },

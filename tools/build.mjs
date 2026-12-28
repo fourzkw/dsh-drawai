@@ -147,6 +147,7 @@ export function composeClientBody() {
 // Canvas modules share the client factory scope, like the existing panels.
 // No extra runtime requests. Keep code that reads editor state inside functions.
 const CANVAS_MODULES = [
+  'canvas-history',
   'canvas-toolbar',
   'canvas-geometry',
   'canvas-routing',
@@ -159,7 +160,7 @@ function composeClientBodyRaw() {
   const source = readFileSync('src/client.js', 'utf8').replace(/\s+$/, '')
   const cut = source.indexOf(CLIENT_SOURCE_START)
   const body = cut < 0 ? source : source.slice(cut)
-  const canvas = CANVAS_MODULES.map(name => readFileSync('src/' + name + '.js', 'utf8')).join('\n')
+  const canvas = CANVAS_MODULES.map(name => readFileSync('src/' + name + '.js', 'utf8').replace(/^export /gm, '')).join('\n')
   const creatorCss = ['creator-center', 'creator-learning', 'creator-welcome', 'project-center', 'mgstyle-panel'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
   const center = 'const creatorCss = ' + JSON.stringify(normalizeNewlines(creatorCss)) + '\n' +
     'const creatorPluginVersion = ' + JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) + '\n' +
