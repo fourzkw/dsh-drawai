@@ -3541,16 +3541,23 @@ function CanvasView(props) {
    * 现在**可以关掉最后一个标签**（回到空舞台），而防抖窗口是 300ms ——
    * 少了这一条，手快的人在窗口内点 × 就会丢掉刚才那一笔。尽力而为：不 await、不提示。
    */
+  const latestSave = React.useRef(saveNow)
+  latestSave.current = saveNow
   React.useEffect(() => () => {
-    if (dirtyRef.current === true && hasPath && docRef.current !== null && client !== null) saveNow()
+    cancelScheduledSave()
+    if (dirtyRef.current && docRef.current) latestSave.current()
   }, [])
 
-  function scheduleSave() {
-    if (client === null) return
+  function cancelScheduledSave() {
     if (saveTimerRef.current !== null) {
       saveTimerRef.current()
       saveTimerRef.current = null
     }
+  }
+
+  function scheduleSave() {
+    if (client === null) return
+    cancelScheduledSave()
     // 用 cordis 定时器而不是 setTimeout：它是 fiber effect，插件卸载时自动清掉。
     saveTimerRef.current = client.timeout(() => {
       saveTimerRef.current = null
@@ -3977,10 +3984,12 @@ function CanvasView(props) {
 
   async function switchPage(nextIndex) {
     if (nextIndex === pageIndex) return
-    if (dirtyRef.current === true) {
-      await saveNow()
-      if (dirtyRef.current === true) return
+    // A pending write clears dirty before its response updates revisionRef.
+    if (dirtyRef.current || saveInFlightRef.current) {
+      const failure = await saveNow()
+      if (failure || dirtyRef.current || saveInFlightRef.current) return
     }
+    cancelScheduledSave()
     canvasSessions.workspace(sessionId).pages[target] = nextIndex
     setPageIndex(nextIndex)
     setNonce((n) => n + 1)
@@ -4106,78 +4115,40 @@ function CanvasView(props) {
   }
 
   async function saveNow() {
-    // Large image saves can outlive the debounce interval. Serialize writes so
-    // later edits use the revision returned by the preceding save.
-    if (saveInFlightRef.current !== null) {
-      await saveInFlightRef.current
-      if (dirtyRef.current === true) return saveNow()
-      return
-    }
-    if (client === null || dirtyRef.current !== true) return
-    // 没有绑定文件（空舞台）时不该有脏数据；真出现就说明状态串了 —— 提示而不是猜一个文件名
-    // （替用户挑文件名正是原来"悄悄写 demo"的老毛病）。
+    if (client === null) return
     if (!hasPath) {
-      setSaveNote('还没有画布可保存：先「新建画布…」或「打开…」')
+      if (dirtyRef.current) setSaveNote('还没有画布可保存：先「新建画布…」或「打开…」')
       return
     }
-    const snapshot = docRef.current
-    if (snapshot === null) return
-    const pendingSave = performSave(snapshot)
-    saveInFlightRef.current = pendingSave
-    try { return await pendingSave }
-    finally { saveInFlightRef.current = null }
-  }
-
-  async function performSave(snapshot) {
-    const reportSaveError = (message) => {
-      if (videoTraceRun.pendingSave?.taskId) drawingQueue.resultError(videoTraceRun.pendingSave.taskId, message)
-    }
-    const baseRevision = revisionRef.current
-    dirtyRef.current = false
-    setSaveNote('保存中…')
-    let response = null
-    try {
-      const raw = await fetch(SAVE_ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
-        body: JSON.stringify({ sessionId: sessionId, path: target, revision: baseRevision, doc: snapshot, page: pageIndex }),
-      })
-      response = await raw.json()
-    } catch (error) {
-      const message = error && error.message ? error.message : String(error)
-      dirtyRef.current = true
-      reportSaveError('自动保存失败：' + message)
-      const note = '保存失败：' + message
-      setSaveNote(note)
-      return note
-    }
-    if (response === null || response.ok !== true) {
-      const message = String(response !== null && response.error ? response.error : 'unknown')
-      dirtyRef.current = true
-      if (message === 'revision conflict') {
-        reportSaveError('自动保存遇到版本冲突，本地编辑已保留')
-        if (savedCanvasRef.current?.project) setCanvasConflict(true)
-        const note = '保存冲突：本地编辑已保留，请先核对其他窗口的修改'
-        setSaveNote(note)
-        return note
-      }
-      reportSaveError('自动保存失败：' + message)
-      const note = '保存被拒：' + message
-      setSaveNote(note)
-      return note
-    }
-    revisionRef.current = response.revision
-    if (response.backgroundPatch) mergeBackgroundHistory(response.backgroundPatch)
-    if (savedCanvasRef.current?.project) {
-      const base = response.backgroundPatch ? applyTaskPatches(cloneDoc(snapshot), response.backgroundPatch) : snapshot
-      savedCanvasRef.current = { ...savedCanvasRef.current, doc: base }
-      setCanvasConflict(false)
-      setCanvasReview(null)
-    }
-    canvasSessions.acknowledge(videoTraceRun, snapshot)
-    // 有边被略过就如实说（两端都没有落点的边写不进文件），别让用户以为"全保存了"。
-    const dropped = Array.isArray(response.dropped) ? response.dropped : []
-    setSaveNote('已保存（revision ' + response.revision + '）' + (dropped.length > 0 ? ' ｜ ' + dropped.length + ' 条边没有落点，未写入：' + dropped.join(', ') : ''))
+    return flushCanvasSave(
+      { docRef, dirtyRef, revisionRef, saveInFlightRef },
+      { sessionId, path: target, page: pageIndex },
+      {
+        setSaveNote,
+        async write(payload) {
+          const raw = await fetch(SAVE_ENDPOINT, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
+            body: JSON.stringify(payload),
+          })
+          return raw.json()
+        },
+        onError(message, conflict) {
+          if (videoTraceRun.pendingSave?.taskId) drawingQueue.resultError(videoTraceRun.pendingSave.taskId, message)
+          if (conflict && savedCanvasRef.current?.project) setCanvasConflict(true)
+        },
+        onSaved(response, snapshot) {
+          if (response.backgroundPatch) mergeBackgroundHistory(response.backgroundPatch)
+          if (savedCanvasRef.current?.project) {
+            const base = response.backgroundPatch ? applyTaskPatches(cloneDoc(snapshot), response.backgroundPatch) : snapshot
+            savedCanvasRef.current = { ...savedCanvasRef.current, doc: base }
+            setCanvasConflict(false)
+            setCanvasReview(null)
+          }
+          canvasSessions.acknowledge(videoTraceRun, snapshot)
+        },
+      },
+    )
   }
 
   function snap(value) {
@@ -7408,15 +7379,6 @@ function CanvasView(props) {
     window.addEventListener('paste', onPaste, true)
     return () => window.removeEventListener('paste', onPaste, true)
   }, [editing, selectedIds, activeLayerId, active, target, pageIndex, hasPath])
-
-  React.useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        saveTimerRef.current()
-        saveTimerRef.current = null
-      }
-    }
-  }, [])
 
   // 画布 div 只在读取成功后才存在。这两个 effect 必须跟着它重新挂 ——
   // 依赖写死 [] 的话，首帧 doc === null、ref 还是 null，effect 直接 return 就再也不跑了：

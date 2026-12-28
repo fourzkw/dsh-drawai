@@ -1,3 +1,4 @@
+import { flushCanvasSave } from '../src/canvas-save.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { composeClientBody } from './build.mjs'
@@ -11,13 +12,18 @@ const heightCode = source.slice(source.indexOf('  function autoHeightIfNeeded()'
 const requests = [], notes = [], errors = [], acknowledgments = []
 const refs = { docRef: { current: { nodes: [{ id: 'first' }] } }, dirtyRef: { current: true },
   revisionRef: { current: 'r0' }, saveInFlightRef: { current: null } }
-const environment = { ...refs, savedCanvasRef: { current: null }, client: {}, hasPath: true, sessionId: 's', target: 'test.drawio', pageIndex: 0,
+const environment = { ...refs, flushCanvasSave, savedCanvasRef: { current: null }, client: {}, hasPath: true, sessionId: 's', target: 'test.drawio', pageIndex: 0,
   SAVE_ENDPOINT: '/save', SAVE_HEADER: 'x-drawai-save', videoTraceRun: { pendingSave: { taskId: 'task' } },
   setSaveNote: (note) => notes.push(note), drawingQueue: { resultError: (...args) => errors.push(args) },
   canvasSessions: { acknowledge: (_, doc) => acknowledgments.push(doc) },
   fetch: (_, options) => new Promise((resolve, reject) => requests.push({ body: JSON.parse(options.body),
     finish: (payload) => resolve({ json: async () => payload }), reject })) }
-const saveNow = new Function(...Object.keys(environment), code + '\nreturn saveNow')(...Object.values(environment))
+const saveNow = () => flushCanvasSave(refs, { sessionId: 's', path: 'test.drawio', page: 0 }, {
+  write: payload => new Promise((resolve, reject) => requests.push({ body: structuredClone(payload), finish: resolve, reject })),
+  setSaveNote: environment.setSaveNote,
+  onSaved: (_, doc) => environment.canvasSessions.acknowledge(environment.videoTraceRun, doc),
+  onError: message => environment.drawingQueue.resultError('task', message),
+})
 const first = saveNow()
 refs.docRef.current = { nodes: [{ id: 'second' }] }; refs.dirtyRef.current = true
 const second = saveNow()
@@ -93,5 +99,31 @@ assert.match(notes.at(-1), /保存冲突.*本地编辑已保留/)
 assert.equal(workbenchRequests.length, 1, 'failed saves do not start a workbench session')
 assert.equal(refs.dirtyRef.current, true)
 assert.equal(openEnvironment.motionWorkbenchOpeningRef.current, '', 'a failed save allows the user to retry')
+
+// Exercise the editor's actual page switch with a clean dirty flag and a pending request.
+const pageCode = source.slice(source.indexOf('  async function switchPage('), source.indexOf('  function dissolveSection('))
+const pages = {}, selected = []
+const navigation = { ...environment, setPageIndex: page => selected.push(page), setNonce() {}, cancelScheduledSave() {},
+  canvasSessions: { ...environment.canvasSessions, workspace: () => ({ pages }) } }
+const pageEditor = new Function(...Object.keys(navigation), code + pageCode + '\nreturn { saveNow, switchPage }')(...Object.values(navigation))
+const writing = pageEditor.saveNow()
+assert.equal(refs.dirtyRef.current, false)
+const switching = pageEditor.switchPage(1)
+assert.deepEqual(selected, [], 'wait for a pending save before changing pages')
+requests[6].finish({ ok: false, error: 'revision conflict' })
+await Promise.all([writing, switching])
+assert.deepEqual(selected, [], 'conflict leaves the current page and draft in place')
+assert.equal(refs.dirtyRef.current, true)
+assert.equal(requests.length, 7, 'waiting for a failed save does not implicitly retry it')
+const nextPage = pageEditor.switchPage(1)
+assert.equal(requests[7].body.path, 'test.drawio')
+assert.equal(requests[7].body.page, 0)
+assert.equal(requests[7].body.revision, 'r4')
+requests[7].finish({ ok: true, revision: 'r5' })
+await nextPage
+assert.deepEqual(selected, [1])
+assert.equal(pages['test.drawio'], 1)
+assert.equal(refs.revisionRef.current, 'r5')
+assert.equal(acknowledgments.at(-1), refs.docRef.current)
 
 console.log('check-auto-save: OK (serialized saves, automatic acknowledgment and retry, stable text fitting and workbench save errors)')
