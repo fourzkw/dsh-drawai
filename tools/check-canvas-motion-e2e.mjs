@@ -44,9 +44,9 @@ mkdirSync(workspace, { recursive: true })
 const previewStageQuery = `
   const previewFrame = document.querySelector('.wb-stage-frame.active');
   const previewDoc = previewFrame?.contentDocument;
-  const canvas = previewDoc?.querySelector('canvas') || previewDoc?.querySelector('video');
+  const surface = previewDoc?.querySelector('[data-drawai-frame],canvas,video');
   const frameRect = previewFrame?.getBoundingClientRect();
-  const rect = canvas?.getBoundingClientRect();
+  const rect = surface?.getBoundingClientRect();
   const stage = rect && frameRect ? {
     x: frameRect.x + rect.x, y: frameRect.y + rect.y, width: rect.width, height: rect.height,
   } : null;
@@ -212,11 +212,16 @@ async function startRender(workbench, baseRevision) {
 
 async function waitJob(workbench, jobId, timeoutMs = 360000) {
   const deadline = Date.now() + timeoutMs
+  let milestone = 0
   while (Date.now() < deadline) {
     const result = await call(api, { body: { action: 'job', token: workbench.token, jobId } })
     assert.equal(result.status, 200, result.payload?.error)
     const job = result.payload.job
     if (job.status === 'done') return job
+    if (process.env.DRAWAI_LONG_FORM_E2E === '1' && Math.floor(job.progress * 10) > milestone) {
+      milestone = Math.floor(job.progress * 10)
+      console.log(Math.floor(job.progress * 100) + '% ' + job.message)
+    }
     if (job.status === 'failed' || job.status === 'canceled') throw new Error(job.error || job.status)
     await new Promise((done) => setTimeout(done, 500))
   }
@@ -769,16 +774,14 @@ async function checkLongForm() {
   const created = await tool('motion_project', { action: 'create',
     spec: { width: 1920, height: 1080, fps: 30, duration: 230 } })
   assert.equal(created.timeline.durationInFrames, 6900)
-  const sceneCode = (id, color) => [
+  const sceneCode = (color) => [
     "import React from 'react'",
     "import { AbsoluteFill } from 'remotion'",
-    `export default function Scene() { return <AbsoluteFill style={{background:${JSON.stringify(color)}}}>`,
-    `  <canvas data-long-form="${id}" style={{width:'100%',height:'100%'}} />`,
-    '</AbsoluteFill> }',
+    `export default function Scene() { return <AbsoluteFill style={{background:${JSON.stringify(color)}}} /> }`,
   ].join('\n')
   const register = async (id, color, sourceId) => {
     const file = 'scene-' + id + '.tsx'
-    writeFileSync(join(created.dir, file), sceneCode(id, color), 'utf8')
+    writeFileSync(join(created.dir, file), sceneCode(color), 'utf8')
     return tool('motion_project', { action: 'register_scene', file, name: id, ...(sourceId ? { sourceId } : {}), reveal: false })
   }
   const intro = await register('intro', '#E81919')
@@ -824,12 +827,17 @@ async function checkLongForm() {
       const point = await waitFor(() => evaluate(send, `(() => {
         const band = [...document.querySelectorAll('.wb-placeholder-band')].find(b => b.textContent.includes('多风格留白'));
         const ruler = document.querySelector('.wb-ruler').getBoundingClientRect();
-        const x = ruler.left + 6899 * parseFloat(band.style.left) / 2520;
+        // 时间轴适配后每像素跨数帧，点过末端 1 像素验证会落在最后一帧。
+        const x = ruler.left + Math.ceil(6900 * parseFloat(band.style.left) / 2520) + 1;
         return x < innerWidth ? {x, y:ruler.y+ruler.height/2} : null;
       })()`), 5000, '长片适配后，片尾必须在可点击范围内')
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
-      await waitFor(() => evaluate(send, "!!document.querySelector('.wb-stage [data-long-form=outro]')"),
+      await waitFor(() => evaluate(send, `(() => {
+        ${previewStageQuery}
+        return document.querySelector('.wb-mini')?.innerText === '帧 6899' &&
+          previewDoc?.querySelector('[data-drawai-frame]')?.dataset.drawaiFrame === '6899';
+      })()`),
         5000, '工作台未能跳到 230 秒工程的片尾')
     },
   })
@@ -917,10 +925,11 @@ async function chromePreview(origin, token, screenshotFile, expectedSources, opt
         const root = document.querySelector('.wb-root');
         if (!root) return { ready: false, error: '', text: document.body.innerText.slice(0, 4000) };
         const sources = document.querySelectorAll('.wb-source').length;
-        const error = [...document.querySelectorAll('.wb-banner.error,.wb-preview-status.error')].map((item) => item.innerText).join('\\n');
         ${previewStageQuery}
+        const error = [...document.querySelectorAll('.wb-banner.error,.wb-preview-status.error')].map((item) => item.innerText).join('\\n')
+          || previewDoc?.querySelector('[data-drawai-layer-error]')?.innerText.slice(0, 500);
         return {
-          ready: !error && sources >= ${expectedSources} && !!canvas,
+          ready: !error && sources >= ${expectedSources} && !!stage?.width,
           sources, error,
           text: document.body.innerText.slice(0, 12000),
           meta: document.querySelector('.wb-meta')?.innerText || '',
