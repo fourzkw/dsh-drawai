@@ -147,36 +147,42 @@ async function session(label, { radio = false, study = false, bloom = false, ren
     assert.deepEqual(report, [21, 0, 0])
     console.log('PASS', label, '真实 DSH 注册 21 个工具')
     await page.evaluate(async ({ radio, study, bloom }) => {
-      for (let i = 0; i < 30 && !look('继续') && !document.body.innerText.includes('新会话'); i++) {
-        await new Promise((r) => setTimeout(r, 100))
+      // 工作区选择器也能编辑文字。等临时用户真正进入会话再打开侧栏，
+      // 否则即使已经显示「我的创作」，工程仍然无法绑定。
+      const dismissWelcome = () => {
+        const action = look('继续') || (document.body.innerText.includes('开始使用') &&
+          (look('关闭') || document.querySelector('button[title="关闭"]')))
+        if (action) action.click()
+        return !!action
       }
-      await new Promise((r) => setTimeout(r, 1400))
-      look('继续')?.click()
-      await new Promise((r) => setTimeout(r, 650))
-      const closeWelcome = () => {
-        if (document.body.innerText.includes('开始使用')) {
-          const cancel = document.querySelector('button[aria-label="关闭"],button[title="关闭"]')
-          cancel?.click()
+      let requested = false
+      await awaitUi(() => {
+        if (dismissWelcome()) return false
+        const text = document.body.innerText
+        if (text.includes('无法创建默认工作区')) throw Error('未能准备 DSH 测试工作区')
+        if (!text.includes('默认工作区')) return false
+        const editor = [...document.querySelectorAll('[contenteditable="true"],textarea,[role=textbox]')]
+          .some((v) => v.getClientRects().length && !v.disabled && v.ariaLabel !== '选择工作区')
+        if (editor) return true
+        if (!requested) {
+          const create = [...document.querySelectorAll('button,[role=button]')].find((v) =>
+            v.getClientRects().length && !v.disabled && (v.ariaLabel === '新会话' || v.textContent.trim().startsWith('新会话')))
+          if (create) {
+            requested = true
+            create.click()
+          }
         }
-      }
-      closeWelcome()
-      // A new DSH profile can display the default workspace without either
-      // an active session or the “暂无会话” placeholder. Use the actual new
-      // session action on each cold start, including after removal of Studio.
-      const create = await awaitUi(() => [...document.querySelectorAll('button,[role=button]')].find((v) =>
-        v.getClientRects().length && !v.disabled && (v.ariaLabel === '新会话' || v.textContent.trim().startsWith('新会话'))), '新会话入口')
-      create.click()
-      await new Promise((r) => setTimeout(r, 1500))
-      closeWelcome()
-      if (document.body.innerText.includes('无法创建默认工作区')) throw Error('未能准备 DSH 测试工作区')
+        return false
+      }, '默认工作区与会话编辑器', 32000)
       const entry = await awaitUi(() => look('DrawAI') || [...document.querySelectorAll('span')].find((v) =>
         v.getClientRects().length && v.textContent === 'DrawAI'), '会话中的 DrawAI')
       entry.click()
-      await awaitUi(() => look('我的创作'), '创作中心')
-      await new Promise((r) => setTimeout(r, 500))
-      look('继续')?.click()
-      document.querySelector('[aria-label="关闭欢迎公告"]')?.click()
-      look('我的创作').click()
+      const projectsTab = await awaitUi(() => {
+        if (dismissWelcome()) return false
+        document.querySelector('[aria-label="关闭欢迎公告"]')?.click()
+        return look('我的创作')
+      }, '创作中心')
+      projectsTab.click()
       await awaitUi(() => [...document.querySelectorAll('.dc-heading h2')].some((v) => v.innerText.includes('全局工程')), '全局库')
       const projects = () => [...document.querySelectorAll('button[aria-label^="打开全局工程"]')]
       if (radio && !study && look('打开示例《拾音》')) throw Error('已有工程不应重复添加示例')
