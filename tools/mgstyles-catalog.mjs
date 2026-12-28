@@ -2,7 +2,7 @@
 /**
  * 从 vendor 下来的 upstream（manifest.json + prompts/*.md）生成 catalog.json。
  *
- * catalog.json 是 mg_style 工具的检索索引：15 种整片风格，每种带展示名、一句话、
+ * catalog.json 是 mg_style 工具的检索索引：16 种整片风格，每种带展示名、一句话、
  * 关键词、色板（从提示词的 Creative seed 里抓真实 hex，不手写以免编造）、以及
  * upstream 里的提示词与 demo 路径。
  *
@@ -110,6 +110,12 @@ const META = {
     oneLiner: '宣纸为底、墨只加不铺：笔毛飞白写出窗竹猫人，墨分五色，留白靠挖，钤印收尾。',
     tags: ['水墨', '写意', '国风', '宣纸', '毛笔', '墨分五色', '留白', '八大山人', '齐白石', 'ink-wash', 'xieyi', 'chinese-ink'],
   },
+  '24-egyptian-mural': {
+    name: '古埃及墓室壁画',
+    en: 'Egyptian Tomb Mural',
+    oneLiner: '一整面赭黄灰泥就是全片：矿物色平涂、圣书字分栏、十六位神明列席；摄影机沿壁画平稳推拉横移，六位角色以整身与关节两层表演，把《亡灵书》的称心审判演成 10 秒壁画。',
+    tags: ['古埃及', '墓室壁画', '亡灵书', '称心审判', '平涂', '矿物色', '圣书字', '壁画', 'egyptian', 'tomb-mural', 'hieroglyph', 'weighing-of-the-heart'],
+  },
 }
 
 /**
@@ -133,6 +139,7 @@ const ENGINE = {
   '20-pixel': { engines: ['webgl2', 'canvas2d'], note: 'Canvas2D 低分辨率索引帧（320×180 语义槽 → LUT）再进 WebGL2 做 CRT 扫描线/色差 pass；像素颗粒来自真实低分辨率，不是后加滤镜。' },
   '22-hud': { engines: ['three', 'canvas2d'], note: 'three.js 全息线框地球（holo.js）+ Canvas2D HUD 面板与数据流，3D 与 2D 两层叠加。' },
   '23-ink-wash': { engines: ['canvas2d'], note: '纯 Canvas2D：宣纸纤维、笔毛飞白、墨晕两遍 multiply 全在 2D 画布上画，没有 shader，也没有 DOM 或贴图合成。' },
+  '24-egyptian-mural': { engines: ['dom'], note: 'DOM/CSS：单幅内联 SVG 的整组 opacity 显形、关节/腿脚 rig 与整身行走 transform 动画；SVG feTurbulence 做静态灰泥颗粒，DOM 图层 #linen-tooth 用 CSS filter: blur(0.35px) + mix-blend-mode 统一亚麻颗粒。没有 Canvas2D / WebGL / Three，也不要拿 CSS 3D 或逐帧位图替代。' },
 }
 
 /** 引擎检测：源码里真的出现才算，别信提示词自述。优先级 = 越"重"越靠前。 */
@@ -333,7 +340,7 @@ for (const style of manifest.styles) {
     engineNote: engineSpec.note,
     engineFiles: [...new Set([...detected.files.values()].flat())].slice(0, 10),
     motion: detectMotion(style, upstream),
-    // 不是从 mg-styles-15 来的（目前只有 23-ink-wash），署名另记，STYLE.md 会照着它写来源。
+    // 不是从 mg-styles-15 来的（23-ink-wash 与 24-egyptian-mural），署名另记，STYLE.md 会照着它写来源。
     origin: (manifest.origins && manifest.origins[style.slug]) || null,
   })
 }
@@ -344,7 +351,7 @@ const catalog = {
   source: manifest.source,
   commit: manifest.commit,
   license: manifest.license,
-  note: '整片风格库：15 种 MG 视觉语言，每种由一份上游提示词 + 一支上游成片源码 + 一份 Remotion 移植 brief 组成。上游的 04-3d-render（Blender 离线渲的 CGI 质感）没有收录，需要那种质感请走外部渲染回灌。',
+  note: '整片风格库：16 种 MG 视觉语言，每种由一份上游提示词 + 一支上游成片源码 + 一份 Remotion 移植 brief 组成。上游的 04-3d-render（Blender 离线渲的 CGI 质感）没有收录，需要那种质感请走外部渲染回灌。',
   promptChars: total('template.md'),
   styles,
 }
