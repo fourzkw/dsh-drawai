@@ -104,8 +104,8 @@ function loadClient(timer = 'timer') {
   const React = makeReact()
   const mod = { exports: {} }
   // 注意：别把 React 当形参传进去 —— 源码里有 `const React = require('react')`，同名形参会撞。
-  const { CanvasStage, openWorkspaceFileChanges } = new Function('module', 'exports', 'require', 'window', 'document',
-    src + '\nreturn { CanvasStage, openWorkspaceFileChanges }')(
+  const { CanvasStage, openWorkspaceFileChanges, menus } = new Function('module', 'exports', 'require', 'window', 'document',
+    src + '\nreturn { CanvasStage, openWorkspaceFileChanges, menus: { textEditorMenu, renameLayerRows, findMenuRows, historyButton, fontSizeRow, menuSelectRow } }')(
     mod,
     mod.exports,
     (s) => {
@@ -144,7 +144,7 @@ function loadClient(timer = 'timer') {
     interval: () => () => {},
     get: name => name === 'remote:workspaceFiles' && timer === 'std:timer' ? {} : undefined,
   })
-  return { React, Comp: slots[0], tab, CanvasStage, openWorkspaceFileChanges }
+  return { React, Comp: slots[0], tab, CanvasStage, openWorkspaceFileChanges, menus }
 }
 
 /** 渲染一次；返回 { error } 表示渲染期抛了错。 */
@@ -1674,6 +1674,45 @@ console.log('\n导出参数面板')
   ok(request.format === 'svg' && request.transparent && request.name === '图_样' && JSON.stringify(request.ids) === '["n"]', '格式、范围、透明度和合法文件名传入现有导出通道')
   ok(saved.exportOptions.format === 'svg' && saved.exportOptions.scale === 2, '导出设置保存到本机偏好')
   ok(request.padding === 0 && request.grid && request.pixelWidth === 800 && request.pixelHeight === 300 && request.lockAspect === false, '高级尺寸、留白、独立网格和比例设置传入实际导出')
+}
+
+// Exercise the same closures as the packaged client, including cross-module menu helpers.
+{
+  const { menus } = loadClient()
+  const actions = []
+  for (const kind of ['data', 'svg']) {
+    const original = { kind, id: 'n', text: 'old', left: 950, top: 810 }
+    let state = original
+    const panel = menus.textEditorMenu(original, { w: 900, h: 800 }, value => { state = value }, () => actions.push(kind))
+    const rows = panel.children.flat()
+    const input = rows.find(row => row.type === 'textarea')
+    ok(input.props.rows === (kind === 'svg' ? 8 : 6) && panel.props.style.left === '686px', kind + ' 编辑面板保留行数与位置约束')
+    input.props.onChange({ target: { value: 'edited' } })
+    ok(state.id === 'n' && state.text === 'edited' && original.text === 'old', kind + ' 编辑保留节点身份且不修改原对象')
+    input.props.onKeyDown({ key: 'Escape', preventDefault() {} })
+    ok(state === null, kind + ' 按 Escape 仅关闭面板')
+    rows.at(-1).children[0].props.onClick()
+  }
+  ok(actions.join(',') === 'data,svg', '数据与 SVG 面板各自触发对应的保存动作')
+  const rename = menus.renameLayerRows('背景', () => {}, value => actions.push(value), () => actions.push('cancel'))
+  const nameInput = rename.find(row => row.type === 'input')
+  nameInput.props.onKeyDown({ key: 'Enter' })
+  nameInput.props.onKeyDown({ key: 'Escape' })
+  ok(actions.slice(-2).join(',') === '背景,cancel', '图层重命名用回车提交、Escape 取消')
+  const hits = [{ id: 'n', label: '测试', kind: 'node' }]
+  const find = menus.findMenuRows(hits, '测', () => {}, hit => actions.push(hit.id), () => {})
+  find.find(row => row.type === 'input').props.onKeyDown({ key: 'Enter' })
+  ok(actions.at(-1) === 'n', '查找框回车跳转到首个命中项')
+  const root = { current: { focus: () => actions.push('focus') } }
+  menus.historyButton(true, false, () => actions.push('undo'), root).props.onClick()
+  ok(actions.slice(-2).join(',') === 'undo,focus', '历史按钮执行编辑动作后把焦点还给画布')
+  let menu = { openKey: null, id: 'n' }
+  const chips = menus.menuSelectRow([{ key: 'fontSize', label: '字号', value: '12' }], menu, next => { menu = next })
+  chips[0].children.flat()[0].props.onClick()
+  ok(menu.openKey === 'fontSize' && menu.id === 'n', '展开字号选项保留当前节点')
+  const sizes = menus.fontSizeRow('', () => actions.push('close'), size => actions.push(size))
+  sizes.children.flat()[0].props.onClick()
+  ok(typeof actions.at(-2) === 'number' && actions.at(-1) === 'close', '选择字号先提交数值再收起菜单')
 }
 
 console.log('\n' + (failures === 0 ? '全部通过' : failures + ' 项失败') + '（共 ' + checks + ' 项）')
