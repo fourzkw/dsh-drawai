@@ -548,7 +548,7 @@ console.log('\n导出取框：按"这一刻会画出来的东西"算（线绕到
   ok(internals.paintedBounds({ nodes: [], edges: [] }) === null, '空文档没有"画出来的东西" → null（调用方退回 contentBounds）')
 
   // 取框那一行必须是 paintedBounds（不是 getBBox 量 DOM）—— 这是那次留白事故的回归线。
-  const srcText = readFileSync(source, 'utf8')
+  const srcText = clientBody
   ok(/paintedBounds\((?:boundsDoc|current|doc)\) \|\| contentBounds\((?:boundsDoc|current|doc)\)/.test(srcText), '导出/看图按 paintedBounds 取框，算不出来才退回 contentBounds')
   ok(srcText.indexOf('measurePaintedBounds') < 0, '不再用 getBBox() 量 DOM 取框（量到的是视口，不是内容）')
   ok(/routeEdgeStyled\(from, to, geometry\.boxes, geometry\.bounds, edge, undefined\)/.test(srcText), '框里的走线用的是渲染器同一套路由')
@@ -2615,11 +2615,13 @@ console.log('\n高级导出范围、尺寸与 SVG 文档')
     }
   }
   const owner = { createElementNS: (ns, name) => element(name), createDocumentFragment: () => element('#fragment', 11), createTextNode: (text) => Object.assign(element('#text', 3), { text }) }
-  const sourceText = readFileSync(source, 'utf8')
-  const start = sourceText.indexOf('  function buildExportSvg(opts) {')
-  const end = sourceText.indexOf('\n  function prepareExport', start)
-  const buildSvgFor = (target) => new Function('docRef', 'mode', 'uid', 'showGrid', 'gridStyle', 'document', 'exportDocument', 'exportGeometry', 'exportOutputSize', 'svgTreeToDom', 'renderDiagram', 'normalizeCustomColor', sourceText.slice(start, end) + '\nreturn buildExportSvg')(
-    { current: target }, 'dark', 'test', true, 'dots', owner, internals.exportDocument, internals.exportGeometry, internals.exportOutputSize, internals.svgTreeToDom, renderDiagram, (color) => color)
+  // Run the actual composed exporter, with only the browser DOM substituted.
+  const svgModule = { exports: {} }
+  const exportSvg = new Function('module', 'exports', 'require', 'window', 'document',
+    clientBody + '\nreturn buildCanvasExportSvg')(svgModule, svgModule.exports, require, {}, owner)
+  const buildSvgFor = (target) => (options) => exportSvg(target, options, {
+    mode: 'dark', uid: 'test', showGrid: true, gridStyle: 'dots',
+  })
   const build = buildSvgFor(doc)
   const solid = build({ format: 'svg', grid: false, backgroundColor: '#ffcc00', padding: 0, pixelWidth: 900, pixelHeight: 300, lockAspect: false })
   ok(solid.node.firstChild.attributes.fill === '#ffcc00' && solid.node.attributes.width === '900' && solid.node.attributes.preserveAspectRatio === 'none', '独立背景色、指定尺寸和取消比例锁实际写入 SVG')
