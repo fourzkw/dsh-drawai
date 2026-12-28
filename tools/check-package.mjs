@@ -62,7 +62,7 @@ console.log('DSH 版本兼容性')
 console.log('[0] lib/ 是否与 src/ 同步（防止改了源文件忘了构建）')
 try {
   const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-  check('客户端 bundle 的 body 与 src（样式内核 + client.js）一致', dedentBody(extractBody(bundle)) === composeClientBody())
+  check('客户端 bundle 与样式内核、面板、画布模块及入口源码一致', dedentBody(extractBody(bundle)) === composeClientBody())
   // 内核单源两用：客户端那份必须是内联进去的，不是另抄了一份。
   check('样式内核确实内联进了客户端 bundle', bundle.includes('function parseStyle') && bundle.includes('function normalizeDrawioDoc'))
   const kernelLib = readFileSync(new URL('../lib/style-kernel.js', import.meta.url), 'utf8')

@@ -768,8 +768,8 @@ npm run check     # 安装前烟测（含 lib 与 src 是否同步）
 
 | 改什么 | 怎么生效 | 要多久 |
 |---|---|---|
-| `src/client.js` | watch 重建 `lib/client.js` → `dsh-client-hmr` 轮询到内容变化 → SSE → 浏览器**自动重挂载插件** | 约 1 秒，**不用刷页面** |
-| `src/index.js` | `npm run build` 后**重启 `dsh web`**（宿主半边只在启动时加载） | 一次重启 |
+| `src/client.js` 和内联画布模块 | watch 重建 `lib/client.js` → `dsh-client-hmr` 轮询到内容变化 → SSE → 浏览器**自动重挂载插件** | 约 1 秒，**不用刷页面** |
+| `src/index.js`、`src/drawai-host.js` 和宿主模块 | `npm run build` 后**重启 `dsh web`**（宿主半边只在启动时加载） | 一次重启 |
 | `src/style-kernel.js` | 两半都受影响：客户端那份走上面的热重载；宿主那份要**重启 `dsh web`** | 两者都要 |
 | `package.json` / `cordis.patch.yml` | 这两个文件被 watch，多数情况实时重组 | 立即 |
 
@@ -842,6 +842,23 @@ node tools/check-package.mjs
 
 ---
 
+## 多入口共用的代码
+
+DSH 从 [index.js](../src/index.js) 接入插件 SDK，独立 Studio 从 [studio/local.js](../src/studio/local.js) 接入本地文件和会话。两者都调用 [createDrawAiHost](../src/drawai-host.js)，并加载同一份画布客户端。更新运行中的两个入口时，需要让它们分别加载同一版构建产物。
+
+外部 Agent 复用本地编辑器，能调用的命令由 [studio/agent.js](../src/studio/agent.js) 和连接授权共同限定。新增共享命令时，先在业务模块实现，再按需接入界面、工具和 Agent。旧连接不会因新增命令自动扩大权限。
+
+| 改动 | 主要源文件 |
+|---|---|
+| 标签页、键盘、指针和视图生命周期 | `client.js`、`canvas-sessions.js` |
+| 剪贴板、撤销、保存队列 | `canvas-clipboard.js`、`canvas-history.js`、`canvas-save.js` |
+| 工具栏、几何、连线、绘制和导出 | `canvas-toolbar.js`、`canvas-geometry.js`、`canvas-routing.js`、`canvas-render.js`、`canvas-export.js` |
+| AI 画布命令、布局 | `diagram-operations.js`、`diagram-layout.js` |
+| 文档读写、工程管理、媒体和 HTTP | `host-canvas.js`、`host-media.js`、`host-http.js` |
+| 工作台、剪辑工具和共享时间线命令 | `host-workbench.js`、`host-motion-tools.js`、`motion/commands.js` |
+
+[构建脚本](../tools/build.mjs) 用 `CANVAS_MODULES` 把画布模块内联到同一个客户端工厂，用 `HOST_ONLY_MODULES` 分发宿主模块。运行 `node tools/check-host-adapter.mjs` 可核对 DSH 和 Studio 的工具、路由、授权隔离以及画布和时间线版本。涉及外部 Agent 时另跑 `npm run test:agent`。
+
 ## 目录
 
 ```
@@ -849,7 +866,9 @@ package.json            # dsh.bundle.patch + dsh.client 声明 + scripts
 cordis.patch.yml        # bundle patch：insert 一行 drawai
 src/style-kernel.js     # ← 源：格式判据（style 键解析/默认省略/v1 读时升级），两半共用
 src/mxfile.js           # ← 源：mxfile（.drawio）编解码，**只给宿主**（要 node:zlib）
-src/index.js            # ← 源：宿主半边（工具 + 布局 + 读写路由）
+src/index.js            # DSH 插件适配
+src/drawai-host.js      # DSH 与 Studio 共用的宿主装配入口
+src/studio/local.js     # 独立工作台与 Agent 的本地编辑器
 src/client.js           # ← 源：浏览器半边（画布 + tab 类型）
 lib/style-kernel.js     # 产物（勿改）
 lib/mxfile.js           # 产物（勿改）
@@ -883,7 +902,7 @@ README、`src/`、`tools/` 都不会过去。于是模型能依仗的是三条�
 | **内嵌技能（skill）** | 插件在 `apply()` 里 `ctx.skills.register(...)` 注册一份**内存里的**使用说明 | ✅ 有（见下） |
 
 第三条是关键：`README` 里那些"什么时候别用 layout""自环怎么写""为什么不能手改文件"的经验，
-原本只活在这份仓库里。现在它们被写成**三段技能正文**（`src/index.js` 的 `SKILL_BODY_CANVAS`、
+原本只活在这份仓库里。现在它们被写成**三段技能正文**（`src/host-skills.js` 的 `SKILL_BODY_CANVAS`、
 `SKILL_BODY_VIDEO` 与 `SKILL_BODY_SCREEN_CAPTURE`），注册进 DSH 的 skill 注册表：
 
 | 技能 | 正文 | 讲什么 | 规模 |

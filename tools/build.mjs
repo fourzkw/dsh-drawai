@@ -4,7 +4,7 @@
  * 职责：
  *   src/index.js        → lib/index.js          加生成标记，其余原样（宿主半边本就是可直接运行的 ESM）
  *   src/style-kernel.js → lib/style-kernel.js   原样拷贝（宿主半边 import 它）
- *   src/style-kernel.js + src/client.js
+ *   src/style-kernel.js + panels + CANVAS_MODULES + src/client.js
  *                       → lib/client.js         内核**去掉 export 后内联**进 factory，再套外壳并缩进
  *
  * 为什么内核要内联：客户端 bundle 是单文件 factory，只有一份冻结的 require 表，
@@ -139,7 +139,7 @@ export function kernelBody() {
   return kept.join('\n').replace(/\s+$/, '')
 }
 
-/** 客户端 bundle 的完整 body（内核 + src/client.js 的 body）。构建与校验共用同一个函数。 */
+/** 构建和校验使用同一份内核、面板、画布模块和入口代码。 */
 export function composeClientBody() {
   return normalizeNewlines(composeClientBodyRaw())
 }

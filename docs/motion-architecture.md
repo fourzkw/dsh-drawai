@@ -52,8 +52,10 @@ flowchart LR
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| 宿主入口 | `src/index.js` | 注册 21 个工具、工作台 API、文件与渲染路由；文件很大，当前不纳入剪辑核心拆分 |
-| 画布客户端 | `src/client.js` | 画布编辑、选区上报、进入工作台；文件很大，当前不纳入剪辑核心拆分 |
+| 宿主入口 | `src/drawai-host.js` | 为 DSH 和 Studio 装配服务，按序注册工具与路由，管理资源释放 |
+| 剪辑工具 | `src/host-motion-tools.js` | 定义剪辑工具，创建与工作台共享的渲染队列和帧导出器 |
+| 工作台 | `src/host-workbench.js` | 管理工作台会话、素材和预览，处理时间线读写和渲染请求 |
+| 画布客户端 | `src/client.js`、`src/canvas-*.js` | 画布编辑、选区上报、进入工作台，详见[多入口共用的代码](design.md#多入口共用的代码) |
 | 工程身份 | `src/motion/canvas-project.js` | 文档 ID 到工程目录、空白时间线、同文档串行锁 |
 | 工程持久化 | `src/motion/project.js` | 读取、规范化、revision、原子写、composition、旧工程模板 |
 | 时间线模型与操作 | `src/motion/timeline-ops.js` | 多轨模型、主轨/叠加轨、裁剪、插入、删除、分组、波纹、素材引用 |
