@@ -60,6 +60,8 @@ HOST_ONLY_MODULES.push('src/host-http.js', 'src/host-media.js')
 
 HOST_ONLY_MODULES.push('src/diagram-operations.js')
 
+HOST_ONLY_MODULES.push('src/host-canvas.js')
+
 /**
  * 随宿主半边一起分发的非 JS 资源。
  *
