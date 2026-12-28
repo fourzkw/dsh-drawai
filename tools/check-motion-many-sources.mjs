@@ -163,13 +163,33 @@ async function checkSeeks(page) {
     console.log('PASS media and local-time strips, 3D visibility across pass', pass + 1, state)
   }
   for (const id of [1, 5, 50, 96, 99]) {
-    await check(id * span - 3)
-    const primed = await status()
-    assert.equal(primed.videos, 2)
-    await check(id * span)
-    const atCut = await status()
+    const cut = id * span
+    // seekTo cancels speculative reads. Check paused prewarming and its
+    // cancellation, then observe decoder reuse across an actual playing cut.
+    await check(cut - 3)
+    assert.equal((await status()).videos, 2)
+    await check(cut - fps - 3)
+    assert.equal((await status()).videos, 1)
+    const { primed, atCut } = await page.evaluate(async target => {
+      const { runtime } = window.test
+      const start = performance.now()
+      let primed
+      runtime.play()
+      try {
+        while (performance.now() - start < 6000) {
+          await new Promise(requestAnimationFrame)
+          if (!primed && runtime.getCurrentFrame() < target && window.resources.videos === 2)
+            primed = { ...window.resources }
+          const frame = Number(document.querySelector('[data-drawai-frame]')?.dataset.drawaiFrame)
+          if (frame >= target) return { primed, atCut: { ...window.resources } }
+        }
+        throw Error('Playback did not cross frame ' + target)
+      } finally { runtime.pause() }
+    }, cut)
+    assert.ok(primed, 'expected a second decoder before frame ' + cut)
     assert.equal(atCut.videos, 1)
     assert.equal(atCut.created, primed.created, 'the next decoder must survive its cut')
+    await check(cut)
   }
   // Supersede outstanding decodes and Three.js loader promises before
   // checking the settled frame. No late source may replace this picture.
