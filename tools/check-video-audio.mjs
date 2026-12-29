@@ -1,3 +1,4 @@
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createMediaPerformance } from '../src/performance-metrics.js'
@@ -8,7 +9,7 @@ async function run(kind = 'svg', format = 'mp4', mode = 'success') {
   const calls = [], downloads = [], revoked = []
   let jobs = [], note = '', encoded
   const task = { token: 'task', clip: 'clip', count: 8, fps: 30, format, status: 'rendering', bytes: 7, path: 'folder/demo-clip.' + format }
-  const env = { createMediaPerformance, videoMetaOf: () => ({ clip: 'clip', kind }), target: 'demo.drawio',
+  const env = { drawaiT, createMediaPerformance, videoMetaOf: () => ({ clip: 'clip', kind }), target: 'demo.drawio',
     setVideoExportJobs(fn) { jobs = fn(jobs) }, setSaveNote(value) { note = value },
     async mediaAction(action, args) {
       calls.push(action)
@@ -51,7 +52,7 @@ const effectCode = 'const [videoExportJobs, setVideoExportJobs] = React.useState
 let state, cleanup, serverJobs = [{ token: 'background', status: 'rendering' }]
 const timers = new Map(), listeners = new Map(), requests = []
 let timerId = 0
-const environment = { client: {}, hasPath: true, active: true, sessionId: 's', target: 'test.drawio',
+const environment = { drawaiT, client: {}, hasPath: true, active: true, sessionId: 's', target: 'test.drawio',
   React: { useState: (value) => [value, (next) => { state = next }], useEffect(fn) { cleanup = fn() } },
   pageIndex: 0, setBackgroundDrawingJobs() {}, setMotionJobs() {}, setBackgroundQueueError(error) { assert.equal(error, '') },
   async mediaAction(action, options) {
@@ -89,7 +90,7 @@ cleanup()
 const toolbar = readFileSync(new URL('../src/canvas-toolbar.js', import.meta.url), 'utf8')
 const panelCode = toolbar.slice(toolbar.indexOf('function VideoExportJobs('), toolbar.indexOf('function DrawingQueuePanel('))
 const React = { useState: (value) => [value, () => {}], createElement: (type, props, ...children) => ({ type, props: props || {}, children }) }
-const Panel = new Function('React', panelCode + '\nreturn VideoExportJobs')(React)
+const Panel = new Function('drawaiT', 'React', panelCode + '\nreturn VideoExportJobs')(drawaiT, React)
 const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node, ...flatten(node.children)] : []
 let downloaded, discarded
 const complete = { token: 'done', clip: 'clip', format: 'gif', status: 'done', path: 'saved.gif' }

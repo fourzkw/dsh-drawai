@@ -176,7 +176,7 @@ function shapeElement(node, geo, palette, mode) {
               fill: stroke,
               pointerEvents: 'none',
             },
-            shape === 'image' ? '图片' : 'SVG',
+            shape === 'image' ? drawaiT('图片') : 'SVG',
           ),
         )
       }
@@ -399,13 +399,13 @@ function edgeControls(controls, edge, i, pts, pixel, ui, hovered, preview, label
     const offset = preview ? 0 : Math.max(0, 14 * pixel - length / 2) * (start ? -1 : 1)
     const x = point.x + offset * (length ? (b.x - a.x) / length : 1)
     const y = point.y + offset * (length ? (b.y - a.y) / length : 0)
-    const label = start ? '拖动起点' : '拖动终点'
+    const label = start ? drawaiT('拖动起点') : drawaiT('拖动终点')
     const props = { className: 'drawai-endpoint' + (active ? ' active' : ''), key: 'edge-' + kind + '-' + i,
       'data-endpoint': kind, 'data-edge-grip': edge.id, 'aria-label': label,
       onPointerDown: downAt(kind, -1) }
     tips.push({ x, y })
     controls.push(el('g', props,
-      el('title', null, label + ' · 靠近图形自动连接，按住 Alt 可自由移动'),
+      el('title', null, label + drawaiT(' · 靠近图形自动连接，按住 Alt 可自由移动')),
       !!offset && el('line', { x1: point.x, y1: point.y, x2: x, y2: y, stroke: color,
         strokeWidth: pixel, strokeDasharray: 2 * pixel + ' ' + 2 * pixel, pointerEvents: 'none' }),
       el('circle', { className: 'drawai-endpoint-halo', cx: x, cy: y, r: 13 * pixel, pointerEvents: 'all', onDoubleClick: doubleClick }),
@@ -854,19 +854,19 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
     }
     if(faceMode === 'html' && motionCore.isAudioNode(node))groupChildren.push(React.createElement('foreignObject',{key:'audio-face',x:geo.x+10,y:geo.y+10,width:Math.max(0,geo.w-20),height:Math.max(0,geo.h-20),pointerEvents:'none'},
       React.createElement('div',{xmlns:'http://www.w3.org/1999/xhtml',style:{color:mode==='dark'?'#b8e5d5':'#24594a',fontSize:13,padding:6,overflow:'hidden',height:'100%',boxSizing:'border-box'}},
-        React.createElement('strong',null,'♫ '+(node.data.audioName||node.label||'音频')),
-        React.createElement('p',null,({sfx:'音效',bgm:'背景音乐',voice:'旁白'}[node.data.audioRole]||'音效')+' · '+(node.data.audioDuration?Number(node.data.audioDuration).toFixed(1)+' 秒':'待上传')))))
+        React.createElement('strong',null,'♫ '+(node.data.audioName||node.label||drawaiT('音频'))),
+        React.createElement('p',null,({sfx:drawaiT('音效'),bgm:drawaiT('背景音乐'),voice:drawaiT('旁白')}[node.data.audioRole]||drawaiT('音效'))+' · '+(node.data.audioDuration?Number(node.data.audioDuration).toFixed(1)+drawaiT(' 秒'):drawaiT('待上传'))))))
     if (faceMode === 'html' && motionCore.isShotCardNode(node)) {
       const card = motionCore.shotCatalog.cards.find((item) => item.id === node.data.shotCardId)
       const style = card?.styles.find((item) => item.key === node.data.shotStyleKey)
       groupChildren.push(React.createElement('foreignObject', { key: 'shotcard-face', x: geo.x + 1, y: geo.y + 1, width: Math.max(0, geo.w - 2), height: Math.max(0, geo.h - 2), pointerEvents: 'none' },
         React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', style: { height: '100%', boxSizing: 'border-box', overflow: 'hidden', padding: 18, borderRadius: 12,
           background: mode === 'dark' ? '#292535' : '#f0edf8', color: mode === 'dark' ? '#e5dff8' : '#44336b', display: 'flex', flexDirection: 'column', gap: 10 } },
-          React.createElement('small', null, '镜头参考 · ' + (motionCore.shotCatalog.categories[card?.category]?.zh || '未知分类')),
+          React.createElement('small', null, drawaiT('镜头参考 · ') + (motionCore.shotCatalog.categories[card?.category]?.[drawaiLocale()] || drawaiT('未知分类'))),
           React.createElement('strong', { style: { fontSize: 15, overflowWrap: 'anywhere' } }, node.data.shotCardId),
-          React.createElement('span', { style: { fontSize: 12, opacity: .8 } }, style?.label || node.data.shotStyleKey),
-          React.createElement('div', { style: { fontSize: 11, lineHeight: 1.7, overflow: 'hidden', opacity: .65 } }, style?.description || card?.summary),
-          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击预览 · 选区导入剪辑'))))
+          React.createElement('span', { style: { fontSize: 12, opacity: .8 } }, style && drawaiLocale() === 'en' ? drawaiT(card.id + ' · ' + style.label) : style?.label || node.data.shotStyleKey),
+          React.createElement('div', { style: { fontSize: 11, lineHeight: 1.7, overflow: 'hidden', opacity: .65 } }, drawaiT(style?.description || card?.summary)),
+          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, drawaiT('双击预览 · 选区导入剪辑')))))
     }
     if (faceMode === 'html' && motionCore.isMgStyleNode(node)) {
       const style = motionCore.mgCatalog.styles.find((item) => item.slug === node.data.mgStyleSlug) || {}
@@ -874,17 +874,17 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
       groupChildren.push(React.createElement('foreignObject', { key: 'mgstyle-face', x: geo.x + 1, y: geo.y + 1, width: Math.max(0, geo.w - 2), height: Math.max(0, geo.h - 2), pointerEvents: 'none' },
         React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', style: { height: '100%', boxSizing: 'border-box', overflow: 'hidden', padding: 14, borderRadius: 10,
           background: mode === 'dark' ? '#2d2a20' : '#fdf6e3', color: mode === 'dark' ? '#efe3c2' : '#5a4a1a', display: 'flex', flexDirection: 'column', gap: 8 } },
-          React.createElement('small', null, '整片风格' + (style.rhythm?.aspect ? ' · ' + style.rhythm.aspect : '') + (style.rhythm?.fps ? ' · ' + style.rhythm.fps + 'fps' : '')),
-          React.createElement('strong', { style: { fontSize: 15, overflowWrap: 'anywhere' } }, style.name || node.data.mgStyleSlug || '未选风格'),
+          React.createElement('small', null, drawaiT('整片风格') + (style.rhythm?.aspect ? ' · ' + style.rhythm.aspect : '') + (style.rhythm?.fps ? ' · ' + style.rhythm.fps + 'fps' : '')),
+          React.createElement('strong', { style: { fontSize: 15, overflowWrap: 'anywhere' } }, drawaiT(style.name) || node.data.mgStyleSlug || drawaiT('未选风格')),
           React.createElement('div', { style: { display: 'flex', gap: 4 } }, ['page', 'text', 'accent', 'field'].map((role) => style.palette?.[role] ? chip(role, style.palette[role]) : null)),
-          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, '双击换风格 · 选区导入剪辑'))))
+          React.createElement('small', { style: { marginTop: 'auto', opacity: .65 } }, drawaiT('双击换风格 · 选区导入剪辑')))))
     }
     if (faceMode === 'html' && motionCore.isMotionNode(node) && !videoMetaOf(node)) {
       groupChildren.push(React.createElement('foreignObject', { key: 'video-node-title', x: geo.x + 8, y: geo.y - 25, width: geo.w - 16, height: 20, pointerEvents: 'none' },
-        React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', style: { color: mode === 'dark' ? '#b8b2ad' : '#66605b', fontSize: 12, fontWeight: 600 } }, node.label || '视频')))
+        React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', style: { color: mode === 'dark' ? '#b8b2ad' : '#66605b', fontSize: 12, fontWeight: 600 } }, node.label || drawaiT('视频'))))
       groupChildren.push(React.createElement('foreignObject', { key: 'motion-empty', x: geo.x, y: geo.y, width: geo.w, height: geo.h },
         React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', style: { width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: mode === 'dark' ? '#282523' : '#eeece9', color: mode === 'dark' ? '#a8a29e' : '#928b84', borderRadius: 14, fontSize: 14, boxSizing: 'border-box', padding: 16 } },
-          React.createElement('span', { style: { opacity: .5, transform: 'scale(1.7)', marginBottom: 18 } }, videoWorkbenchIcon('video')), React.createElement('span', null, '空视频节点'))))
+          React.createElement('span', { style: { opacity: .5, transform: 'scale(1.7)', marginBottom: 18 } }, videoWorkbenchIcon('video')), React.createElement('span', null, drawaiT('空视频节点')))))
     }
     if (ui && ui.videoController && isVideoNodeData(node.data) && videoMetaOf(node)) {
       groupChildren.push(React.createElement('foreignObject', {
@@ -996,7 +996,7 @@ function renderDiagram(doc, mode, uid, svgRef, ui, view) {
             onPointerEnter: event => { if (event.pointerType !== 'touch') ui.onNeighborHover?.({ from: node.id, side }) },
             onPointerLeave: () => ui.onNeighborHover?.(null),
             onPointerDown: event => ui.onHandlePointerDown(node.id, side, event) },
-          React.createElement('title', null, '单击添加相邻图形 · 拖动创建连线'),
+          React.createElement('title', null, drawaiT('单击添加相邻图形 · 拖动创建连线')),
           React.createElement('circle', { cx: hx, cy: hy, r: 12 * pixel, fill: 'transparent', cursor: 'crosshair' }),
           React.createElement('circle', {
             className: 'drawai-handle drawai-link', cx: hx, cy: hy, r,

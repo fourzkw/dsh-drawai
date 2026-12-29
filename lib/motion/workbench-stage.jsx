@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { buildRenderGraph, evaluateFrame } from './render-graph.js'
 import { fitViewport, transformCommand } from './playback.js'
@@ -8,8 +9,8 @@ export function SourceMonitor({ source, close, base }) {
   const path = source.file.split('/').map(encodeURIComponent).join('/')
   const url = base.replace(/\/$/, '') + '/' + path
   return <div className="wb-source-monitor" onClick={(e) => e.stopPropagation()}>
-    <div className="wb-monitor-head"><span>素材试播 · {source.name || source.label || source.id}</span>
-      <button className="wb-btn" onClick={close}>返回成片</button></div>
+    <div className="wb-monitor-head"><span>{tr('素材试播 ·')} {source.name || source.label || source.id}</span>
+      <button className="wb-btn" onClick={close}>{tr('返回成片')}</button></div>
     {source.recipeId === 'video' ? <video key={url} controls playsInline src={url} /> : <img src={url} alt={source.name || source.id} />}
   </div>
 }
@@ -46,13 +47,13 @@ function LayerPicker({ layers, frame, selected, locked, select, enter, pause }) 
     event.stopPropagation()
     if (event.key === 'Escape') { event.preventDefault(); toggle(false) }
   }}>
-    <button className="wb-btn" aria-label="查找当前帧图层" aria-expanded={expanded} onClick={() => {
+    <button className="wb-btn" aria-label={tr('查找当前帧图层')} aria-expanded={expanded} onClick={() => {
       pause(); search(''); more(48); toggle(!expanded)
-    }} title="查找画面中的片段和子层，也可按 Alt 点击画面循环选择">图层 · {layers.length}</button>
+    }} title={tr('查找画面中的片段和子层，也可按 Alt 点击画面循环选择')}>{tr('图层 ·')} {layers.length}</button>
     {expanded && <div className="wb-layer-list">
-      <input type="search" autoFocus placeholder="名称、片段 ID、类型" aria-label="搜索当前帧图层" value={filter}
+      <input type="search" autoFocus placeholder={tr('名称、片段 ID、类型')} aria-label={tr('搜索当前帧图层')} value={filter}
         onChange={(e) => { search(e.target.value); more(48) }} />
-      <div className="wb-mini">第 {frame} 帧 · {matches.length} 项 · 从上到下</div>
+      <div className="wb-mini">{tr('第 {frame} 帧', { frame })} · {matches.length} {tr('项 · 从上到下')}</div>
       {matches.slice(0,limit).map((row) => {
         const nested = row.path.length !== 0
         return <button key={JSON.stringify(row.route)} className="wb-layer-item" type="button"
@@ -65,10 +66,10 @@ function LayerPicker({ layers, frame, selected, locked, select, enter, pause }) 
           }}>
           <span>{nested ? '↳ ' : ''}{row.name}</span>
           <small>{row.type} · {Math.round(row.opacity*100)}% · {nested ? row.names.at(-1) : row.trackId}
-            {!nested && locked.has(row.trackId) ? ' · 锁定' : ''}</small>
+            {!nested && locked.has(row.trackId) ? tr(' · 锁定') : ''}</small>
         </button>
       })}
-      {matches.length > limit && <button type="button" className="wb-btn" onClick={() => more(limit+48)}>更多图层</button>}
+      {matches.length > limit && <button type="button" className="wb-btn" onClick={() => more(limit+48)}>{tr('更多图层')}</button>}
     </div>}
   </div>
 }
@@ -172,8 +173,8 @@ export function StageOverlay({ plan, store, selected, locked, select, pause, pre
     {pose && <>
       <div className="wb-selection" style={box(pose)} onPointerDown={(e) => start(e, 'move', layer)} />
       {!locked.has(layer.clip.trackId) && <>
-        <button className="wb-grip scale" style={corner(pose, true)} aria-label="拖动缩放" onPointerDown={(e) => start(e, 'scale', layer)} />
-        <button className="wb-grip rotate" style={corner(pose, false)} aria-label="拖动旋转" onPointerDown={(e) => start(e, 'rotate', layer)}>↻</button>
+        <button className="wb-grip scale" style={corner(pose, true)} aria-label={tr('拖动缩放')} onPointerDown={(e) => start(e, 'scale', layer)} />
+        <button className="wb-grip rotate" style={corner(pose, false)} aria-label={tr('拖动旋转')} onPointerDown={(e) => start(e, 'rotate', layer)}>↻</button>
       </>}
     </>}
     <LayerPicker layers={active} selected={selected} frame={frame} locked={locked} select={select} enter={enter} pause={pause} />
@@ -256,7 +257,7 @@ export function usePaneLayout(rootRef) {
       return vertical ? pane?.offsetHeight : pane?.offsetWidth
     }
     return <div role="separator" tabIndex={0} aria-orientation={vertical ? 'horizontal' : 'vertical'} aria-label={label}
-      className={'wb-resize ' + id} title={label + '，双击恢复默认'}
+      className={'wb-resize ' + id} title={label + tr('，双击恢复默认')}
       onDoubleClick={reset}
       onKeyDown={(event) => {
         const delta = vertical ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowLeft: -1, ArrowRight: 1 }

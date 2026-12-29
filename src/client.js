@@ -13,6 +13,20 @@
  */
 
 const React = require('react')
+
+function DrawaiLanguagePicker({ compact = false }) {
+  const locale = drawaiUseLocale(React)
+  const label = locale === 'en' ? 'Language' : '界面语言'
+  return React.createElement('label', { className: 'drawai-language' + (compact ? ' is-compact' : '') },
+    !compact && label,
+    React.createElement('select', {
+      value: drawaiLanguagePreference(), title: label, 'aria-label': label,
+      onChange: (event) => drawaiSetLanguage(event.target.value),
+      onKeyDown: (event) => event.stopPropagation(),
+    }, React.createElement('option', { value: 'auto' }, locale === 'en' ? 'Auto' : '自动'),
+    React.createElement('option', { value: 'zh', lang: 'zh-CN' }, '简体中文'),
+    React.createElement('option', { value: 'en', lang: 'en' }, 'English')))
+}
 const { createVideoController, VideoSurface, VideoControls, VideoPreview } = videoPlayer
 
 /**
@@ -208,17 +222,17 @@ function hasMediaFileDrag(data) {
 }
 
 async function readVideoFile(file, signal) {
-  if (!videoFileExtension(file)) throw new Error('支持 MP4 / WebM / MOV / MKV 视频文件')
-  if (!Number.isSafeInteger(file.size) || file.size <= 0) throw new Error('视频文件不能为空')
+  if (!videoFileExtension(file)) throw new Error(drawaiT('支持 MP4 / WebM / MOV / MKV 视频文件'))
+  if (!Number.isSafeInteger(file.size) || file.size <= 0) throw new Error(drawaiT('视频文件不能为空'))
   const url = URL.createObjectURL(file), video = document.createElement('video')
   video.muted = true; video.playsInline = true; video.preload = 'auto'
   try {
     await waitForVideoTraceEvent(video, 'loadeddata', signal, () => { video.src = url; video.load() })
-    if (!video.videoWidth || !video.videoHeight || !Number.isFinite(video.duration) || video.duration <= 0) throw new Error('无法读取视频尺寸或时长')
+    if (!video.videoWidth || !video.videoHeight || !Number.isFinite(video.duration) || video.duration <= 0) throw new Error(drawaiT('无法读取视频尺寸或时长'))
     const canvas = document.createElement('canvas'), scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
     canvas.width = Math.max(1, Math.round(video.videoWidth * scale)); canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
     const context = canvas.getContext('2d')
-    if (!context) throw new Error('无法生成视频封面')
+    if (!context) throw new Error(drawaiT('无法生成视频封面'))
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
     const poster = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + canvas.width + ' ' + canvas.height + '"><image width="100%" height="100%" href="' + canvas.toDataURL('image/png') + '"/></svg>'
     return { w: video.videoWidth, h: video.videoHeight, duration: video.duration, poster }
@@ -231,17 +245,17 @@ function readVideoChunk(blob, signal) {
     const abort = () => reader.abort()
     const finish = (error) => { signal.removeEventListener('abort', abort); if (error) reject(error); else resolve(String(reader.result).split(',')[1]) }
     reader.onload = () => finish()
-    reader.onerror = () => finish(new Error('读取视频文件失败'))
-    reader.onabort = () => finish(new Error('已取消视频导入'))
+    reader.onerror = () => finish(new Error(drawaiT('读取视频文件失败')))
+    reader.onabort = () => finish(new Error(drawaiT('已取消视频导入')))
     signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) { finish(new Error('已取消视频导入')); return }
+    if (signal.aborted) { finish(new Error(drawaiT('已取消视频导入'))); return }
     reader.readAsDataURL(blob)
   })
 }
 
 async function uploadVideoFile(file, metadata, api, signal, onProgress) {
   let pack
-  const check = () => { if (signal.aborted) throw new Error('已取消视频导入') }
+  const check = () => { if (signal.aborted) throw new Error(drawaiT('已取消视频导入')) }
   try {
     check()
     pack = await api('media-upload-start', { name: file.name, extension: videoFileExtension(file), size: file.size, w: metadata.w, h: metadata.h })
@@ -260,7 +274,7 @@ async function uploadVideoFile(file, metadata, api, signal, onProgress) {
   } catch (error) {
     if (pack) {
       try { await api('media-upload-discard', { clip: pack.clip, token: pack.token }) }
-      catch { error.message += '；临时媒体清理失败，可用媒体清理菜单清除未引用素材' }
+      catch { error.message += drawaiT('；临时媒体清理失败，可用媒体清理菜单清除未引用素材') }
     }
     throw error
   }
@@ -269,7 +283,7 @@ async function uploadVideoFile(file, metadata, api, signal, onProgress) {
 function applyImportedVideoToDoc(doc, result, at, layerId, targetId) {
   if (targetId) {
     const node = doc.nodes.find((item) => item.id === targetId)
-    if (!node || !isVideoNodeData(node.data)) throw new Error('目标视频节点已删除或更改')
+    if (!node || !isVideoNodeData(node.data)) throw new Error(drawaiT('目标视频节点已删除或更改'))
     motionCore.assertMotionEditable(doc, targetId)
     node.style = styleWithMediaMarkup(node.style || '', result.poster, '1')
     node.data = { ...node.data, ...videoDataForNew(result.clip, result.w, result.h), mediaKind: 'raster', mediaDuration: String(result.duration),
@@ -277,8 +291,8 @@ function applyImportedVideoToDoc(doc, result, at, layerId, targetId) {
     return node.id
   }
   const layer = (doc.layers || []).find((item) => item.id === layerId)
-  if (layerId !== null && !layer) throw new Error('目标图层已删除')
-  if (layer && layer.locked) throw new Error('目标图层已锁定')
+  if (layerId !== null && !layer) throw new Error(drawaiT('目标图层已删除'))
+  if (layer && layer.locked) throw new Error(drawaiT('目标图层已锁定'))
   const used = new Set(doc.nodes.concat(doc.edges, doc.layers || [], doc.labels || []).map((cell) => String(cell.id)))
   let index = 1
   while (used.has('n' + index)) index++
@@ -318,7 +332,7 @@ function openTabIn(list, path) {
 
 /** 标签标题：文件名。 */
 function tabLabelOf(path) {
-  if (typeof path !== 'string' || path.length === 0) return '画布'
+  if (typeof path !== 'string' || path.length === 0) return drawaiT('画布')
   const parts = path.split(/[\\/]/)
   return parts[parts.length - 1] || path
 }
@@ -549,6 +563,8 @@ const CSS = [
   '.drawai-motion-discard-actions button{appearance:none;border:1px solid var(--dsw-alias-border-l2,#353842);border-radius:var(--drawai-radius-md);background:var(--dsw-alias-bg-layer-1,#23252c);color:var(--dsw-alias-label-primary,#e8e9ee);padding:6px 12px;font:inherit;font-size:var(--drawai-text-sm);cursor:pointer}',
   '.drawai-motion-discard-actions button.primary{background:var(--dsw-alias-brand-primary,#6f5bd6);border-color:transparent;color:#fff}',
   '.drawai-head{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,#333)}',
+  '.drawai-head .drawai-language{color:var(--dsw-alias-label-primary,#354056)}.drawai-language{display:inline-flex;align-items:center;gap:8px;font-size:var(--drawai-text-sm);white-space:nowrap}.drawai-language select{max-width:120px;cursor:pointer;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:var(--drawai-radius-md);padding:4px}.drawai-language select option{background:Canvas;color:CanvasText}.drawai-language.is-compact select{font-size:var(--drawai-text-xs);max-width:94px;border-color:transparent}',
+  '.drawai-root[lang=en] .drawai-head{flex-wrap:wrap;row-gap:4px}.drawai-root[lang=en] .drawai-tools{gap:2px}.drawai-root[lang=en] .drawai-tools .drawai-menu-trigger{padding-inline:4px}.drawai-root[lang=en] .drawai-menu-row{white-space:normal;overflow-wrap:anywhere}',
   // 多画布标签条。放在工具条**下面**一行：工具条是"对这张画布做什么"，
   // 标签条是"现在看哪张画布"，两者职责不同，混在一行会挤成一团（右栏本来就窄）。
   '.drawai-tabs{display:flex;gap:4px;padding:4px 6px 0;overflow-x:auto;border-bottom:1px solid var(--dsw-alias-border-l1,#333);flex:0 0 auto}',
@@ -698,7 +714,7 @@ const CSS = [
   '.drawai-color-preview{display:inline-block;flex:0 0 22px;width:22px;height:22px;border:1px solid #d9dde3;border-radius:50%;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 50%/8px 8px}.drawai-color-caret{font-size:var(--drawai-text-md);color:#7b818c}.drawai-color-palette:not([open]) .drawai-color-caret{transform:rotate(180deg)}',
   '.drawai-palette-panel{position:fixed;inset:auto;margin:0;width:320px;box-sizing:border-box;padding:16px;border:1px solid var(--dsw-alias-border-l2,#e1e3e8);border-radius:var(--drawai-radius-lg);background:var(--dsw-alias-bg-overlay,#fff);color:var(--dsw-alias-label-primary,#282c35);box-shadow:var(--drawai-elevation-3);overflow:auto;z-index:1000}.drawai-palette-panel::backdrop{background:transparent}.drawai-palette-hint{font-size:var(--drawai-text-xs);opacity:.7;margin:6px 0}',
   '.drawai-palette-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:10px 8px}.drawai-palette-swatch{width:100%;aspect-ratio:1;min-height:20px;border:none;border-radius:50%;cursor:pointer;padding:0;box-shadow:inset 0 0 0 1px rgba(128,128,128,.08);transition:box-shadow var(--drawai-duration-fast) var(--drawai-ease),transform var(--drawai-duration-fast) var(--drawai-ease)}.drawai-palette-swatch:hover{transform:scale(1.08)}.drawai-palette-swatch[aria-pressed=true]{outline:2px solid var(--drawai-accent);outline-offset:3px}',
-  '.drawai-palette-swatch[title^="无颜色"],.drawai-color-preview.none{background:linear-gradient(135deg,transparent 47%,#c8cdd5 48%,#c8cdd5 52%,transparent 53%)!important;border:1px solid #c8cdd5}',
+  '.drawai-palette-swatch[title^="No color"],.drawai-palette-swatch[title^="无颜色"],.drawai-color-preview.none{background:linear-gradient(135deg,transparent 47%,#c8cdd5 48%,#c8cdd5 52%,transparent 53%)!important;border:1px solid #c8cdd5}',
   '.drawai-palette-custom{margin-top:12px}.drawai-palette-plus{width:100%;aspect-ratio:1;border:none;border-radius:50%;background:var(--dsw-alias-bg-layer-2,#edeef0);color:var(--dsw-alias-label-secondary,#707782);font-size:var(--drawai-text-xl);line-height:1;cursor:pointer}.drawai-palette-plus:hover{background:var(--drawai-accent-soft);color:var(--drawai-accent)}',
   '.drawai-palette-opacity{margin-top:24px}.drawai-palette-opacity-label{display:flex;justify-content:space-between;align-items:center;font-size:var(--drawai-text-md);margin-bottom:10px}.drawai-palette-opacity-label span{color:var(--dsw-alias-label-secondary,#767d89)}.drawai-palette-opacity input{display:block;width:100%;height:18px;margin:0;accent-color:var(--drawai-accent,#1a73e8);cursor:pointer}',
   '.drawai-tool-icon{position:relative;height:25px;min-width:28px;display:flex;align-items:center;justify-content:center;padding-right:8px}.drawai-tool-icon>svg{width:28px;height:25px}.drawai-color-label{font-size:var(--drawai-text-xs);line-height:13px;white-space:nowrap;color:var(--dsw-alias-label-secondary,#737a86)}.drawai-tool-icon .drawai-color-caret{position:absolute;right:-2px;top:6px;font-size:var(--drawai-text-xs)}.drawai-color-preview.stroke{background:transparent;border-width:5px;box-sizing:border-box}.drawai-font-icon{font-family:Georgia,serif;font-size:var(--drawai-text-xl);line-height:24px;border-bottom:3px solid}.drawai-value-icon{font-family:Arial,sans-serif;font-size:var(--drawai-text-lg);line-height:25px}',
@@ -1426,8 +1442,8 @@ function renameLayerInDoc(doc, layerId, name) {
  * @returns {{ ok:true, mergeInto:string } | { ok:false, error:string }}
  */
 function deleteLayerInDoc(doc, layerId) {
-  if (doc === null || Array.isArray(doc.layers) === false) return { ok: false, error: '没有图层表' }
-  if (doc.layers.length <= 1) return { ok: false, error: '不能删除最后一层' }
+  if (doc === null || Array.isArray(doc.layers) === false) return { ok: false, error: drawaiT('没有图层表') }
+  if (doc.layers.length <= 1) return { ok: false, error: drawaiT('不能删除最后一层') }
   let idx = -1
   for (let i = 0; i < doc.layers.length; i += 1) {
     if (doc.layers[i] !== null && doc.layers[i] !== undefined && doc.layers[i].id === layerId) {
@@ -1435,7 +1451,7 @@ function deleteLayerInDoc(doc, layerId) {
       break
     }
   }
-  if (idx < 0) return { ok: false, error: '找不到层 ' + layerId }
+  if (idx < 0) return { ok: false, error: drawaiT('找不到层 ') + layerId }
   const mergeInto =
     idx < doc.layers.length - 1
       ? doc.layers[idx + 1].id
@@ -1748,8 +1764,8 @@ function saveDrawaiPrefs(prefs) {
 /** 将绘制结果落进当前文档：原图保留，在右侧新建 SVG；调用方负责一次撤销记录。 */
 function applyImageTraceToDoc(doc, source, svg) {
   const node = doc.nodes.find((n) => n.id === source.id)
-  if (!node || imageValueFromStyle(node.style || '') !== source.image) throw new Error('原图已更改或删除，请重新选择图片')
-  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error('原图所在图层已锁定')
+  if (!node || imageValueFromStyle(node.style || '') !== source.image) throw new Error(drawaiT('原图已更改或删除，请重新选择图片'))
+  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error(drawaiT('原图所在图层已锁定'))
   const used = new Set(doc.nodes.concat(doc.edges, doc.layers || [], doc.labels || []).map((cell) => String(cell.id)))
   let index = 1
   while (used.has('n' + index)) index += 1
@@ -1840,10 +1856,10 @@ function TraceDrawingSurface(props) {
   const paths = traceDrawingLayers(props.drawing, progress.count)
   return React.createElement('div', { xmlns: 'http://www.w3.org/1999/xhtml', className: 'drawai-trace-surface' },
     React.createElement('svg', { width: '100%', height: '100%', viewBox: props.drawing.viewBox.join(' '),
-      preserveAspectRatio: props.aspect === '0' ? 'none' : 'xMidYMid meet', 'aria-label': '复刻图绘制过程',
+      preserveAspectRatio: props.aspect === '0' ? 'none' : 'xMidYMid meet', 'aria-label': drawaiT('复刻图绘制过程'),
     }, paths.map((d, index) => d ? React.createElement('path', { key: index, fill: props.drawing.fills[index], fillRule: 'nonzero', d }) : null)),
     React.createElement('div', { className: 'drawai-trace-progress' },
-      React.createElement('progress', { value: progress.count, max: total, 'aria-label': '绘制进度' }),
+      React.createElement('progress', { value: progress.count, max: total, 'aria-label': drawaiT('绘制进度') }),
     ),
   )
 }
@@ -1855,12 +1871,12 @@ function waitForVideoTraceEvent(video, event, signal, trigger) {
     let timer
     const cleanup = () => { clearTimeout(timer); video.removeEventListener(event, done); video.removeEventListener('error', failed); signal.removeEventListener('abort', cancelled) }
     const done = () => { cleanup(); resolve() }
-    const failed = () => { cleanup(); reject(new Error('视频解码失败，请检查浏览器是否支持此格式')) }
-    const cancelled = () => { cleanup(); reject(new Error('已取消复刻')) }
+    const failed = () => { cleanup(); reject(new Error(drawaiT('视频解码失败，请检查浏览器是否支持此格式'))) }
+    const cancelled = () => { cleanup(); reject(new Error(drawaiT('已取消复刻'))) }
     video.addEventListener(event, done, { once: true })
     video.addEventListener('error', failed, { once: true })
     signal.addEventListener('abort', cancelled, { once: true })
-    timer = setTimeout(() => { cleanup(); reject(new Error('视频解码超时')) }, 20000)
+    timer = setTimeout(() => { cleanup(); reject(new Error(drawaiT('视频解码超时'))) }, 20000)
     if (signal.aborted) { cancelled(); return }
     try { trigger() } catch (error) { cleanup(); reject(error) }
   })
@@ -1873,31 +1889,31 @@ function videoTracePlan(options, duration, w, h) {
   const fps = Number(options.fps)
   const width = options.resolution === undefined || options.resolution === 'custom' ? Number(options.width) : Number(options.resolution)
   const maxBytes = options.level === 'low' ? 60000 : options.level === 'high' ? 248000 : 120000
-  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(from) || from < 0 || from >= duration) throw new Error('开始时间须在视频时长内')
-  if (!Number.isFinite(end) || end <= from) throw new Error('结束时间须晚于开始时间')
-  if (!Number.isFinite(fps) || fps <= 0) throw new Error('帧率须为大于零的数值')
-  if (!Number.isInteger(width) || width < 0 || width > 16384) throw new Error('采样长边须为 1–16384px，原始尺寸选项为 0')
-  if (options.resolution === 'custom' && width === 0) throw new Error('自定义长边须大于零')
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(from) || from < 0 || from >= duration) throw new Error(drawaiT('开始时间须在视频时长内'))
+  if (!Number.isFinite(end) || end <= from) throw new Error(drawaiT('结束时间须晚于开始时间'))
+  if (!Number.isFinite(fps) || fps <= 0) throw new Error(drawaiT('帧率须为大于零的数值'))
+  if (!Number.isInteger(width) || width < 0 || width > 16384) throw new Error(drawaiT('采样长边须为 1–16384px，原始尺寸选项为 0'))
+  if (options.resolution === 'custom' && width === 0) throw new Error(drawaiT('自定义长边须大于零'))
   const rawCount = (Math.min(end, duration) - from) * fps
   // 浮点乘法误差不能凭空多出最后一帧。
   const count = Math.max(1, Math.ceil(rawCount - Math.min(1e-7, rawCount * Number.EPSILON * 4)))
-  if (!Number.isSafeInteger(count)) throw new Error('预计帧数超出可表示范围')
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) throw new Error('无法读取视频尺寸')
+  if (!Number.isSafeInteger(count)) throw new Error(drawaiT('预计帧数超出可表示范围'))
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) throw new Error(drawaiT('无法读取视频尺寸'))
   const scale = width === 0 ? 1 : Math.min(1, width / Math.max(w, h))
   const outW = Math.max(1, Math.round(w * scale)), outH = Math.max(1, Math.round(h * scale))
-  if (Math.max(outW, outH) > 16384 || outW * outH > 16000000) throw new Error('单帧处理上限为 1600 万像素、长边 16384px，请选择较小采样尺寸')
+  if (Math.max(outW, outH) > 16384 || outW * outH > 16000000) throw new Error(drawaiT('单帧处理上限为 1600 万像素、长边 16384px，请选择较小采样尺寸'))
   return { from, fps, count, w: outW, h: outH, maxBytes }
 }
 
 function applyVideoTraceToDoc(doc, source, result) {
   const node = doc.nodes.find((n) => n.id === source.id)
-  if (!node || videoMetaOf(node)?.clip !== source.clip || videoMetaOf(node)?.kind !== 'raster') throw new Error('原视频已更改或删除')
-  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error('原视频所在图层已锁定')
+  if (!node || videoMetaOf(node)?.clip !== source.clip || videoMetaOf(node)?.kind !== 'raster') throw new Error(drawaiT('原视频已更改或删除'))
+  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error(drawaiT('原视频所在图层已锁定'))
   const used = new Set(doc.nodes.concat(doc.edges, doc.layers || [], doc.labels || []).map((cell) => String(cell.id)))
   let index = 1
   while (used.has('n' + index)) index += 1
   const id = 'n' + index
-  const output = Object.assign({}, node, { id, x: node.x + node.w + 24, label: (node.label || '视频') + ' · SVG 复刻',
+  const output = Object.assign({}, node, { id, x: node.x + node.w + 24, label: (node.label || drawaiT('视频')) + drawaiT(' · SVG 复刻'),
     data: Object.assign({}, node.data, videoDataForNew(result.clip, result.w, result.h), { mediaFps: String(result.fps) }),
     style: styleWithMediaMarkup(node.style || '', result.poster, '1') })
   doc.nodes.push(output)
@@ -1908,8 +1924,8 @@ function applyVideoTraceToDoc(doc, source, result) {
 /** 把当前帧放到原视频右侧，尺寸与视频节点一致，可撤销。SVG 帧保留原标记，避免栅格化缝隙。 */
 function placeVideoStill(doc, sourceId, still) {
   const node = doc.nodes.find((n) => n.id === sourceId)
-  if (!node || !isVideoNodeData(node.data)) throw new Error('原视频已更改或删除')
-  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error('原视频所在图层已锁定')
+  if (!node || !isVideoNodeData(node.data)) throw new Error(drawaiT('原视频已更改或删除'))
+  if (!filterEditableIds(doc, [node.id]).includes(node.id)) throw new Error(drawaiT('原视频所在图层已锁定'))
   const used = new Set(doc.nodes.concat(doc.edges, doc.layers || [], doc.labels || []).map((cell) => String(cell.id)))
   let index = 1
   while (used.has('n' + index)) index += 1
@@ -2085,7 +2101,7 @@ async function writeClipboardText(text) {
   document.body.appendChild(input)
   try {
     input.focus(); input.select()
-    if (typeof document.execCommand !== 'function' || !document.execCommand('copy')) throw new Error('系统剪贴板不可用，请选中文字后复制')
+    if (typeof document.execCommand !== 'function' || !document.execCommand('copy')) throw new Error(drawaiT('系统剪贴板不可用，请选中文字后复制'))
   } finally {
     input.remove()
     if (previous && typeof previous.focus === 'function') previous.focus({ preventScroll: true })
@@ -2093,12 +2109,12 @@ async function writeClipboardText(text) {
 }
 
 function CopyableStatus(props) {
-  const [label, setLabel] = React.useState('复制提示')
-  React.useEffect(() => setLabel('复制提示'), [props.text])
+  const [label, setLabel] = React.useState(drawaiT('复制提示'))
+  React.useEffect(() => setLabel(drawaiT('复制提示')), [props.text])
   return React.createElement('div', { className: 'drawai-note drawai-status-note', 'data-drawai-text': true },
     React.createElement('span', { className: 'drawai-status-text', tabIndex: 0 }, props.text),
-    React.createElement('button', { type: 'button', className: 'drawai-status-copy', 'aria-label': '复制完整状态提示',
-      onClick: () => writeClipboardText(props.text).then(() => setLabel('已复制'), () => setLabel('复制失败，请选中文字复制')),
+    React.createElement('button', { type: 'button', className: 'drawai-status-copy', 'aria-label': drawaiT('复制完整状态提示'),
+      onClick: () => writeClipboardText(props.text).then(() => setLabel(drawaiT('已复制')), () => setLabel(drawaiT('复制失败，请选中文字复制'))),
     }, label))
 }
 
@@ -2143,8 +2159,8 @@ function clearStaleTextSelection(target, button) {
  * 之前就因为"把读到的东西当成一定有"而让整个画布降级成红底错误页。
  */
 function docFromPayload(payload) {
-  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return { error: '宿主返回的不是一个对象' }
-  if (payload.ok !== true) return { error: String(payload.error === undefined ? '读取失败' : payload.error) }
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return { error: drawaiT('宿主返回的不是一个对象') }
+  if (payload.ok !== true) return { error: String(payload.error === undefined ? drawaiT('读取失败') : payload.error) }
   if (payload.exists === false) {
     // 文件还不存在（比如从地址栏直接开了一个新路径）：当作空画布，保存时才落盘。
     // 空画布**带一个缺省图层** —— 与"新建后落盘、再打开"的形状一致（盘上那个缺省图层单元
@@ -2152,8 +2168,8 @@ function docFromPayload(payload) {
     return { doc: { version: 2, revision: '', meta: {}, nodes: [], edges: [], layers: [defaultLayer()] }, notes: [], created: true }
   }
   const raw = payload.doc
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { error: '文档不是一个对象' }
-  if (Array.isArray(raw.nodes) === false || Array.isArray(raw.edges) === false) return { error: '文档缺少 nodes / edges' }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { error: drawaiT('文档不是一个对象') }
+  if (Array.isArray(raw.nodes) === false || Array.isArray(raw.edges) === false) return { error: drawaiT('文档缺少 nodes / edges') }
   const doc = documentCore.normalizeDocument(raw)
   const nodes = doc.nodes.filter((n) => n !== null && typeof n === 'object' && typeof n.id === 'string')
   // 两端各自"有着落"就收：连着节点，或带自由点（drawio 的悬空端）。
@@ -2407,7 +2423,7 @@ async function postCanvasAction(action, extra) {
     body: JSON.stringify({ action, ...(extra || {}) }),
   })
   let payload = null
-  try { payload = await raw.json() } catch { throw new Error('画布 UI 指令返回不是 JSON（HTTP ' + raw.status + '）') }
+  try { payload = await raw.json() } catch { throw new Error(drawaiT('画布 UI 指令返回不是 JSON（HTTP ') + raw.status + '）') }
   if (!raw.ok || !payload || payload.ok !== true) throw new Error(payload?.error || ('HTTP ' + raw.status))
   return payload
 }
@@ -2468,6 +2484,7 @@ async function pollMotionUiOpen(ctx) {
 }
 
 function CanvasView(props) {
+  const uiLocale = drawaiUseLocale(React)
   const sessionId = props.sessionId
   const path = props.path
   const infoError = typeof props.infoError === 'string' ? props.infoError : ''
@@ -2843,12 +2860,12 @@ function CanvasView(props) {
     const finish = typeof props.onMotionCommandResult === 'function' ? props.onMotionCommandResult : () => {}
     handledMotionCommandRef.current = command.id
     if (command.projectId && command.projectId !== projectId) {
-      setSaveNote('AI 请求的画布与当前文档不一致，已取消自动打开工作台')
+      setSaveNote(drawaiT('AI 请求的画布与当前文档不一致，已取消自动打开工作台'))
       finish(command.id, false)
       return
     }
     if (!hasPath || !/\.drawai$/i.test(target)) {
-      setSaveNote('请先把画布保存为 .drawai，再打开剪辑工作台')
+      setSaveNote(drawaiT('请先把画布保存为 .drawai，再打开剪辑工作台'))
       finish(command.id, false)
       return
     }
@@ -2856,11 +2873,11 @@ function CanvasView(props) {
       finish(command.id, true)
       return
     }
-    setSaveNote('AI 正在打开剪辑工作台…')
+    setSaveNote(drawaiT('AI 正在打开剪辑工作台…'))
     Promise.resolve(openMotionWorkbench()).then((ok) => {
       finish(command.id, ok === true)
     }).catch((error) => {
-      setSaveNote('打开剪辑工作台失败：' + (error && error.message ? error.message : String(error)))
+      setSaveNote(drawaiT('打开剪辑工作台失败：') + (error && error.message ? error.message : String(error)))
       finish(command.id, false)
     })
   }, [props.motionCommand, props.onMotionCommandResult, active, status.kind, doc, projectId, hasPath, target, pageIndex])
@@ -2877,7 +2894,7 @@ function CanvasView(props) {
       if (dirtyRef.current || saveInFlightRef.current) {
         const failure = await saveNow()
         if (failure || dirtyRef.current || saveInFlightRef.current) {
-          setSaveNote(failure || '画布尚未保存，已保留此标签')
+          setSaveNote(failure || drawaiT('画布尚未保存，已保留此标签'))
           return false
         }
       }
@@ -2920,7 +2937,7 @@ function CanvasView(props) {
           }
         }
       } catch (error) {
-        if (alive) setBackgroundQueueError('任务状态暂时无法更新：' + String(error.message || error))
+        if (alive) setBackgroundQueueError(drawaiT('任务状态暂时无法更新：') + String(error.message || error))
       } finally {
         fetching = false
         if (alive) timer = setTimeout(poll, document.hidden ? 8000 : 1500)
@@ -2973,7 +2990,7 @@ function CanvasView(props) {
       autoReplayTasks.current.delete(taskId)
       mediaAction('drawing-task-result', { taskId }, { throwOnError: true }).then((result) => {
         if (result.output.drawing?.steps.length) setTraceDrawing({ id: node.id, svg: result.output.svg, drawing: result.output.drawing, metrics: result.output.metrics })
-      }).catch((error) => setSaveNote('绘制结果已保存，回放加载失败：' + String(error.message || error)))
+      }).catch((error) => setSaveNote(drawaiT('绘制结果已保存，回放加载失败：') + String(error.message || error)))
     }
   }, [active, doc])
   const videoTraceRun = canvasSessions.task(sessionId, target, pageIndex)
@@ -3009,22 +3026,22 @@ function CanvasView(props) {
         })
         if (result.kind === 'image' && result.output.drawing?.steps.length) setTraceDrawing({ id, svg: result.output.svg, drawing: result.output.drawing, metrics: result.output.metrics })
         setSelectedIds([id])
-        setSaveNote('大肥鱼画完啦！已生成 SVG ' + (result.kind === 'image' ? '图像' : '视频') + '（可撤销）')
+        setSaveNote(drawaiT('大肥鱼画完啦！已生成 SVG ') + (result.kind === 'image' ? drawaiT('图像') : drawaiT('视频')) + drawaiT('（可撤销）'))
       })
     } catch (error) {
       if (videoTraceRun.result?.taskId) drawingQueue.resultError(videoTraceRun.result.taskId, error)
-      setVideoTraceJob((job) => Object.assign({}, job, { error: true, message: '复刻结果已保留，暂时无法加入原画布：' + String(error.message || error) }))
+      setVideoTraceJob((job) => Object.assign({}, job, { error: true, message: drawaiT('复刻结果已保留，暂时无法加入原画布：') + String(error.message || error) }))
     }
   }
   React.useEffect(applyPendingVideoTrace, [doc, videoTraceRun, videoTraceRun.result, status.kind])
   async function submitBackgroundDrawing(kind, source, options) {
     await saveNow()
-    if (dirtyRef.current || saveInFlightRef.current) throw new Error('画布自动保存未完成，请稍后重试')
+    if (dirtyRef.current || saveInFlightRef.current) throw new Error(drawaiT('画布自动保存未完成，请稍后重试'))
     const result = await mediaAction('drawing-task-start', { kind, sourceId: source.id, options,
       page: pageIndex, revision: revisionRef.current }, { throwOnError: true })
     setBackgroundDrawingJobs((jobs) => jobs.filter((job) => job.id !== result.job.id).concat(result.job))
     if (kind === 'image') autoReplayTasks.current.add(result.job.id)
-    setSaveNote('已加入后台队列，切换或关闭网页后仍会继续')
+    setSaveNote(drawaiT('已加入后台队列，切换或关闭网页后仍会继续'))
     return result.job
   }
   async function enqueueImageTrace(source, options) {
@@ -3042,7 +3059,7 @@ function CanvasView(props) {
     }
     if (command === 'locate') {
       const node = docRef.current?.nodes.find((item) => item.data?.drawaiTaskId === job.id)
-      if (!node) throw new Error('结果尚未同步到当前页，请稍后重试或打开原页面')
+      if (!node) throw new Error(drawaiT('结果尚未同步到当前页，请稍后重试或打开原页面'))
       setSelectedIds([node.id]); setViewOverride(null)
       if (job.kind === 'image') {
         const result = await mediaAction('drawing-task-result', { taskId: job.id }, { throwOnError: true })
@@ -3052,7 +3069,7 @@ function CanvasView(props) {
     }
     if (['apply', 'undo'].includes(command)) {
       await saveNow()
-      if (dirtyRef.current) throw new Error('请等待当前编辑自动保存成功后重试')
+      if (dirtyRef.current) throw new Error(drawaiT('请等待当前编辑自动保存成功后重试'))
     }
     await mediaAction('drawing-task-command', { taskId: job.id, command, value }, { throwOnError: true })
     const result = await mediaAction('drawing-task-list', {}, { throwOnError: true })
@@ -3061,7 +3078,7 @@ function CanvasView(props) {
   }
   async function startVideoTrace(options, sourceOverride, queueContext) {
     if (videoTraceRun.current || videoTraceRun.result || videoTraceRun.pendingSave || !(sourceOverride || videoTraceSource)) {
-      if (queueContext) throw new Error('原画布有未完成的绘制或等待保存的结果')
+      if (queueContext) throw new Error(drawaiT('原画布有未完成的绘制或等待保存的结果'))
       return
     }
     const perf = createMediaPerformance()
@@ -3084,7 +3101,7 @@ function CanvasView(props) {
         setVideoTraceJob((job) => Object.assign({}, job, patch))
       }
     }
-    const check = () => { if (control.signal.aborted) throw new Error('已取消复刻') }
+    const check = () => { if (control.signal.aborted) throw new Error(drawaiT('已取消复刻')) }
     // 捕获本次画布的路径，切换画布后清理仍针对原任务。
     const request = async (action, extra) => {
       const pending = new AbortController()
@@ -3099,7 +3116,7 @@ function CanvasView(props) {
         const raw = await fetch(SAVE_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' }, signal: pending.signal,
           body: JSON.stringify(Object.assign({ action, sessionId, path: target }, extra)) })
         const result = await raw.json()
-        if (!raw.ok || !result || !result.ok) throw new Error(result?.error || '视频复刻请求失败')
+        if (!raw.ok || !result || !result.ok) throw new Error(result?.error || drawaiT('视频复刻请求失败'))
         return result
       } finally { requestDone(); clearTimeout(timer); control.signal.removeEventListener('abort', abort) }
     }
@@ -3107,22 +3124,22 @@ function CanvasView(props) {
     const pendingFrames = []
     const video = document.createElement('video')
     video.muted = true; video.playsInline = true; video.preload = 'auto'
-    setVideoTraceJob({ busy: true, done: 0, total: 1, message: '正在读取视频…', options })
+    setVideoTraceJob({ busy: true, done: 0, total: 1, message: drawaiT('正在读取视频…'), options })
     videoController.suspend()
     try {
       const sourceResult = await request('media-source-url', { clip: source.clip })
       check()
-      if (!sourceResult?.url) throw new Error('无法读取源视频地址')
+      if (!sourceResult?.url) throw new Error(drawaiT('无法读取源视频地址'))
       await perf.measure('sourceLoad', () => waitForVideoTraceEvent(video, 'loadeddata', control.signal, () => { video.src = sourceResult.url; video.load() }))
       const plan = videoTracePlan(options, video.duration, video.videoWidth, video.videoHeight)
       pack = await request('media-trace-start', { fps: plan.fps, count: plan.count, w: plan.w, h: plan.h, maxBytes: plan.maxBytes, sourceClip: source.clip, sourceOffset: plan.from })
       perf.enable(pack.performanceEnabled)
       check()
-      update({ total: plan.count, message: '计划绘制 ' + plan.count.toLocaleString() + ' 帧，' + plan.w + '×' + plan.h + 'px…' })
+      update({ total: plan.count, message: drawaiT('计划绘制 ') + plan.count.toLocaleString() + drawaiT(' 帧，') + plan.w + '×' + plan.h + 'px…' })
       const canvas = document.createElement('canvas')
       canvas.width = plan.w; canvas.height = plan.h
       const context = canvas.getContext('2d')
-      if (!context) throw new Error('浏览器无法创建画面缓冲区')
+      if (!context) throw new Error(drawaiT('浏览器无法创建画面缓冲区'))
       // 在途帧数与宿主 Worker 池对齐，避免多核时空转。
       const VIDEO_TRACE_PIPELINE = Math.max(1, Math.min(4, Number(pack.poolSize) || 4))
       let poster = '', reduced = 0, completed = 0
@@ -3143,14 +3160,14 @@ function CanvasView(props) {
           check()
         }
         const time = Math.min(video.duration - 0.001, plan.from + i / plan.fps)
-        update({ total: plan.count, message: '正在抽取第 ' + (i + 1) + '/' + plan.count + ' 帧…' })
+        update({ total: plan.count, message: drawaiT('正在抽取第 ') + (i + 1) + '/' + plan.count + drawaiT(' 帧…') })
         if (Math.abs(video.currentTime - time) > 0.00001) await perf.measure('seekDecode', () => waitForVideoTraceEvent(video, 'seeked', control.signal, () => { video.currentTime = time }))
         check()
         const drawDone = perf.start('scaleFrame')
         context.drawImage(video, 0, 0, plan.w, plan.h)
         drawDone()
         const auth = { clip: pack.clip, token: pack.token, index: i }
-        const png = await perf.measure('pngEncode', () => new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('画面导出失败，请降低采样尺寸')), 'image/png')))
+        const png = await perf.measure('pngEncode', () => new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error(drawaiT('画面导出失败，请降低采样尺寸'))), 'image/png')))
         perf.count('pngBytes', png.size)
         check()
         let pngBase64
@@ -3161,7 +3178,7 @@ function CanvasView(props) {
           await request('media-trace-frame-chunk', Object.assign({}, auth, { offset, base64 }))
         }
         check()
-        update({ message: '正在绘制第 ' + (i + 1) + '/' + plan.count + ' 帧…（流水线 ' + Math.min(VIDEO_TRACE_PIPELINE, plan.count) + '）' })
+        update({ message: drawaiT('正在绘制第 ') + (i + 1) + '/' + plan.count + drawaiT(' 帧…（流水线 ') + Math.min(VIDEO_TRACE_PIPELINE, plan.count) + '）' })
         const frameIndex = i
         // 用 allSettled 形态收进队列，避免尚未 await 的失败变成未处理拒绝。
         pendingFrames.push(request('media-trace-frame', Object.assign({}, options, auth, { pngBase64 })).then(
@@ -3169,7 +3186,7 @@ function CanvasView(props) {
             completed += 1
             if (frameIndex === 0) poster = result.svg
             if (result.detailReduced) reduced += 1
-            update({ done: completed, svg: result.svg, message: '已完成 ' + completed + '/' + plan.count + ' 帧…' })
+            update({ done: completed, svg: result.svg, message: drawaiT('已完成 ') + completed + '/' + plan.count + drawaiT(' 帧…') })
             return { ok: true, result }
           },
           (error) => ({ ok: false, error, frameIndex }),
@@ -3186,23 +3203,23 @@ function CanvasView(props) {
       check()
       const finished = await request('media-trace-finish', { clip: pack.clip, token: pack.token, performance: pack.performanceEnabled ? perf.report() : undefined })
       check()
-      if (finished.manifest.frames.length !== plan.count) throw new Error('输出帧数不完整')
+      if (finished.manifest.frames.length !== plan.count) throw new Error(drawaiT('输出帧数不完整'))
       // Keep the finished media even when the owning view is currently unmounted.
       // Only that session/file/page consumes it, after its document is loaded.
       queueContext?.ready()
       canvasSessions.publish(videoTraceRun, { taskId: queueContext?.id, source, output: Object.assign({}, plan, { clip: pack.clip, poster }) })
       committed = true
-      update({ busy: false, done: plan.count, total: plan.count, message: '复刻完成：' + plan.count + ' 帧，' + (plan.count / plan.fps).toFixed(2) + ' 秒。' +
-        (reduced ? reduced + ' 帧因字符预算降低了细节。' : '') + '可在画布播放或导出（可撤销）。' })
+      update({ busy: false, done: plan.count, total: plan.count, message: drawaiT('复刻完成：') + plan.count + drawaiT(' 帧，') + (plan.count / plan.fps).toFixed(2) + drawaiT(' 秒。') +
+        (reduced ? reduced + drawaiT(' 帧因字符预算降低了细节。') : '') + drawaiT('可在画布播放或导出（可撤销）。') })
       request('media-trace-release', { clip: pack.clip, token: pack.token }).catch(() => {})
     } catch (error) {
       let cleanupError = ''
       if (pack && !committed) {
         try { await request('media-trace-discard', { clip: pack.clip, token: pack.token }) }
-        catch { cleanupError = '临时媒体清理失败，可用媒体清理菜单清除未引用素材。' }
+        catch { cleanupError = drawaiT('临时媒体清理失败，可用媒体清理菜单清除未引用素材。') }
       }
       setVideoTraceJob({ busy: false, error: !control.signal.aborted, options,
-        message: (control.signal.aborted ? '已取消复刻。' : (currentFrame >= 0 ? '第 ' + (currentFrame + 1) + ' 帧失败：' : '') + String(error.message || error)) + cleanupError })
+        message: (control.signal.aborted ? drawaiT('已取消复刻。') : (currentFrame >= 0 ? drawaiT('第 {index} 帧失败：', { index: currentFrame + 1 }) : '') + String(error.message || error)) + cleanupError })
       if (queueContext) throw error
     } finally {
       perf.report()
@@ -3219,44 +3236,44 @@ function CanvasView(props) {
   }, [doc, active, traceDrawing])
   React.useEffect(() => { setTraceDrawing(null) }, [target])
   async function generateImageTrace(source, options) {
-    if (!source || typeof source.image !== 'string' || !isRasterDataUri(source.image)) throw new Error('请重新选择图片')
-    setSaveNote('大肥鱼正在分析原图，准备绘制色块…')
+    if (!source || typeof source.image !== 'string' || !isRasterDataUri(source.image)) throw new Error(drawaiT('请重新选择图片'))
+    setSaveNote(drawaiT('大肥鱼正在分析原图，准备绘制色块…'))
     try {
       const raw = await fetch(SAVE_ENDPOINT, {
         method: 'POST', headers: { 'content-type': 'application/json', [SAVE_HEADER]: '1' },
         body: JSON.stringify(Object.assign({ action: 'trace-node-image', sessionId, image: source.image }, options)),
       })
       const result = await raw.json()
-      if (!raw.ok || !result || result.ok !== true) throw new Error(result && result.error || '绘制请求失败')
+      if (!raw.ok || !result || result.ok !== true) throw new Error(result && result.error || drawaiT('绘制请求失败'))
       return result
     } catch (error) {
-      setSaveNote('绘制失败：' + (error.message || String(error)))
+      setSaveNote(drawaiT('绘制失败：') + (error.message || String(error)))
       throw error
     }
   }
 
   function applyImageTrace(source, result) {
-    if (!source) throw new Error('请重新选择图片')
+    if (!source) throw new Error(drawaiT('请重新选择图片'))
     const current = docRef.current
     const node = current && current.nodes.find((n) => n.id === source.id)
-    if (!node || imageValueFromStyle(node.style || '') !== source.image) throw new Error('原图已更改或删除，请重新选择图片')
-    if (!filterEditableIds(current, [node.id]).includes(node.id)) throw new Error('原图所在图层已锁定')
+    if (!node || imageValueFromStyle(node.style || '') !== source.image) throw new Error(drawaiT('原图已更改或删除，请重新选择图片'))
+    if (!filterEditableIds(current, [node.id]).includes(node.id)) throw new Error(drawaiT('原图所在图层已锁定'))
     let id
     applyLocal((next) => { id = applyImageTraceToDoc(next, source, result.svg) })
     setSelectedIds([id])
     if (result.drawing && result.drawing.steps.length > 0) {
       setTraceDrawing({ id, svg: result.svg, drawing: result.drawing, metrics: result.metrics })
-      setSaveNote('大肥鱼开始画画！正在从大色块到细节逐步展示复刻图…')
+      setSaveNote(drawaiT('大肥鱼开始画画！正在从大色块到细节逐步展示复刻图…'))
     } else {
       setTraceDrawing(null)
-      setSaveNote('大肥鱼画完啦！已绘制为 SVG（可撤销）')
+      setSaveNote(drawaiT('大肥鱼画完啦！已绘制为 SVG（可撤销）'))
     }
   }
 
   function finishTraceDrawing(id) {
     if (!traceDrawing || traceDrawing.id !== id) return
     setTraceDrawing(null)
-    setSaveNote('大肥鱼画完啦！' + traceDrawing.metrics.fragments + ' 个碎片，' + traceDrawing.metrics.svgChars + ' 字符（可撤销）')
+    setSaveNote(drawaiT('大肥鱼画完啦！{fragments} 个碎片，{svgChars} 字符（可撤销）', traceDrawing.metrics))
   }
 
   function nodeById(id) {
@@ -3269,8 +3286,8 @@ function CanvasView(props) {
   }
 
   function addShotCards(selections) {
-    if (selections.length > 24) throw new Error('一次最多添加 24 个镜头样式')
-    if (activeLayerLocked()) throw new Error('当前图层已锁定')
+    if (selections.length > 24) throw new Error(drawaiT('一次最多添加 24 个镜头样式'))
+    if (activeLayerLocked()) throw new Error(drawaiT('当前图层已锁定'))
     const added = []
     applyLocal((next) => {
       if (shotLibrary.replaceId) motionCore.assertMotionEditable(next, shotLibrary.replaceId)
@@ -3289,13 +3306,13 @@ function CanvasView(props) {
       ensureDrawOrder(next)
     })
     setSelectedIds(added)
-    setSaveNote('已添加镜头参考；用「加入剪辑素材」导入当前画布工程，再在工作台把它设为某个主轨片段的动效参考')
+    setSaveNote(drawaiT('已添加镜头参考；用「加入剪辑素材」导入当前画布工程，再在工作台把它设为某个主轨片段的动效参考'))
   }
 
   // 整片风格：一条片子一种。画布卡片只用于整理，导入工程后可设为整片风格。
   function addMgStyle(style) {
-    if (!style) throw new Error('请选择一种整片风格')
-    if (activeLayerLocked()) throw new Error('当前图层已锁定')
+    if (!style) throw new Error(drawaiT('请选择一种整片风格'))
+    if (activeLayerLocked()) throw new Error(drawaiT('当前图层已锁定'))
     let added = null
     applyLocal((next) => {
       if (mgLibrary.replaceId) motionCore.assertMotionEditable(next, mgLibrary.replaceId)
@@ -3310,7 +3327,7 @@ function CanvasView(props) {
       ensureDrawOrder(next)
     })
     setSelectedIds(added ? [added] : [])
-    setSaveNote('已添加「' + style.name + '」风格卡。选择「加入剪辑素材」后，可在工作台设为整片风格。')
+    setSaveNote(drawaiT('已添加「{name}」风格卡。选择「加入剪辑素材」后，可在工作台设为整片风格。', { name: drawaiT(style.name) }))
   }
 
   function focusMotionWorkbench() {
@@ -3325,7 +3342,7 @@ function CanvasView(props) {
   function backToCanvasFromWorkbench() {
     setMotionWorkbenchVisible(false)
     try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-suspend' }, window.location.origin) } catch { /* iframe 不在了 */ }
-    setSaveNote('已返回画布；再次点顶栏「剪辑工作台」可继续，画布页码、视口与选区保持原样')
+    setSaveNote(drawaiT('已返回画布；再次点顶栏「剪辑工作台」可继续，画布页码、视口与选区保持原样'))
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => {
         try { rootRef.current?.focus({ preventScroll: true }) } catch { /* 焦点不可用 */ }
@@ -3345,7 +3362,7 @@ function CanvasView(props) {
         return
       }
       motionDiscardRef.current = { resolve, onConfirm: typeof onConfirm === 'function' ? onConfirm : null }
-      setMotionDiscard({ message: '时间轴还有未保存的修改。放弃修改会丢失当前草稿、播放头和剪辑撤销历史。' })
+      setMotionDiscard({ message: drawaiT('时间轴还有未保存的修改。放弃修改会丢失当前草稿、播放头和剪辑撤销历史。') })
     })
   }
 
@@ -3405,7 +3422,7 @@ function CanvasView(props) {
   /** 打开当前画布的剪辑工作台；空白画布和任意页面共用同一个文档工程。 */
   async function openMotionWorkbench() {
     if (!hasPath || !/\.drawai$/i.test(target)) {
-      setSaveNote('请先把画布保存为 .drawai，再打开剪辑工作台')
+      setSaveNote(drawaiT('请先把画布保存为 .drawai，再打开剪辑工作台'))
       return false
     }
     const key = motionWorkbenchKey()
@@ -3416,7 +3433,7 @@ function CanvasView(props) {
         frame?.postMessage({ type: 'drawai-workbench-context', page: pageIndex + 1, canvas: target }, window.location.origin)
         frame?.postMessage({ type: 'drawai-workbench-resume' }, window.location.origin)
       } catch { /* iframe 尚未挂载 */ }
-      setSaveNote('已恢复当前画布的剪辑草稿')
+      setSaveNote(drawaiT('已恢复当前画布的剪辑草稿'))
       focusMotionWorkbench()
       return true
     }
@@ -3435,9 +3452,9 @@ function CanvasView(props) {
       autoHeightIfNeeded()
       const saveError = await saveNow()
       if (saveError) throw new Error(saveError)
-      if (dirtyRef.current) throw new Error('画布有改动等待保存，请稍后重试')
+      if (dirtyRef.current) throw new Error(drawaiT('画布有改动等待保存，请稍后重试'))
       const result = await mediaAction('workbench-session', { page: pageIndex }, { throwOnError: true })
-      if (!result || !result.url) throw new Error('宿主没有返回工作台地址')
+      if (!result || !result.url) throw new Error(drawaiT('宿主没有返回工作台地址'))
       if (result.projectId) {
         projectIdRef.current = result.projectId
         setProjectId(result.projectId)
@@ -3447,11 +3464,11 @@ function CanvasView(props) {
         label: result.label || tabLabelOf(target), canvas: target })
       motionWorkbenchDirtyRef.current = false
       setMotionWorkbenchVisible(true)
-      setSaveNote('剪辑工作台已打开：' + (result.label || tabLabelOf(target)))
+      setSaveNote(drawaiT('剪辑工作台已打开：') + (result.label || tabLabelOf(target)))
       focusMotionWorkbench()
       return true
     } catch (error) {
-      setSaveNote('打开剪辑工作台失败：' + (error && error.message ? error.message : String(error)))
+      setSaveNote(drawaiT('打开剪辑工作台失败：') + (error && error.message ? error.message : String(error)))
       return false
     } finally {
       if (motionWorkbenchOpeningRef.current === key) motionWorkbenchOpeningRef.current = ''
@@ -3466,7 +3483,7 @@ function CanvasView(props) {
     }
     if (command === 'apply' || command === 'resume') {
       await saveNow()
-      if (dirtyRef.current) throw new Error('请先保存画布')
+      if (dirtyRef.current) throw new Error(drawaiT('请先保存画布'))
     }
     await mediaAction('motion-task-' + command, { taskId: job.id }, { throwOnError: true })
     const result = await mediaAction('motion-task-list', {}, { throwOnError: true })
@@ -3530,7 +3547,7 @@ function CanvasView(props) {
     }
     const routeResult = updateDocumentRoutes(current, transaction.doc, routeBoxes, geometryRef.current.get(current)?.boxes)
     geometryRef.current.set(transaction.doc, geometry)
-    if (routeResult.failed.length) setSaveNote('部分自动连线暂无可用通道：' + routeResult.failed.join('、'))
+    if (routeResult.failed.length) setSaveNote(drawaiT('部分自动连线暂无可用通道：') + routeResult.failed.join('、'))
     history.record(current, coalesceKey)
     commitDoc(transaction.doc)
   }
@@ -3583,14 +3600,14 @@ function CanvasView(props) {
         body: JSON.stringify(body),
       })
     } catch (error) {
-      setFileList({ files: null, error: '请求失败：' + (error && error.message ? error.message : String(error)) })
+      setFileList({ files: null, error: drawaiT('请求失败：') + (error && error.message ? error.message : String(error)) })
       return
     }
     let payload = null
     try {
       payload = await raw.json()
     } catch (error) {
-      setFileList({ files: null, error: '返回不是 JSON（HTTP ' + raw.status + '）' })
+      setFileList({ files: null, error: drawaiT('返回不是 JSON（HTTP ') + raw.status + '）' })
       return
     }
     if (payload === null || payload.ok !== true) {
@@ -3658,7 +3675,7 @@ function CanvasView(props) {
   async function pickDirectoryAndList() {
     const ws = client === null || typeof client.get !== 'function' ? undefined : client.get('uiWorkspace')
     if (ws === undefined || ws === null || typeof ws.pickDirectory !== 'function') {
-      setFileList({ files: null, error: '当前环境没有可用的文件管理器，已列出工作区目录' })
+      setFileList({ files: null, error: drawaiT('当前环境没有可用的文件管理器，已列出工作区目录') })
       fetchFileList(lastPickedDirRef.current)
       return
     }
@@ -3667,7 +3684,7 @@ function CanvasView(props) {
     try {
       picked = await ws.pickDirectory()
     } catch (error) {
-      setFileList({ files: null, error: '打开文件管理器失败：' + (error && error.message ? error.message : String(error)) })
+      setFileList({ files: null, error: drawaiT('打开文件管理器失败：') + (error && error.message ? error.message : String(error)) })
       return
     }
     if (picked === null || typeof picked !== 'string' || picked.length === 0) {
@@ -3710,17 +3727,17 @@ function CanvasView(props) {
   async function saveAs(name) {
     const trimmed = String(name === undefined || name === null ? '' : name).trim()
     if (trimmed.length === 0) {
-      setFileList({ files: null, error: '请填一个文件名' })
+      setFileList({ files: null, error: drawaiT('请填一个文件名') })
       return
     }
     if (/[\\/]/.test(trimmed)) {
-      setFileList({ files: null, error: '文件名不能包含路径分隔符' })
+      setFileList({ files: null, error: drawaiT('文件名不能包含路径分隔符') })
       return
     }
     const withExt = /\.(drawai|drawio)$/i.test(trimmed) ? trimmed : trimmed + '.drawai'
     const snapshot = docRef.current
     if (client === null || snapshot === null) return
-    setSaveNote('另存为 ' + withExt + ' …')
+    setSaveNote(drawaiT('另存为 ') + withExt + ' …')
     let raw = null
     try {
       raw = await fetch(SAVE_ENDPOINT, {
@@ -3738,19 +3755,19 @@ function CanvasView(props) {
         }),
       })
     } catch (error) {
-      setFileList({ files: null, error: '保存请求失败：' + (error && error.message ? error.message : String(error)) })
+      setFileList({ files: null, error: drawaiT('保存请求失败：') + (error && error.message ? error.message : String(error)) })
       return
     }
     let payload = null
     try {
       payload = await raw.json()
     } catch (error) {
-      setFileList({ files: null, error: '返回不是 JSON（HTTP ' + raw.status + '）' })
+      setFileList({ files: null, error: drawaiT('返回不是 JSON（HTTP ') + raw.status + '）' })
       return
     }
     if (payload === null || payload.ok !== true) {
       const message = String(payload !== null && payload.error ? payload.error : 'HTTP ' + raw.status)
-      setFileList({ files: null, error: message === 'already exists' ? '已存在同名文件：用「打开」进去改，或换个名字' : message })
+      setFileList({ files: null, error: message === 'already exists' ? drawaiT('已存在同名文件：用「打开」进去改，或换个名字') : message })
       return
     }
     revisionRef.current = payload.revision
@@ -3759,13 +3776,13 @@ function CanvasView(props) {
     setDocMenu(null)
     setNewName('')
     setFileList(null)
-    setSaveNote('已另存为 ' + withExt + '（revision ' + payload.revision + '）')
+    setSaveNote(drawaiT('已另存为 ') + withExt + '（revision ' + payload.revision + '）')
   }
 
   /** 旁路媒体 API（同源 POST，与保存同一信任围栏）。 */
   async function mediaAction(action, extra, options) {
     if (client === null || !hasPath) {
-      setSaveNote('请先保存画布到工作区，再使用视频媒体功能')
+      setSaveNote(drawaiT('请先保存画布到工作区，再使用视频媒体功能'))
       return null
     }
     const body = Object.assign({ action: action, sessionId: sessionId, path: target }, extra || {})
@@ -3779,20 +3796,20 @@ function CanvasView(props) {
       })
     } catch (error) {
       if (options && options.throwOnError) throw error
-      setSaveNote('媒体请求失败：' + (error && error.message ? error.message : String(error)))
+      setSaveNote(drawaiT('媒体请求失败：') + (error && error.message ? error.message : String(error)))
       return null
     }
     let payload = null
     try {
       payload = await raw.json()
     } catch (error) {
-      if (options && options.throwOnError) throw new Error('媒体返回不是 JSON（HTTP ' + raw.status + '）')
-      setSaveNote('媒体返回不是 JSON（HTTP ' + raw.status + '）')
+      if (options && options.throwOnError) throw new Error(drawaiT('媒体返回不是 JSON（HTTP ') + raw.status + '）')
+      setSaveNote(drawaiT('媒体返回不是 JSON（HTTP ') + raw.status + '）')
       return null
     }
     if (payload === null || payload.ok !== true) {
-      if (options && options.throwOnError) throw new Error(payload && payload.error || '媒体操作失败')
-      setSaveNote(String(payload !== null && payload.error ? payload.error : '媒体操作失败'))
+      if (options && options.throwOnError) throw new Error(payload && payload.error || drawaiT('媒体操作失败'))
+      setSaveNote(String(payload !== null && payload.error ? payload.error : drawaiT('媒体操作失败')))
       return null
     }
     return payload
@@ -3829,7 +3846,7 @@ function CanvasView(props) {
   async function revertAiChange() {
     if (client === null || !hasPath || client === null) return
     if (dirtyRef.current === true) {
-      setSaveNote('有还没落盘的改动，稍等一下再撤回')
+      setSaveNote(drawaiT('有还没落盘的改动，稍等一下再撤回'))
       return
     }
     try {
@@ -3840,14 +3857,14 @@ function CanvasView(props) {
       })
       const payload = await raw.json()
       if (payload.ok !== true) {
-        setSaveNote(typeof payload.error === 'string' && payload.error.length > 0 ? payload.error : '撤回失败')
+        setSaveNote(typeof payload.error === 'string' && payload.error.length > 0 ? payload.error : drawaiT('撤回失败'))
         return
       }
       setCanRevert(false)
-      setSaveNote('已退回上一次 AI 改动（revision ' + payload.revision + '）')
+      setSaveNote(drawaiT('已退回上一次 AI 改动（revision ') + payload.revision + '）')
       setNonce((n) => n + 1)
     } catch (error) {
-      setSaveNote('撤回失败：' + (error && error.message ? error.message : String(error)))
+      setSaveNote(drawaiT('撤回失败：') + (error && error.message ? error.message : String(error)))
     }
   }
 
@@ -3874,10 +3891,10 @@ function CanvasView(props) {
     const index = Array.isArray(current.layers) ? current.layers.length : 0
     applyLocal((next) => {
       if (Array.isArray(next.layers) === false) next.layers = []
-      next.layers.push({ id: id, name: '图层 ' + (index + 1), visible: true, locked: false })
+      next.layers.push({ id: id, name: drawaiT('图层 ') + (index + 1), visible: true, locked: false })
     })
     setCurrentLayerId(id)
-    setSaveNote('已新建图层「图层 ' + (index + 1) + '」并设为当前图层')
+    setSaveNote(drawaiT('已新建图层「图层 {number}」并设为当前图层', { number: index + 1 }))
     return id
   }
 
@@ -3889,7 +3906,7 @@ function CanvasView(props) {
       for (let i = 0; i < layers.length; i += 1) {
         if (layers[i].id !== id) continue
         layers[i].locked = layers[i].locked !== true
-        note = (layers[i].locked ? '已锁定图层' : '已解锁图层') + '「' + layerLabelOf(layers[i], i) + '」'
+        note = (layers[i].locked ? drawaiT('已锁定图层') : drawaiT('已解锁图层')) + '「' + layerLabelOf(layers[i], i) + '」'
         break
       }
     })
@@ -3922,7 +3939,7 @@ function CanvasView(props) {
     })
     setDocMenu(null)
     setRenameLayerId(null)
-    setSaveNote(text.length > 0 ? '已重命名图层为「' + text + '」' : '已清空图层名（显示为「第 N 层」）')
+    setSaveNote(text.length > 0 ? drawaiT('已重命名图层为「') + text + '」' : drawaiT('已清空图层名（显示为「第 N 层」）'))
   }
 
   function removeLayer(id) {
@@ -3947,21 +3964,21 @@ function CanvasView(props) {
       deleteLayerInDoc(next, id)
     })
     if (currentLayerId === id) setCurrentLayerId(probed.mergeInto)
-    setSaveNote('已删除图层，层内单元并入「' + mergeName + '」')
+    setSaveNote(drawaiT('已删除图层，层内单元并入「') + mergeName + '」')
   }
 
   function moveSelectionToLayer(layerId) {
-    if (layerIsLocked(docRef.current, layerId)) { setSaveNote('目标图层已锁定：先解锁后再移动'); return }
+    if (layerIsLocked(docRef.current, layerId)) { setSaveNote(drawaiT('目标图层已锁定：先解锁后再移动')); return }
     const ids = filterEditableIds(docRef.current, selectedIds)
     if (ids.length === 0) {
-      setSaveNote('没有可移层的选中项（锁定层上的单元移不了）')
+      setSaveNote(drawaiT('没有可移层的选中项（锁定层上的单元移不了）'))
       return
     }
     let count = 0
     applyLocal((next) => {
       count = moveCellsToLayerInDoc(next, ids, layerId)
     })
-    setSaveNote(count > 0 ? '已把 ' + count + ' 个单元移到目标图层' : '选中项已在这一层')
+    setSaveNote(count > 0 ? drawaiT('已把 ') + count + drawaiT(' 个单元移到目标图层') : drawaiT('选中项已在这一层'))
   }
 
   /** 当前图层是否锁定（新建/粘贴前要拦一下）。 */
@@ -3993,7 +4010,7 @@ function CanvasView(props) {
     canvasSessions.workspace(sessionId).pages[target] = nextIndex
     setPageIndex(nextIndex)
     setNonce((n) => n + 1)
-    setSaveNote('切换到第 ' + (nextIndex + 1) + ' 页…')
+    setSaveNote(drawaiT('切换到第 ') + (nextIndex + 1) + drawaiT(' 页…'))
   }
 
   /**
@@ -4005,7 +4022,7 @@ function CanvasView(props) {
     if (current === null) return
     const node = nodeById(sectionId)
     if (node === null || isContainerNode(current, node) === false) {
-      setSaveNote('这不是分区')
+      setSaveNote(drawaiT('这不是分区'))
       return
     }
     let freed = 0
@@ -4021,7 +4038,7 @@ function CanvasView(props) {
     })
     setSelectedIds([])
     setMenu(null)
-    setSaveNote(freed > 0 ? '已解散分区，保留 ' + freed + ' 个子节点' : '已删除空分区')
+    setSaveNote(freed > 0 ? drawaiT('已解散分区，保留 ') + freed + drawaiT(' 个子节点') : drawaiT('已删除空分区'))
   }
 
   function jumpToFindHit(hit) {
@@ -4064,7 +4081,7 @@ function CanvasView(props) {
     if (bounds === null) return
     const aspect = size !== null && size.w > 0 && size.h > 0 ? size.h / size.w : 1
     setViewOverride(computeFitView(bounds, aspect))
-    setSaveNote('已定位到 ' + hit.id)
+    setSaveNote(drawaiT('已定位到 ') + hit.id)
   }
 
   async function reviewCanvasChanges() {
@@ -4078,7 +4095,7 @@ function CanvasView(props) {
       if (parsed.error) throw new Error(parsed.error)
       if (!payload.globalProject || saved.project !== payload.projectId || saved.page !== payload.pageId ||
           pageIndex !== payload.pageIndex || !parsed.doc.revision) {
-        throw new Error('页面或工程身份已变化，已阻止合并。')
+        throw new Error(drawaiT('页面或工程身份已变化，已阻止合并。'))
       }
       setCanvasReview((prev) => prev === request ? { ...request, latest: parsed.doc } : prev)
     } catch (error) {
@@ -4088,7 +4105,7 @@ function CanvasView(props) {
 
   function resolveCanvasChanges(review, merged) {
     if (review.draft !== docRef.current || review.revision !== revisionRef.current || saveInFlightRef.current) {
-      setCanvasReview({ error: '比较期间本窗口又有改动，请重新比较。' })
+      setCanvasReview({ error: drawaiT('比较期间本窗口又有改动，请重新比较。') })
       return
     }
     const current = cloneDoc(review.latest)
@@ -4110,14 +4127,14 @@ function CanvasView(props) {
       dirtyRef.current = false
       docRef.current = current
       setDoc(current)
-      setSaveNote('已载入工程库版本')
+      setSaveNote(drawaiT('已载入工程库版本'))
     }
   }
 
   async function saveNow() {
     if (client === null) return
     if (!hasPath) {
-      if (dirtyRef.current) setSaveNote('还没有画布可保存：先「新建画布…」或「打开…」')
+      if (dirtyRef.current) setSaveNote(drawaiT('还没有画布可保存：先「新建画布…」或「打开…」'))
       return
     }
     return flushCanvasSave(
@@ -4326,7 +4343,7 @@ function CanvasView(props) {
     const node = nodeById(id)
     // 锁定层点不到（渲染仍在，命中测试也会跳过；这里再挡一道右键/残余事件）。
     if (current !== null && isLockedCell(lockedLayerIds(current), node)) {
-      setSaveNote('这一层已锁定，不能选中或拖动')
+      setSaveNote(drawaiT('这一层已锁定，不能选中或拖动'))
       return
     }
 
@@ -4359,7 +4376,7 @@ function CanvasView(props) {
     const current = docRef.current
     const edge = current === null ? null : edgeById(edgeId)
     if (current !== null && isLockedCell(lockedLayerIds(current), edge)) {
-      setSaveNote('这一层已锁定，不能选中或拖动')
+      setSaveNote(drawaiT('这一层已锁定，不能选中或拖动'))
       return
     }
     const additive = event.shiftKey === true
@@ -4569,7 +4586,7 @@ function CanvasView(props) {
   function startTextAt(x, y, width, initialText = '', initialHtml = null) {
     const current = docRef.current
     if (!current || activeLayerLocked()) {
-      setSaveNote('当前图层已锁定，请先解锁或切换图层')
+      setSaveNote(drawaiT('当前图层已锁定，请先解锁或切换图层'))
       return
     }
     const id = nextNodeId(current)
@@ -4623,7 +4640,7 @@ function CanvasView(props) {
     const node = nodeById(id)
     // 双击打开大预览，播放入口与工具条共用同一控制器。
     if (node !== null && isVideoNodeData(node.data)) {
-      if (motionCore.isMotionNode(node) && !videoMetaOf(node)) { setSelectedIds([id]); setSaveNote('这是旧版动效节点记录；新制作请用画布顶栏「剪辑工作台」和选区「加入剪辑素材」'); return }
+      if (motionCore.isMotionNode(node) && !videoMetaOf(node)) { setSelectedIds([id]); setSaveNote(drawaiT('这是旧版动效节点记录；新制作请用画布顶栏「剪辑工作台」和选区「加入剪辑素材」')); return }
       startVideoPlayback(node).then(() => {
         if (videoController.get(id).kind) videoController.configure(id, { expanded: true })
       })
@@ -4737,21 +4754,21 @@ function CanvasView(props) {
     const clearance = Math.min(size.h / 4, (sceneRef.current?.geometry.byId[link.from]?.geo.h || NEW_NODE_H) * scale / 2 + 12)
     const top = Math.max(8, Math.min(size.h - 138, y + clearance + 138 > size.h ? y - clearance - 130 : y + clearance))
     const el = React.createElement
-    const choices = [['rounded', '圆角矩形'], ['rect', '矩形'], ['diamond', '判定'], ['ellipse', '椭圆'], ['stadium', '起止']]
-    return el('div', { key: 'connect-menu', className: 'drawai-connect-menu', role: 'group', 'aria-label': '接续连线',
+    const choices = [['rounded', drawaiT('圆角矩形')], ['rect', drawaiT('矩形')], ['diamond', drawaiT('判定')], ['ellipse', drawaiT('椭圆')], ['stadium', drawaiT('起止')]]
+    return el('div', { key: 'connect-menu', className: 'drawai-connect-menu', role: 'group', 'aria-label': drawaiT('接续连线'),
       style: { left, top, width, maxHeight: size.h - 16 },
       onPointerDown: e => e.stopPropagation(),
       onDoubleClick: e => e.stopPropagation(),
       onContextMenu: e => { e.preventDefault(); e.stopPropagation() } },
-    el('div', { className: 'drawai-connect-title' }, '连接到新图形',
-      el('button', { type: 'button', title: '取消  Esc', 'aria-label': '取消连线', onClick: clearConnect }, '×')),
+    el('div', { className: 'drawai-connect-title' }, drawaiT('连接到新图形'),
+      el('button', { type: 'button', title: drawaiT('取消  Esc'), 'aria-label': drawaiT('取消连线'), onClick: clearConnect }, '×')),
     el('div', { className: 'drawai-connect-shapes' }, choices.map(([kind, label]) =>
       el('button', { type: 'button', key: kind, title: label, 'aria-label': label,
         onPointerEnter: e => { if (e.pointerType !== 'touch') showNeighborPreview(link, point, kind) },
         onPointerLeave: () => setNeighborPreview(null),
         onClick: () => createConnectedNode(link, point, kind) },
         railShapeFace(kind)))),
-    el('button', { type: 'button', className: 'drawai-connect-loose', onClick: () => finishDanglingEdge(point) }, '仅保留连线'))
+    el('button', { type: 'button', className: 'drawai-connect-loose', onClick: () => finishDanglingEdge(point) }, drawaiT('仅保留连线')))
   }
 
   function onHandlePointerDown(id, side, event) {
@@ -4764,7 +4781,7 @@ function CanvasView(props) {
     // 引出侧是**手势真值**，记在 ref 里而不是只记在 state 里：
     // 指针回调都是渲染期创建的闭包，读 state 会拿到上一帧的值；而预览路由和松手落线
     // 必须用同一份边（否则预览从 E 边引出、落盘却按 S 边）。
-    if (activeLayerLocked() || isLockedCell(lockedLayerIds(current), node)) { setSaveNote('请先解锁图层再连接'); return }
+    if (activeLayerLocked() || isLockedCell(lockedLayerIds(current), node)) { setSaveNote(drawaiT('请先解锁图层再连接')); return }
     const seed = { from: id, side: typeof side === 'string' ? side : 'e', clientX: event.clientX, clientY: event.clientY, moved: false }
     setNeighborPreview(null)
     linkRef.current = seed
@@ -4835,7 +4852,7 @@ function CanvasView(props) {
         ...(activeLayerId ? { layer: activeLayerId } : {}),
         ...(preview?.points ? { points: preview.points.slice(1, -1).map(point => ({ x: point.x, y: point.y })) } : {}) })
     })
-    setSaveNote('连出一条悬空端：把它的端点拖到节点上就接上了')
+    setSaveNote(drawaiT('连出一条悬空端：把它的端点拖到节点上就接上了'))
   }
 
   /**
@@ -4999,7 +5016,7 @@ function CanvasView(props) {
     const point = toUserSpace(event)
     if (point === null) return
     if (placeTool && activeLayerLocked()) {
-      setSaveNote('当前图层已锁定，请先解锁或切换图层')
+      setSaveNote(drawaiT('当前图层已锁定，请先解锁或切换图层'))
       return
     }
     const placeEdge = typeof placeEdgeKind === 'string' && placeEdgeKind.length > 0 ? placeEdgeKind : null
@@ -5379,48 +5396,48 @@ function CanvasView(props) {
    * 不改画布；导入失败只影响工程素材区。
    */
   function motionNodeKind(node) {
-    if (motionCore.isAudioNode(node)) return '音频'
-    if (motionCore.isShotCardNode(node)) return '镜头卡'
-    if (motionCore.isMgStyleNode(node)) return '风格卡'
-    if (videoMetaOf(node)) return '视频'
+    if (motionCore.isAudioNode(node)) return drawaiT('音频')
+    if (motionCore.isShotCardNode(node)) return drawaiT('镜头卡')
+    if (motionCore.isMgStyleNode(node)) return drawaiT('风格卡')
+    if (videoMetaOf(node)) return drawaiT('视频')
     const image = imageValueFromStyle(node?.style || '')
-    if (node?.data?.mediaClip || /^data:image\//i.test(String(image || '')) || shapeOf(node) === 'image') return '图片'
+    if (node?.data?.mediaClip || /^data:image\//i.test(String(image || '')) || shapeOf(node) === 'image') return drawaiT('图片')
     const shape = shapeOf(node)
-    if (shape === 'text') return '文字'
-    if (shape === 'group' || shape === 'container') return '分组'
-    if (shape === 'section') return '分区'
-    return '图形'
+    if (shape === 'text') return drawaiT('文字')
+    if (shape === 'group' || shape === 'container') return drawaiT('分组')
+    if (shape === 'section') return drawaiT('分区')
+    return drawaiT('图形')
   }
 
-  function motionLabelOfNode(node, fallback = '画布元素') {
+  function motionLabelOfNode(node, fallback = drawaiT('画布元素')) {
     return String(node?.label || '').trim().split(/\r?\n/)[0].slice(0, 80) || fallback
   }
 
   function canvasSelectionSnapshot(nodes, edges) {
     const ids = nodes.concat(edges).map((item) => item.id)
     const built = buildExportSvg({ ids, transparent: true, grid: false, padding: 0 })
-    if (!built) throw new Error('选区范围内没有可导出的内容')
+    if (!built) throw new Error(drawaiT('选区范围内没有可导出的内容'))
     return { width: built.width, height: built.height, snapshot: new XMLSerializer().serializeToString(built.node) }
   }
 
   // 工作台按根节点逐项加入。画布工具栏保留明确选中的连线，把整个选区合成一份。
   async function addCanvasNodesToMotion(nodeIds, { atFrame, edgeIds = [], separate = true } = {}) {
-    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error('请先保存为 .drawai 画布')
+    if (!hasPath || !/\.drawai$/i.test(target)) throw new Error(drawaiT('请先保存为 .drawai 画布'))
     const requested = Array.isArray(nodeIds) ? [...new Set(nodeIds.filter((id) => typeof id === 'string' && id))] : []
-    if (!requested.length && !edgeIds.length) throw new Error('请先选择要加入剪辑的画布元素')
+    if (!requested.length && !edgeIds.length) throw new Error(drawaiT('请先选择要加入剪辑的画布元素'))
     const saveError = await saveNow()
     if (saveError) throw new Error(saveError)
-    if (dirtyRef.current || saveInFlightRef.current) throw new Error('请等待画布保存完成后再加入剪辑素材')
+    if (dirtyRef.current || saveInFlightRef.current) throw new Error(drawaiT('请等待画布保存完成后再加入剪辑素材'))
     const currentDoc = docRef.current
-    if (!currentDoc) throw new Error('画布还没有载入')
+    if (!currentDoc) throw new Error(drawaiT('画布还没有载入'))
     const ids = requested.concat(edgeIds)
     const editable = new Set(filterEditableIds(currentDoc, ids))
     const missing = ids.filter((id) => !editable.has(id))
-    if (missing.length) throw new Error('有元素已删除或在锁定图层上：' + missing.join('、'))
+    if (missing.length) throw new Error(drawaiT('有元素已删除或在锁定图层上：') + missing.join('、'))
     const groups = separate
       ? motionCore.motionSelectionRoots(currentDoc, requested).map((node) => ({ nodeIds: [node.id], separate: true }))
       : [{ nodeIds: requested, edgeIds }]
-    if (groups.length > 32) throw new Error('一次最多加入 32 个素材')
+    if (groups.length > 32) throw new Error(drawaiT('一次最多加入 32 个素材'))
     const items = groups.map((selection) => motionCore.canvasMotionItem(currentDoc, selection, canvasSelectionSnapshot))
     const frame = Number.isFinite(Number(atFrame)) ? Math.max(0, Math.round(Number(atFrame))) : undefined
     const result = await mediaAction('workbench-import', {
@@ -5431,12 +5448,12 @@ function CanvasView(props) {
     const cueCount = Array.isArray(result.cues) ? result.cues.length : 0
     const names = (result.sources || []).map((source) => source.name || source.label || source.id)
     const summary = [
-      sourceCount ? sourceCount + ' 个画面素材' : '',
-      cueCount ? cueCount + ' 条音轨' : '',
-    ].filter(Boolean).join('、') || items.length + ' 个元素'
-    const message = '已加入剪辑工程：' + summary + (names.length ? '（' + names.join('、') + '）' : '')
+      sourceCount ? sourceCount + drawaiT(' 个画面素材') : '',
+      cueCount ? cueCount + drawaiT(' 条音轨') : '',
+    ].filter(Boolean).join('、') || items.length + drawaiT(' 个元素')
+    const message = drawaiT('已加入剪辑工程：') + summary + (names.length ? '（' + names.join('、') + '）' : '')
     try { motionWorkbenchFrameRef.current?.contentWindow?.postMessage({ type: 'drawai-workbench-sources' }, window.location.origin) } catch { /* 工作台未打开 */ }
-    setSaveNote(message + '。顶栏「剪辑工作台」可继续编辑。')
+    setSaveNote(message + drawaiT('。顶栏「剪辑工作台」可继续编辑。'))
     return { ok: true, message, result }
   }
 
@@ -5449,7 +5466,7 @@ function CanvasView(props) {
       } catch { return false }
     }
     if (!current) {
-      post({ type: 'drawai-workbench-canvas-nodes', nodes: [], error: '画布还没有载入' })
+      post({ type: 'drawai-workbench-canvas-nodes', nodes: [], error: drawaiT('画布还没有载入') })
       return
     }
     const hidden = hiddenLayerIds(current)
@@ -5458,7 +5475,7 @@ function CanvasView(props) {
       .filter((node) => !isHiddenCell(hidden, node))
       .map((node) => ({
         id: node.id,
-        label: motionLabelOfNode(node, '未命名' + motionNodeKind(node)),
+        label: motionLabelOfNode(node, drawaiT('未命名{kind}', { kind: motionNodeKind(node) })),
         kind: motionNodeKind(node),
         audio: motionCore.isAudioNode(node),
         width: Math.max(0, Number(node.w) || 0),
@@ -5467,7 +5484,7 @@ function CanvasView(props) {
       }))
     const selected = selectedIds.filter((id) => nodes.some((node) => node.id === id && !node.locked))
     if (!post({ type: 'drawai-workbench-canvas-nodes', nodes, selectedIds: selected })) {
-      setSaveNote('无法把画布元素清单发送到剪辑工作台，请重新打开工作台')
+      setSaveNote(drawaiT('无法把画布元素清单发送到剪辑工作台，请重新打开工作台'))
     }
   }
 
@@ -5475,7 +5492,7 @@ function CanvasView(props) {
     try {
       return await addCanvasNodesToMotion(nodeIds, { atFrame })
     } catch (error) {
-      const message = '加入剪辑工程失败：' + (error?.message || String(error))
+      const message = drawaiT('加入剪辑工程失败：') + (error?.message || String(error))
       setSaveNote(message)
       return { ok: false, message }
     }
@@ -5489,7 +5506,7 @@ function CanvasView(props) {
     const record = { doc: docRef.current, key, promise: null }
     record.promise = Promise.resolve().then(() => {
       const built = buildExportSvg(request)
-      if (!built) throw new Error('导出范围内没有可导出的内容')
+      if (!built) throw new Error(drawaiT('导出范围内没有可导出的内容'))
       const markup = new XMLSerializer().serializeToString(built.node)
       if (request.format === 'svg') { const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }); return { blob, bytes: blob.size, built } }
       return encodeExportPng(built.node, built.output).then((blob) => ({ blob, bytes: blob.size, built }))
@@ -5549,7 +5566,7 @@ function CanvasView(props) {
           const context = canvas.getContext('2d')
           if (context === null) {
             URL.revokeObjectURL(url)
-            reject(new Error('画布拿不到 2D 上下文'))
+            reject(new Error(drawaiT('画布拿不到 2D 上下文')))
             return
           }
           // 底色跟随主题（与导出同一套）：深色模式下不要给模型一张纯白底图。
@@ -5560,7 +5577,7 @@ function CanvasView(props) {
           const dataUrl = canvas.toDataURL('image/png')
           const comma = dataUrl.indexOf(',')
           if (comma < 0) {
-            reject(new Error('PNG 编码失败'))
+            reject(new Error(drawaiT('PNG 编码失败')))
             return
           }
           resolve({ base64: dataUrl.slice(comma + 1), width: px, height: py })
@@ -5575,7 +5592,7 @@ function CanvasView(props) {
       }
       image.onerror = () => {
         URL.revokeObjectURL(url)
-        reject(new Error('SVG 转图片失败（画布内容里有浏览器渲染不了的东西？）'))
+        reject(new Error(drawaiT('SVG 转图片失败（画布内容里有浏览器渲染不了的东西？）')))
       }
       image.src = url
     })
@@ -5615,15 +5632,15 @@ function CanvasView(props) {
     setMenu(null)
     try {
       const info = nodeImageExportInfo(node)
-      if (!info) throw new Error('节点没有可导出的内嵌图片')
+      if (!info) throw new Error(drawaiT('节点没有可导出的内嵌图片'))
       const asPng = format === 'png' && info.mime === 'image/svg+xml'
       const filename = asPng ? info.filename.replace(/\.svg$/i, '.png') : info.filename
-      if (asPng) setSaveNote('正在生成 PNG…')
+      if (asPng) setSaveNote(drawaiT('正在生成 PNG…'))
       const blob = asPng ? await nodeImageExportPng(node, info) : nodeImageExportBlob(info)
       downloadBlob(blob, filename)
-      setSaveNote('已导出 ' + filename)
+      setSaveNote(drawaiT('已导出 ') + filename)
     } catch (error) {
-      setSaveNote('图片导出失败：' + (error.message || String(error)))
+      setSaveNote(drawaiT('图片导出失败：') + (error.message || String(error)))
     }
   }
 
@@ -5751,8 +5768,8 @@ function CanvasView(props) {
 
   /** 新节点：形状与配色都落成 drawio 的 style 键，高度**一开始就装得下自己的标签**。 */
   function freshNode(id, shape, styleName, userX, userY, label) {
-    if(shape==='audio')return {id,label:'音频',x:userX,y:userY,w:280,h:110,style:'rounded=1;fillColor=#e1f3ee;strokeColor=#5a9e8a;',data:motionCore.audioNodeData()}
-    if (shape === 'table') return { id, label: '| 标题 1 | 标题 2 | 标题 3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |',
+    if(shape==='audio')return {id,label:drawaiT('音频'),x:userX,y:userY,w:280,h:110,style:'rounded=1;fillColor=#e1f3ee;strokeColor=#5a9e8a;',data:motionCore.audioNodeData()}
+    if (shape === 'table') return { id, label: drawaiT('| 标题 1 | 标题 2 | 标题 3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |'),
       style: styleWithNodeShape('', 'text'), x: snap(userX - 300), y: snap(userY - 75), w: 600, h: 150, data: { drawaiTable: '1' } }
     const isText = shape === 'text'
     const isSvg = shape === 'svg'
@@ -5760,7 +5777,7 @@ function CanvasView(props) {
     const isSection = shape === 'section'
     // svg/video 节点的内容是一张图、标签通常是空的 —— 不给它塞"新节点"三个字（那会压在图上）。
     // 分区默认叫「分区」（飞书式区块标题），可双击改名。
-    const text = typeof label === 'string' ? label : isText ? '文字' : isSvg || isVideo ? '' : isSection ? '分区' : '新节点'
+    const text = typeof label === 'string' ? label : isText ? drawaiT('文字') : isSvg || isVideo ? '' : isSection ? drawaiT('分区') : drawaiT('新节点')
     // 形状与配色都落成 drawio 的 style 键：rect/plain 落成空串（= drawio 的 defaultVertexStyle）。
     // 文字**不吃配色**：它的样式就是 drawio 的 defaultTextStyle（无边框无底色），
     // 往上盖 fillColor/strokeColor 只会让文件与 drawio 不一致，画面上也什么都看不出来。
@@ -5841,7 +5858,7 @@ function CanvasView(props) {
     const current = docRef.current
     if (current === null) return
     if (activeLayerLocked()) {
-      setSaveNote('当前图层已锁定：先解锁或换一层再新建')
+      setSaveNote(drawaiT('当前图层已锁定：先解锁或换一层再新建'))
       setMenu(null)
       return
     }
@@ -5889,7 +5906,7 @@ function CanvasView(props) {
     const current = docRef.current
     if (current === null) return
     if (activeLayerLocked()) {
-      setSaveNote('当前图层已锁定：先解锁或换一层再新建')
+      setSaveNote(drawaiT('当前图层已锁定：先解锁或换一层再新建'))
       setMenu(null)
       return
     }
@@ -5933,7 +5950,7 @@ function CanvasView(props) {
     setMenu(null)
     setPlaceEdgeKind(null)
     setPlaceTool(null)
-    setSaveNote('已放一条「' + edgeLineLabelOf(lineKind) + '」（两端都没接节点）—— 拖端点即可接到节点上')
+    setSaveNote(drawaiT('已放一条「') + edgeLineLabelOf(lineKind) + drawaiT('」（两端都没接节点）—— 拖端点即可接到节点上'))
   }
 
   /**
@@ -6146,7 +6163,7 @@ function CanvasView(props) {
     const ids = allIdsOf(current)
     setMenu(null)
     setSelectedIds(ids)
-    setSaveNote(ids.length === 0 ? '这张画布还是空的' : '已全选 ' + ids.length + ' 项')
+    setSaveNote(ids.length === 0 ? drawaiT('这张画布还是空的') : drawaiT('已全选 ') + ids.length + drawaiT(' 项'))
   }
 
   /** Restore automatic routing without changing explicitly pinned connection points. */
@@ -6280,7 +6297,7 @@ function CanvasView(props) {
     const last = drag.last
     const samePoint = last && last.clientX === event.clientX && last.clientY === event.clientY && !!last.altKey === !!event.altKey
     const preview = samePoint ? drag.preview : endpointAt(drag, toUserSpace(event), event.altKey)
-    if (!preview) { setSaveNote('此处没有可用路线，已保留原连接'); return }
+    if (!preview) { setSaveNote(drawaiT('此处没有可用路线，已保留原连接')); return }
     const target = preview.hot?.id
     const current = edgeById(drag.edgeId)
     if (!current || isLockedCell(lockedLayerIds(drag.source), current)) return
@@ -6302,7 +6319,7 @@ function CanvasView(props) {
         }
       }
     })
-    if (!target) setSaveNote('这一端已脱离形状，拖到图形边缘可重新连接')
+    if (!target) setSaveNote(drawaiT('这一端已脱离形状，拖到图形边缘可重新连接'))
   }
 
   /** 打开连线的就地标签编辑框。双击与右键菜单共用。 */
@@ -6567,14 +6584,14 @@ function CanvasView(props) {
     const result = snapDocGeometry(current, { grid: GRID, edgeGrid: EDGE_GRID, minW: MIN_NODE_W, minH: MIN_NODE_H })
     setMenu(null)
     if (result.changes === 0) {
-      setSaveNote('几何已经都在格线上，不用整理')
+      setSaveNote(drawaiT('几何已经都在格线上，不用整理'))
       return
     }
     applyLocal((next) => {
       next.nodes = result.doc.nodes
       next.edges = result.doc.edges
     })
-    setSaveNote('已整理 ' + result.changes + ' 处几何（节点对齐整格、折点对齐半格；可 Ctrl+Z 撤销）')
+    setSaveNote(drawaiT('已整理 ') + result.changes + drawaiT(' 处几何（节点对齐整格、折点对齐半格；可 Ctrl+Z 撤销）'))
   }
 
   /**
@@ -6633,7 +6650,7 @@ function CanvasView(props) {
     })
     setMenu(null)
     const count = Object.keys(data).length
-    setSaveNote(count === 0 ? '已清空这条单元的数据' : '已保存 ' + count + ' 项数据（写在 <object> 上，drawio 也认）')
+    setSaveNote(count === 0 ? drawaiT('已清空这条单元的数据') : drawaiT('已保存 ') + count + drawaiT(' 项数据（写在 <object> 上，drawio 也认）'))
   }
 
   /**
@@ -6664,7 +6681,7 @@ function CanvasView(props) {
     if (current === null) return
     if (raw.length > 0 && isSvgMarkup(raw) === false) {
       // 拦在这里比写进文档再"看不见"好：画布上什么都没有、也不报错，用户只会以为坏了。
-      setSaveNote('这段文本里没有 <svg …>：SVG 内容必须以 <svg> 根元素开头')
+      setSaveNote(drawaiT('这段文本里没有 <svg …>：SVG 内容必须以 <svg> 根元素开头'))
       return
     }
     const style = typeof current.style === 'string' ? current.style : ''
@@ -6677,13 +6694,13 @@ function CanvasView(props) {
       }
     })
     setMenu(null)
-    setSaveNote(raw.length === 0 ? '已清空 SVG 内容（这个节点回到矩形）' : '已保存 SVG 内容（' + normalizeSvgMarkup(raw).length + ' 字符，drawio 也认）')
+    setSaveNote(raw.length === 0 ? drawaiT('已清空 SVG 内容（这个节点回到矩形）') : drawaiT('已保存 SVG 内容（') + normalizeSvgMarkup(raw).length + drawaiT(' 字符，drawio 也认）'))
   }
 
   function deleteSelected() {
     const ids = filterEditableIds(docRef.current, selectedIds)
     if (ids.length === 0) {
-      if (selectedIds.length > 0) setSaveNote('锁定层上的单元删不掉：先解锁图层')
+      if (selectedIds.length > 0) setSaveNote(drawaiT('锁定层上的单元删不掉：先解锁图层'))
       return
     }
     setEditing(null)
@@ -6707,13 +6724,13 @@ function CanvasView(props) {
     const current = docRef.current
     const clip = collectClipboard(current, selectedIds)
     if (clip === null) {
-      setSaveNote('没有可复制的东西：先选中节点（Shift 加选）')
+      setSaveNote(drawaiT('没有可复制的东西：先选中节点（Shift 加选）'))
       return
     }
     clipboard = clip
     setMenu(null)
-    setSaveNote('已复制 ' + clip.nodes.length + ' 个节点' + (clip.edges.length > 0 ? ' / ' + clip.edges.length + ' 条连线' : ''))
-    writeClipboardText(clipboardLabelText(clip)).catch(() => setSaveNote('画布对象已复制；系统剪贴板不可用，可双击标签选中文字复制'))
+    setSaveNote(drawaiT('已复制 ') + clip.nodes.length + drawaiT(' 个节点') + (clip.edges.length > 0 ? ' / ' + clip.edges.length + drawaiT(' 条连线') : ''))
+    writeClipboardText(clipboardLabelText(clip)).catch(() => setSaveNote(drawaiT('画布对象已复制；系统剪贴板不可用，可双击标签选中文字复制')))
   }
 
   /** 剪切 = 复制 + 删除（一次撤销能退回：删除走的是 applyLocal 的历史）。 */
@@ -6721,12 +6738,12 @@ function CanvasView(props) {
     const current = docRef.current
     const clip = collectClipboard(current, selectedIds)
     if (clip === null) {
-      setSaveNote('没有可剪切的东西：先选中节点（Shift 加选）')
+      setSaveNote(drawaiT('没有可剪切的东西：先选中节点（Shift 加选）'))
       return
     }
     clipboard = clip
-    setSaveNote('已剪切 ' + clip.nodes.length + ' 个节点' + (clip.edges.length > 0 ? ' / ' + clip.edges.length + ' 条连线' : ''))
-    writeClipboardText(clipboardLabelText(clip)).catch(() => setSaveNote('画布对象已剪切；系统剪贴板不可用'))
+    setSaveNote(drawaiT('已剪切 ') + clip.nodes.length + drawaiT(' 个节点') + (clip.edges.length > 0 ? ' / ' + clip.edges.length + drawaiT(' 条连线') : ''))
+    writeClipboardText(clipboardLabelText(clip)).catch(() => setSaveNote(drawaiT('画布对象已剪切；系统剪贴板不可用')))
     deleteSelected()
   }
 
@@ -6738,11 +6755,11 @@ function CanvasView(props) {
     const current = docRef.current
     if (current === null) return
     if (activeLayerLocked()) {
-      setSaveNote('当前图层已锁定：先解锁或换一层再粘贴')
+      setSaveNote(drawaiT('当前图层已锁定：先解锁或换一层再粘贴'))
       return
     }
     if (clipboard === null) {
-      setSaveNote('剪贴板是空的：先复制或剪切点什么')
+      setSaveNote(drawaiT('剪贴板是空的：先复制或剪切点什么'))
       return
     }
     let pasted = null
@@ -6756,7 +6773,7 @@ function CanvasView(props) {
     setMenu(null)
     if (pasted !== null) {
       setSelectedIds(pasted.ids)
-      setSaveNote('已粘贴 ' + pasted.ids.length + ' 项')
+      setSaveNote(drawaiT('已粘贴 ') + pasted.ids.length + drawaiT(' 项'))
     }
   }
 
@@ -6771,15 +6788,15 @@ function CanvasView(props) {
   function readImageFile(file) {
     return new Promise((resolve, reject) => {
       if (file === null || file === undefined) {
-        reject(new Error('没有图片'))
+        reject(new Error(drawaiT('没有图片')))
         return
       }
       if (typeof file.size === 'number' && file.size > IMAGE_PASTE_MAX_BYTES) {
         reject(
           new Error(
-            '图片太大（' +
+            drawaiT('图片太大（') +
               Math.round(file.size / 1024) +
-              'KB），上限 ' +
+              drawaiT('KB），上限 ') +
               Math.round(IMAGE_PASTE_MAX_BYTES / 1024) +
               'KB',
           ),
@@ -6790,7 +6807,7 @@ function CanvasView(props) {
       reader.onload = () => {
         const dataUri = reader.result
         if (typeof dataUri !== 'string' || isRasterDataUri(dataUri) === false) {
-          reject(new Error('读不出这张图片（只支持 png / jpeg / gif / webp）'))
+          reject(new Error(drawaiT('读不出这张图片（只支持 png / jpeg / gif / webp）')))
           return
         }
         const img = new Image()
@@ -6803,7 +6820,7 @@ function CanvasView(props) {
         img.onerror = () => resolve({ dataUri: dataUri, w: NEW_SVG_SIZE, h: NEW_SVG_SIZE })
         img.src = dataUri
       }
-      reader.onerror = () => reject(new Error('读图片失败'))
+      reader.onerror = () => reject(new Error(drawaiT('读图片失败')))
       reader.readAsDataURL(file)
     })
   }
@@ -6821,12 +6838,12 @@ function CanvasView(props) {
     const current = docRef.current
     if (current === null) return
     if (activeLayerLocked()) {
-      setSaveNote('当前图层已锁定：先解锁或换一层再贴图')
+      setSaveNote(drawaiT('当前图层已锁定：先解锁或换一层再贴图'))
       return
     }
     const replaceIds =
       opts !== undefined && opts !== null && Array.isArray(opts.replaceIds) ? opts.replaceIds.filter((id) => typeof id === 'string') : []
-    setSaveNote('正在把图片放进画布…')
+    setSaveNote(drawaiT('正在把图片放进画布…'))
     Promise.all(list.map((f) => readImageFile(f)))
       .then((loaded) => {
         if (docRef.current === null) return
@@ -6872,13 +6889,13 @@ function CanvasView(props) {
         setPlaceTool(null)
         setSaveNote(
           replaceIds.length > 0
-            ? '已换成新图片'
-            : '已放入 ' + ids.length + ' 张图片（可拖动/缩放；Ctrl+V 也可直接粘贴截图）',
+            ? drawaiT('已换成新图片')
+            : drawaiT('已放入 ') + ids.length + drawaiT(' 张图片（可拖动/缩放；Ctrl+V 也可直接粘贴截图）'),
         )
       })
       .catch((error) => {
         const message = error && error.message ? error.message : String(error)
-        setSaveNote('贴图失败：' + message)
+        setSaveNote(drawaiT('贴图失败：') + message)
       })
   }
 
@@ -6905,8 +6922,8 @@ function CanvasView(props) {
   }
 
   function openVideoFilePicker(targetId) {
-    if (!hasPath) { setSaveNote('请先保存画布，再导入视频'); return }
-    if (!targetId && activeLayerLocked()) { setSaveNote('当前图层已锁定'); return }
+    if (!hasPath) { setSaveNote(drawaiT('请先保存画布，再导入视频')); return }
+    if (!targetId && activeLayerLocked()) { setSaveNote(drawaiT('当前图层已锁定')); return }
     const control = new AbortController()
     if (!videoImportsRef.current) videoImportsRef.current = new Set()
     videoImportsRef.current.add(control)
@@ -6920,32 +6937,32 @@ function CanvasView(props) {
       const file = input.files && input.files[0]
       cleanup()
       if (!file || control.signal.aborted) return
-      if (!videoFileExtension(file) || !Number.isSafeInteger(file.size) || file.size <= 0) { setSaveNote('请选择非空的 MP4 / WebM / MOV / MKV 视频'); return }
+      if (!videoFileExtension(file) || !Number.isSafeInteger(file.size) || file.size <= 0) { setSaveNote(drawaiT('请选择非空的 MP4 / WebM / MOV / MKV 视频')); return }
       if (targetId) { insertVideoFiles([file], 0, 0, targetId); return }
       pendingVideoRef.current = file
       setPlaceEdgeKind(null); setSelectedIds([]); setPlaceTool('video'); setMenu(null)
-      setSaveNote('已选择「' + file.name + '」，点击画布放置视频（Esc 取消）')
+      setSaveNote(drawaiT('已选择「') + file.name + drawaiT('」，点击画布放置视频（Esc 取消）'))
     }
     document.body.appendChild(input); input.click()
   }
 
   async function insertVideoFiles(files, userX, userY, targetId) {
-    if (!hasPath || !docRef.current) { setSaveNote('请先保存画布，再导入视频'); return }
-    if (!targetId && activeLayerLocked()) { setSaveNote('当前图层已锁定'); return }
+    if (!hasPath || !docRef.current) { setSaveNote(drawaiT('请先保存画布，再导入视频')); return }
+    if (!targetId && activeLayerLocked()) { setSaveNote(drawaiT('当前图层已锁定')); return }
     const control = new AbortController(), layerId = activeLayerId
     if (!videoImportsRef.current) videoImportsRef.current = new Set()
     videoImportsRef.current.add(control)
     const check = () => {
-      if (control.signal.aborted || !docRef.current) throw new Error('已取消视频导入')
+      if (control.signal.aborted || !docRef.current) throw new Error(drawaiT('已取消视频导入'))
       if (targetId) {
         const node = nodeById(targetId)
-        if (!node || !isVideoNodeData(node.data)) throw new Error('目标视频节点已删除或更改')
+        if (!node || !isVideoNodeData(node.data)) throw new Error(drawaiT('目标视频节点已删除或更改'))
         motionCore.assertMotionEditable(docRef.current, targetId)
         return
       }
       const layer = (docRef.current.layers || []).find((item) => item.id === layerId)
-      if (layerId !== null && !layer) throw new Error('目标图层已删除')
-      if (layer && layer.locked) throw new Error('目标图层已锁定')
+      if (layerId !== null && !layer) throw new Error(drawaiT('目标图层已删除'))
+      if (layer && layer.locked) throw new Error(drawaiT('目标图层已锁定'))
     }
     const api = async (action, extra) => {
       const pending = new AbortController(), abort = () => pending.abort()
@@ -6955,7 +6972,7 @@ function CanvasView(props) {
       if (cancellable && control.signal.aborted) pending.abort()
       try {
         const result = await mediaAction(action, extra, { signal: pending.signal })
-        if (!result) throw new Error('视频上传失败，请重试')
+        if (!result) throw new Error(drawaiT('视频上传失败，请重试'))
         return result
       } finally { clearTimeout(timer); control.signal.removeEventListener('abort', abort) }
     }
@@ -6963,10 +6980,10 @@ function CanvasView(props) {
     try {
       for (let i = 0; i < files.length; i++) {
         result = null; committed = false; check()
-        setSaveNote('正在读取视频「' + files[i].name + '」…')
+        setSaveNote(drawaiT('正在读取视频「') + files[i].name + '」…')
         const metadata = await readVideoFile(files[i], control.signal)
         result = await uploadVideoFile(files[i], metadata, api, control.signal, (done, total) => {
-          if (!control.signal.aborted) setSaveNote('正在导入「' + files[i].name + '」 ' + Math.round(done / total * 100) + '%…')
+          if (!control.signal.aborted) setSaveNote(drawaiT('正在导入「') + files[i].name + '」 ' + Math.round(done / total * 100) + '%…')
         })
         check()
         let id
@@ -6974,32 +6991,32 @@ function CanvasView(props) {
         committed = true; setSelectedIds([id]); setMenu(null)
         api('media-upload-release', { clip: result.clip, token: result.token }).catch(() => {})
       }
-      setSaveNote('已导入 ' + files.length + ' 个视频（可播放、可加入剪辑素材，可撤销）')
+      setSaveNote(drawaiT('已导入 ') + files.length + drawaiT(' 个视频（可播放、可加入剪辑素材，可撤销）'))
     } catch (error) {
       let cleanupError = ''
       if (result && !committed) {
         try { await api('media-upload-discard', { clip: result.clip, token: result.token }) }
-        catch { cleanupError = '；临时媒体清理失败，可用媒体清理菜单清除未引用素材' }
+        catch { cleanupError = drawaiT('；临时媒体清理失败，可用媒体清理菜单清除未引用素材') }
       }
-      setSaveNote((control.signal.aborted ? '已取消视频导入' : '视频导入失败：' + (error.message || error)) + cleanupError)
+      setSaveNote((control.signal.aborted ? drawaiT('已取消视频导入') : drawaiT('视频导入失败：') + (error.message || error)) + cleanupError)
     } finally { videoImportsRef.current.delete(control) }
   }
 
   function applyAudioResult(id,result,x=100,y=100) {
     if(id)motionCore.assertMotionEditable(docRef.current,id)
-    else if(activeLayerLocked())throw new Error('当前图层已锁定')
+    else if(activeLayerLocked())throw new Error(drawaiT('当前图层已锁定'))
     let targetId=id
     applyLocal(next=>{
       let node=next.nodes.find(n=>n.id===targetId)
-      if(id&&!motionCore.isAudioNode(node))throw new Error('目标音频节点已删除或更改')
+      if(id&&!motionCore.isAudioNode(node))throw new Error(drawaiT('目标音频节点已删除或更改'))
       if(!node){targetId=nextNodeId(next);node=freshNode(targetId,'audio','plain',x,y);if(activeLayerId)node.layer=activeLayerId;next.nodes.push(node)}
       const settings=Object.fromEntries(Object.keys(motionCore.audioNodeData()).filter(k=>k!=='drawaiAudio').map(k=>[k,node.data[k]]))
       node.data={...result.data,...settings};node.label=result.manifest.name
     })
-    setSelectedIds([targetId]);setSaveNote('已导入音频，可试听并连接到视频（可撤销）')
+    setSelectedIds([targetId]);setSaveNote(drawaiT('已导入音频，可试听并连接到视频（可撤销）'))
   }
   function openAudioFilePicker(id) {
-    if(!hasPath){setSaveNote('请先保存画布');return}
+    if(!hasPath){setSaveNote(drawaiT('请先保存画布'));return}
     const control=new AbortController();if(!videoImportsRef.current)videoImportsRef.current=new Set();videoImportsRef.current.add(control)
     const input=document.createElement('input');input.type='file';input.accept='.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm';input.style.display='none'
     const cleanup=()=>{input.remove();videoImportsRef.current.delete(control);control.signal.removeEventListener('abort',cleanup)}
@@ -7008,31 +7025,31 @@ function CanvasView(props) {
     input.oncancel=cleanup;document.body.appendChild(input);input.click()
   }
   async function uploadAudioFile(file,id,x,y) {
-    if(!hasPath||!docRef.current){setSaveNote('请先保存画布');return}
+    if(!hasPath||!docRef.current){setSaveNote(drawaiT('请先保存画布'));return}
     const control=new AbortController();if(!videoImportsRef.current)videoImportsRef.current=new Set();videoImportsRef.current.add(control)
     let token, poll=null
     const api=(action,args)=>mediaAction(action,args,{throwOnError:true,signal:control.signal})
     const noteFfmpeg=(state)=>{
       const p=state&&state.progress, mb=(n)=>n>=1048576?(n/1048576).toFixed(n>=10485760?0:1)+' MB':Math.max(1,Math.round((Number(n)||0)/1024))+' KB'
       if(state&&state.status==='ready')return
-      if(!p){setSaveNote('正在准备 FFmpeg…');return}
-      if(p.phase==='download'){setSaveNote(p.total?'正在下载 FFmpeg '+Math.round((p.received||0)/p.total*100)+'%（'+mb(p.received)+' / '+mb(p.total)+'）':'正在下载 FFmpeg（'+mb(p.received)+'）');return}
-      if(p.phase==='waiting'){setSaveNote('另一个任务正在准备 FFmpeg，等待中…');return}
-      setSaveNote(({resolve:'正在查找 FFmpeg…',verify:'正在校验下载的 FFmpeg…',extract:'正在解压 FFmpeg…',check:'正在检查 FFmpeg 功能…',ready:'FFmpeg 已就绪'}[p.phase])||p.message||'正在准备 FFmpeg…')
+      if(!p){setSaveNote(drawaiT('正在准备 FFmpeg…'));return}
+      if(p.phase==='download'){setSaveNote(p.total?drawaiT('正在下载 FFmpeg ')+Math.round((p.received||0)/p.total*100)+'%（'+mb(p.received)+' / '+mb(p.total)+'）':drawaiT('正在下载 FFmpeg（')+mb(p.received)+'）');return}
+      if(p.phase==='waiting'){setSaveNote(drawaiT('另一个任务正在准备 FFmpeg，等待中…'));return}
+      setSaveNote(({resolve:drawaiT('正在查找 FFmpeg…'),verify:drawaiT('正在校验下载的 FFmpeg…'),extract:drawaiT('正在解压 FFmpeg…'),check:drawaiT('正在检查 FFmpeg 功能…'),ready:drawaiT('FFmpeg 已就绪')}[p.phase])||p.message||drawaiT('正在准备 FFmpeg…'))
     }
     try {
-      if(id){motionCore.assertMotionEditable(docRef.current,id);if(!motionCore.isAudioNode(nodeById(id)))throw new Error('请选择音频节点')}
-      else if(activeLayerLocked())throw new Error('当前图层已锁定')
+      if(id){motionCore.assertMotionEditable(docRef.current,id);if(!motionCore.isAudioNode(nodeById(id)))throw new Error(drawaiT('请选择音频节点'))}
+      else if(activeLayerLocked())throw new Error(drawaiT('当前图层已锁定'))
       const extension=file.name.split('.').pop().toLowerCase()
       const started=await api('audio-upload-start',{name:file.name,size:file.size,extension,role:id?nodeById(id)?.data.audioRole:'sfx'});token=started.token
       for(let offset=0;offset<file.size;offset+=1024*1024){
         const base64=await readVideoChunk(file.slice(offset,offset+1024*1024),control.signal)
-        await api('audio-upload-chunk',{token,offset,base64});setSaveNote('音频上传 '+Math.round(Math.min(offset+1024*1024,file.size)/file.size*100)+'%')
+        await api('audio-upload-chunk',{token,offset,base64});setSaveNote(drawaiT('音频上传 ')+Math.round(Math.min(offset+1024*1024,file.size)/file.size*100)+'%')
       }
-      setSaveNote('正在准备 FFmpeg（首次使用会自动下载）…')
+      setSaveNote(drawaiT('正在准备 FFmpeg（首次使用会自动下载）…'))
       poll=setInterval(()=>{api('media-ffmpeg-status',{}).then(noteFfmpeg).catch(()=>{})},600)
       const result=await api('audio-upload-finish',{token})
-      if(control.signal.aborted)throw new Error('音频导入已取消')
+      if(control.signal.aborted)throw new Error(drawaiT('音频导入已取消'))
       applyAudioResult(id,result,x,y)
     }catch(e){setSaveNote(e.message||String(e))}
     finally{clearInterval(poll);if(token)mediaAction('audio-upload-release',{token}).catch(()=>{});videoImportsRef.current.delete(control)}
@@ -7075,7 +7092,7 @@ function CanvasView(props) {
       const moved = movableCells(next, selectedIds, false)
       count = nudgeSelectionInDoc(next, [...moved.nodes, ...moved.edges].map(c => c.id), dx, dy)
     }, 'nudge:' + selectedIds.slice().sort().join(','))
-    if (count === 0) setSaveNote('锁定层上的单元移不动：先解锁图层')
+    if (count === 0) setSaveNote(drawaiT('锁定层上的单元移不动：先解锁图层'))
   }
 
   /**
@@ -7320,7 +7337,7 @@ function CanvasView(props) {
       event.stopPropagation()
       clipboard = clip
       setMenu(null)
-      setSaveNote('已复制 ' + clip.nodes.length + ' 个节点' + (clip.edges.length > 0 ? ' / ' + clip.edges.length + ' 条连线' : ''))
+      setSaveNote(drawaiT('已复制 ') + clip.nodes.length + drawaiT(' 个节点') + (clip.edges.length > 0 ? ' / ' + clip.edges.length + drawaiT(' 条连线') : ''))
       try {
         if (event.clipboardData !== null && event.clipboardData !== undefined) {
           event.clipboardData.setData('text/plain', clipboardLabelText(clip))
@@ -7337,7 +7354,7 @@ function CanvasView(props) {
       event.stopPropagation()
       clipboard = clip
       if (event.clipboardData) event.clipboardData.setData('text/plain', clipboardLabelText(clip))
-      setSaveNote('已剪切 ' + clip.nodes.length + ' 个节点' + (clip.edges.length > 0 ? ' / ' + clip.edges.length + ' 条连线' : ''))
+      setSaveNote(drawaiT('已剪切 ') + clip.nodes.length + drawaiT(' 个节点') + (clip.edges.length > 0 ? ' / ' + clip.edges.length + drawaiT(' 条连线') : ''))
       deleteSelected()
     }
     document.addEventListener('copy', onCopy, true)
@@ -7487,31 +7504,31 @@ function CanvasView(props) {
         : String(source).split(/[\\/]/).pop().replace(/\.(?:drawio|drawai)$/i, '') +
           (exportIds !== null ? '-selection' : '') +
           (transparent ? '-transparent' : '')
-    setSaveNote('正在生成导出文件…')
+    setSaveNote(drawaiT('正在生成导出文件…'))
     prepareExport(fromObj ? Object.assign({}, request, { format }) : { format }).then((result) => {
     if (format === 'svg') {
       const markup = new XMLSerializer().serializeToString(result.built.node)
       // AI 要的是"落成工作区里的一个文件"：把文本回执给宿主，由它写在 .drawio 旁边。
       if (requestId !== null) {
-        setSaveNote('AI 要的 SVG 已渲染，交给宿主落盘…')
+        setSaveNote(drawaiT('AI 要的 SVG 已渲染，交给宿主落盘…'))
         reportExportResult(requestId, 'svg', { ok: true, svg: markup })
         return
       }
       downloadBlob(result.blob, name + '.svg')
-      setSaveNote('SVG 已交给浏览器下载')
+      setSaveNote(drawaiT('SVG 已交给浏览器下载'))
       return
     }
     downloadPng(result.built.node, result.built.width, result.built.height, name + '.png', { blob: result.blob })
-    setSaveNote('PNG 已交给浏览器下载（' + result.built.output.width + ' × ' + result.built.output.height + ' px）')
+    setSaveNote(drawaiT('PNG 已交给浏览器下载（') + result.built.output.width + ' × ' + result.built.output.height + ' px）')
     // PNG 走浏览器下载（AI 触发的也一样）：宿主写二进制得另开通道，而"点一次导出"就有的东西
     // 不值得为它搬 base64。下载成不成浏览器不给回执，所以这里只报"已经交给下载"。
     if (requestId !== null) {
-      setSaveNote('AI 要的 PNG 已交给浏览器下载')
+      setSaveNote(drawaiT('AI 要的 PNG 已交给浏览器下载'))
       reportExportResult(requestId, 'png', { ok: true, downloaded: true })
     }
     }).catch((error) => {
       const message = error && error.message ? error.message : String(error)
-      setSaveNote('导出失败：' + message)
+      setSaveNote(drawaiT('导出失败：') + message)
       if (requestId !== null) reportExportResult(requestId, format, { ok: false, error: message })
     })
   }, [exportRequest])
@@ -7526,28 +7543,28 @@ function CanvasView(props) {
     if (requestId === null) return
     const built = buildExportSvg()
     if (built === null) {
-      setSaveNote('AI 想看一眼，但画布还没准备好')
-      reportRenderResult(requestId, { ok: false, error: '画布还没准备好，渲染没做成' })
+      setSaveNote(drawaiT('AI 想看一眼，但画布还没准备好'))
+      reportRenderResult(requestId, { ok: false, error: drawaiT('画布还没准备好，渲染没做成') })
       return
     }
-    setSaveNote('正在把画布渲成图片给 AI 看…')
+    setSaveNote(drawaiT('正在把画布渲成图片给 AI 看…'))
     // AI 看图用 2×（比手动导出的 4× 更轻）；体量不再由客户端预检截断（宿主对 render-result 放开了 body 上限）。
     // 部署附件服务若自带 maxImageBytes，仍会在那一侧拒收。
     renderPngPayload(built.node, built.width, built.height, 2)
       .then((payload) => {
         reportRenderResult(requestId, { ok: true, png: payload.base64, width: payload.width, height: payload.height })
-        setSaveNote('已把画布交给 AI 看（图片存在宿主那边，你的工作区不会多出文件）')
+        setSaveNote(drawaiT('已把画布交给 AI 看（图片存在宿主那边，你的工作区不会多出文件）'))
       })
       .catch((error) => {
         const message = error && error.message ? error.message : String(error)
-        setSaveNote('渲染给 AI 失败：' + message)
+        setSaveNote(drawaiT('渲染给 AI 失败：') + message)
         reportRenderResult(requestId, { ok: false, error: message })
       })
   }, [lookRequest])
 
   React.useEffect(() => {
     if (client === null) {
-      setStatus({ kind: 'error', path: target, error: '客户端根 ctx 尚未绑定（apply 还没跑）', absolute: '' })
+      setStatus({ kind: 'error', path: target, error: drawaiT('客户端根 ctx 尚未绑定（apply 还没跑）'), absolute: '' })
       return undefined
     }
 
@@ -7630,7 +7647,7 @@ function CanvasView(props) {
       const wantHighlight = Array.isArray(payload.highlight) ? payload.highlight : []
       if (wantHighlight.length > 0) {
         setSelectedIds(wantHighlight)
-        setSaveNote('AI 选中了 ' + wantHighlight.length + ' 项')
+        setSaveNote(drawaiT('AI 选中了 ') + wantHighlight.length + drawaiT(' 项'))
       }
       setCanRevert(payload.canRevert === true)
       // AI 请求的导出（宿主挂在 read 回执上）：交给渲染那一帧去做，结果再回执给宿主。
@@ -7686,9 +7703,9 @@ function CanvasView(props) {
         // 节点还没到手上（比如刚 importMedia，文档还没轮询回来）→ 这次不标记，下次再试。
         if (videoNode !== null) {
           mediaHandledRef.current = wantExtract.requestId
-          setSaveNote('按 AI 计划抽帧：' + wantExtract.seconds + 's @' + wantExtract.fps + 'fps …')
+          setSaveNote(drawaiT('按 AI 计划抽帧：') + wantExtract.seconds + 's @' + wantExtract.fps + 'fps …')
           extractStillsFromVideo(videoNode, wantExtract).catch((error) => {
-            setSaveNote('抽帧失败：' + (error && error.message ? error.message : String(error)))
+            setSaveNote(drawaiT('抽帧失败：') + (error && error.message ? error.message : String(error)))
           })
         }
       }
@@ -7923,12 +7940,12 @@ function CanvasView(props) {
     for (let i = 0; i < PALETTE.length; i += 1) {
       const entry = PALETTE[i]
       const isPlain = entry.name === 'plain'
-      const label = forFont && isPlain ? '黑' : entry.name
+      const label = forFont && isPlain ? drawaiT('黑') : entry.name
       buttons.push(
         React.createElement('button', {
           key: 'swatch-' + entry.name,
           className: activeColor === entry.name ? 'drawai-swatch on' : 'drawai-swatch',
-          title: (forFont ? '字色：' : '') + label,
+          title: (forFont ? drawaiT('字色：') : '') + label,
           style: forFont
             ? { background: isPlain ? '#000000' : entry.stroke, borderColor: isPlain ? '#9aa0a6' : entry.stroke }
             : { background: entry.fill, borderColor: entry.stroke },
@@ -8002,7 +8019,7 @@ function CanvasView(props) {
     if (family === 'video') {
       pendingVideoRef.current = null
       setPlaceTool('video'); setPlaceEdgeKind(null); setRailOpenFamily(null); setSelectedIds([])
-      setSaveNote('点击画布放置普通视频节点；可播放，也可作为画布素材加入当前剪辑工程')
+      setSaveNote(drawaiT('点击画布放置普通视频节点；可播放，也可作为画布素材加入当前剪辑工程'))
       return
     }
     // 线条族：悬停出四种线型；点击武装放置（空白单击或拖拽定起终点）；选中连线时打开气泡换线型。
@@ -8016,7 +8033,7 @@ function CanvasView(props) {
       setPlaceTool(null)
       setSelectedIds([])
       setPlaceEdgeKind(lastLineKindRef.current)
-      setSaveNote('放置线条：可在气泡里选线型，再在空白处单击落下或拖拽定起终点（单次，Esc 取消）')
+      setSaveNote(drawaiT('放置线条：可在气泡里选线型，再在空白处单击落下或拖拽定起终点（单次，Esc 取消）'))
       return
     }
     // 图片族：直接选文件（或换掉当前选中/悬停节点的图），不走"点空白落下"——
@@ -8033,7 +8050,7 @@ function CanvasView(props) {
         setHoverNodeId(null)
       }
       openImageFilePicker({})
-      setSaveNote('选一张图片放进画布（也可直接 Ctrl+V 粘贴截图，或把图片拖进画布）')
+      setSaveNote(drawaiT('选一张图片放进画布（也可直接 Ctrl+V 粘贴截图，或把图片拖进画布）'))
       return
     }
     if (targets.length > 0) {
@@ -8041,7 +8058,7 @@ function CanvasView(props) {
       const currentShape = first === null ? '' : nodeShapeFromStyle(typeof first.style === 'string' ? first.style : '')
       if (shapeFamilyOf(currentShape) === family) {
         // 同族：悬停/点开气泡换形；单变体族已经是对的类型。
-        if (shapesInFamily(family).length <= 1) setSaveNote('已是「' + familyLabelOf(family) + '」')
+        if (shapesInFamily(family).length <= 1) setSaveNote(drawaiT('已是「') + familyLabelOf(family) + '」')
         else openRailFamilyPanel(family)
         return
       }
@@ -8060,11 +8077,11 @@ function CanvasView(props) {
     setPlaceTool(shape)
     if (shapesInFamily(family).length > 1) openRailFamilyPanel(family)
     setSaveNote(
-      '放置「' +
+      drawaiT('放置「') +
         familyLabelOf(family) +
         '」：' +
-        (shapesInFamily(family).length > 1 ? '可在气泡里选具体形状，' : '') +
-        '移动预览，单击放置。Alt 暂停吸附，Esc 取消',
+        (shapesInFamily(family).length > 1 ? drawaiT('可在气泡里选具体形状，') : '') +
+        drawaiT('移动预览，单击放置。Alt 暂停吸附，Esc 取消'),
     )
   }
 
@@ -8081,7 +8098,7 @@ function CanvasView(props) {
       setPlaceTool(null)
       setPlaceEdgeKind(shape)
       setRailOpenFamily(null)
-      setSaveNote('放置「' + edgeLineLabelOf(shape) + '」：空白处单击落下，或拖拽定起终点（单次，Esc 取消）')
+      setSaveNote(drawaiT('放置「') + edgeLineLabelOf(shape) + drawaiT('」：空白处单击落下，或拖拽定起终点（单次，Esc 取消）'))
       return
     }
     setMenuShape(shape)
@@ -8106,7 +8123,7 @@ function CanvasView(props) {
     }
     setPlaceEdgeKind(null)
     setPlaceTool(shape)
-    setSaveNote('放置「' + shapeLabelOf(shape) + '」 · 单击放置或拖动定尺寸。Alt 暂停吸附，Esc 取消')
+    setSaveNote(drawaiT('放置「') + shapeLabelOf(shape) + drawaiT('」 · 单击放置或拖动定尺寸。Alt 暂停吸附，Esc 取消'))
   }
 
   /**
@@ -8216,7 +8233,7 @@ function CanvasView(props) {
         ? { ...planOrEvery, range: 'segment' }
         : { range: 'all', fps: DEFAULT_MEDIA_FPS / Math.max(1, Number(planOrEvery) || 1), width: 480, max: legacyMax || 1200 }
       try { return await submitBackgroundDrawing('extract', node, options) }
-      catch (error) { setSaveNote('后台抽帧失败：' + String(error.message || error)); return }
+      catch (error) { setSaveNote(drawaiT('后台抽帧失败：') + String(error.message || error)); return }
     }
     const meta = videoMetaOf(node)
     if (meta === null) return
@@ -8286,23 +8303,23 @@ function CanvasView(props) {
       const b64 = dataUrl.replace(/^data:image\/png;base64,/, '')
       const ok = await mediaAction('media-write-still', { clip: meta.clip, index: i, pngBase64: b64 })
       if (ok === null) {
-        failure = '第 ' + i + ' 帧写盘失败'
+        failure = drawaiT('第 {frame} 帧写盘失败', { frame: i })
         break
       }
       written += 1
-      if (plan !== null && (i % 10 === 0 || i === times.length - 1)) setSaveNote('抽帧 ' + written + '/' + times.length + ' …')
+      if (plan !== null && (i % 10 === 0 || i === times.length - 1)) setSaveNote(drawaiT('抽帧 ') + written + '/' + times.length + ' …')
     }
     video.pause(); video.removeAttribute('src'); video.load()
     if (plan !== null && plan.requestId.length > 0) {
       await mediaAction('media-extract-result', { requestId: plan.requestId, written: written, error: failure })
     }
     setSaveNote(
-      '已抽取 ' + written + ' 帧到 stills/，可用 AI traceFrame 转 SVG' + (failure.length > 0 ? '（' + failure + '）' : ''),
+      drawaiT('已抽取 ') + written + drawaiT(' 帧到 stills/，可用 AI traceFrame 转 SVG') + (failure.length > 0 ? '（' + failure + '）' : ''),
     )
   }
 
   async function exportVideoFile(node, format) {
-    if (videoExportRun.current) throw new Error('已有视频正在导出，请等待完成')
+    if (videoExportRun.current) throw new Error(drawaiT('已有视频正在导出，请等待完成'))
     videoExportRun.current = true
     try { await encodeVideoToFile(node, format) }
     finally { videoExportRun.current = false }
@@ -8314,22 +8331,22 @@ function CanvasView(props) {
     if (!meta) return
     const request = async (action, extra = {}) => {
       const result = await perf.measure('request.' + action, () => mediaAction(action, Object.assign({ clip: meta.clip }, extra), { throwOnError: true }))
-      if (!result) throw new Error('视频导出请求失败')
+      if (!result) throw new Error(drawaiT('视频导出请求失败'))
       return result
     }
     const info = await request('media-manifest')
-    if (info.missing) throw new Error('媒体包缺失，无法导出')
+    if (info.missing) throw new Error(drawaiT('媒体包缺失，无法导出'))
     if (format === 'mp4' && meta.kind === 'raster' && /.mp4$/i.test(info.source || info.manifest.source || '')) {
       const result = await request('media-export-source')
-      setSaveNote('已导出 MP4 ' + result.path + '（保留源视频画质与音频）')
+      setSaveNote(drawaiT('已导出 MP4 ') + result.path + drawaiT('（保留源视频画质与音频）'))
       return
     }
-    setSaveNote('正在准备逐帧导出 ' + format.toUpperCase() + '…')
+    setSaveNote(drawaiT('正在准备逐帧导出 ') + format.toUpperCase() + '…')
     const pack = await request('media-video-export-start', { format })
     perf.enable(pack.performanceEnabled)
-    if (!pack.token) throw new Error('后台导出任务未返回令牌')
+    if (!pack.token) throw new Error(drawaiT('后台导出任务未返回令牌'))
     setVideoExportJobs((jobs) => [pack, ...jobs.filter((job) => job.token !== pack.token)])
-    setSaveNote('已在后台开始导出 ' + format.toUpperCase() + '，完成后自动保存到画布文件旁，可切换标签页或对话')
+    setSaveNote(drawaiT('已在后台开始导出 ') + format.toUpperCase() + drawaiT('，完成后自动保存到画布文件旁，可切换标签页或对话'))
   }
 
   async function downloadVideoExport(job) {
@@ -8337,39 +8354,39 @@ function CanvasView(props) {
     for (let offset = 0; offset < job.bytes;) {
       const part = await mediaAction('media-video-export-read', { clip: job.clip, token: job.token, offset }, { throwOnError: true })
       const bytes = Uint8Array.from(atob(part.base64), (c) => c.charCodeAt(0))
-      if (part.offset !== offset || !bytes.length || bytes.length !== part.bytes || part.total !== job.bytes) throw new Error('导出文件下载不完整')
+      if (part.offset !== offset || !bytes.length || bytes.length !== part.bytes || part.total !== job.bytes) throw new Error(drawaiT('导出文件下载不完整'))
       chunks.push(bytes); offset += bytes.length
     }
     const blob = new Blob(chunks, { type: job.format === 'gif' ? 'image/gif' : 'video/' + job.format })
-    if (!blob.size) throw new Error('导出文件为空')
+    if (!blob.size) throw new Error(drawaiT('导出文件为空'))
     const url = URL.createObjectURL(blob)
     try {
       const anchor = document.createElement('a'); anchor.href = url
       anchor.download = job.path ? job.path.split(/[\\/]/).pop() : job.clip + '.' + job.format
       anchor.click()
     } finally { URL.revokeObjectURL(url) }
-    setSaveNote('已下载 ' + job.format.toUpperCase() + '；后台保存的文件仍然保留')
+    setSaveNote(drawaiT('已下载 ') + job.format.toUpperCase() + drawaiT('；后台保存的文件仍然保留'))
   }
 
   async function grabVideoStill(node) {
     const meta = videoMetaOf(node)
-    if (!meta) throw new Error('视频缺少媒体信息，请重新导入')
+    if (!meta) throw new Error(drawaiT('视频缺少媒体信息，请重新导入'))
     const before = videoController.get(node.id)
-    if (before.status === 'loading') throw new Error('正在加载视频')
+    if (before.status === 'loading') throw new Error(drawaiT('正在加载视频'))
     const needLoad = !before.kind || before.status === 'idle' || before.status === 'error'
     if (needLoad) await videoController.play(node, meta)
     let shot = null
     let lastError = null
     for (let i = 0; i < 50; i += 1) {
       const state = videoController.get(node.id)
-      if (state.status === 'error') throw new Error(state.error || '无法读取视频')
+      if (state.status === 'error') throw new Error(state.error || drawaiT('无法读取视频'))
       try { shot = videoController.still(node.id); break }
       catch (error) { lastError = error; await new Promise((resolve) => setTimeout(resolve, 60)) }
     }
-    if (!shot) throw lastError || new Error('无法读取当前画面')
+    if (!shot) throw lastError || new Error(drawaiT('无法读取当前画面'))
     if (needLoad && videoController.get(node.id).status === 'playing') videoController.pause(node.id)
     applyLocal((next) => placeVideoStill(next, node.id, shot))
-    setSaveNote(shot.kind === 'svg' ? '已把当前 SVG 帧抽到右侧' : '已把当前帧抽成右侧的图像节点')
+    setSaveNote(shot.kind === 'svg' ? drawaiT('已把当前 SVG 帧抽到右侧') : drawaiT('已把当前帧抽成右侧的图像节点'))
   }
 
   // Apply whole-label formatting to the live draft. Only a committed session
@@ -8508,17 +8525,17 @@ function CanvasView(props) {
     const { ids, chosen, nodes, edges, cells, bounds } = info
     const importSelection = () => {
       addCanvasNodesToMotion(nodes.map((node) => node.id), { separate: false, edgeIds: edges.map((edge) => edge.id) })
-        .catch((error) => setSaveNote('加入剪辑素材失败：' + (error?.message || String(error))))
+        .catch((error) => setSaveNote(drawaiT('加入剪辑素材失败：') + (error?.message || String(error))))
     }
     const importButton = (key) => React.createElement('button', {
       key,
       type: 'button',
       className: 'drawai-toolbar-button',
-      title: '把当前选区作为一份独立素材加入这个画布的剪辑工程',
-      'aria-label': '加入剪辑素材',
+      title: drawaiT('把当前选区作为一份独立素材加入这个画布的剪辑工程'),
+      'aria-label': drawaiT('加入剪辑素材'),
       disabled: !hasPath || !/\.drawai$/i.test(target),
       onClick: importSelection,
-    }, React.createElement('span', { 'aria-hidden': true }, '＋'), React.createElement('span', { className: 'drawai-color-label' }, '加入剪辑素材'))
+    }, React.createElement('span', { 'aria-hidden': true }, '＋'), React.createElement('span', { className: 'drawai-color-label' }, drawaiT('加入剪辑素材')))
     const scale = size.w / view.w
     const center = (bounds.x + bounds.w / 2 - view.x) * scale
     const top = (bounds.y - view.y) * scale
@@ -8526,38 +8543,38 @@ function CanvasView(props) {
     const width = 460
     if (nodes.length === 1 && edges.length === 0 && isTableNode(nodes[0])) {
       const node = nodes[0]
-      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '表格操作', fallbackTop: bottom + 12,
+      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': drawaiT('表格操作'), fallbackTop: bottom + 12,
         style: { width: '176px', left: center - 88 + 'px', top: top - 72 + 'px' } },
-        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', onClick: () => openTableCell(node.id, 0, 0), 'aria-label': '编辑表格' },
-          railIcon('table'), React.createElement('span', { className: 'drawai-color-label' }, '编辑表格')),
+        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', onClick: () => openTableCell(node.id, 0, 0), 'aria-label': drawaiT('编辑表格') },
+          railIcon('table'), React.createElement('span', { className: 'drawai-color-label' }, drawaiT('编辑表格'))),
         importButton('table-motion-import'))
     }
     if(nodes.length===1&&edges.length===0&&motionCore.isAudioNode(nodes[0])){
       const node=nodes[0]
-      return React.createElement(NodeToolCard,{canvasRef,className:'drawai-selection-toolbar',role:'toolbar','aria-label':'音频节点操作',fallbackTop:bottom+12,style:{left:center-88+'px',top:top-72+'px',width:'176px'}},
-        React.createElement('button',{type:'button',className:'drawai-toolbar-button',title:'把这条音频按节点设置加入当前画布对应的剪辑时间轴，不需要连接视频',
-          'aria-label':'加入剪辑时间轴',disabled:!node.data?.audioClip,
-          onClick:()=>addCanvasNodesToMotion([node.id]).catch(error=>setSaveNote('加入剪辑时间轴失败：'+(error?.message||String(error))))},
-        React.createElement('span',{'aria-hidden':true},'＋'),React.createElement('span',{className:'drawai-color-label'},'加入时间轴')),
-        React.createElement(ToolbarPopover,{label:'音频设置',group:'drawai-audio-'+uid,icon:React.createElement('span',{'aria-hidden':true},'♫'),renderPanel:()=>React.createElement(AudioPanel,{key:node.id,node,maxHeight:Math.max(180,Math.min(560,size.h-100)),
+      return React.createElement(NodeToolCard,{canvasRef,className:'drawai-selection-toolbar',role:'toolbar','aria-label':drawaiT('音频节点操作'),fallbackTop:bottom+12,style:{left:center-88+'px',top:top-72+'px',width:'176px'}},
+        React.createElement('button',{type:'button',className:'drawai-toolbar-button',title:drawaiT('把这条音频按节点设置加入当前画布对应的剪辑时间轴，不需要连接视频'),
+          'aria-label':drawaiT('加入剪辑时间轴'),disabled:!node.data?.audioClip,
+          onClick:()=>addCanvasNodesToMotion([node.id]).catch(error=>setSaveNote(drawaiT('加入剪辑时间轴失败：')+(error?.message||String(error))))},
+        React.createElement('span',{'aria-hidden':true},'＋'),React.createElement('span',{className:'drawai-color-label'},drawaiT('加入时间轴'))),
+        React.createElement(ToolbarPopover,{label:drawaiT('音频设置'),group:'drawai-audio-'+uid,icon:React.createElement('span',{'aria-hidden':true},'♫'),renderPanel:()=>React.createElement(AudioPanel,{key:node.id,node,maxHeight:Math.max(180,Math.min(560,size.h-100)),
         onRead:clip=>mediaAction('audio-read',{clip},{throwOnError:true}),onSearch:query=>mediaAction('audio-search',{query},{throwOnError:true}),
-        onGet:async id=>{const control=new AbortController();if(!videoImportsRef.current)videoImportsRef.current=new Set();videoImportsRef.current.add(control);try{const result=await mediaAction('audio-get',{id},{throwOnError:true,signal:control.signal});if(control.signal.aborted)throw new Error('画布已切换');applyAudioResult(node.id,result)}finally{videoImportsRef.current.delete(control)}},
+        onGet:async id=>{const control=new AbortController();if(!videoImportsRef.current)videoImportsRef.current=new Set();videoImportsRef.current.add(control);try{const result=await mediaAction('audio-get',{id},{throwOnError:true,signal:control.signal});if(control.signal.aborted)throw new Error(drawaiT('画布已切换'));applyAudioResult(node.id,result)}finally{videoImportsRef.current.delete(control)}},
         onUpload:()=>openAudioFilePicker(node.id),
         onChange:patch=>{motionCore.assertMotionEditable(docRef.current,node.id);motionCore.audioNodeSettings({...node.data,...patch});applyLocal(next=>{const n=next.nodes.find(n=>n.id===node.id);n.data={...n.data,...patch}})}
       })}))
     }
     if (nodes.length === 1 && edges.length === 0 && motionCore.isShotCardNode(nodes[0])) {
       const node = nodes[0]
-      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '镜头参考操作', fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
-        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: '预览或更换镜头参考', onClick: () => setShotLibrary({ replaceId: node.id, initialSelection: { cardId: node.data.shotCardId, styleKey: node.data.shotStyleKey } }) },
-          railIcon('video'), React.createElement('span', { className: 'drawai-color-label' }, '更换镜头')),
+      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': drawaiT('镜头参考操作'), fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
+        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: drawaiT('预览或更换镜头参考'), onClick: () => setShotLibrary({ replaceId: node.id, initialSelection: { cardId: node.data.shotCardId, styleKey: node.data.shotStyleKey } }) },
+          railIcon('video'), React.createElement('span', { className: 'drawai-color-label' }, drawaiT('更换镜头'))),
         importButton('shotcard-motion-import'))
     }
     if (nodes.length === 1 && edges.length === 0 && motionCore.isMgStyleNode(nodes[0])) {
       const node = nodes[0]
-      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': '整片风格操作', fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
-        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: '选择整片风格', onClick: () => setMgLibrary({ replaceId: node.id, initialSelection: { slug: node.data.mgStyleSlug } }) },
-          React.createElement('span', { className: 'drawai-value-icon', 'aria-hidden': true }, '◈'), React.createElement('span', { className: 'drawai-color-label' }, '更换风格')),
+      return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar', role: 'toolbar', 'aria-label': drawaiT('整片风格操作'), fallbackTop: bottom + 12, style: { left: center - 88 + 'px', top: top - 72 + 'px', width: '176px' } },
+        React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', title: drawaiT('选择整片风格'), onClick: () => setMgLibrary({ replaceId: node.id, initialSelection: { slug: node.data.mgStyleSlug } }) },
+          React.createElement('span', { className: 'drawai-value-icon', 'aria-hidden': true }, '◈'), React.createElement('span', { className: 'drawai-color-label' }, drawaiT('更换风格'))),
         importButton('mgstyle-motion-import'))
     }
     if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data)) {
@@ -8576,30 +8593,30 @@ function CanvasView(props) {
             onUpload: () => openVideoFilePicker(node.id) }))
       }
       const importControl = meta ? importButton('video-motion-import') : null
-      const reportError = (error) => setSaveNote('媒体操作失败：' + (error.message || String(error)))
+      const reportError = (error) => setSaveNote(drawaiT('媒体操作失败：') + (error.message || String(error)))
       const actions = [
-        { label: '抽帧', grab: true, disabled: (state) => state.status === 'loading', run: () => grabVideoStill(node) },
-        { label: '导出 SVG 视频', export: true, mediaKind: 'svg', disabled: () => !hasPath || !meta || meta.kind !== 'svg', run: async () => {
+        { label: drawaiT('抽帧'), grab: true, disabled: (state) => state.status === 'loading', run: () => grabVideoStill(node) },
+        { label: drawaiT('导出 SVG 视频'), export: true, mediaKind: 'svg', disabled: () => !hasPath || !meta || meta.kind !== 'svg', run: async () => {
           if (!meta) return
           const result = await mediaAction('media-pack-svgvideo', { clip: meta.clip })
-          if (result) setSaveNote('已导出 ' + result.path)
+          if (result) setSaveNote(drawaiT('已导出 ') + result.path)
         } },
-        { label: '导出 MP4', export: true, disabled: () => !hasPath || !meta || videoExportRun.current, run: () => exportVideoFile(node, 'mp4') },
-        { label: '导出 GIF', export: true, disabled: () => !hasPath || !meta || videoExportRun.current, run: () => exportVideoFile(node, 'gif') },
-        { label: '导出 WebM', export: true, mediaKind: 'svg', disabled: () => !hasPath || !meta || meta.kind !== 'svg' || videoExportRun.current, run: () => exportVideoFile(node, 'webm') },
-        { label: '导出源视频', export: true, mediaKind: 'raster', disabled: () => !hasPath || !meta || meta.kind !== 'raster', run: async () => {
+        { label: drawaiT('导出 MP4'), export: true, disabled: () => !hasPath || !meta || videoExportRun.current, run: () => exportVideoFile(node, 'mp4') },
+        { label: drawaiT('导出 GIF'), export: true, disabled: () => !hasPath || !meta || videoExportRun.current, run: () => exportVideoFile(node, 'gif') },
+        { label: drawaiT('导出 WebM'), export: true, mediaKind: 'svg', disabled: () => !hasPath || !meta || meta.kind !== 'svg' || videoExportRun.current, run: () => exportVideoFile(node, 'webm') },
+        { label: drawaiT('导出源视频'), export: true, mediaKind: 'raster', disabled: () => !hasPath || !meta || meta.kind !== 'raster', run: async () => {
           if (!meta) return
           const result = await mediaAction('media-export-source', { clip: meta.clip })
-          if (result) setSaveNote('已导出源视频 ' + result.path)
+          if (result) setSaveNote(drawaiT('已导出源视频 ') + result.path)
         } },
       ]
       return React.createElement(NodeToolCard, { canvasRef, className: 'drawai-selection-toolbar drawai-video-toolbar', fallbackTop: bottom + 12, style: position },
         importControl, React.createElement(VideoControls, { compact: true, controller: videoController, node, meta, actions, onError: reportError,
           renderExport: (items, state, run, icon) => React.createElement(ToolbarPopover, {
-            key: 'video-export-' + node.id, label: '导出', icon, group: 'drawai-video-' + uid,
-            disabled: items.every((action) => action.disabled(state)), disabledTitle: '请先保存画布后再导出',
+            key: 'video-export-' + node.id, label: drawaiT('导出'), icon, group: 'drawai-video-' + uid,
+            disabled: items.every((action) => action.disabled(state)), disabledTitle: drawaiT('请先保存画布后再导出'),
             renderPanel: (close) => React.createElement('div', { className: 'drawai-video-export-options' },
-              React.createElement('div', { className: 'drawai-popover-title' }, '导出视频'),
+              React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('导出视频')),
               items.map((action) => React.createElement('button', { key: action.label, type: 'button', className: 'drawai-choice-button',
                 disabled: action.disabled(state), onClick: () => { close(); run(action) },
               }, action.label))),
@@ -8642,17 +8659,17 @@ function CanvasView(props) {
       return React.createElement(ColorPalette, { key, label, value, clickOnly: true, group: 'drawai-colors-' + uid,
         kind: key === 'fontColor' ? 'font' : key === 'strokeColor' ? 'stroke' : 'fill',
         header: key === 'strokeColor' ? React.createElement('div', { className: 'drawai-stroke-options' },
-          React.createElement('div', { className: 'drawai-popover-title' }, '边框样式'),
+          React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('边框样式')),
           React.createElement('div', { className: 'drawai-option-strip' }, ['solid', 'dashed', 'dotted'].map((dash) => React.createElement('button', {
             key: dash, type: 'button', className: 'drawai-choice-button' + (uniform(cells, (cell) => dashFromStyle(styleOf(cell))) === dash ? ' on' : ''),
-            'aria-label': '边框：' + dash, title: { solid: '实线', dashed: '虚线', dotted: '点线' }[dash],
+            'aria-label': drawaiT('边框：') + dash, title: { solid: drawaiT('实线'), dashed: drawaiT('虚线'), dotted: drawaiT('点线') }[dash],
             onClick: () => applyLocal((next) => {
               for (const cell of next.nodes.concat(next.edges)) if (chosen.has(cell.id)) cell.style = styleWithDash(styleOf(cell), dash)
             }),
           }, strokeSample(dash, 2)))),
           React.createElement('div', { className: 'drawai-option-strip' }, [1, 2, 3, 4, 6, 8].map((width) => React.createElement('button', {
             key: width, type: 'button', className: 'drawai-choice-button' + (uniform(cells, (cell) => String(styleNumber(styleOf(cell), 'strokeWidth', 1))) === String(width) ? ' on' : ''),
-            'aria-label': '线宽：' + width, title: width + ' px', onClick: () => patch({ strokeWidth: String(width) }),
+            'aria-label': drawaiT('线宽：') + width, title: width + ' px', onClick: () => patch({ strokeWidth: String(width) }),
           }, React.createElement('span', { className: 'drawai-width-dot', style: { width: Math.max(5, width * 3) + 'px', height: Math.max(5, width * 3) + 'px' } })))),
         ) : null,
         opacity: uniform(targets, (cell) => String(styleNumber(styleOf(cell), opacityKey, 100))),
@@ -8670,14 +8687,14 @@ function CanvasView(props) {
     }
     const controls = []
     if (nodes.length >= 2) controls.push(React.createElement(ToolbarPopover, {
-      key: 'arrange', label: '对齐与分布', group: 'drawai-colors-' + uid, clickOnly: true,
+      key: 'arrange', label: drawaiT('对齐与分布'), group: 'drawai-colors-' + uid, clickOnly: true,
       icon: React.createElement('svg', { width: 18, height: 18, viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': true },
         React.createElement('path', { d: 'M2 2h1.6v16H2zm4 3h11v4H6zm0 6h7v4H6z' })),
       renderPanel: close => React.createElement('div', { className: 'drawai-arrange' },
-        React.createElement('div', { className: 'drawai-popover-title' }, '对齐与分布'),
-        [['left', '左对齐'], ['centerX', '水平居中'], ['right', '右对齐'],
-         ['top', '顶对齐'], ['centerY', '垂直居中'], ['bottom', '底对齐'],
-         ['distributeX', '水平等距'], ['distributeY', '垂直等距']].map(([kind, label]) =>
+        React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('对齐与分布')),
+        [['left', drawaiT('左对齐')], ['centerX', drawaiT('水平居中')], ['right', drawaiT('右对齐')],
+         ['top', drawaiT('顶对齐')], ['centerY', drawaiT('垂直居中')], ['bottom', drawaiT('底对齐')],
+         ['distributeX', drawaiT('水平等距')], ['distributeY', drawaiT('垂直等距')]].map(([kind, label]) =>
           React.createElement('button', { key: kind, type: 'button', className: 'drawai-btn', disabled: kind.startsWith('distribute') && nodes.length < 3,
             onClick: () => { close(); alignSelection(kind) } }, label))),
     }))
@@ -8685,19 +8702,19 @@ function CanvasView(props) {
       const node = nodes[0]
       const info = nodeImageExportInfo(node)
       if (info.mime === 'image/svg+xml') controls.push(React.createElement(ToolbarPopover, {
-        key: 'image-export-' + node.id, label: '导出图片', group: 'drawai-colors-' + uid,
+        key: 'image-export-' + node.id, label: drawaiT('导出图片'), group: 'drawai-colors-' + uid,
         icon: React.createElement('span', { 'aria-hidden': true }, '↓'),
         renderPanel: (close) => React.createElement('div', { className: 'drawai-video-export-options' },
-          React.createElement('div', { className: 'drawai-popover-title' }, '导出图片'),
-          [['svg', '导出 SVG'], ['png', '导出 PNG（透明背景 · 4×）']].map(([format, label]) => React.createElement('button', {
+          React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('导出图片')),
+          [['svg', drawaiT('导出 SVG')], ['png', drawaiT('导出 PNG（透明背景 · 4×）')]].map(([format, label]) => React.createElement('button', {
             key: format, type: 'button', className: 'drawai-choice-button',
             onClick: () => { close(); exportNodeImage(node, format) },
           }, label))),
       }))
       else controls.push(React.createElement('button', {
         key: 'image-export-' + nodes[0].id, type: 'button', className: 'drawai-toolbar-button',
-        title: '导出原图（保留原始格式和清晰度）', 'aria-label': '导出图片', onClick: () => exportNodeImage(nodes[0]),
-      }, React.createElement('span', { 'aria-hidden': true }, '↓'), React.createElement('span', null, '导出图片')))
+        title: drawaiT('导出原图（保留原始格式和清晰度）'), 'aria-label': drawaiT('导出图片'), onClick: () => exportNodeImage(nodes[0]),
+      }, React.createElement('span', { 'aria-hidden': true }, '↓'), React.createElement('span', null, drawaiT('导出图片'))))
     }
     if (nodes.length === 1 && edges.length === 0 && !isVideoNodeData(nodes[0].data) &&
       (nodeShapeFromStyle(styleOf(nodes[0])) === 'image' ||
@@ -8716,7 +8733,7 @@ function CanvasView(props) {
     if (nodes.length > 0) {
       // 只有基础图形之间可以直接换形；SVG/图片/文字/分区保留自身类别。
       const canChangeShape = nodes.every((n) => isBasicShapeStyle(styleOf(n)))
-      if (canChangeShape) controls.push(select('形状', uniform(nodes, (n) => nodeShapeFromStyle(styleOf(n))),
+      if (canChangeShape) controls.push(select(drawaiT('形状'), uniform(nodes, (n) => nodeShapeFromStyle(styleOf(n))),
         SHAPE_LIBRARY.filter((entry) => shapeFamilyOf(entry.shape) === 'shape').map((entry) => [entry.shape, entry.label, railShapeFace(entry.shape)]),
         (shape) => applyLocal((next) => {
           if (!SHAPE_LIBRARY.some((entry) => entry.shape === shape && shapeFamilyOf(shape) === 'shape')) return
@@ -8730,17 +8747,17 @@ function CanvasView(props) {
         if (isVideoNodeData(n.data)) return false
         return !['text', 'svg', 'image'].includes(nodeShapeFromStyle(styleOf(n)))
       })
-      if (filled.length > 0) controls.push(color('填充', 'fillColor', filled, '#ffffff'))
+      if (filled.length > 0) controls.push(color(drawaiT('填充'), 'fillColor', filled, '#ffffff'))
     }
     const edgeSet = new Set(edges)
     const strokeCells = cells.filter((cell) => edgeSet.has(cell) || (!isVideoNodeData(cell.data) && !['text', 'svg', 'image'].includes(nodeShapeFromStyle(styleOf(cell)))))
-    if (strokeCells.length) controls.push(color('描边', 'strokeColor', strokeCells, '#000000'))
+    if (strokeCells.length) controls.push(color(drawaiT('描边'), 'strokeColor', strokeCells, '#000000'))
     const labelCells = cells.filter((cell) => edgeSet.has(cell) || nodeShowsLabel(cell))
     const labelNodes = nodes.filter(n => nodeShowsLabel(n) && !isTableNode(n)).concat(edges)
     const inline = editing?.rich && selectionFormat
     if (labelCells.length && controls.length) controls.push(React.createElement('span', { key: 'text-sep', className: 'drawai-type-sep' }))
     if (labelNodes.length) {
-      const formats = [['粗体', 'B', 'bold', 1], ['斜体', 'I', 'italic', 2], ['下划线', 'U', 'underline', 4], ['删除线', 'S', 'strikeThrough', 8]]
+      const formats = [[drawaiT('粗体'), 'B', 'bold', 1], [drawaiT('斜体'), 'I', 'italic', 2], [drawaiT('下划线'), 'U', 'underline', 4], [drawaiT('删除线'), 'S', 'strikeThrough', 8]]
       for (const [label, face, command, bit] of formats) controls.push(React.createElement('button', {
         key: 'text-' + command, type: 'button', className: 'drawai-toolbar-button', title: label + (bit < 8 ? '  Ctrl+' + face : ''), 'aria-label': label,
         'aria-pressed': inline ? !!(inline.flags & bit) : labelNodes.every(n => !!(styleNumber(styleOf(n), 'fontStyle', 0) & bit)),
@@ -8750,14 +8767,14 @@ function CanvasView(props) {
         },
       }, React.createElement('span', { className: 'drawai-value-icon', style: command === 'bold' ? { fontWeight: 'bold' } : command === 'italic' ? { fontStyle: 'italic' } : command === 'underline' ? { textDecoration: 'underline' } : { textDecoration: 'line-through' } }, face)))
     }
-    if (labelCells.length > 0) controls.push(color('字色', 'fontColor', labelCells, '#000000'))
+    if (labelCells.length > 0) controls.push(color(drawaiT('字色'), 'fontColor', labelCells, '#000000'))
     const shownSize = labelCells.length > 0 ? inline && !inline.collapsed ? String(inline.size)
       : uniform(labelCells, (cell) => String(styleGet(styleOf(cell), 'fontSize', edges.includes(cell) ? '10' : '12'))) : ''
     const pickSize = value => editing?.rich ? applyRichCommand('fontSize', value) : patch({ fontSize: String(value) }, labelCells.map(c => c.id))
-    if (labelCells.length > 0) controls.push(select('字号', shownSize,
+    if (labelCells.length > 0) controls.push(select(drawaiT('字号'), shownSize,
       [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72].map((n) => [String(n), String(n)]), pickSize,
-      React.createElement('label', { className: 'drawai-font-custom' }, '自定义字号',
-      React.createElement('input', { type: 'number', min: 8, max: 72, 'aria-label': '字号', placeholder: '混合',
+      React.createElement('label', { className: 'drawai-font-custom' }, drawaiT('自定义字号'),
+      React.createElement('input', { type: 'number', min: 8, max: 72, 'aria-label': drawaiT('字号'), placeholder: drawaiT('混合'),
         key: ids.join(',') + shownSize,
         defaultValue: shownSize,
         onBlur: (event) => {
@@ -8773,7 +8790,7 @@ function CanvasView(props) {
     if (labelNodes.length) {
       const nodeIds = labelNodes.map(n => n.id)
       controls.push(React.createElement(ToolbarPopover, {
-        key: 'text-settings', label: '排版', clickOnly: true, group: 'drawai-colors-' + uid,
+        key: 'text-settings', label: drawaiT('排版'), clickOnly: true, group: 'drawai-colors-' + uid,
         icon: typeAlignIcon(uniform(labelNodes, n => labelInsetsOf(n).align)),
         renderPanel: () => React.createElement(TextSettings, {
           cells: labelNodes, edgeOnly: edges.length > 0,
@@ -8794,17 +8811,17 @@ function CanvasView(props) {
     }
     if (edges.length > 0 && editing?.kind !== 'edge') {
       const edgeIds = edges.map((edge) => edge.id)
-      controls.push(select('线型', uniform(edges, (edge) => lineKindFromStyle(styleOf(edge))),
+      controls.push(select(drawaiT('线型'), uniform(edges, (edge) => lineKindFromStyle(styleOf(edge))),
         ['straight', 'sharp', 'rounded', 'curved'].map((kind) => [kind, edgeLineLabelOf(kind), railEdgeFace(kind)]),
         (kind) => applyLineKind(edgeIds, kind)))
-      controls.push(select('箭头', uniform(edges, (edge) => arrowFromStyle(styleOf(edge))),
-        [['end', '单向', '→'], ['both', '双向', '↔'], ['none', '无', '—'], ['start', '反向', '←']],
+      controls.push(select(drawaiT('箭头'), uniform(edges, (edge) => arrowFromStyle(styleOf(edge))),
+        [['end', drawaiT('单向'), '→'], ['both', drawaiT('双向'), '↔'], ['none', drawaiT('无'), '—'], ['start', drawaiT('反向'), '←']],
         (arrow) => updateEdge(edgeIds, { arrow })))
     }
     if (controls.length) controls.push(React.createElement('span', { key: 'media-sep', className: 'drawai-type-sep' }))
     controls.push(importButton('selection-motion-import'))
     return React.createElement(NodeToolCard, {
-      canvasRef, className: 'drawai-selection-toolbar drawai-type-tools', role: 'toolbar', 'aria-label': '选区样式',
+      canvasRef, className: 'drawai-selection-toolbar drawai-type-tools', role: 'toolbar', 'aria-label': drawaiT('选区样式'),
       selection: editing?.kind === 'edge'
         ? { center: editing.left + editing.width / 2, top: editing.top, bottom: editing.top + editing.height, editing: true }
         : { center, top, bottom, editing: !!editing, preferBelow: editing?.preferBelow },
@@ -8871,7 +8888,7 @@ function CanvasView(props) {
     }
     return React.createElement('svg', { className: 'drawai-map', width, height, viewBox: [frame.x, frame.y, frame.w, frame.h].join(' '),
       style: { transform: 'translate(' + dx + 'px,' + dy + 'px)' },
-      role: 'img', 'aria-label': '小地图，点击或拖动以平移画布', preserveAspectRatio: 'none',
+      role: 'img', 'aria-label': drawaiT('小地图，点击或拖动以平移画布'), preserveAspectRatio: 'none',
       onPointerDown(event) {
         if (event.button !== 0) return
         event.preventDefault()
@@ -8964,16 +8981,16 @@ function CanvasView(props) {
     const narrow = size.w < 590
     const style = narrow ? { left: 8, right: 8, bottom: 8, maxHeight: size.h * .39 } :
       { width: 296, right: 12, top: 12, maxHeight: Math.max(64, size.h - 96) }
-    return el('div', { key: 'layout-review', className: 'drawai-layout-review', role: 'region', 'aria-label': '排版检查', style,
+    return el('div', { key: 'layout-review', className: 'drawai-layout-review', role: 'region', 'aria-label': drawaiT('排版检查'), style,
       onPointerDown: event => event.stopPropagation(), onDoubleClick: event => event.stopPropagation(),
       onContextMenu: event => { event.preventDefault(); event.stopPropagation() },
     },
     el('div', { className: 'drawai-review-header' },
-      el('strong', null, '排版检查'),
-      el('button', { type: 'button', 'aria-label': '关闭排版检查', title: '关闭  Esc', onClick: () => setLayoutOpen(false) }, '×')),
+      el('strong', null, drawaiT('排版检查')),
+      el('button', { type: 'button', 'aria-label': drawaiT('关闭排版检查'), title: drawaiT('关闭  Esc'), onClick: () => setLayoutOpen(false) }, '×')),
     el('div', { className: 'drawai-review-info', role: 'status' },
-      '已检查 ' + checkedNodes + ' 个图形' + (issues.length ? ' · ' + issues.length + ' 处待复核' : ''),
-      limited && el('div', null, '仅显示部分检查结果')),
+      drawaiT('已检查 ') + checkedNodes + drawaiT(' 个图形') + (issues.length ? ' · ' + issues.length + drawaiT(' 处待复核') : ''),
+      limited && el('div', null, drawaiT('仅显示部分检查结果'))),
     issues.length ? el('div', { className: 'drawai-review-list' },
       issues.map((issue, i) => {
         const nodes = issue.ids.map(id => scene.geometry.byId[id]?.node).filter(Boolean)
@@ -8981,13 +8998,13 @@ function CanvasView(props) {
         const editable = issue.kind === 'text-overflow' && nodes.length === 1 && !isLockedCell(locked, nodes[0])
         return el('div', { key: issue.kind + '-' + i, className: 'drawai-review-row', 'data-issue': issue.kind,
           'data-focused': selectedIds.length > 0 && issue.ids.every(id => selectedIds.includes(id)) },
-          el('button', { type: 'button', className: 'drawai-review-locate', title: '定位 ' + names, onClick: () => locateLayoutIssue(issue) },
-            el('span', { className: 'drawai-review-index' }, i + 1), el('span', null, issue.message, el('small', null, names))),
-          editable && el('button', { type: 'button', className: 'drawai-review-fit', title: '自动换行并适配文字高度',
-            onClick: () => fitOverflowingLabel(issue) }, '适配文字'))
+          el('button', { type: 'button', className: 'drawai-review-locate', title: drawaiT('定位 ') + names, onClick: () => locateLayoutIssue(issue) },
+            el('span', { className: 'drawai-review-index' }, i + 1), el('span', null, drawaiT(issue.message), el('small', null, names))),
+          editable && el('button', { type: 'button', className: 'drawai-review-fit', title: drawaiT('自动换行并适配文字高度'),
+            onClick: () => fitOverflowingLabel(issue) }, drawaiT('适配文字')))
       })) :
-      el('div', { className: 'drawai-review-clear' }, limited ? '已检查的区域未见异常' : '未发现文字越界或图形重叠'),
-    issues.length > 0 && el('div', { className: 'drawai-review-info' }, '点击条目定位。有意叠放的图形可以保留。'))
+      el('div', { className: 'drawai-review-clear' }, limited ? drawaiT('已检查的区域未见异常') : drawaiT('未发现文字越界或图形重叠')),
+    issues.length > 0 && el('div', { className: 'drawai-review-info' }, drawaiT('点击条目定位。有意叠放的图形可以保留。')))
   }
 
   function renderNavigation() {
@@ -9003,45 +9020,45 @@ function CanvasView(props) {
       const option = (label, fn, hint, extra = {}) => items.push(el('button', { type: 'button', key: items.length,
         title: label, onClick: () => { setZoomOpen(false); fn() }, ...extra },
       el('small', null, label), hint && el('kbd', null, hint)))
-      option('适应内容', () => frameCanvas(), 'Shift 1')
-      option('适应选区', () => frameCanvas(selectedIds), 'Shift 2', { disabled: !selectedIds.length })
-      option('实际大小 · 100%', () => zoomCamera(1), 'Ctrl 0')
-      option('放大', () => zoomCamera(1.25, true), 'Ctrl +')
-      option('缩小', () => zoomCamera(.8, true), 'Ctrl −')
-      option('排版检查', () => openLayoutReview())
-      if (canShowMap) option(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible))
-      option('画布快捷键', () => setHelpOpen(true), '?')
-      items.push(el('p', { key: 'grid' }, '背景网格'))
-      items.push(el('div', { key: 'grid-choice', className: 'drawai-grid-choice', role: 'group', 'aria-label': '背景网格' },
-        [['dots', '点阵'], ['lines', '线格'], ['none', '关闭']].map(([value, label]) => el('button', {
+      option(drawaiT('适应内容'), () => frameCanvas(), 'Shift 1')
+      option(drawaiT('适应选区'), () => frameCanvas(selectedIds), 'Shift 2', { disabled: !selectedIds.length })
+      option(drawaiT('实际大小 · 100%'), () => zoomCamera(1), 'Ctrl 0')
+      option(drawaiT('放大'), () => zoomCamera(1.25, true), 'Ctrl +')
+      option(drawaiT('缩小'), () => zoomCamera(.8, true), 'Ctrl −')
+      option(drawaiT('排版检查'), () => openLayoutReview())
+      if (canShowMap) option(mapVisible ? drawaiT('隐藏小地图') : drawaiT('显示小地图'), () => setMapVisible(!mapVisible))
+      option(drawaiT('画布快捷键'), () => setHelpOpen(true), '?')
+      items.push(el('p', { key: 'grid' }, drawaiT('背景网格')))
+      items.push(el('div', { key: 'grid-choice', className: 'drawai-grid-choice', role: 'group', 'aria-label': drawaiT('背景网格') },
+        [['dots', drawaiT('点阵')], ['lines', drawaiT('线格')], ['none', drawaiT('关闭')]].map(([value, label]) => el('button', {
           key: value, type: 'button', title: label, 'aria-pressed': (showGrid ? gridStyle : 'none') === value,
           onClick: () => patchPrefs({ showGrid: value !== 'none', gridStyle: value === 'none' ? gridStyle : value }),
         }, label))))
       const sections = scene.geometry.boxes.filter(box => nodeShapeFromStyle(box.node.style || '') === 'section')
       if (sections.length) {
-        items.push(el('p', { key: 'jump' }, '跳转到分区'))
-        for (const box of sections) option(String(box.label || box.node.label || box.id).trim() || '未命名分区', () => frameCanvas([box.id]), '↗')
+        items.push(el('p', { key: 'jump' }, drawaiT('跳转到分区')))
+        for (const box of sections) option(String(box.label || box.node.label || box.id).trim() || drawaiT('未命名分区'), () => frameCanvas([box.id]), '↗')
       }
-      items.push(el('p', { key: 'wheel' }, '滚轮操作'))
-      for (const [mode, name] of [['auto', '自动识别'], ['pan', '平移'], ['zoom', '缩放']]) {
+      items.push(el('p', { key: 'wheel' }, drawaiT('滚轮操作')))
+      for (const [mode, name] of [['auto', drawaiT('自动识别')], ['pan', drawaiT('平移')], ['zoom', drawaiT('缩放')]]) {
         option(name, () => patchPrefs({ wheelMode: mode }), prefs.wheelMode === mode ? '✓' : '', { 'aria-pressed': prefs.wheelMode === mode })
       }
       return el('div', { className: 'drawai-zoom-menu', style: { maxHeight: size.h - 76, maxWidth: size.w - 32 } }, items)
     }
-    return el('div', { key: 'navigation', className: 'drawai-navigation', role: 'group', 'aria-label': '画布导航',
+    return el('div', { key: 'navigation', className: 'drawai-navigation', role: 'group', 'aria-label': drawaiT('画布导航'),
       onPointerDown: event => { event.preventDefault(); event.stopPropagation() },
       onPointerMove: event => { if (mapDrag.current) event.stopPropagation() },
       onDoubleClick: event => event.stopPropagation(),
       onContextMenu: event => { event.preventDefault(); event.stopPropagation() } },
     zoomOpen ? zoomMenu() : mapVisible && canShowMap ? renderOverview(scene, view) : null,
     el('div', { className: 'drawai-zoom-bar' },
-      wide && action('缩小', navigationIcon('minus'), () => zoomCamera(.8, true)),
-      action('缩放与定位', [el('span', { key: 'value' }, Math.max(1, zoomPercent) + '%'), el('span', { key: 'caret' }, navigationIcon('more'))],
+      wide && action(drawaiT('缩小'), navigationIcon('minus'), () => zoomCamera(.8, true)),
+      action(drawaiT('缩放与定位'), [el('span', { key: 'value' }, Math.max(1, zoomPercent) + '%'), el('span', { key: 'caret' }, navigationIcon('more'))],
         () => setZoomOpen(!zoomOpen), { className: 'drawai-zoom-value', 'aria-expanded': zoomOpen }),
-      wide && action('放大', navigationIcon('plus'), () => zoomCamera(1.25, true)),
+      wide && action(drawaiT('放大'), navigationIcon('plus'), () => zoomCamera(1.25, true)),
       wide && el('i', { 'aria-hidden': true }),
-      wide && action('适应内容  Shift+1', navigationIcon('fit'), () => frameCanvas()),
-      canShowMap && action('小地图', navigationIcon('map'), () => { setZoomOpen(false); setMapVisible(!mapVisible) }, { 'aria-pressed': mapVisible })))
+      wide && action(drawaiT('适应内容  Shift+1'), navigationIcon('fit'), () => frameCanvas()),
+      canShowMap && action(drawaiT('小地图'), navigationIcon('map'), () => { setZoomOpen(false); setMapVisible(!mapVisible) }, { 'aria-pressed': mapVisible })))
   }
 
   function renderShapeRail() {
@@ -9116,7 +9133,7 @@ function CanvasView(props) {
           'rail-fam-' + entry.family,
           entry.icon,
           on,
-          armed ? '取消放置' : entry.label,
+          armed ? drawaiT('取消放置') : entry.label,
           () => pickFamilyFromRail(entry.family),
           hoverHandlers(entry.family),
           face,
@@ -9124,18 +9141,18 @@ function CanvasView(props) {
       )
     }
 
-    chips.push(railIconButton('rail-table','table',placeTool==='table','表格',()=>{setPlaceTool(placeTool==='table'?null:'table');setPlaceEdgeKind(null);setMenu(null)},null))
-    chips.push(railIconButton('rail-audio','audio',placeTool==='audio','音频：添加音效、音乐或旁白节点',()=>{setPlaceTool('audio');setPlaceEdgeKind(null);setMenu(null)},null))
-    chips.push(railIconButton('rail-shotcards', 'shotcards', !!shotLibrary, '镜头卡库：搜索样式并添加到画布', () => setShotLibrary({}), null))
-    chips.push(railIconButton('rail-mgstyles', 'mgstyles', !!mgLibrary, '创作风格库', () => setMgLibrary({}), null))
+    chips.push(railIconButton('rail-table','table',placeTool==='table',drawaiT('表格'),()=>{setPlaceTool(placeTool==='table'?null:'table');setPlaceEdgeKind(null);setMenu(null)},null))
+    chips.push(railIconButton('rail-audio','audio',placeTool==='audio',drawaiT('音频：添加音效、音乐或旁白节点'),()=>{setPlaceTool('audio');setPlaceEdgeKind(null);setMenu(null)},null))
+    chips.push(railIconButton('rail-shotcards', 'shotcards', !!shotLibrary, drawaiT('镜头卡库：搜索样式并添加到画布'), () => setShotLibrary({}), null))
+    chips.push(railIconButton('rail-mgstyles', 'mgstyles', !!mgLibrary, drawaiT('创作风格库'), () => setMgLibrary({}), null))
 
     const activeTaskCount = backgroundDrawingJobs.concat(videoExportJobs, motionJobs).filter((job) =>
       !['succeeded', 'done', 'cancelled', 'failed', 'error', 'retained', 'interrupted'].includes(job.status)).length
     chips.push(React.createElement('div', { key: 'tasks-separator', className: 'drawai-rail-sep', style: { marginTop: 'auto' } }),
       React.createElement('button', {
         key: 'rail-tasks', type: 'button', className: 'drawai-rail-chip' + (showTaskList ? ' on' : ''),
-        style: { position: 'relative' }, 'aria-label': showTaskList ? '隐藏任务列表' : '展开任务列表', 'aria-expanded': showTaskList,
-        title: '后台任务' + (activeTaskCount ? ' · ' + activeTaskCount + ' 项进行中' : ''),
+        style: { position: 'relative' }, 'aria-label': showTaskList ? drawaiT('隐藏任务列表') : drawaiT('展开任务列表'), 'aria-expanded': showTaskList,
+        title: drawaiT('后台任务') + (activeTaskCount ? ' · ' + activeTaskCount + drawaiT(' 项进行中') : ''),
         onClick: () => patchPrefs({ showTaskList: !showTaskList }),
       }, railIcon('tasks'), activeTaskCount ? React.createElement('span', { 'aria-hidden': true,
         style: { position: 'absolute', top: 0, right: 0, borderRadius: 8, padding: '1px 4px', fontSize: 10, background: 'var(--drawai-accent)', color: '#fff', lineHeight: '14px' },
@@ -9143,7 +9160,7 @@ function CanvasView(props) {
 
     const rail = React.createElement(
       'div',
-      { className: 'drawai-rail', 'aria-label': '元素工具栏' },
+      { className: 'drawai-rail', 'aria-label': drawaiT('元素工具栏') },
       chips,
     )
 
@@ -9158,11 +9175,11 @@ function CanvasView(props) {
           { key: 'panel-title', className: 'drawai-rail-panel-title' },
           panelFamily === 'edge'
             ? replacing
-              ? '换成线型'
-              : '选择线型'
+              ? drawaiT('换成线型')
+              : drawaiT('选择线型')
             : replacing
-              ? '换成同族形状'
-              : '选择形状',
+              ? drawaiT('换成同族形状')
+              : drawaiT('选择形状'),
         ),
       ]
       for (let i = 0; i < variants.length; i += 1) {
@@ -9235,33 +9252,33 @@ function CanvasView(props) {
     }
 
     if (menu.kind === 'canvas') {
-      rows.push(menuTitle('画布'))
+      rows.push(menuTitle(drawaiT('画布')))
       rows.push(React.createElement('div', { className: 'drawai-menu-row' },
-        React.createElement('button', { className: 'drawai-btn', disabled: !canUndo, onClick: () => { undo(); setMenu(null) }, title: 'Ctrl+Z' }, '撤销'),
-        React.createElement('button', { className: 'drawai-btn', disabled: !canRedo, onClick: () => { redo(); setMenu(null) }, title: 'Ctrl+Shift+Z' }, '重做'),
-        React.createElement('button', { className: 'drawai-btn', onClick: selectAll, title: 'Ctrl+A' }, '全选'),
+        React.createElement('button', { className: 'drawai-btn', disabled: !canUndo, onClick: () => { undo(); setMenu(null) }, title: 'Ctrl+Z' }, drawaiT('撤销')),
+        React.createElement('button', { className: 'drawai-btn', disabled: !canRedo, onClick: () => { redo(); setMenu(null) }, title: 'Ctrl+Shift+Z' }, drawaiT('重做')),
+        React.createElement('button', { className: 'drawai-btn', onClick: selectAll, title: 'Ctrl+A' }, drawaiT('全选')),
       ))
     } else if (menu.kind === 'multi') {
       // 多选右键：对齐 / 分布。放在菜单而不是常驻工具条，是为了不挤压右栏宽度 ——
       // 这两个操作是"偶尔批量收拾一下"，不是常驻动作。
       const count = selectedIds.length
-      rows.push(menuTitle('已选 ' + count + ' 个节点 —— 对齐 / 分布'))
+      rows.push(menuTitle(drawaiT('已选 ') + count + drawaiT(' 个节点 —— 对齐 / 分布')))
       const alignRow = (items) =>
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
           items.map((it) => React.createElement('button', { key: it[0], className: 'drawai-btn', onClick: () => alignSelection(it[0]) }, it[1])),
         )
-      rows.push(alignRow([['left', '左对齐'], ['centerX', '水平居中'], ['right', '右对齐']]))
-      rows.push(alignRow([['top', '顶对齐'], ['centerY', '垂直居中'], ['bottom', '底对齐']]))
+      rows.push(alignRow([['left', drawaiT('左对齐')], ['centerX', drawaiT('水平居中')], ['right', drawaiT('右对齐')]]))
+      rows.push(alignRow([['top', drawaiT('顶对齐')], ['centerY', drawaiT('垂直居中')], ['bottom', drawaiT('底对齐')]]))
       // 分布至少需要 3 个节点（两个之间没有"间距"可均分），不够就给禁用态而不是点了没反应。
       const canDistribute = count >= 3
       rows.push(
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          React.createElement('button', { className: 'drawai-btn', onClick: () => alignSelection('distributeX'), disabled: !canDistribute, title: canDistribute ? '水平等距' : '需要选中至少 3 个节点' }, '水平等距'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => alignSelection('distributeY'), disabled: !canDistribute, title: canDistribute ? '垂直等距' : '需要选中至少 3 个节点' }, '垂直等距'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => alignSelection('distributeX'), disabled: !canDistribute, title: canDistribute ? drawaiT('水平等距') : drawaiT('需要选中至少 3 个节点') }, drawaiT('水平等距')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => alignSelection('distributeY'), disabled: !canDistribute, title: canDistribute ? drawaiT('垂直等距') : drawaiT('需要选中至少 3 个节点') }, drawaiT('垂直等距')),
         ),
       )
     } else if (menu.kind === 'tableCell') {
@@ -9272,7 +9289,7 @@ function CanvasView(props) {
       const nodeStyle = node === null || typeof node.style !== 'string' ? '' : node.style
       // 点中的节点在选区里 → 形状/配色对**整组节点**生效（与删除/拖动/对齐一致）。
       const nodeTargets = styleTargets(selectedIds, menu.id, (id) => nodeById(id) !== null)
-      rows.push(menuTitle('节点：' + label + (nodeTargets.length > 1 ? '（共 ' + nodeTargets.length + ' 个）' : '')))
+      rows.push(menuTitle(drawaiT('节点：') + label + (nodeTargets.length > 1 ? drawaiT('（共 ') + nodeTargets.length + drawaiT(' 个）') : '')))
       // 换形走右侧常驻元素条（悬停/选中后点同族形状）；右键只留配色/字色/字号与动作。
       const currentShape = nodeShapeFromStyle(nodeStyle)
       const showsLabel = node !== null && nodeShowsLabel(node)
@@ -9282,9 +9299,9 @@ function CanvasView(props) {
         menuSelectRow([
           {
             key: 'color',
-            label: labelOnlyColor ? '字色' : '配色',
+            label: labelOnlyColor ? drawaiT('字色') : drawaiT('配色'),
             value: styleSummary(nodeStyle, 'color'),
-            hint: labelOnlyColor ? '标签文字的颜色' : '填充与描边',
+            hint: labelOnlyColor ? drawaiT('标签文字的颜色') : drawaiT('填充与描边'),
             body: swatchRow(
               (color) => {
                 applyLocal((next) => {
@@ -9308,9 +9325,9 @@ function CanvasView(props) {
             : [
                 {
                   key: 'fontColor',
-                  label: '字色',
+                  label: drawaiT('字色'),
                   value: styleSummary(nodeStyle, 'fontColor'),
-                  hint: '标签文字的颜色',
+                  hint: drawaiT('标签文字的颜色'),
                   body: swatchRow(
                     (color) => {
                       updateNode(nodeTargets, { style: styleWithTextColorName(nodeStyle, color) })
@@ -9323,7 +9340,7 @@ function CanvasView(props) {
               ]),
           {
             key: 'fontSize',
-            label: '字号',
+            label: drawaiT('字号'),
             value: styleSummary(nodeStyle, 'fontSize'),
             body: fontSizeRow(nodeStyle, closeSelect, (v) => {
               applyLocal((next) => {
@@ -9341,13 +9358,13 @@ function CanvasView(props) {
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          showsLabel ? React.createElement('button', { className: 'drawai-btn', onClick: () => openNodeEditor(menu.id) }, '改标签') : null,
+          showsLabel ? React.createElement('button', { className: 'drawai-btn', onClick: () => openNodeEditor(menu.id) }, drawaiT('改标签')) : null,
           nodeImageExportInfo(node) ? React.createElement('button', {
             className: 'drawai-btn', onClick: () => exportNodeImage(node),
-          }, currentShape === 'svg' ? '导出 SVG' : '导出图片') : null,
+          }, currentShape === 'svg' ? drawaiT('导出 SVG') : drawaiT('导出图片')) : null,
           nodeImageExportInfo(node)?.mime === 'image/svg+xml' ? React.createElement('button', {
             className: 'drawai-btn', onClick: () => exportNodeImage(node, 'png'),
-          }, '导出 PNG') : null,
+          }, drawaiT('导出 PNG')) : null,
           // 仅编辑已有 SVG 内容；右键不提供跨类别创建或转换入口。
           currentShape === 'svg' && isVideoNodeData(node.data) === false ? React.createElement(
             'button',
@@ -9355,7 +9372,7 @@ function CanvasView(props) {
               className: 'drawai-btn',
               onClick: () => openSvgEditor(menu.id),
             },
-            'SVG 内容…',
+            drawaiT('SVG 内容…'),
           ) : null,
           isVideoNodeData(node.data)
             ? React.createElement(
@@ -9367,10 +9384,10 @@ function CanvasView(props) {
                     const meta = videoMetaOf(node)
                     if (meta === null) return
                     const r = await mediaAction('media-export-source', { clip: meta.clip })
-                    if (r !== null) setSaveNote('已导出源视频 ' + r.path)
+                    if (r !== null) setSaveNote(drawaiT('已导出源视频 ') + r.path)
                   },
                 },
-                '导出源视频…',
+                drawaiT('导出源视频…'),
               )
             : null,
           isVideoNodeData(node.data)
@@ -9383,7 +9400,7 @@ function CanvasView(props) {
                     await startVideoPlayback(node)
                   },
                 },
-                '播放视频',
+                drawaiT('播放视频'),
               )
             : null,
           currentShape === 'section'
@@ -9393,11 +9410,11 @@ function CanvasView(props) {
                   className: 'drawai-btn',
                   onClick: () => dissolveSection(menu.id),
                 },
-                '解散分区',
+                drawaiT('解散分区'),
               )
             : null,
-          React.createElement('button', { className: 'drawai-btn', onClick: () => deleteById(menu.id) }, '删除'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => openDataEditor('node', menu.id) }, '编辑数据…'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => deleteById(menu.id) }, drawaiT('删除')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => openDataEditor('node', menu.id) }, drawaiT('编辑数据…')),
         ),
       )
       // 字号：节点标签与独立文字共用这套控件（文字元素没有填充描边，字号是它少数能改的东西）。
@@ -9406,10 +9423,10 @@ function CanvasView(props) {
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'front'), title: '置顶（压在其它节点上面）' }, '置顶'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'up'), title: '上移一层' }, '上移'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'down'), title: '下移一层' }, '下移'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'back'), title: '置底（压到其它节点下面）' }, '置底'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'front'), title: drawaiT('置顶（压在其它节点上面）') }, drawaiT('置顶')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'up'), title: drawaiT('上移一层') }, drawaiT('上移')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'down'), title: drawaiT('下移一层') }, drawaiT('下移')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('node', menu.id, 'back'), title: drawaiT('置底（压到其它节点下面）') }, drawaiT('置底')),
         ),
       )
     } else {
@@ -9424,19 +9441,19 @@ function CanvasView(props) {
           sideFromStyle(edgeStyleText, 'target') !== null)
       // 连线菜单同理：点中的连线在选区里 → 线型/箭头/颜色对**整组连线**生效。
       const edgeTargets = styleTargets(selectedIds, menu.id, (id) => edgeById(id) !== null)
-      rows.push(menuTitle('连线' + (hasLabel ? '：' + edge.label : '') + (edgeTargets.length > 1 ? '（共 ' + edgeTargets.length + ' 条）' : '')))
-      if (edge !== null) rows.push(menuTitle('排线：' + ({ auto: '自动避障', manual: '手动折线', orthogonal: '普通正交', straight: '直线' })[routingModeOf(edge)] +
-        (styleGet(edgeStyleText, 'drawaiRouteStatus', null) === 'blocked' ? '（暂无可用通道）' : '')))
-      const actions = [React.createElement('button', { key: 'edit', className: 'drawai-btn', onClick: () => openEdgeEditor(menu.id) }, '改标签')]
+      rows.push(menuTitle(drawaiT('连线') + (hasLabel ? '：' + edge.label : '') + (edgeTargets.length > 1 ? drawaiT('（共 ') + edgeTargets.length + drawaiT(' 条）') : '')))
+      if (edge !== null) rows.push(menuTitle(drawaiT('排线：') + ({ auto: drawaiT('自动避障'), manual: drawaiT('手动折线'), orthogonal: drawaiT('普通正交'), straight: drawaiT('直线') })[routingModeOf(edge)] +
+        (styleGet(edgeStyleText, 'drawaiRouteStatus', null) === 'blocked' ? drawaiT('（暂无可用通道）') : '')))
+      const actions = [React.createElement('button', { key: 'edit', className: 'drawai-btn', onClick: () => openEdgeEditor(menu.id) }, drawaiT('改标签'))]
       // 拖过标签才会出现：把它放回弧长中点（drawio 里是"把标签拖回去"）。
       if (edge !== null && Number.isFinite(Number(edge.labelX)) && Number.isFinite(Number(edge.labelY))) {
-        actions.push(React.createElement('button', { key: 'center', className: 'drawai-btn', onClick: () => centerEdgeLabel(menu.id), title: '标签回到线段中点' }, '标签居中'))
+        actions.push(React.createElement('button', { key: 'center', className: 'drawai-btn', onClick: () => centerEdgeLabel(menu.id), title: drawaiT('标签回到线段中点') }, drawaiT('标签居中')))
       }
       if (edge !== null && routingModeOf(edge) !== 'auto') {
-        actions.push(React.createElement('button', { key: 'auto', className: 'drawai-btn', onClick: () => clearEdgeWaypoints(menu.id), title: '保留固定连接点，清除手动折点并绕开节点' }, '恢复自动排线'))
+        actions.push(React.createElement('button', { key: 'auto', className: 'drawai-btn', onClick: () => clearEdgeWaypoints(menu.id), title: drawaiT('保留固定连接点，清除手动折点并绕开节点') }, drawaiT('恢复自动排线')))
       }
-      if (edge !== null && routingModeOf(edge) === 'auto') actions.push(React.createElement('button', { key: 'plain', className: 'drawai-btn', onClick: () => updateEdge(edgeTargets, { routing: 'orthogonal' }), title: '使用普通正交线，不主动绕开其他节点' }, '关闭自动避障'))
-      actions.push(React.createElement('button', { key: 'del', className: 'drawai-btn', onClick: () => deleteById(menu.id) }, '删除'))
+      if (edge !== null && routingModeOf(edge) === 'auto') actions.push(React.createElement('button', { key: 'plain', className: 'drawai-btn', onClick: () => updateEdge(edgeTargets, { routing: 'orthogonal' }), title: drawaiT('使用普通正交线，不主动绕开其他节点') }, drawaiT('关闭自动避障')))
+      actions.push(React.createElement('button', { key: 'del', className: 'drawai-btn', onClick: () => deleteById(menu.id) }, drawaiT('删除')))
       rows.push(React.createElement('div', { className: 'drawai-menu-row' }, actions))
 
       // 连线的画法。落盘是 style 键（dashed/dashPattern/endArrow/startArrow/strokeColor），
@@ -9518,32 +9535,32 @@ function CanvasView(props) {
         menuSelectRow([
           {
             key: 'line',
-            label: '线型',
+            label: drawaiT('线型'),
             value: LINE_KIND_LABELS[edgeLineNow],
             body: lineRow([
-              ['straight', '直线', '两点之间一条直线，不带折点'],
-              ['sharp', '直角折线', '正交折线，折点是尖角（drawio 的 Sharp）'],
-              ['rounded', '圆角折线', '正交折线，只在折点处倒圆角（rounded=1；半径跟 drawio 一样，缺省 10px）'],
-              ['curved', '曲线', '把整条折线抹成平滑曲线；本来笔直的那种会补一个弓形中点，弧才看得见'],
+              ['straight', drawaiT('直线'), drawaiT('两点之间一条直线，不带折点')],
+              ['sharp', drawaiT('直角折线'), drawaiT('正交折线，折点是尖角（drawio 的 Sharp）')],
+              ['rounded', drawaiT('圆角折线'), drawaiT('正交折线，只在折点处倒圆角（rounded=1；半径跟 drawio 一样，缺省 10px）')],
+              ['curved', drawaiT('曲线'), drawaiT('把整条折线抹成平滑曲线；本来笔直的那种会补一个弓形中点，弧才看得见')],
             ]),
           },
           {
             key: 'dash',
-            label: '样式',
+            label: drawaiT('样式'),
             value: DASH_LABELS[edgeDashNow],
-            body: dashRow([['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线']]),
+            body: dashRow([['solid', drawaiT('实线')], ['dashed', drawaiT('虚线')], ['dotted', drawaiT('点线')]]),
           },
           {
             key: 'arrow',
-            label: '箭头',
+            label: drawaiT('箭头'),
             value: ARROW_LABELS[edgeArrowNow],
-            body: arrowRow([['end', '→ 单向'], ['both', '↔ 双向'], ['none', '— 无箭头'], ['start', '← 反向']]),
+            body: arrowRow([['end', drawaiT('→ 单向')], ['both', drawaiT('↔ 双向')], ['none', drawaiT('— 无箭头')], ['start', drawaiT('← 反向')]]),
           },
           {
             key: 'fontSize',
-            label: '字号',
+            label: drawaiT('字号'),
             value: styleSummary(edgeBaseStyle, 'fontSize'),
-            hint: '线上的文字（边自己的 value 与挂在上面的标签）',
+            hint: drawaiT('线上的文字（边自己的 value 与挂在上面的标签）'),
             body: fontSizeRow(edgeBaseStyle, closeSelect, (v) => {
               updateEdge(edgeTargets, { fontSize: v })
             }),
@@ -9551,9 +9568,9 @@ function CanvasView(props) {
           // 字色：连线上的文字。与上面「字号」同一批作用对象（边自己的 value + 挂在边上的标签单元）。
           {
             key: 'fontColor',
-            label: '字色',
+            label: drawaiT('字色'),
             value: styleSummary(edgeBaseStyle, 'fontColor'),
-            hint: '线上的文字颜色',
+            hint: drawaiT('线上的文字颜色'),
             body: swatchRow(
               (color) => {
                 updateEdge(edgeTargets, { fontColor: color })
@@ -9569,18 +9586,18 @@ function CanvasView(props) {
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'front'), title: '置顶（压在其它连线上面）' }, '置顶'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'up'), title: '上移一层' }, '上移'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'down'), title: '下移一层' }, '下移'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'back'), title: '置底' }, '置底'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'front'), title: drawaiT('置顶（压在其它连线上面）') }, drawaiT('置顶')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'up'), title: drawaiT('上移一层') }, drawaiT('上移')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'down'), title: drawaiT('下移一层') }, drawaiT('下移')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => reorderItem('edge', menu.id, 'back'), title: drawaiT('置底') }, drawaiT('置底')),
         ),
       )
       rows.push(
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          React.createElement('button', { className: 'drawai-btn', onClick: () => openDataEditor('edge', menu.id) }, '编辑数据…'),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => deleteById(menu.id) }, '删除连线'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => openDataEditor('edge', menu.id) }, drawaiT('编辑数据…')),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => deleteById(menu.id) }, drawaiT('删除连线')),
         ),
       )
     }
@@ -9588,10 +9605,10 @@ function CanvasView(props) {
     // 所有普通右键菜单共用编辑入口，不再承担创建元素的职责。
     const canCopy = collectClipboard(docRef.current, selectedIds) !== null
     rows.push(React.createElement('div', { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', disabled: !canCopy, onClick: copySelection, title: 'Ctrl+C' }, '复制'),
-      React.createElement('button', { className: 'drawai-btn', disabled: !canCopy, onClick: cutSelection, title: 'Ctrl+X' }, '剪切'),
-      React.createElement('button', { className: 'drawai-btn', disabled: clipboard === null || activeLayerLocked(), onClick: pasteClipboard, title: 'Ctrl+V' }, '粘贴'),
-      menu.kind === 'multi' ? React.createElement('button', { className: 'drawai-btn', onClick: deleteSelected }, '删除') : null,
+      React.createElement('button', { className: 'drawai-btn', disabled: !canCopy, onClick: copySelection, title: 'Ctrl+C' }, drawaiT('复制')),
+      React.createElement('button', { className: 'drawai-btn', disabled: !canCopy, onClick: cutSelection, title: 'Ctrl+X' }, drawaiT('剪切')),
+      React.createElement('button', { className: 'drawai-btn', disabled: clipboard === null || activeLayerLocked(), onClick: pasteClipboard, title: 'Ctrl+V' }, drawaiT('粘贴')),
+      menu.kind === 'multi' ? React.createElement('button', { className: 'drawai-btn', onClick: deleteSelected }, drawaiT('删除')) : null,
     ))
 
     // 夹在画布内：容器是 overflow:hidden，菜单贴边弹出会被裁掉。
@@ -9626,12 +9643,12 @@ function CanvasView(props) {
           setDocMenu(null)
           if (kind === 'timeline' && motionWorkbench && !motionWorkbenchDirtyRef.current) closeMotionWorkbench()
           setNonce((value) => value + 1)
-          setSaveNote('已恢复' + (kind === 'timeline' ? '时间线' : '画布') + ' ' + revision)
+          setSaveNote(drawaiT('已恢复{kind} {revision}', { kind: kind === 'timeline' ? drawaiT('时间线') : drawaiT('画布'), revision }))
         },
         beforeTransfer: async () => {
-          if (motionWorkbenchDirtyRef.current) throw new Error('请先保存剪辑工作台的草稿')
+          if (motionWorkbenchDirtyRef.current) throw new Error(drawaiT('请先保存剪辑工作台的草稿'))
           const error = await saveNow()
-          if (error || dirtyRef.current || saveInFlightRef.current) throw new Error(error || '画布正在保存，请稍后重试')
+          if (error || dirtyRef.current || saveInFlightRef.current) throw new Error(error || drawaiT('画布正在保存，请稍后重试'))
         },
       })
     }
@@ -9697,24 +9714,24 @@ function CanvasView(props) {
           ),
         )
       }
-      if (docMenu === 'view' && pageCount > 1) rows.push(React.createElement('label', { className: 'drawai-page-picker' }, '页面',
-        React.createElement('select', { 'aria-label': '切换页面', value: pageIndex, onChange: (event) => switchPage(Number(event.target.value)) },
-          Array.from({ length: pageCount }, (_, index) => React.createElement('option', { key: index, value: index }, '第 ' + (index + 1) + ' / ' + pageCount + ' 页')))))
+      if (docMenu === 'view' && pageCount > 1) rows.push(React.createElement('label', { className: 'drawai-page-picker' }, drawaiT('页面'),
+        React.createElement('select', { 'aria-label': drawaiT('切换页面'), value: pageIndex, onChange: (event) => switchPage(Number(event.target.value)) },
+          Array.from({ length: pageCount }, (_, index) => React.createElement('option', { key: index, value: index }, drawaiT('第 {page} / {count} 页', { page: index + 1, count: pageCount }))))))
       return React.createElement('div', { className: 'drawai-menu drawai-docmenu', style: panelStyle(docMenuPos) }, keyedRows(rows))
     }
     // 宿主把"列不出来"的原因也带回来了 —— 必须显示，否则用户只看到"找不到文件"，无从判断。
     const listNotes = list !== null && Array.isArray(list.notes) ? list.notes : []
     const rows = []
     if (docMenu === 'open') {
-      rows.push(menuTitle('打开画布 —— 用文件管理器选一个目录'))
+      rows.push(menuTitle(drawaiT('打开画布 —— 用文件管理器选一个目录')))
       if (list === null) {
-        rows.push(React.createElement('div', { className: 'drawai-note' }, '读取中…'))
+        rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('读取中…')))
       } else if (listError.length > 0) {
         rows.push(React.createElement('div', { className: 'drawai-err' }, listError))
       } else if (listFiles === null) {
-        rows.push(React.createElement('div', { className: 'drawai-note' }, '读取中…'))
+        rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('读取中…')))
       } else if (listFiles.length === 0) {
-        rows.push(React.createElement('div', { className: 'drawai-note' }, '这个目录里没有 .drawai / .drawio —— 换一个目录，或用「新建」建一张'))
+        rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('这个目录里没有 .drawai / .drawio —— 换一个目录，或用「新建」建一张')))
       } else {
         const items = []
         for (let i = 0; i < listFiles.length; i += 1) {
@@ -9734,7 +9751,7 @@ function CanvasView(props) {
                 style: { display: 'block', width: '100%', textAlign: 'left', marginBottom: '3px' },
                 onClick: () => switchTo(identity),
               },
-              label + (current ? '  ← 当前' : ''),
+              label + (current ? drawaiT('  ← 当前') : ''),
             ),
           )
         }
@@ -9747,17 +9764,17 @@ function CanvasView(props) {
         React.createElement(
           'div',
           { className: 'drawai-menu-row' },
-          React.createElement('button', { className: 'drawai-btn', onClick: pickDirectoryAndList, title: '打开系统文件管理器，另选一个目录' }, '选择目录…'),
+          React.createElement('button', { className: 'drawai-btn', onClick: pickDirectoryAndList, title: drawaiT('打开系统文件管理器，另选一个目录') }, drawaiT('选择目录…')),
           React.createElement(
             'button',
             {
               className: 'drawai-btn',
               onClick: () => fetchFileList(lastPickedDirRef.current),
-              title: '重新读取当前目录',
+              title: drawaiT('重新读取当前目录'),
             },
-            '重新读取',
+            drawaiT('重新读取'),
           ),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => setDocMenu(null) }, '关闭'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => setDocMenu(null) }, drawaiT('关闭')),
         ),
       )
     } else if (docMenu === 'renameLayer') {
@@ -9768,12 +9785,13 @@ function CanvasView(props) {
     } else if (docMenu === 'find') {
       rows.push(...findMenuRows(findInDoc(docRef.current, findQuery), findQuery, setFindQuery, jumpToFindHit, () => setDocMenu(null)))
     } else if (docMenu === 'prefs') {
-      rows.push(menuTitle('偏好（本机）'))
+      rows.push(menuTitle(drawaiT('偏好（本机）')))
+      rows.push(React.createElement(DrawaiLanguagePicker, null))
       rows.push(
         React.createElement(
           'div',
           { className: 'drawai-note' },
-          '只记在这台电脑上，不写进 .drawio。新建节点时默认用下面的形状与配色。',
+          drawaiT('只记在这台电脑上，不写进 .drawio。新建节点时默认用下面的形状与配色。'),
         ),
       )
       rows.push(
@@ -9785,10 +9803,10 @@ function CanvasView(props) {
             checked: showGrid,
             onChange: (event) => setShowGrid(event.target.checked === true),
           }),
-          '显示网格',
+          drawaiT('显示网格'),
         ),
       )
-      rows.push(React.createElement('div', { className: 'drawai-note' }, '默认形状'))
+      rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('默认形状')))
       rows.push(
         React.createElement(
           'div',
@@ -9802,7 +9820,7 @@ function CanvasView(props) {
           ),
         ),
       )
-      rows.push(React.createElement('div', { className: 'drawai-note' }, '默认配色'))
+      rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('默认配色')))
       rows.push(
         swatchRow((style) => {
           patchPrefs({ defaultColor: style })
@@ -9821,16 +9839,16 @@ function CanvasView(props) {
                 setMode('light')
               },
             },
-            '恢复默认',
+            drawaiT('恢复默认'),
           ),
-          React.createElement('button', { className: 'drawai-btn', onClick: () => setDocMenu(null) }, '关闭'),
+          React.createElement('button', { className: 'drawai-btn', onClick: () => setDocMenu(null) }, drawaiT('关闭')),
         ),
       )
     } else {
       // 需要输入名字的两种情形：新建 / 另存为。**共用同一个输入框**，
       // 差别只在确认时调哪个函数、以及默认值从哪来。
       const isNew = docMenu === 'new'
-      rows.push(menuTitle(isNew ? '新建画布' : '另存为'))
+      rows.push(menuTitle(isNew ? drawaiT('新建画布') : drawaiT('另存为')))
       rows.push(
         React.createElement('input', {
           className: 'drawai-edit doc-menu-input',
@@ -9847,7 +9865,7 @@ function CanvasView(props) {
             nameInputRef.current = el
           },
           value: newName,
-          placeholder: '文件名，例如 my-flow',
+          placeholder: drawaiT('文件名，例如 my-flow'),
           onChange: (event) => {
             nameEditedRef.current = true
             setNewName(event.target.value)
@@ -9869,8 +9887,8 @@ function CanvasView(props) {
           'div',
           { className: 'drawai-note' },
           isNew
-            ? '不填扩展名会自动补 .drawai；只落在工作区根目录。同名会提示换名，不会覆盖。'
-            : '不填扩展名会自动补 .drawai；只落在工作区根目录。同名文件不会被覆盖。',
+            ? drawaiT('不填扩展名会自动补 .drawai；只落在工作区根目录。同名会提示换名，不会覆盖。')
+            : drawaiT('不填扩展名会自动补 .drawai；只落在工作区根目录。同名文件不会被覆盖。'),
         ),
       )
       if (listError.length > 0) {
@@ -9890,7 +9908,7 @@ function CanvasView(props) {
                 else saveAs(newName)
               },
             },
-            isNew ? '创建并打开' : '保存',
+            isNew ? drawaiT('创建并打开') : drawaiT('保存'),
           ),
           React.createElement(
             'button',
@@ -9901,7 +9919,7 @@ function CanvasView(props) {
                 setDocMenu(null)
               },
             },
-            '取消',
+            drawaiT('取消'),
           ),
         ),
       )
@@ -9909,7 +9927,7 @@ function CanvasView(props) {
     return React.createElement('div', { className: 'drawai-menu drawai-docmenu', style: panelStyle(docMenuPos) }, keyedRows(rows))
   }
 
-  const modeTag = mode === 'light' ? 'draw.io 外观' : '暗色外观'
+  const modeTag = mode === 'light' ? drawaiT('draw.io 外观') : drawaiT('暗色外观')
   const canUndo = history.canUndo
   const canRedo = history.canRedo
   const canSave = hasPath && dirtyRef.current === true
@@ -9961,16 +9979,16 @@ function CanvasView(props) {
   async function createCanvasNamed(name) {
     const trimmed = String(name === undefined || name === null ? '' : name).trim()
     if (trimmed.length === 0) {
-      setFileList({ files: null, error: '请填一个文件名' })
+      setFileList({ files: null, error: drawaiT('请填一个文件名') })
       return
     }
     if (/[\\/]/.test(trimmed)) {
-      setFileList({ files: null, error: '文件名不能包含路径分隔符' })
+      setFileList({ files: null, error: drawaiT('文件名不能包含路径分隔符') })
       return
     }
     const withExt = /\.(drawai|drawio)$/i.test(trimmed) ? trimmed : trimmed + '.drawai'
     if (client === null) return
-    setSaveNote('新建 ' + withExt + ' …')
+    setSaveNote(drawaiT('新建 ') + withExt + ' …')
     let raw = null
     try {
       raw = await fetch(SAVE_ENDPOINT, {
@@ -9979,20 +9997,20 @@ function CanvasView(props) {
         body: JSON.stringify({ action: 'create', sessionId: sessionId, name: withExt }),
       })
     } catch (error) {
-      setFileList({ files: null, error: '新建失败：' + (error && error.message ? error.message : String(error)) })
+      setFileList({ files: null, error: drawaiT('新建失败：') + (error && error.message ? error.message : String(error)) })
       return
     }
     let payload = null
     try {
       payload = await raw.json()
     } catch (error) {
-      setFileList({ files: null, error: '新建失败：返回不是 JSON（HTTP ' + raw.status + '）' })
+      setFileList({ files: null, error: drawaiT('新建失败：返回不是 JSON（HTTP ') + raw.status + '）' })
       return
     }
     if (payload === null || payload.ok !== true) {
       const message = String(payload !== null && payload.error ? payload.error : 'HTTP ' + raw.status)
       const exists = payload !== null && payload.exists === true
-      setFileList({ files: null, error: exists ? '已存在同名文件：换个名字，或用「打开…」' : message })
+      setFileList({ files: null, error: exists ? drawaiT('已存在同名文件：换个名字，或用「打开…」') : message })
       return
     }
     setDocMenu(null)
@@ -10000,7 +10018,7 @@ function CanvasView(props) {
     setFileList(null)
     abandonNameSuggestion()
     onOpenTab(String(payload.path))
-    setSaveNote('已新建 ' + String(payload.path))
+    setSaveNote(drawaiT('已新建 ') + String(payload.path))
   }
 
   /**
@@ -10131,7 +10149,7 @@ function CanvasView(props) {
   function layerMenuItems() {
     const out = []
     if (layerList.length === 0) {
-      out.push(item('（这张画布没有图层信息）', () => {}, { disabled: true, hint: '打开一张 drawio 文件或新建画布后就有' }))
+      out.push(item(drawaiT('（这张画布没有图层信息）'), () => {}, { disabled: true, hint: drawaiT('打开一张 drawio 文件或新建画布后就有') }))
       return out
     }
     const canDelete = layerList.length > 1
@@ -10143,38 +10161,38 @@ function CanvasView(props) {
       const on = layer.id === activeLayerId
       out.push(
         item(eye + ' ' + name, () => toggleLayerVisible(layer.id), {
-          hint: layer.visible === false ? '现在是隐藏的，点一下显示（写进文件）' : '现在是显示的，点一下隐藏（写进文件）',
+          hint: layer.visible === false ? drawaiT('现在是隐藏的，点一下显示（写进文件）') : drawaiT('现在是显示的，点一下隐藏（写进文件）'),
           keepOpen: true,
         }),
       )
       out.push(
-        item(lock + ' ' + (layer.locked === true ? '解锁：' : '锁定：') + name, () => toggleLayerLocked(layer.id), {
-          hint: layer.locked === true ? '解锁后可以选中、拖动、删除这一层上的单元' : '锁定后看得见但点不到、也改不了',
+        item(lock + ' ' + (layer.locked === true ? drawaiT('解锁：') : drawaiT('锁定：')) + name, () => toggleLayerLocked(layer.id), {
+          hint: layer.locked === true ? drawaiT('解锁后可以选中、拖动、删除这一层上的单元') : drawaiT('锁定后看得见但点不到、也改不了'),
           keepOpen: true,
         }),
       )
       out.push(
-        item((on ? '● ' : '○ ') + '当前：' + name, () => setCurrentLayerId(layer.id), {
-          hint: '新建的节点/连线/粘贴会落进「当前图层」',
+        item((on ? '● ' : '○ ') + drawaiT('当前：') + name, () => setCurrentLayerId(layer.id), {
+          hint: drawaiT('新建的节点/连线/粘贴会落进「当前图层」'),
           keepOpen: true,
         }),
       )
-      out.push(item('✏ 重命名「' + name + '」…', () => openRenameLayer(layer.id), { hint: '改图层显示名（写进文件）' }))
+      out.push(item(drawaiT('✏ 重命名「') + name + '」…', () => openRenameLayer(layer.id), { hint: drawaiT('改图层显示名（写进文件）') }))
       out.push(
-        item('🗑 删除「' + name + '」', () => removeLayer(layer.id), {
-          hint: canDelete ? '层内单元会并入下一层（最后一层并入上一层）' : '不能删除最后一层',
+        item(drawaiT('🗑 删除「') + name + '」', () => removeLayer(layer.id), {
+          hint: canDelete ? drawaiT('层内单元会并入下一层（最后一层并入上一层）') : drawaiT('不能删除最后一层'),
           disabled: !canDelete,
         }),
       )
     }
-    out.push(item('＋ 新建图层', createLayer, { hint: '自动命名「图层 N」并设为当前图层' }))
+    out.push(item(drawaiT('＋ 新建图层'), createLayer, { hint: drawaiT('自动命名「图层 N」并设为当前图层') }))
     if (selectedIds.length > 0) {
       for (let i = 0; i < layerList.length; i += 1) {
         const layer = layerList[i]
         const name = layerLabelOf(layer, i)
         out.push(
-          item('选中 → ' + name, () => moveSelectionToLayer(layer.id), {
-            hint: '把当前选中的单元移到这一层（锁定层上的单元会跳过）',
+          item(drawaiT('选中 → ') + name, () => moveSelectionToLayer(layer.id), {
+            hint: drawaiT('把当前选中的单元移到这一层（锁定层上的单元会跳过）'),
           }),
         )
       }
@@ -10195,88 +10213,88 @@ function CanvasView(props) {
     return [
       {
         key: 'file',
-        label: '文件',
-        title: '新建 / 打开 / 保存',
+        label: drawaiT('文件'),
+        title: drawaiT('新建 / 打开 / 保存'),
         items: [
-          item('新建画布…', () => setDocMenu('newProject'), { group: 'open' }),
-          item('打开…', () => setDocMenu('projects'), { group: 'open', hint: '从全局工程库选择' }),
-          item('打开工作区文件…', openFilePicker, { group: 'open', hint: '已有的 .drawai / .drawio' }),
-          item(hasPath ? '保存' : '另存为…', () => (hasPath ? saveNow() : openSaveAsPanel()), {
+          item(drawaiT('新建画布…'), () => setDocMenu('newProject'), { group: 'open' }),
+          item(drawaiT('打开…'), () => setDocMenu('projects'), { group: 'open', hint: drawaiT('从全局工程库选择') }),
+          item(drawaiT('打开工作区文件…'), openFilePicker, { group: 'open', hint: drawaiT('已有的 .drawai / .drawio') }),
+          item(hasPath ? drawaiT('保存') : drawaiT('另存为…'), () => (hasPath ? saveNow() : openSaveAsPanel()), {
             group: 'save',
             disabled: empty || (hasPath && !canSave),
           }),
-          ...(hasPath && !props.project ? [item('另存为…', openSaveAsPanel, { group: 'save', disabled: empty, hint: '仅将画布与媒体另存到工作区' })] : []),
+          ...(hasPath && !props.project ? [item(drawaiT('另存为…'), openSaveAsPanel, { group: 'save', disabled: empty, hint: drawaiT('仅将画布与媒体另存到工作区') })] : []),
           ...(hasPath
             ? [
-                item('导出画布包…', async () => {
+                item(drawaiT('导出画布包…'), async () => {
                   const r = await mediaAction('media-pack-bundle', {})
-                  if (r !== null) setSaveNote('已导出画布包 ' + r.path)
-                }, { group: 'bundle', hint: '打包画布 + *.media 为 .drawai.zip' }),
-                item('导入画布包…', async () => {
-                  const file = typeof window !== 'undefined' ? window.prompt('工作区内的 .drawai.zip / .zip 路径', '') : null
+                  if (r !== null) setSaveNote(drawaiT('已导出画布包 ') + r.path)
+                }, { group: 'bundle', hint: drawaiT('打包画布 + *.media 为 .drawai.zip') }),
+                item(drawaiT('导入画布包…'), async () => {
+                  const file = typeof window !== 'undefined' ? window.prompt(drawaiT('工作区内的 .drawai.zip / .zip 路径'), '') : null
                   if (typeof file !== 'string' || file.trim().length === 0) return
                   const r = await mediaAction('media-unpack-bundle', { file: file.trim() })
                   if (r !== null) {
-                    setSaveNote('已导入 ' + r.path)
+                    setSaveNote(drawaiT('已导入 ') + r.path)
                     if (typeof onOpenTab === 'function') onOpenTab(r.path)
                   }
-                }, { group: 'bundle', hint: '解压 zip 得到画布 + *.media' }),
-                item('清理未引用媒体', async () => {
+                }, { group: 'bundle', hint: drawaiT('解压 zip 得到画布 + *.media') }),
+                item(drawaiT('清理未引用媒体'), async () => {
                   const r = await mediaAction('media-cleanup', { doc: docRef.current })
-                  if (r !== null) setSaveNote('已清理 ' + (Array.isArray(r.removed) ? r.removed.length : 0) + ' 个未引用 clip')
-                }, { group: 'bundle', hint: '删除 *.media 里没有节点引用的 clip' }),
+                  if (r !== null) setSaveNote(drawaiT('已清理 ') + (Array.isArray(r.removed) ? r.removed.length : 0) + drawaiT(' 个未引用 clip'))
+                }, { group: 'bundle', hint: drawaiT('删除 *.media 里没有节点引用的 clip') }),
               ]
             : []),
-          item('重新载入', () => setNonce((n) => n + 1), { group: 'reload', disabled: empty }),
-          item('欢迎与公告', props.onWelcome, { group: 'help' }),
+          item(drawaiT('重新载入'), () => setNonce((n) => n + 1), { group: 'reload', disabled: empty }),
+          item(drawaiT('欢迎与公告'), props.onWelcome, { group: 'help' }),
         ],
       },
       {
         key: 'edit',
-        label: '编辑',
-        title: '撤销 / 重做 / 复制粘贴',
+        label: drawaiT('编辑'),
+        title: drawaiT('撤销 / 重做 / 复制粘贴'),
         items: [
-          item('撤销', undo, { shortcut: 'Ctrl+Z', group: 'history', disabled: empty || !canUndo }),
-          item('重做', redo, { shortcut: 'Ctrl+Shift+Z', group: 'history', disabled: empty || !canRedo }),
-          item('剪切', cutSelection, { shortcut: 'Ctrl+X', group: 'clipboard', disabled: empty || selectedIds.length === 0 }),
-          item('复制', copySelection, { shortcut: 'Ctrl+C', group: 'clipboard', disabled: empty || selectedIds.length === 0 }),
-          item('创建副本', () => duplicateSelection(), { shortcut: 'Ctrl+D', group: 'clipboard', disabled: empty || !selectedIds.length }),
-          item('粘贴', pasteClipboard, { shortcut: 'Ctrl+V', group: 'clipboard', disabled: empty }),
-          item('全选', selectAll, { shortcut: 'Ctrl+A', group: 'selection', disabled: empty }),
-          item('查找…', openFindPanel, { shortcut: 'Ctrl+F', group: 'selection', disabled: empty }),
-          item('撤销 AI 改动', revertAiChange, {
-            hint: '与人工撤销分开', group: 'ai',
+          item(drawaiT('撤销'), undo, { shortcut: 'Ctrl+Z', group: 'history', disabled: empty || !canUndo }),
+          item(drawaiT('重做'), redo, { shortcut: 'Ctrl+Shift+Z', group: 'history', disabled: empty || !canRedo }),
+          item(drawaiT('剪切'), cutSelection, { shortcut: 'Ctrl+X', group: 'clipboard', disabled: empty || selectedIds.length === 0 }),
+          item(drawaiT('复制'), copySelection, { shortcut: 'Ctrl+C', group: 'clipboard', disabled: empty || selectedIds.length === 0 }),
+          item(drawaiT('创建副本'), () => duplicateSelection(), { shortcut: 'Ctrl+D', group: 'clipboard', disabled: empty || !selectedIds.length }),
+          item(drawaiT('粘贴'), pasteClipboard, { shortcut: 'Ctrl+V', group: 'clipboard', disabled: empty }),
+          item(drawaiT('全选'), selectAll, { shortcut: 'Ctrl+A', group: 'selection', disabled: empty }),
+          item(drawaiT('查找…'), openFindPanel, { shortcut: 'Ctrl+F', group: 'selection', disabled: empty }),
+          item(drawaiT('撤销 AI 改动'), revertAiChange, {
+            hint: drawaiT('与人工撤销分开'), group: 'ai',
             disabled: empty || !canRevert,
           }),
-          item('对齐到网格', normalizeGeometry, { group: 'arrange', disabled: empty }),
+          item(drawaiT('对齐到网格'), normalizeGeometry, { group: 'arrange', disabled: empty }),
         ],
       },
       {
         key: 'layers',
-        label: '图层',
-        title: '显示 / 隐藏 / 锁定 / 移层',
+        label: drawaiT('图层'),
+        title: drawaiT('显示 / 隐藏 / 锁定 / 移层'),
         items: [],
       },
       {
         key: 'view',
-        label: '视图',
-        title: '缩放与外观',
+        label: drawaiT('视图'),
+        title: drawaiT('缩放与外观'),
         items: [
-          item('适应内容', () => frameCanvas(), { group: 'zoom', disabled: empty, shortcut: 'Shift+1' }),
-          item('排版检查', () => openLayoutReview(), { group: 'check', disabled: empty }),
-          item('适应选区', () => frameCanvas(selectedIds), { group: 'zoom', disabled: !selectedIds.length, shortcut: 'Shift+2' }),
+          item(drawaiT('适应内容'), () => frameCanvas(), { group: 'zoom', disabled: empty, shortcut: 'Shift+1' }),
+          item(drawaiT('排版检查'), () => openLayoutReview(), { group: 'check', disabled: empty }),
+          item(drawaiT('适应选区'), () => frameCanvas(selectedIds), { group: 'zoom', disabled: !selectedIds.length, shortcut: 'Shift+2' }),
           item('100%', () => zoomCamera(1), { group: 'zoom', disabled: empty, shortcut: 'Ctrl+0' }),
-          item(mapVisible ? '隐藏小地图' : '显示小地图', () => setMapVisible(!mapVisible), { group: 'zoom', disabled: empty }),
+          item(mapVisible ? drawaiT('隐藏小地图') : drawaiT('显示小地图'), () => setMapVisible(!mapVisible), { group: 'zoom', disabled: empty }),
           item(modeTag, toggleCanvasMode, { group: 'appearance', keepOpen: true }),
-          item(showGrid ? '隐藏网格' : '显示网格', () => setShowGrid(!showGrid), { group: 'appearance', keepOpen: true }),
-          item('画布快捷键', () => setHelpOpen(true), { group: 'settings', shortcut: '?' }),
-          item('偏好…', openPrefsPanel, { group: 'settings' }),
+          item(showGrid ? drawaiT('隐藏网格') : drawaiT('显示网格'), () => setShowGrid(!showGrid), { group: 'appearance', keepOpen: true }),
+          item(drawaiT('画布快捷键'), () => setHelpOpen(true), { group: 'settings', shortcut: '?' }),
+          item(drawaiT('偏好…'), openPrefsPanel, { group: 'settings' }),
         ],
       },
       {
         key: 'export',
-        label: '导出',
-        title: '导出',
+        label: drawaiT('导出'),
+        title: drawaiT('导出'),
         items: [],
       },
     ]
@@ -10287,11 +10305,11 @@ function CanvasView(props) {
     'div',
     { className: 'drawai-head', 'data-compact': size.w > 0 && size.w < 402 ? 'true' : undefined },
     React.createElement('span', { className: 'drawai-path', title: status.path },
-      props.project ? '全局工程 · ' + props.project.title : status.path),
+      props.project ? drawaiT('全局工程 · ') + props.project.title : status.path),
     pageCount > 1
       ? React.createElement(
           'div',
-          { className: 'drawai-page-tabs', role: 'tablist', 'aria-label': '画布页' },
+          { className: 'drawai-page-tabs', role: 'tablist', 'aria-label': drawaiT('画布页') },
           Array.from({ length: pageCount }, (_, index) =>
             React.createElement(
               'button',
@@ -10301,24 +10319,25 @@ function CanvasView(props) {
                 role: 'tab',
                 'aria-selected': index === pageIndex ? 'true' : 'false',
                 className: 'drawai-page-tab' + (index === pageIndex ? ' on' : ''),
-                title: '切换到第 ' + (index + 1) + ' 页（共 ' + pageCount + ' 页）',
+                title: drawaiT('切换到第 {page} 页（共 {count} 页）', { page: index + 1, count: pageCount }),
                 onClick: () => { switchPage(index) },
               },
-              '第 ' + (index + 1) + ' 页',
+              drawaiT('第 {page} 页', { page: index + 1 }),
             ),
           ),
         )
       : null,
-    size.w >= 550 && doc && !motionWorkbenchVisible && React.createElement('div', { className: 'drawai-history', role: 'group', 'aria-label': '编辑历史' },
+    !studioBridge && React.createElement(DrawaiLanguagePicker, { compact: true }),
+    size.w >= 550 && doc && !motionWorkbenchVisible && React.createElement('div', { className: 'drawai-history', role: 'group', 'aria-label': drawaiT('编辑历史') },
       historyButton(true, !!editing || !!cellEdit || !canUndo, undo, rootRef),
       historyButton(false, !!editing || !!cellEdit || !canRedo, redo, rootRef)),
     React.createElement('button', {
       type: 'button',
       className: 'drawai-btn drawai-workbench-entry',
-      title: hasPath && /\.drawai$/i.test(target) ? '打开当前画布的剪辑工程' : '请先保存为 .drawai 画布',
+      title: hasPath && /\.drawai$/i.test(target) ? drawaiT('打开当前画布的剪辑工程') : drawaiT('请先保存为 .drawai 画布'),
       disabled: !hasPath || !/\.drawai$/i.test(target) || status.kind !== 'ready',
       onClick: () => { openMotionWorkbench() },
-    }, '剪辑工作台'),
+    }, drawaiT('剪辑工作台')),
     React.createElement(
       'div',
       { className: 'drawai-tools' },
@@ -10346,15 +10365,15 @@ function CanvasView(props) {
   let body
   if (status.kind === 'managed') {
     body = React.createElement('div', { className: 'drawai-empty' },
-      React.createElement('div', { className: 'drawai-empty-title' }, '这份画布已在全局工程库中'),
-      React.createElement('div', { className: 'drawai-empty-hint' }, '工作区文件已保留，最新画布与剪辑时间线请从工程库打开。'),
+      React.createElement('div', { className: 'drawai-empty-title' }, drawaiT('这份画布已在全局工程库中')),
+      React.createElement('div', { className: 'drawai-empty-hint' }, drawaiT('工作区文件已保留，最新画布与剪辑时间线请从工程库打开。')),
       React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: async () => {
         try {
           const catalog = await projectRequest(sessionId, 'list')
           const project = await projectRequest(sessionId, 'open', { ticket: catalog.ticket, id: status.id })
           onOpenTab(project.path, undefined, undefined, undefined, project)
         } catch (error) { setSaveNote(error.message) }
-      } }, '打开全局工程'))
+      } }, drawaiT('打开全局工程')))
   } else if (status.kind === 'error') {
     body = React.createElement('div', { className: 'drawai-err' }, status.error)
   } else if (empty) {
@@ -10363,13 +10382,13 @@ function CanvasView(props) {
     body = React.createElement(
       'div',
       { className: 'drawai-empty' },
-      React.createElement('div', { className: 'drawai-empty-title' }, '还没有打开画布'),
-      React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => setDocMenu('projects') }, '打开工程中心'),
-      React.createElement('div', { className: 'drawai-empty-hint' }, '用工作栏的「文件 → 新建画布…」创建一个新画布'),
-      React.createElement('div', { className: 'drawai-empty-hint' }, '「文件 → 打开工作区文件…」可选择已有的 .drawai 或 .drawio'),
+      React.createElement('div', { className: 'drawai-empty-title' }, drawaiT('还没有打开画布')),
+      React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: () => setDocMenu('projects') }, drawaiT('打开工程中心')),
+      React.createElement('div', { className: 'drawai-empty-hint' }, drawaiT('用工作栏的「文件 → 新建画布…」创建一个新画布')),
+      React.createElement('div', { className: 'drawai-empty-hint' }, drawaiT('「文件 → 打开工作区文件…」可选择已有的 .drawai 或 .drawio')),
     )
   } else if (doc === null) {
-    body = React.createElement('div', { className: 'drawai-note' }, '读取中…')
+    body = React.createElement('div', { className: 'drawai-note' }, drawaiT('读取中…'))
   } else {
     // 草稿仅用于预览几何：编辑中撑高的节点与提交后的排版一致，不提前写盘。
     const canvasChildren = [renderDiagram(previewDoc, mode, uid, svgRef, ui, view)]
@@ -10380,7 +10399,7 @@ function CanvasView(props) {
       value: cellEdit.text,
       style: { left: cellEdit.left + 'px', top: cellEdit.top + 'px', width: cellEdit.width + 'px', height: cellEdit.height + 'px',
         fontSize: cellEdit.fontSize + 'px', lineHeight: cellEdit.lineHeight + 'px' },
-      'aria-label': '第' + (cellEdit.row + 1) + '行第' + (cellEdit.col + 1) + '列',
+      'aria-label': drawaiT('第{row}行第{col}列', { row: cellEdit.row + 1, col: cellEdit.col + 1 }),
       spellCheck: false,
       autoFocus: true,
       onFocus: (event) => event.target.select(),
@@ -10443,7 +10462,7 @@ function CanvasView(props) {
       editorStyle.fontSize = face.fontSize + 'px'
       editorStyle.color = editing.color ?? '#000000'
       canvasChildren.push(React.createElement('div', { key: 'label-editor', className: 'drawai-edit drawai-canvas-edit drawai-rich-edit',
-        ref: richEditorRef, role: 'textbox', 'aria-label': '编辑文字', 'aria-multiline': true,
+        ref: richEditorRef, role: 'textbox', 'aria-label': drawaiT('编辑文字'), 'aria-multiline': true,
         contentEditable: true, suppressContentEditableWarning: true, style: editorStyle,
         onInput: onRichInput, onCompositionEnd: () => onRichInput(), onBlur: onEditorBlur,
         onMouseUp: rememberRichSelection, onKeyUp: rememberRichSelection,
@@ -10456,11 +10475,11 @@ function CanvasView(props) {
       }))
     }
     if (edgePreview && view && size.w >= 175) {
-      const side = { n: '上侧', e: '右侧', s: '下侧', w: '左侧' }[edgePreview.side]
+      const side = { n: drawaiT('上侧'), e: drawaiT('右侧'), s: drawaiT('下侧'), w: drawaiT('左侧') }[edgePreview.side]
       canvasChildren.push(React.createElement('div', { key: 'endpoint-hint', className: 'drawai-endpoint-hint',
         'data-attached': !!edgePreview.hot, style: endpointHintPosition(edgePreview, view, size) },
-        (edgePreview.kind === 'from' ? '起点' : '终点') + ' · ' +
-          (edgePreview.invalid ? '无可用路线' : side ? '连接' + side : edgePreview.freeMove ? '自由移动' : '悬空')))
+        (edgePreview.kind === 'from' ? drawaiT('起点') : drawaiT('终点')) + ' · ' +
+          (edgePreview.invalid ? drawaiT('无可用路线') : side ? drawaiT('连接{side}', { side }) : edgePreview.freeMove ? drawaiT('自由移动') : drawaiT('悬空'))))
     }
     canvasChildren.push(renderNavigation(), renderLayoutReview(), renderConnectionMenu())
     const canvasEl = React.createElement(
@@ -10514,10 +10533,10 @@ function CanvasView(props) {
   }
 
   const note =
-    (empty ? '还没有打开画布 —— 用「文件 → 新建画布…」或「文件 → 打开…」开始' : '') +
+    (empty ? drawaiT('还没有打开画布 —— 用「文件 → 新建画布…」或「文件 → 打开…」开始') : '') +
     (status.kind === 'ready' && doc !== null
-      ? '节点 ' + doc.nodes.length + ' · 边 ' + doc.edges.length + ' · revision ' + revisionRef.current + ' · 缩放 ' + zoomPercent + '%'
-      : empty ? '' : '数据源：' + (target.length > 0 ? target : '(未知)')) +
+      ? drawaiT('节点 ') + doc.nodes.length + drawaiT(' · 边 ') + doc.edges.length + ' · revision ' + revisionRef.current + drawaiT(' · 缩放 ') + zoomPercent + '%'
+      : empty ? '' : drawaiT('数据源：') + (target.length > 0 ? target : drawaiT('(未知)'))) +
     (saveNote.length > 0 ? ' ｜ ' + saveNote : '') +
     (infoError.length > 0 ? ' ｜ ⚠ ' + infoError : '')
 
@@ -10532,25 +10551,26 @@ function CanvasView(props) {
     onClose: () => { closeMotionWorkbench(); setNonce((value) => value + 1) } }) : null
   const discardTheme = motionDiscard ? hostWorkbenchTheme() : null
   const motionDiscardLayer = motionDiscard ? React.createElement('div', {
-    className: 'drawai-motion-discard', role: 'dialog', 'aria-modal': 'true', 'aria-label': '未保存的剪辑修改',
+    className: 'drawai-motion-discard', role: 'dialog', 'aria-modal': 'true', 'aria-label': drawaiT('未保存的剪辑修改'),
     style: { background: 'rgba(0,0,0,.52)' },
   },
   React.createElement('div', { className: 'drawai-motion-discard-card',
     style: { background: discardTheme.panel, borderColor: discardTheme.border, color: discardTheme.text } },
-    React.createElement('h3', null, '时间轴还有未保存的修改'),
+    React.createElement('h3', null, drawaiT('时间轴还有未保存的修改')),
     React.createElement('p', { style: { color: discardTheme.muted } }, motionDiscard.message),
     React.createElement('div', { className: 'drawai-motion-discard-actions' },
       React.createElement('button', { type: 'button', autoFocus: true,
         style: { background: discardTheme.bg, borderColor: discardTheme.border, color: discardTheme.text },
-        onClick: () => settleMotionWorkbenchDiscard(false) }, '继续编辑'),
+        onClick: () => settleMotionWorkbenchDiscard(false) }, drawaiT('继续编辑')),
       React.createElement('button', { type: 'button', className: 'primary',
         style: { background: discardTheme.accent, borderColor: 'transparent', color: '#fff' },
-        onClick: () => settleMotionWorkbenchDiscard(true) }, '放弃修改并关闭')))) : null
+        onClick: () => settleMotionWorkbenchDiscard(true) }, drawaiT('放弃修改并关闭'))))) : null
 
   return React.createElement(
     'div',
     {
       className: 'drawai-root',
+      lang: uiLocale === 'en' ? 'en' : 'zh-CN',
       ref: rootRef,
       // 可聚焦但不进 Tab 序：点画布时 claimCanvasKeyboard 把焦点收到这里，
       // 快捷键才能通过 canvasOwnsKeyboard（见该函数注释）。
@@ -10574,7 +10594,7 @@ function CanvasView(props) {
     motionDiscardLayer,
     active && canvasConflict && !canvasReview && React.createElement('button', {
       type: 'button', className: 'drawai-btn dai-review-prompt', onClick: reviewCanvasChanges,
-    }, '其他窗口已保存 · 比较修改'),
+    }, drawaiT('其他窗口已保存 · 比较修改')),
     active && canvasReview && React.createElement(CanvasReview, {
       review: canvasReview, onResolve: resolveCanvasChanges, onClose: () => setCanvasReview(null), onReload: reviewCanvasChanges,
     }),
@@ -10588,7 +10608,7 @@ function CanvasView(props) {
       onOpen: (job) => job.scope.path === target ? switchPage(job.scope.page) : onOpenTab(job.scope.path, job.scope.page) }) : null,
     videoTraceSource && videoTraceJob && !videoTraceRun.queueId ? React.createElement(VideoTraceStatusCard, { job: videoTraceJob,
       onRetry: () => videoTraceRun.result ? applyPendingVideoTrace() : startVideoTrace(videoTraceJob.options, videoTraceSource), onCancel: () => {
-        setVideoTraceJob((job) => Object.assign({}, job, { message: '正在取消并清理临时帧…' }))
+        setVideoTraceJob((job) => Object.assign({}, job, { message: drawaiT('正在取消并清理临时帧…') }))
         videoTraceRun.current?.abort()
       },
       onClose: () => { setVideoTraceSource(null); setVideoTraceJob(null) } }) : null,
@@ -10622,7 +10642,7 @@ class CanvasBoundary extends React.Component {
     const error = this.state.error
     if (error !== null) {
       const message = error && error.message ? error.message : String(error)
-      const stack = error && error.stack ? String(error.stack).split('\n').slice(0, 8).join('\n') : '(无 stack)'
+      const stack = error && error.stack ? String(error.stack).split('\n').slice(0, 8).join('\n') : drawaiT('(无 stack)')
       return React.createElement(
         'div',
         {
@@ -10637,7 +10657,7 @@ class CanvasBoundary extends React.Component {
             boxSizing: 'border-box',
           },
         },
-        'DrawAI 渲染异常（已降级，画布未渲染）\n\n' + message + '\n\n' + stack,
+        drawaiT('DrawAI 渲染异常（已降级，画布未渲染）\n\n') + message + '\n\n' + stack,
       )
     }
     return this.props.children
@@ -10663,7 +10683,7 @@ function CanvasStage(props) {
     sessionId: props.sessionId,
     hostTabId: info && info.tab && typeof info.tab.id === 'string' ? info.tab.id : '',
     tabPath,
-    infoError: shown.length > 0 && !isPage && tabPath === undefined ? '画布只能打开本地文件，无法解析该地址：' + shown : '',
+    infoError: shown.length > 0 && !isPage && tabPath === undefined ? drawaiT('画布只能打开本地文件，无法解析该地址：') + shown : '',
   })
 }
 
@@ -10684,6 +10704,7 @@ function CanvasStage(props) {
  *    没有"未绑定画布"这种中间态（那套代码已按需求删除）。
  */
 function CanvasTabs(props) {
+  drawaiUseLocale(React)
   const tabPath = typeof props.tabPath === 'string' && props.tabPath.length > 0 ? props.tabPath : null
   const tabError = typeof props.infoError === 'string' ? props.infoError : ''
   const workspace = canvasSessions.workspace(props.sessionId)
@@ -10861,7 +10882,7 @@ function CanvasTabs(props) {
               'span',
               { key: t.key, className: 'drawai-tab' + (t.key === activeKey ? ' on' : '') },
               React.createElement('button', { className: 'drawai-tab-name', title: String(t.path), onClick: () => setActiveKey(t.key) }, t.project?.title || tabLabelOf(t.path)),
-              tabs.length > 1 ? React.createElement('button', { className: 'drawai-tab-x', title: '关闭这个标签', onClick: () => closeTab(t.key) }, '×') : null,
+              tabs.length > 1 ? React.createElement('button', { className: 'drawai-tab-x', title: drawaiT('关闭这个标签'), onClick: () => closeTab(t.key) }, '×') : null,
             ),
           ),
         )
@@ -10971,13 +10992,14 @@ function TitleWithTab(props) {
   }
   const address = info && info.tab && info.tab.navigation ? info.tab.navigation.address : undefined
   const name = basename(address)
-  return React.createElement('span', null, '📐 ' + (name.length > 0 && name !== KIND ? name : 'DrawAI 画布'))
+  return React.createElement('span', null, '📐 ' + (name.length > 0 && name !== KIND ? name : drawaiT('DrawAI 画布')))
 }
 
 function CanvasTitle(props) {
+  drawaiUseLocale(React)
   const hook = props ? props.useTabInfo : undefined
   if (typeof hook === 'function') return React.createElement(TitleWithTab, { useTabInfo: hook })
-  return React.createElement('span', null, '📐 DrawAI 画布')
+  return React.createElement('span', null, drawaiT('📐 DrawAI 画布'))
 }
 
 const STYLE_ID = 'dsh-drawai/client.css'
@@ -10987,6 +11009,14 @@ let studioBridge = null
 function createCanvasEditor(ctx, bridge = null) {
   client = ctx
   studioBridge = bridge
+  if (bridge) drawaiAcceptLanguage(bridge.language)
+  else ctx.effect(() => {
+    // Older DSH versions don't expose the locale service.
+    const service = ctx.get?.('locale')
+    const refresh = () => drawaiSetHostLanguage(service?.getSnapshot?.()?.active)
+    refresh()
+    return service?.subscribe?.(refresh)
+  })
   ctx.effect(() => () => canvasSessions.dispose())
 
   const styleEl = document.createElement('style')
@@ -10998,7 +11028,7 @@ function createCanvasEditor(ctx, bridge = null) {
     if (styleEl.parentNode !== null) styleEl.parentNode.removeChild(styleEl)
   })
 
-  return { CanvasBody, projectRequest, AgentConnections, LibraryPicker, ProjectBackups }
+  return { CanvasBody, projectRequest, AgentConnections, LibraryPicker, ProjectBackups, DrawaiLanguagePicker }
 }
 
 function apply(ctx) {
@@ -11017,14 +11047,14 @@ function activateCanvas(ctx) {
       patterns: ['**/*.drawai', '**/*.drawio'],
       title: (address) => {
         const name = basename(address)
-        return name.length > 0 && name !== KIND ? name : 'DrawAI 画布'
+        return name.length > 0 && name !== KIND ? name : drawaiT('DrawAI 画布')
       },
       guide: [
         {
           id: 'canvas',
           order: 30,
-          title: () => 'DrawAI 画布',
-          description: () => '打开 .drawai / .drawio 画布；AI 与用户共同编辑，旧画布自动迁移',
+          title: () => drawaiT('DrawAI 画布'),
+          description: () => drawaiT('打开 .drawai / .drawio 画布；AI 与用户共同编辑，旧画布自动迁移'),
         },
       ],
     }),
@@ -11039,7 +11069,7 @@ function activateCanvas(ctx) {
     return ctx.sidebarRight.registerCloseHandler(KIND, (sessionId, tab) => {
       const guard = motionWorkbenchCloseGuardForTab(sessionId, tab)
       if (typeof guard === 'function' && guard() === false) {
-        throw new Error('时间轴还有未保存的修改，已取消关闭')
+        throw new Error(drawaiT('时间轴还有未保存的修改，已取消关闭'))
       }
     })
   })

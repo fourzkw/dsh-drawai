@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { vectorControls, moveVectorControl, controlsBox } from './vector-handles.js'
 import { attributeAt } from './vector-attributes.js'
@@ -31,7 +32,7 @@ export function ShapeControls({ field, element }) {
     <button ref={button} className="wb-btn wh-trigger" type="button" onClick={open}>
       <svg width="19" height="15" viewBox="0 0 24 18" fill="none" stroke="currentColor" strokeWidth="1.6">
         <path d="M2 14C9 14 13 4 22 4M3 4H21"/><rect x="1" y="12" width="4" height="4"/><circle cx="3" cy="4" r="2"/>
-      </svg>调整形状</button>
+      </svg>{tr('调整形状')}</button>
     {error && <div role="alert">{error}</div>}
     {pair && <ShapeDialog name={name} element={element} initial={pair} cancel={() => edit(null)} accept={apply}/>}
   </>
@@ -40,7 +41,7 @@ export function ShapeControls({ field, element }) {
 function Coordinate({ label, value, disabled, update }) {
   const display = +value.toFixed(4)
   return <label>{label}
-    <input aria-label={'控制点 ' + label} disabled={disabled} type="number" step="any" key={display}
+    <input aria-label={tr('控制点 ') + label} disabled={disabled} type="number" step="any" key={display}
       defaultValue={display} onBlur={(e) => {
         const v = e.target.valueAsNumber
         if (!Number.isFinite(v) || v === display || !update(v)) e.target.value = display
@@ -148,18 +149,18 @@ function ShapeDialog({ name, element, initial, cancel, accept }) {
       changePoint(point.x + delta[0] * step, point.y + delta[1] * step)
     }
   }
-  return <dialog ref={ref} className="wh-dialog" aria-label="调整形状" onKeyDown={keydown}
+  return <dialog ref={ref} className="wh-dialog" aria-label={tr('调整形状')} onKeyDown={keydown}
     onCancel={(event) => { event.preventDefault(); cancel() }} onPointerDown={(e) => e.stopPropagation()}>
     <div className="wh-body">
       <div className="wh-top">
-        <div><strong>调整形状</strong><span>{element?.label || (name === 'd' ? '路径' : '点列')}</span></div>
+        <div><strong>{tr('调整形状')}</strong><span>{element?.label || (name === 'd' ? tr('路径') : tr('点列'))}</span></div>
         <div>
-          <button type="button" className="wb-btn" onClick={() => bounds(fit())}>适应画布</button>
-          <button type="button" className="wb-btn" disabled={!history.length} onClick={undo}>撤销调整</button>
+          <button type="button" className="wb-btn" onClick={() => bounds(fit())}>{tr('适应画布')}</button>
+          <button type="button" className="wb-btn" disabled={!history.length} onClick={undo}>{tr('撤销调整')}</button>
         </div>
       </div>
       <div className="wh-plot">
-        <svg ref={stage} className="wh-svg" tabIndex={0} viewBox={view.join(' ')} aria-label="形状控制点"
+        <svg ref={stage} className="wh-svg" tabIndex={0} viewBox={view.join(' ')} aria-label={tr('形状控制点')}
           onPointerMove={(e) => slide(e)} onPointerUp={(e) => slide(e, true)} onPointerCancel={abort}
           onLostPointerCapture={abort}>
           {ghost && side !== 0 && art(pair[0], true)}
@@ -177,35 +178,35 @@ function ShapeDialog({ name, element, initial, cancel, accept }) {
               {active && <circle r="9" fill="#ffb461" fillOpacity=".25" stroke="#ffbc77"/>}
               {v.control ? <circle r={4} fill={active ? '#ffbc77' : '#e5e2ff'} stroke="#151522"/> :
                 <rect x={-5} y={-5} width={10} height={10} rx={1.7} fill={active ? '#ffbc77' : '#60edd3'} stroke="#112329"/>}
-              <title>{(v.control ? '控制点 ' : '锚点 ') + (v.index + 1)}</title>
+              <title>{(v.control ? tr('控制点 ') : tr('锚点 ')) + (v.index + 1)}</title>
             </g>
           })}
         </svg>
-        <div className="wh-marker">{side === 0 ? '起点' : side === 1 ? '终点' : '形变预览'} · {pct}%</div>
+        <div className="wh-marker">{side === 0 ? tr('起点') : side === 1 ? tr('终点') : tr('形变预览')} · {pct}%</div>
       </div>
       <div className="wh-slider">
-        <button type="button" className="wb-btn" aria-pressed={side === 0} onClick={() => scrub(0)}>起点</button>
-        <input type="range" aria-label="形变进度" min={0} max={100} value={pct} onChange={(e) => scrub(+e.target.value)}/>
-        <button type="button" className="wb-btn" aria-pressed={side === 1} onClick={() => scrub(100)}>终点</button>
+        <button type="button" className="wb-btn" aria-pressed={side === 0} onClick={() => scrub(0)}>{tr('起点')}</button>
+        <input type="range" aria-label={tr('形变进度')} min={0} max={100} value={pct} onChange={(e) => scrub(+e.target.value)}/>
+        <button type="button" className="wb-btn" aria-pressed={side === 1} onClick={() => scrub(100)}>{tr('终点')}</button>
       </div>
       {point ? <div className="wh-fields">
-        <select value={selected} aria-label="选择控制点" onChange={(e) => choose(+e.target.value)}>
+        <select value={selected} aria-label={tr('选择控制点')} onChange={(e) => choose(+e.target.value)}>
           {drawing.nodes.map((p) => <option key={p.index} value={p.index}>
-            {p.index + 1} · {p.control ? '控制点' : '锚点'} {name === 'd' ? p.command : ''}
+            {p.index + 1} · {p.control ? tr('控制点') : tr('锚点')} {name === 'd' ? p.command : ''}
           </option>)}
         </select>
         <Coordinate label="X" value={point.x} disabled={point.ix < 0} update={(x) => changePoint(x, point.y)}/>
         <Coordinate label="Y" value={point.y} disabled={point.iy < 0} update={(y) => changePoint(point.x, y)}/>
         {!!drawing.guides.length && <label><input type="checkbox" checked={linked}
-          onChange={(e) => link(e.target.checked)}/>跟随锚点</label>}
-        <label><input type="checkbox" checked={ghost} onChange={(e) => see(e.target.checked)}/>对照轮廓</label>
-      </div> : <div className="wh-explain">当前按形变比例预览。选择起点或终点继续编辑。</div>}
+          onChange={(e) => link(e.target.checked)}/>{tr('跟随锚点')}</label>}
+        <label><input type="checkbox" checked={ghost} onChange={(e) => see(e.target.checked)}/>{tr('对照轮廓')}</label>
+      </div> : <div className="wh-explain">{tr('当前按形变比例预览。选择起点或终点继续编辑。')}</div>}
       {problem && <div role="alert">{problem}</div>}
       <div className="wh-bottom">
-        <span>拖动方形锚点或圆形手柄。方向键微调，Shift 加速。</span>
+        <span>{tr('拖动方形锚点或圆形手柄。方向键微调，Shift 加速。')}</span>
         <div>
-          <button type="button" className="wb-btn" onClick={cancel}>取消</button>
-          <button type="button" className="wb-btn primary" onClick={() => accept(pair)}>应用此段</button>
+          <button type="button" className="wb-btn" onClick={cancel}>{tr('取消')}</button>
+          <button type="button" className="wb-btn primary" onClick={() => accept(pair)}>{tr('应用此段')}</button>
         </div>
       </div>
     </div>

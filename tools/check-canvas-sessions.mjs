@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createCanvasSessionStore } from '../src/canvas-sessions.js'
+import { drawaiT } from '../src/i18n.js'
 import { composeClientBody } from './build.mjs'
 
 // Small hook runner that actually runs dependency cleanups and remounts.
@@ -93,7 +94,7 @@ let doc = { nodes: [{ id: 'video', clip: 'source' }] }, active = true, currentTa
 let runtime = hooks()
 const docRef = { current: doc }, loadedDocumentRef = { current: task }
 function renderTask(sessionId = 'owner', path = 'original.drawio', pageIndex = 1) {
-  const environment = {
+  const environment = { drawaiT,
     React: runtime, canvasSessions: store, sessionId, target: path, pageIndex, doc, active,
     loadedDocumentRef, status: { kind: 'ready' }, videoMetaOf: (node) => ({ clip: node.clip }),
     applyLocal(mutate) { mutate(docRef.current) },

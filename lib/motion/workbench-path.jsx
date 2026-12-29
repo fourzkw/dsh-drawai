@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { workbenchPlanOf } from './timeline-ops.js'
 import { applyTimelineCommands } from './commands.js'
@@ -141,7 +142,7 @@ function PathDrawing({ timeline, points, keys, selected, frame, setPoints, focus
   }
   function handle(index, kind, x, y) {
     const isAnchor = kind === 'knot'
-    const label = '第 ' + (index + 1) + ' 点' + (isAnchor ? '锚点' : kind === 'in' ? '入射手柄' : '出射手柄')
+    const label = tr('第 {index} 点', { index: index + 1 }) + (isAnchor ? tr('锚点') : kind === 'in' ? tr('入射手柄') : tr('出射手柄'))
     return <g key={kind} className="wp-handle" tabIndex={0} role="button" aria-label={label}
       onPointerDown={(e) => start(e, index, kind, x, y)}
       onKeyDown={(e) => {
@@ -174,7 +175,7 @@ function PathDrawing({ timeline, points, keys, selected, frame, setPoints, focus
     return 'C ' + [...(from.out || between(from, p, 1 / 3)), ...(p.in || between(from, p, 2 / 3)), p.x, p.y].join(' ')
   }).join(' '), [points, keys])
   return <svg ref={parent} className="wp-drawing" viewBox={[-w / 1.68, -h / 1.68, w / .84, h / .84].join(' ')}
-    aria-label="路径与控制点" onPointerMove={move} onPointerCancel={cancel} onLostPointerCapture={cancel}
+    aria-label={tr('路径与控制点')} onPointerMove={move} onPointerCancel={cancel} onLostPointerCapture={cancel}
     onPointerUp={(e) => { if (e.pointerId === drag.current?.id) drag.current = null }}
     onKeyDown={(e) => { if (e.key === 'Escape' && drag.current) { e.preventDefault(); cancel() } }}>
     {!hide && <>
@@ -284,66 +285,66 @@ export function PathEditor({ timeline, preview, clip, rows, elementId, initial, 
   }
   const hasNext = index < points.length - 1
   const any = base.rows.some(isPosition)
-  const warning = changed ? '原片段有新修改，请取消并重新打开路径。' : result.error || error
+  const warning = changed ? tr('原片段有新修改，请取消并重新打开路径。') : result.error || error
   const changeEasing = (easing) => patch({ easing, easingRange: undefined, basis: undefined })
-  return <dialog className="wb-path" ref={dialog} aria-label="空间路径" onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); close() }}>
+  return <dialog className="wb-path" ref={dialog} aria-label={tr('空间路径')} onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); close() }}>
     <style>{css}</style>
     <div>
-      <header><h2>空间路径</h2><b>{elementId || clip.id}</b><div className="wb-spacer" />
-        <button className="wb-btn" onClick={() => clean(!hide)} aria-pressed={hide}>{hide ? '显示路径' : '隐藏路径'}</button>
-        <button className="wb-btn" onClick={() => { play(false); setPoints(initialPath(base)); select(0) }}>重置</button>
+      <header><h2>{tr('空间路径')}</h2><b>{elementId || clip.id}</b><div className="wb-spacer" />
+        <button className="wb-btn" onClick={() => clean(!hide)} aria-pressed={hide}>{hide ? tr('显示路径') : tr('隐藏路径')}</button>
+        <button className="wb-btn" onClick={() => { play(false); setPoints(initialPath(base)); select(0) }}>{tr('重置')}</button>
       </header>
       <main>
         <div className="wp-edit">
           <div className="wp-preview">
             {result.plan && <MotionStage preview={preview} result={result} frame={base.clip.startFrame + frame}
-              onError={(e) => fail('预览失败 · ' + e.message)} />}
+              onError={(e) => fail(tr('预览失败 · ') + e.message)} />}
             <PathDrawing timeline={base.timeline} points={points} keys={result.keys || []} frame={frame} selected={index}
               focus={focus} setPoints={setPoints} hide={hide} />
           </div>
           <div className="wp-line">
-            <button className="wb-btn" disabled={!result.plan} onClick={() => play(!playing)}>{playing ? '暂停' : '循环预览'}</button>
-            <input type="range" min={0} max={end} step={1} aria-label="路径预览帧" value={frame} onChange={(e) => at(+e.target.value)} />
-            <span>{frame} / {end} 帧</span>
+            <button className="wb-btn" disabled={!result.plan} onClick={() => play(!playing)}>{playing ? tr('暂停') : tr('循环预览')}</button>
+            <input type="range" min={0} max={end} step={1} aria-label={tr('路径预览帧')} value={frame} onChange={(e) => at(+e.target.value)} />
+            <span>{frame} / {end} {tr('帧')}</span>
             <button className="wb-btn" onClick={addPoint}
-              disabled={playing || !result.keys || points.length >= 100 || points.some((v) => v.frame === frame)}>插入锚点</button>
+              disabled={playing || !result.keys || points.length >= 100 || points.some((v) => v.frame === frame)}>{tr('插入锚点')}</button>
           </div>
-          <small>拖动白色锚点改变位置，金色手柄调整弧度。方向键微调，按住 Shift 每次移动 10 像素。{elementId && '元素位移以原位置为零点。'}</small>
+          <small>{tr('拖动白色锚点改变位置，金色手柄调整弧度。方向键微调，按住 Shift 每次移动 10 像素。')}{elementId && tr('元素位移以原位置为零点。')}</small>
         </div>
         <div className="wp-side">
-          <label>当前锚点<select aria-label="当前锚点" value={index} onChange={(e) => focus(+e.target.value, true)}>
-            {points.map((p, i) => <option key={i} value={i}>锚点 {i + 1} · 第 {p.frame} 帧</option>)}
+          <label>{tr('当前锚点')}<select aria-label={tr('当前锚点')} value={index} onChange={(e) => focus(+e.target.value, true)}>
+            {points.map((p, i) => <option key={i} value={i}>{tr('锚点')} {i + 1} {tr('· 第')} {p.frame} {tr('帧')}</option>)}
           </select></label>
           <div className="wp-coordinates" key={index}>
-            <Coordinate title="位置 X" value={current.x}
+            <Coordinate title={tr('位置 X')} value={current.x}
               onValue={(n) => setPoints((items) => updatePosition(items, index, 'knot', n, items[index].y))} />
-            <Coordinate title="位置 Y" value={current.y}
+            <Coordinate title={tr('位置 Y')} value={current.y}
               onValue={(n) => setPoints((items) => updatePosition(items, index, 'knot', items[index].x, n))} />
           </div>
-          <Coordinate title="到达帧" value={current.frame} min={index ? points[index - 1].frame + 1 : 0}
+          <Coordinate title={tr('到达帧')} value={current.frame} min={index ? points[index - 1].frame + 1 : 0}
             max={hasNext ? points[index + 1].frame - 1 : base.clip.durationFrames} onValue={(frame) => patch({ frame })} />
           {hasNext && <div>
-            <label>前往下一点<EasingSelect label="路径缓动" value={current.easing} change={changeEasing} /></label>
+            <label>{tr('前往下一点')}<EasingSelect label={tr('路径缓动')} value={current.easing} change={changeEasing} /></label>
             <CurveEditor value={current.easing} range={current.easingRange} change={changeEasing} />
           </div>}
           <label><input type="checkbox" checked={points.slice(0, -1).every((v) => v.orient)}
             onChange={(e) => {
               const orient = e.target.checked
               setPoints((items) => items.map((v) => ({ ...v, orient })))
-            }} />沿路径朝向</label>
+            }} />{tr('沿路径朝向')}</label>
           <div className="wp-line">
-            <button className="wb-btn" disabled={!hasNext} onClick={straighten}>拉直此段</button>
-            <button className="wb-btn" disabled={points.length <= 2} onClick={removePoint}>移除此点</button>
+            <button className="wb-btn" disabled={!hasNext} onClick={straighten}>{tr('拉直此段')}</button>
+            <button className="wb-btn" disabled={points.length <= 2} onClick={removePoint}>{tr('移除此点')}</button>
           </div>
-          <small>沿路径朝向会叠加原有旋转角度。旋转、透明度和缩放仍可单独调整。</small>
+          <small>{tr('沿路径朝向会叠加原有旋转角度。旋转、透明度和缩放仍可单独调整。')}</small>
         </div>
       </main>
       <footer>
         {warning ? <span role="alert">{warning}</span> :
-          <small>{any && !hasMotionPath(base.rows) ? '将原位置关键帧对齐到同一条路径，按 X 轴缓动播放。' : '坐标相对中心 · 预览静音 · 确认后可撤销'}</small>}
-        <button className="wb-btn" onClick={close}>取消</button>
+          <small>{any && !hasMotionPath(base.rows) ? tr('将原位置关键帧对齐到同一条路径，按 X 轴缓动播放。') : tr('坐标相对中心 · 预览静音 · 确认后可撤销')}</small>}
+        <button className="wb-btn" onClick={close}>{tr('取消')}</button>
         <button className="wb-btn primary" disabled={changed || disabled || !result.operation}
-          onClick={() => { submit(result.operation); close() }}>应用路径</button>
+          onClick={() => { submit(result.operation); close() }}>{tr('应用路径')}</button>
       </footer>
     </div>
   </dialog>

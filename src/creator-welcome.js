@@ -84,6 +84,7 @@ function CreatorProjectIcon({ id }) {
 }
 
 function CreatorWelcome({ dismiss, onLearn, canvas }) {
+  drawaiUseLocale(React)
   const h = React.createElement
   const dialog = React.useRef(null)
   React.useEffect(() => {
@@ -93,42 +94,42 @@ function CreatorWelcome({ dismiss, onLearn, canvas }) {
   }, [])
   const external = { target: '_blank', rel: 'noopener noreferrer' }
   const learn = (request = {}) => { dismiss(); onLearn(request) }
-  return h('dialog', { ref: dialog, className: 'drawai-welcome', 'aria-label': '欢迎使用 DrawAI',
+  return h('dialog', { ref: dialog, className: 'drawai-welcome', lang: drawaiLocale(), 'aria-label': drawaiT('欢迎使用 DrawAI'),
     onCancel: (e) => { e.preventDefault(); dismiss() },
     onClick: (e) => { if (e.target === dialog.current) dismiss() } },
     h('div', { className: 'dw-sheet' },
       // 原生 dialog 将焦点交给首个按钮，避免用户按回车时意外跳往外站。
-      h('button', { type: 'button', className: 'dw-close', onClick: dismiss, 'aria-label': '关闭欢迎公告' }, creatorIcon('close', 17)),
+      h('button', { type: 'button', className: 'dw-close', onClick: dismiss, 'aria-label': drawaiT('关闭欢迎公告') }, creatorIcon('close', 17)),
       h('div', { className: 'dw-scroll' },
         h('div', { className: 'dw-hero' },
           h(CreatorWelcomeArt),
-          h('div', { className: 'dw-title' }, h('h2', null, '欢迎使用 DrawAI'), h('span', null, 'v' + creatorPluginVersion)),
-          h('p', null, '从一句话开始，和 AI 一起画图、做动画、剪短片。'),
+          h('div', { className: 'dw-title' }, h('h2', null, drawaiT('欢迎使用 DrawAI')), h('span', null, 'v' + creatorPluginVersion)),
+          h('p', null, drawaiT('从一句话开始，和 AI 一起画图、做动画、剪短片。')),
           h('a', { ...external, className: 'dw-star', href: creatorProjectUrl },
-            creatorIcon('star', 17, true), '在 GitHub 上点个 Star', creatorIcon('external', 14))),
+            creatorIcon('star', 17, true), drawaiT('在 GitHub 上点个 Star'), creatorIcon('external', 14))),
         h('div', { className: 'dw-body' },
           onLearn ? h(React.Fragment, null,
             h('div', { className: 'dw-start' },
-              h('h3', null, '选一件作品跟着做'),
+              h('h3', null, drawaiT('选一件作品跟着做')),
               h('button', { type: 'button', onClick: () => learn({ examples: true }) },
-                '看 ' + creatorExamples.length + ' 支样片', creatorIcon('arrow', 15))),
-            h('p', null, '先打开工作区会话，选好课程后点「开始实战」，再把每一步的提示词发给 AI。'),
+                drawaiT('看 {count} 支样片', { count: creatorExamples.length }), creatorIcon('arrow', 15))),
+            h('p', null, drawaiT('先打开工作区会话，选好课程后点「开始实战」，再把每一步的提示词发给 AI。')),
             h('div', { className: 'dw-lessons' }, creatorLessons.map((item) => h('button', {
               key: item.id, type: 'button', className: 'dw-card dw-' + item.id, onClick: () => learn({ lesson: item }) },
-              h(CreatorArt, { id: item.id }), h('small', null, item.category + ' · ' + item.duration),
-              h('strong', null, item.title), creatorIcon('arrow', 17)))))
-            : h(React.Fragment, null, h('h3', null, '画出你的第一张图'),
-              h('p', null, '在「文件」中选择「新建画布」，然后在 DSH 会话里发送下面这句话。'),
-              h('p', { className: 'dw-example' }, creatorLessons.find((item) => item.id === 'coffee').steps[0].quick)),
-          h('h3', null, '作者的其他作品'),
+              h(CreatorArt, { id: item.id }), h('small', null, drawaiT(item.category) + ' · ' + drawaiT(item.duration)),
+              h('strong', null, drawaiT(item.title)), creatorIcon('arrow', 17)))))
+            : h(React.Fragment, null, h('h3', null, drawaiT('画出你的第一张图')),
+              h('p', null, drawaiT('在「文件」中选择「新建画布」，然后在 DSH 会话里发送下面这句话。')),
+              h('p', { className: 'dw-example' }, drawaiT(creatorLessons.find((item) => item.id === 'coffee').steps[0].quick))),
+          h('h3', null, drawaiT('作者的其他作品')),
           h('div', { className: 'dw-projects' }, creatorRecommendations.map((item) => h('a', {
             key: item.id, ...external, href: item.href },
             h(CreatorProjectIcon, { id: item.id }),
-            h('span', null, h('strong', null, item.name), h('small', null, item.description)),
+            h('span', null, h('strong', null, drawaiT(item.name)), h('small', null, drawaiT(item.description))),
             creatorIcon('external', 16)))))),
       h('div', { className: 'dw-foot' },
-        h('small', null, canvas ? '仅首次自动弹出，可在「文件 → 欢迎与公告」重看' : '仅首次自动弹出，可在顶部「公告」重看'),
-        h('button', { type: 'button', className: 'dw-later', onClick: dismiss }, '知道了'),
-        onLearn ? h('button', { type: 'button', className: 'dw-primary', onClick: () => learn() }, '进入学习中心', creatorIcon('arrow'))
-          : h('a', { ...external, className: 'dw-primary', href: 'https://fourzkw.github.io/dsh-drawai/styles/guide/' }, '图文指南', creatorIcon('external')))))
+        h('small', null, canvas ? drawaiT('仅首次自动弹出，可在「文件 → 欢迎与公告」重看') : drawaiT('仅首次自动弹出，可在顶部「公告」重看')),
+        h('button', { type: 'button', className: 'dw-later', onClick: dismiss }, drawaiT('知道了')),
+        onLearn ? h('button', { type: 'button', className: 'dw-primary', onClick: () => learn() }, drawaiT('进入学习中心'), creatorIcon('arrow'))
+          : h('a', { ...external, className: 'dw-primary', href: 'https://fourzkw.github.io/dsh-drawai/styles/guide/' }, drawaiT('图文指南'), creatorIcon('external')))))
 }

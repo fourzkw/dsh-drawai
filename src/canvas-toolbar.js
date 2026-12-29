@@ -25,24 +25,24 @@ function clampFontSize(value) {
 
 /** 元素库：draw.io 那套形状词汇的可用子集。分区是飞书式可插入区块，不是"编辑→成组"。 */
 const SHAPE_LIBRARY = [
-  { shape: 'rect', label: '矩形' },
-  { shape: 'rounded', label: '圆角矩形' },
-  { shape: 'text', label: '文字' },
-  { shape: 'section', label: '分区' },
-  { shape: 'stadium', label: '胶囊 / 起止' },
-  { shape: 'ellipse', label: '椭圆' },
-  { shape: 'diamond', label: '判定' },
-  { shape: 'parallelogram', label: '数据' },
-  { shape: 'cylinder', label: '数据库' },
-  { shape: 'document', label: '文档' },
-  { shape: 'hexagon', label: '六边形' },
+  { shape: 'rect', get label() { return drawaiT('矩形') } },
+  { shape: 'rounded', get label() { return drawaiT('圆角矩形') } },
+  { shape: 'text', get label() { return drawaiT('文字') } },
+  { shape: 'section', get label() { return drawaiT('分区') } },
+  { shape: 'stadium', get label() { return drawaiT('胶囊 / 起止') } },
+  { shape: 'ellipse', get label() { return drawaiT('椭圆') } },
+  { shape: 'diamond', get label() { return drawaiT('判定') } },
+  { shape: 'parallelogram', get label() { return drawaiT('数据') } },
+  { shape: 'cylinder', get label() { return drawaiT('数据库') } },
+  { shape: 'document', get label() { return drawaiT('文档') } },
+  { shape: 'hexagon', get label() { return drawaiT('六边形') } },
   // 内容是一段**内嵌 SVG 标记**的节点（不是标签文字）：图标/logo/示意图这类
   // 流程图词汇表里没有的东西用它画。落盘是 drawio 原生的图片形状，桌面版也看得见。
-  { shape: 'svg', label: 'SVG 图形' },
+  { shape: 'svg', get label() { return drawaiT('SVG 图形') } },
   // 内嵌位图（png/jpeg/gif/webp）：复制粘贴 / 拖放进画布；落盘同样是 shape=image + data URI。
-  { shape: 'image', label: '图片' },
+  { shape: 'image', get label() { return drawaiT('图片') } },
   // 视频播放器：海报落盘为 svg image；帧/源片在旁路 *.media/<clip>/。
-  { shape: 'video', label: '视频' },
+  { shape: 'video', get label() { return drawaiT('视频') } },
 ]
 
 /**
@@ -94,10 +94,10 @@ function shapeLabelOf(shape) {
  * 落成独立线时两端都不接节点；选中已有连线时换这一族 = 改线型。
  */
 const EDGE_LINE_LIBRARY = [
-  { kind: 'rounded', label: '折线' },
-  { kind: 'sharp', label: '直角折线' },
-  { kind: 'straight', label: '直线' },
-  { kind: 'curved', label: '曲线' },
+  { kind: 'rounded', get label() { return drawaiT('折线') } },
+  { kind: 'sharp', get label() { return drawaiT('直角折线') } },
+  { kind: 'straight', get label() { return drawaiT('直线') } },
+  { kind: 'curved', get label() { return drawaiT('曲线') } },
 ]
 
 function isEdgeLineKind(kind) {
@@ -119,13 +119,13 @@ function edgeLineLabelOf(kind) {
  * `shape` 是该族落下时的缺省子形状（线条族里是缺省线型）；`icon` 见 railIcon。
  */
 const RAIL_FAMILIES = [
-  { family: 'shape', shape: 'rounded', label: '图形', icon: 'shape' },
-  { family: 'text', shape: 'text', label: '文字', icon: 'text' },
-  { family: 'section', shape: 'section', label: '分区', icon: 'section' },
-  { family: 'svg', shape: 'svg', label: 'SVG 图形', icon: 'image' },
-  { family: 'image', shape: 'image', label: '图片', icon: 'photo' },
-  { family: 'video', shape: 'video', label: '视频', icon: 'video' },
-  { family: 'edge', shape: 'rounded', label: '线条', icon: 'edge' },
+  { family: 'shape', shape: 'rounded', get label() { return drawaiT('图形') }, icon: 'shape' },
+  { family: 'text', shape: 'text', get label() { return drawaiT('文字') }, icon: 'text' },
+  { family: 'section', shape: 'section', get label() { return drawaiT('分区') }, icon: 'section' },
+  { family: 'svg', shape: 'svg', get label() { return drawaiT('SVG 图形') }, icon: 'image' },
+  { family: 'image', shape: 'image', get label() { return drawaiT('图片') }, icon: 'photo' },
+  { family: 'video', shape: 'video', get label() { return drawaiT('视频') }, icon: 'video' },
+  { family: 'edge', shape: 'rounded', get label() { return drawaiT('线条') }, icon: 'edge' },
 ]
 
 /**
@@ -297,10 +297,10 @@ function styleForShapePick(style, shape) {
  * 菜单里"当前值"要用到的几个中文名。与选项行用的是**同一份表**（下面那些 row 也读它），
  * 所以"当前值显示什么"和"下拉里有什么"不会各说一套。
  */
-const PALETTE_LABELS = { plain: '默认', blue: '蓝', green: '绿', orange: '橙', yellow: '黄', red: '红', purple: '紫', grey: '灰' }
-const LINE_KIND_LABELS = { straight: '直线', sharp: '直角折线', rounded: '圆角折线', curved: '曲线' }
-const DASH_LABELS = { solid: '实线', dashed: '虚线', dotted: '点线' }
-const ARROW_LABELS = { end: '→ 单向', both: '↔ 双向', none: '— 无箭头', start: '← 反向' }
+const PALETTE_LABELS = { get plain() { return drawaiT('默认') }, get blue() { return drawaiT('蓝') }, get green() { return drawaiT('绿') }, get orange() { return drawaiT('橙') }, get yellow() { return drawaiT('黄') }, get red() { return drawaiT('红') }, get purple() { return drawaiT('紫') }, get grey() { return drawaiT('灰') } }
+const LINE_KIND_LABELS = { get straight() { return drawaiT('直线') }, get sharp() { return drawaiT('直角折线') }, get rounded() { return drawaiT('圆角折线') }, get curved() { return drawaiT('曲线') } }
+const DASH_LABELS = { get solid() { return drawaiT('实线') }, get dashed() { return drawaiT('虚线') }, get dotted() { return drawaiT('点线') } }
+const ARROW_LABELS = { get end() { return drawaiT('→ 单向') }, get both() { return drawaiT('↔ 双向') }, get none() { return drawaiT('— 无箭头') }, get start() { return drawaiT('← 反向') } }
 
 /**
  * 右键菜单里每一类的**当前值**文字。
@@ -326,18 +326,18 @@ function styleSummary(style, kind) {
     if (name !== null) return PALETTE_LABELS[name] === undefined ? name : PALETTE_LABELS[name]
     // 认不出的颜色（drawio 文件里本来就只有十六进制）：把那个值原样给人看，别显示"未知"。
     const hex = isText ? styleGet(s, 'fontColor', null) : styleGet(s, 'fillColor', null) !== null ? styleGet(s, 'fillColor', null) : styleGet(s, 'strokeColor', null)
-    return hex === null ? '默认' : String(hex)
+    return hex === null ? drawaiT('默认') : String(hex)
   }
   if (kind === 'fontColor') {
     // 字色：命中调色板给中文名，认不出的十六进制把那个值给人看（drawio 文件里本来就只有十六进制）。
     const name = textColorNameFromStyle(s)
     if (name !== null) return PALETTE_LABELS[name] === undefined ? name : PALETTE_LABELS[name]
     const hex = styleGet(s, 'fontColor', null)
-    return hex === null ? '默认' : String(hex)
+    return hex === null ? drawaiT('默认') : String(hex)
   }
   if (kind === 'fontSize') {
     const n = styleNumber(s, 'fontSize', null)
-    return n === null ? '默认' : String(n)
+    return n === null ? drawaiT('默认') : String(n)
   }
   if (kind === 'line') return LINE_KIND_LABELS[lineKindFromStyle(s)]
   if (kind === 'dash') return DASH_LABELS[dashFromStyle(s)]
@@ -402,7 +402,7 @@ function ColorPalette(props) {
     if (details === null || panel === null || !details.open) return
     if (typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) panel.showPopover()
     const anchor = details.getBoundingClientRect()
-    const preferredWidth = props.options && props.label === '字号' ? 156 : 320
+    const preferredWidth = props.options && props.label === drawaiT('字号') ? 156 : 320
     const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight
     panel.style.width = Math.min(preferredWidth, Math.max(0, vw - 16)) + 'px'
     panel.style.maxHeight = Math.max(0, vh - 16) + 'px'
@@ -461,13 +461,13 @@ function ColorPalette(props) {
           })),
         React.createElement('span', { className: 'drawai-color-caret' }, '⌃')),
       React.createElement('span', { className: 'drawai-color-label' }, props.label)),
-    React.createElement('div', { ref: panelRef, popover: 'manual', className: 'drawai-palette-panel', role: 'group', 'aria-label': props.label + '面板',
+    React.createElement('div', { ref: panelRef, popover: 'manual', className: 'drawai-palette-panel', role: 'group', 'aria-label': drawaiT('{label}面板', { label: props.label }),
       onPointerEnter: props.clickOnly ? undefined : keepOpen, onPointerLeave: props.clickOnly ? undefined : scheduleClose,
       onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() } },
     },
       props.options ? React.createElement(React.Fragment, null,
-        React.createElement('div', { className: 'drawai-popover-title' }, props.label === '形状' ? '更改图形' : props.label),
-        React.createElement('div', { className: props.label === '形状' ? 'drawai-shape-options' : 'drawai-choice-options' },
+        React.createElement('div', { className: 'drawai-popover-title' }, props.label === drawaiT('形状') ? drawaiT('更改图形') : props.label),
+        React.createElement('div', { className: props.label === drawaiT('形状') ? 'drawai-shape-options' : 'drawai-choice-options' },
           props.options.map(([value, label, icon]) => React.createElement('button', {
             key: value, type: 'button', className: 'drawai-choice-button' + (props.value === value ? ' on' : ''),
             'aria-label': props.label + '：' + label, 'aria-pressed': props.value === value, title: label,
@@ -476,25 +476,25 @@ function ColorPalette(props) {
         ), props.footer,
       ) : React.createElement(React.Fragment, null,
       props.header,
-      React.createElement('div', { className: 'drawai-palette-grid' }, swatch('none', '无颜色'), STANDARD_COLORS.map(([color, name]) => swatch(color, name))),
+      React.createElement('div', { className: 'drawai-palette-grid' }, swatch('none', drawaiT('无颜色')), STANDARD_COLORS.map(([color, name]) => swatch(color, drawaiT(name)))),
       React.createElement('div', { className: 'drawai-palette-grid drawai-palette-custom' }, custom.map((color) => swatch(color, color)),
-        React.createElement('button', { type: 'button', className: 'drawai-palette-plus', 'aria-label': '添加自定义颜色', 'aria-expanded': customOpen,
-          onClick: () => setCustomOpen(!customOpen), title: '添加自定义颜色',
+        React.createElement('button', { type: 'button', className: 'drawai-palette-plus', 'aria-label': drawaiT('添加自定义颜色'), 'aria-expanded': customOpen,
+          onClick: () => setCustomOpen(!customOpen), title: drawaiT('添加自定义颜色'),
         }, '+')),
       customOpen ? React.createElement('div', { className: 'drawai-palette-add' },
-        React.createElement('input', { type: 'color', 'aria-label': '选择自定义颜色', value: normalized || '#3b82f6', onChange: (event) => setDraft(event.target.value) }),
-        React.createElement('input', { type: 'text', 'aria-label': '自定义颜色 HEX', value: draft, placeholder: '#RRGGBB', maxLength: 7,
+        React.createElement('input', { type: 'color', 'aria-label': drawaiT('选择自定义颜色'), value: normalized || '#3b82f6', onChange: (event) => setDraft(event.target.value) }),
+        React.createElement('input', { type: 'text', 'aria-label': drawaiT('自定义颜色 HEX'), value: draft, placeholder: '#RRGGBB', maxLength: 7,
           'aria-invalid': normalized === null, onChange: (event) => setDraft(event.target.value),
           onKeyDown: (event) => { event.stopPropagation(); if (event.key === 'Enter' && !event.isComposing) event.preventDefault() },
         }),
         React.createElement('button', { type: 'button', className: 'drawai-btn', disabled: normalized === null,
           onClick: (event) => { if (normalized !== null) { props.onSaveColor(normalized); choose(normalized, event); setCustomOpen(false) } },
-        }, '添加并应用'),
+        }, drawaiT('添加并应用')),
       ) : null,
-      customOpen && normalized === null ? React.createElement('div', { className: 'drawai-palette-hint', role: 'status' }, '请输入 #RGB 或 #RRGGBB 格式的颜色') : null,
+      customOpen && normalized === null ? React.createElement('div', { className: 'drawai-palette-hint', role: 'status' }, drawaiT('请输入 #RGB 或 #RRGGBB 格式的颜色')) : null,
       typeof props.onOpacityChange === 'function' ? React.createElement('div', { className: 'drawai-palette-opacity' },
-        React.createElement('div', { className: 'drawai-palette-opacity-label' }, '不透明度', React.createElement('span', null, props.opacity === '' ? '混合' : props.opacity + '%')),
-        React.createElement('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': props.label + '不透明度',
+        React.createElement('div', { className: 'drawai-palette-opacity-label' }, drawaiT('不透明度'), React.createElement('span', null, props.opacity === '' ? drawaiT('混合') : props.opacity + '%')),
+        React.createElement('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': drawaiT('{label}不透明度', { label: props.label }),
           value: props.opacity === '' ? 100 : Number(props.opacity), onChange: (event) => props.onOpacityChange(Number(event.target.value)),
           onPointerUp: props.onOpacityEnd, onKeyUp: props.onOpacityEnd,
         }),
@@ -508,7 +508,7 @@ function ColorPalette(props) {
 function layerLabelOf(layer, index) {
   if (layer === null || layer === undefined) return ''
   const name = typeof layer.name === 'string' ? layer.name : ''
-  return name.length > 0 ? name : '第 ' + (index + 1) + ' 层'
+  return name.length > 0 ? name : drawaiT('第 {index} 层', { index: index + 1 })
 }
 
 /** 缩略图独立读图层内容；隐藏图层仍有预览，不改变原文档。 */
@@ -555,7 +555,7 @@ function layerActionIcon(kind) {
 function LayerThumbnail(props) {
   const makePreview = () => layerPreviewDoc(props.doc, props.id)
   const preview = typeof React.useMemo === 'function' ? React.useMemo(makePreview, [props.doc, props.id]) : makePreview()
-  if (preview.nodes.length + preview.edges.length + preview.labels.length === 0) return React.createElement('span', { className: 'drawai-layer-empty' }, '空图层')
+  if (preview.nodes.length + preview.edges.length + preview.labels.length === 0) return React.createElement('span', { className: 'drawai-layer-empty' }, drawaiT('空图层'))
   return renderDiagram(preview, props.mode, props.uid, { current: null }, { showGrid: false }, computeFitView(contentBounds(preview), 1.4))
 }
 
@@ -597,10 +597,10 @@ function LayersPanel(props) {
     const iconButton = (label, icon, onClick) => React.createElement('button', { type: 'button', className: 'drawai-layer-icon', 'aria-label': label + ' ' + name, title: label, onClick }, layerActionIcon(icon))
     return React.createElement('div', { key: layer.id, className: 'drawai-layer-entry' },
       React.createElement('div', { className: 'drawai-layer-row' + (active ? ' active' : '') + (layer.visible === false ? ' hidden' : '') },
-        React.createElement('button', { type: 'button', className: 'drawai-layer-thumb', 'aria-label': '设为当前图层 ' + name, onClick: () => props.onSelect(layer.id) },
+        React.createElement('button', { type: 'button', className: 'drawai-layer-thumb', 'aria-label': drawaiT('设为当前图层 ') + name, onClick: () => props.onSelect(layer.id) },
           React.createElement(LayerThumbnail, { doc: props.doc, id: layer.id, mode: props.mode, uid: props.uid + '-layer-' + index })),
         React.createElement('div', { className: 'drawai-layer-namebox' },
-          editing ? React.createElement('input', { className: 'drawai-layer-name-input', 'aria-label': '图层名称', autoFocus: true, value: edit.name,
+          editing ? React.createElement('input', { className: 'drawai-layer-name-input', 'aria-label': drawaiT('图层名称'), autoFocus: true, value: edit.name,
             onFocus: (event) => event.target.select(), onChange: (event) => { if (editRef.current) editRef.current.name = event.target.value; setEdit({ id: layer.id, name: event.target.value }) },
             onBlur: (event) => finishEdit(event.target.value, false),
             onKeyDown: (event) => {
@@ -610,33 +610,33 @@ function LayersPanel(props) {
               if (event.key === 'Escape') { event.preventDefault(); finishEdit(event.target.value, true) }
             },
           }) : React.createElement('button', { type: 'button', className: 'drawai-layer-name', title: name, onClick: () => props.onSelect(layer.id), onDoubleClick: () => startEdit(layer.id, name) }, name),
-          React.createElement('span', { className: 'drawai-layer-meta' }, (active ? '当前 · ' : '') + ownCount(layer.id) + ' 个元素'),
+          React.createElement('span', { className: 'drawai-layer-meta' }, (active ? drawaiT('当前 · ') : '') + ownCount(layer.id) + drawaiT(' 个元素')),
         ),
-        iconButton(layer.visible === false ? '显示' : '隐藏', layer.visible === false ? 'hidden' : 'eye', () => props.onVisible(layer.id)),
-        iconButton(layer.locked ? '解锁' : '锁定', layer.locked ? 'lock' : 'unlock', () => props.onLocked(layer.id)),
-        iconButton('重命名', 'edit', () => startEdit(layer.id, name)),
-        iconButton('更多', 'more', () => setMoreId(moreId === layer.id ? null : layer.id)),
+        iconButton(layer.visible === false ? drawaiT('显示') : drawaiT('隐藏'), layer.visible === false ? 'hidden' : 'eye', () => props.onVisible(layer.id)),
+        iconButton(layer.locked ? drawaiT('解锁') : drawaiT('锁定'), layer.locked ? 'lock' : 'unlock', () => props.onLocked(layer.id)),
+        iconButton(drawaiT('重命名'), 'edit', () => startEdit(layer.id, name)),
+        iconButton(drawaiT('更多'), 'more', () => setMoreId(moreId === layer.id ? null : layer.id)),
       ),
       moreId === layer.id ? React.createElement('div', { className: 'drawai-layer-more' },
-        React.createElement('button', { type: 'button', className: 'drawai-btn', disabled: nextLayer === null, onClick: () => { props.onRemove(layer.id); setMoreId(null) } }, '合并并删除图层'),
-        React.createElement('span', null, nextLayer ? '内容将并入「' + layerLabelOf(nextLayer, layers.indexOf(nextLayer)) + '」' : '保留至少一个图层'),
+        React.createElement('button', { type: 'button', className: 'drawai-btn', disabled: nextLayer === null, onClick: () => { props.onRemove(layer.id); setMoreId(null) } }, drawaiT('合并并删除图层')),
+        React.createElement('span', null, nextLayer ? drawaiT('内容将并入「') + layerLabelOf(nextLayer, layers.indexOf(nextLayer)) + '」' : drawaiT('保留至少一个图层')),
       ) : null,
     )
   }).filter(Boolean)
   const selectedCount = filterEditableIds(props.doc, props.selectedIds || []).length
   return React.createElement('div', { className: 'drawai-layers-panel' },
-    React.createElement('div', { className: 'drawai-panel-heading' }, '图层', React.createElement('span', null, layers.length)),
-    layers.length > 8 ? React.createElement('input', { className: 'drawai-panel-input', type: 'search', 'aria-label': '搜索图层', placeholder: '搜索图层', value: query, onChange: (event) => setQuery(event.target.value) }) : null,
-    React.createElement('div', { className: 'drawai-layer-list' }, rows.length > 0 ? rows : React.createElement('div', { className: 'drawai-note' }, layers.length === 0 ? '打开或新建画布后显示图层' : '没有匹配的图层')),
+    React.createElement('div', { className: 'drawai-panel-heading' }, drawaiT('图层'), React.createElement('span', null, layers.length)),
+    layers.length > 8 ? React.createElement('input', { className: 'drawai-panel-input', type: 'search', 'aria-label': drawaiT('搜索图层'), placeholder: drawaiT('搜索图层'), value: query, onChange: (event) => setQuery(event.target.value) }) : null,
+    React.createElement('div', { className: 'drawai-layer-list' }, rows.length > 0 ? rows : React.createElement('div', { className: 'drawai-note' }, layers.length === 0 ? drawaiT('打开或新建画布后显示图层') : drawaiT('没有匹配的图层'))),
     React.createElement('div', { className: 'drawai-layer-footer' },
       React.createElement('button', { type: 'button', className: 'drawai-btn', disabled: !props.doc, onClick: () => {
         const id = props.onCreate()
-        if (id) { setQuery(''); startEdit(id, '图层 ' + (layers.length + 1)) }
-      } }, '＋ 新建图层'),
-      selectedCount > 0 ? React.createElement('label', { className: 'drawai-layer-move' }, '移动选中项（' + selectedCount + '）',
-        React.createElement('select', { 'aria-label': '移动到图层', value: '', onChange: (event) => props.onMove(event.target.value) },
-          React.createElement('option', { value: '', disabled: true }, '选择目标图层'),
-          layers.map((layer, index) => React.createElement('option', { key: layer.id, value: layer.id, disabled: layer.locked === true }, layerLabelOf(layer, index) + (layer.locked ? '（已锁定）' : ''))),
+        if (id) { setQuery(''); startEdit(id, drawaiT('图层 ') + (layers.length + 1)) }
+      } }, drawaiT('＋ 新建图层')),
+      selectedCount > 0 ? React.createElement('label', { className: 'drawai-layer-move' }, drawaiT('移动选中项（') + selectedCount + '）',
+        React.createElement('select', { 'aria-label': drawaiT('移动到图层'), value: '', onChange: (event) => props.onMove(event.target.value) },
+          React.createElement('option', { value: '', disabled: true }, drawaiT('选择目标图层')),
+          layers.map((layer, index) => React.createElement('option', { key: layer.id, value: layer.id, disabled: layer.locked === true }, layerLabelOf(layer, index) + (layer.locked ? drawaiT('（已锁定）') : ''))),
         )) : null,
     ),
   )
@@ -662,7 +662,7 @@ function VideoTracePanel(props) {
       'aria-label': label, value: options[key], disabled: busy, type: choices ? undefined : 'number', min, max, step,
       onChange: (event) => changeOptions({ [key]: choices || event.target.value === '' ? event.target.value : Number(event.target.value) }),
     }, choices ? choices.map(([value, text]) => React.createElement('option', { key: value, value }, text)) : undefined))
-  let estimate = '填写范围后可估算帧数；完整视频的实际时长将在开始时读取。'
+  let estimate = drawaiT('填写范围后可估算帧数；完整视频的实际时长将在开始时读取。')
   let invalid = ''
   try {
     const knownDuration = Number(props.source && props.source.duration)
@@ -670,44 +670,44 @@ function VideoTracePanel(props) {
     const duration = knownDuration > 0 ? knownDuration : (options.range === 'clip' && end > 0 ? end : Math.max(1, Number(options.from) + 1))
     const plan = videoTracePlan(options, duration, Number(props.source?.w) || 1920, Number(props.source?.h) || 1080)
     if (knownDuration > 0 || (options.range === 'clip' && options.end !== '')) {
-      estimate = '预计 ' + plan.count.toLocaleString() + ' 帧，' + plan.w + '×' + plan.h + 'px。' + (knownDuration > 0 ? '' : '实际以源视频尺寸和时长为准。')
+      estimate = drawaiT('预计 ') + plan.count.toLocaleString() + drawaiT(' 帧，') + plan.w + '×' + plan.h + 'px。' + (knownDuration > 0 ? '' : drawaiT('实际以源视频尺寸和时长为准。'))
     }
   } catch (error) { invalid = error.message }
-  return React.createElement('div', { ref: panelRef, tabIndex: props.inline ? undefined : -1, className: props.inline ? 'drawai-video-trace-inline' : 'drawai-video-preview', role: props.inline ? 'group' : 'dialog', 'aria-modal': props.inline ? undefined : true, 'aria-label': '视频分段复刻',
+  return React.createElement('div', { ref: panelRef, tabIndex: props.inline ? undefined : -1, className: props.inline ? 'drawai-video-trace-inline' : 'drawai-video-preview', role: props.inline ? 'group' : 'dialog', 'aria-modal': props.inline ? undefined : true, 'aria-label': drawaiT('视频分段复刻'),
     style: props.inline ? undefined : { alignItems: 'center', justifyContent: 'center' },
     onKeyDown: (event) => { event.stopPropagation(); if (event.key === 'Escape') { if (busy) { if (props.onCancel) props.onCancel() } else props.onClose() } },
     onPointerDown: (event) => event.stopPropagation() },
     React.createElement('div', { className: 'drawai-export-panel', style: props.inline ? undefined : { padding: '20px', width: '360px', maxWidth: '100%', boxSizing: 'border-box', maxHeight: '100%', overflow: 'auto', borderRadius: '12px' } },
-      React.createElement('div', { className: 'drawai-popover-title' }, '视频分段复刻'),
-      field('range', '复刻范围', [['clip', '指定时间范围'], ['all', '完整视频']]),
-      options.range === 'clip' ? field('from', '开始时间（秒）', null, 0, undefined, 'any') : null,
-      options.range === 'clip' ? field('end', '结束时间（秒，留空到结尾）', null, 0, undefined, 'any') : null,
-      field('fps', '帧率（fps）', null, 0.01, undefined, 'any'),
-      field('resolution', '采样画质', [['480', '快速 · 长边 480px'], ['887', '标准 · 长边 887px'], ['1440', '高清 · 长边 1440px'], ['0', '原始尺寸'], ['custom', '自定义长边']]),
-      options.resolution === 'custom' ? field('width', '自定义长边（px）', null, 1, 16384, 1) : null,
-      field('level', '碎片数量', [['low', '低'], ['medium', '中'], ['high', '高']]),
-      field('preset', '画风', [['default', '碎片色块'], ['lineart', '保留线稿'], ['photo', '照片色块'], ['simple', '大块简化']]),
-      field('colors', '颜色数', [[6, '6 色'], [12, '12 色'], [18, '18 色'], [24, '24 色']]),
+      React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('视频分段复刻')),
+      field('range', drawaiT('复刻范围'), [['clip', drawaiT('指定时间范围')], ['all', drawaiT('完整视频')]]),
+      options.range === 'clip' ? field('from', drawaiT('开始时间（秒）'), null, 0, undefined, 'any') : null,
+      options.range === 'clip' ? field('end', drawaiT('结束时间（秒，留空到结尾）'), null, 0, undefined, 'any') : null,
+      field('fps', drawaiT('帧率（fps）'), null, 0.01, undefined, 'any'),
+      field('resolution', drawaiT('采样画质'), [['480', drawaiT('快速 · 长边 480px')], ['887', drawaiT('标准 · 长边 887px')], ['1440', drawaiT('高清 · 长边 1440px')], ['0', drawaiT('原始尺寸')], ['custom', drawaiT('自定义长边')]]),
+      options.resolution === 'custom' ? field('width', drawaiT('自定义长边（px）'), null, 1, 16384, 1) : null,
+      field('level', drawaiT('碎片数量'), [['low', drawaiT('低')], ['medium', drawaiT('中')], ['high', drawaiT('高')]]),
+      field('preset', drawaiT('画风'), [['default', drawaiT('碎片色块')], ['lineart', drawaiT('保留线稿')], ['photo', drawaiT('照片色块')], ['simple', drawaiT('大块简化')]]),
+      field('colors', drawaiT('颜色数'), [[6, drawaiT('6 色')], [12, drawaiT('12 色')], [18, drawaiT('18 色')], [24, drawaiT('24 色')]]),
       React.createElement('label', { className: 'drawai-export-check' }, React.createElement('input', {
         type: 'checkbox', checked: options.removeBg, disabled: busy,
         onChange: (event) => changeOptions({ removeBg: event.target.checked }),
-      }), '去除背景'),
+      }), drawaiT('去除背景')),
       React.createElement('div', { className: 'drawai-export-info', role: 'status' }, invalid || estimate),
-      React.createElement('div', { className: 'drawai-export-info' }, '画质、帧率和范围由你决定。提高尺寸、帧率或时长会增加处理时间与文件大小；小视频不放大。原视频保留，结果不含音轨。'),
+      React.createElement('div', { className: 'drawai-export-info' }, drawaiT('画质、帧率和范围由你决定。提高尺寸、帧率或时长会增加处理时间与文件大小；小视频不放大。原视频保留，结果不含音轨。')),
       job ? React.createElement('div', { role: job.error ? 'alert' : 'status', 'aria-live': 'polite' }, job.message) : null,
       submitError ? React.createElement('div', { role: 'alert', className: 'drawai-err' }, submitError) : null,
       // 排队模式只给 queued/onStart/onClose，提交中 busy=true 但还没有 job：进度条退化为不确定态。
-      busy ? React.createElement('progress', { value: job ? job.done || 0 : undefined, max: job ? job.total || 1 : undefined, 'aria-label': '视频复刻进度', style: { width: '100%' } }) : null,
-      job && job.svg ? React.createElement('img', { src: 'data:image/svg+xml,' + encodeURIComponent(job.svg), alt: '最近完成的 SVG 帧', style: { width: '100%', maxHeight: '180px', objectFit: 'contain' } }) : null,
+      busy ? React.createElement('progress', { value: job ? job.done || 0 : undefined, max: job ? job.total || 1 : undefined, 'aria-label': drawaiT('视频复刻进度'), style: { width: '100%' } }) : null,
+      job && job.svg ? React.createElement('img', { src: 'data:image/svg+xml,' + encodeURIComponent(job.svg), alt: drawaiT('最近完成的 SVG 帧'), style: { width: '100%', maxHeight: '180px', objectFit: 'contain' } }) : null,
       React.createElement('div', { className: 'drawai-layer-footer' },
-        props.inline ? null : React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: busy ? props.onCancel : props.onClose }, busy ? '取消复刻' : '关闭'),
+        props.inline ? null : React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: busy ? props.onCancel : props.onClose }, busy ? drawaiT('取消复刻') : drawaiT('关闭')),
         React.createElement('button', { type: 'button', className: 'drawai-btn drawai-primary-btn', disabled: busy || !!invalid,
           onClick: async () => {
             setSubmitting(true); setSubmitError('')
             try { await props.onStart(options) }
             catch (error) { setSubmitError(String(error.message || error)) }
             finally { setSubmitting(false) }
-          } }, job && job.error ? '重新复刻' : props.queued ? '加入绘制队列' : '让大肥鱼开始画画！'))))
+          } }, job && job.error ? drawaiT('重新复刻') : props.queued ? drawaiT('加入绘制队列') : drawaiT('让大肥鱼开始画画！')))))
 }
 
 function ImageTracePanel(props) {
@@ -723,19 +723,18 @@ function ImageTracePanel(props) {
     setter(value); setState({ busy: false, error: '' })
     if (props.onOptionsChange) props.onOptionsChange(Object.assign({ level, preset, colors: Number(colors), removeBg }, { [key]: key === 'colors' ? Number(value) : value }))
   }
-  const keyFor = (label) => ({ '碎片数量': 'level', '画风': 'preset', '颜色数': 'colors' })[label]
-  const choice = (label, value, options, setter) => React.createElement('label', { className: 'drawai-export-field' },
+  const choice = (field, label, value, options, setter) => React.createElement('label', { className: 'drawai-export-field' },
     React.createElement('span', null, label), React.createElement('select', {
-      'aria-label': label, value, disabled: state.busy, onChange: (event) => change(keyFor(label), setter, event.target.value),
+      'aria-label': label, value, disabled: state.busy, onChange: (event) => change(field, setter, event.target.value),
     }, options.map(([key, text]) => React.createElement('option', { key, value: key }, text))))
   return React.createElement('div', { className: 'drawai-export-panel' },
-    React.createElement('div', { className: 'drawai-popover-title' }, '图像绘制'),
-    choice('碎片数量', level, [['low', '低 · 较少碎片'], ['medium', '中 · 适中碎片'], ['high', '高 · 较多碎片']], setLevel),
-    choice('画风', preset, [['default', '碎片色块'], ['lineart', '保留线稿'], ['photo', '照片色块'], ['simple', '大块简化']], setPreset),
-    choice('颜色数', colors, [['6', '6 色'], ['12', '12 色'], ['18', '18 色'], ['24', '24 色']], setColors),
+    React.createElement('div', { className: 'drawai-popover-title' }, drawaiT('图像绘制')),
+    choice('level', drawaiT('碎片数量'), level, [['low', drawaiT('低 · 较少碎片')], ['medium', drawaiT('中 · 适中碎片')], ['high', drawaiT('高 · 较多碎片')]], setLevel),
+    choice('preset', drawaiT('画风'), preset, [['default', drawaiT('碎片色块')], ['lineart', drawaiT('保留线稿')], ['photo', drawaiT('照片色块')], ['simple', drawaiT('大块简化')]], setPreset),
+    choice('colors', drawaiT('颜色数'), colors, [['6', drawaiT('6 色')], ['12', drawaiT('12 色')], ['18', drawaiT('18 色')], ['24', drawaiT('24 色')]], setColors),
     React.createElement('label', { className: 'drawai-export-check' },
-      React.createElement('input', { type: 'checkbox', checked: removeBg, disabled: state.busy, 'aria-label': '去除背景', onChange: (event) => change('removeBg', setRemoveBg, event.target.checked) }), '去除背景'),
-    React.createElement('div', { className: 'drawai-export-info' }, '先分析原图，再从大色块到细节逐步展示复刻过程；原图保留，结果在右侧新建 SVG。'),
+      React.createElement('input', { type: 'checkbox', checked: removeBg, disabled: state.busy, 'aria-label': drawaiT('去除背景'), onChange: (event) => change('removeBg', setRemoveBg, event.target.checked) }), drawaiT('去除背景')),
+    React.createElement('div', { className: 'drawai-export-info' }, drawaiT('先分析原图，再从大色块到细节逐步展示复刻过程；原图保留，结果在右侧新建 SVG。')),
     state.error ? React.createElement('div', { role: 'alert', className: 'drawai-export-info' }, state.error) : null,
     React.createElement('div', { className: 'drawai-layer-footer' },
       React.createElement('button', { type: 'button', className: 'drawai-btn drawai-primary-btn', disabled: state.busy, onClick: async () => {
@@ -752,7 +751,7 @@ function ImageTracePanel(props) {
         } catch (error) {
           if (alive.current) setState({ busy: false, error: String(error.message || error) })
         }
-      } }, state.busy ? '大肥鱼正在分析原图…' : props.onEnqueue ? '加入绘制队列' : '让大肥鱼开始画画！')),
+      } }, state.busy ? drawaiT('大肥鱼正在分析原图…') : props.onEnqueue ? drawaiT('加入绘制队列') : drawaiT('让大肥鱼开始画画！'))),
   )
 }
 
@@ -792,7 +791,7 @@ function TextSettings({ cells, change, reset, edgeOnly = false }) {
     const raw = value(key, fallback)
     const v = raw === '' ? '' : Math.round((key === 'lineHeight' && Number(raw) > 10 ? Number(raw) / 100 : Number(raw)) * 100) / 100
     return h('label', null, label, h('span', null, h('input', {
-      key: key + v, type: 'number', min, max, step, defaultValue: v, placeholder: '混合', 'aria-label': label,
+      key: key + v, type: 'number', min, max, step, defaultValue: v, placeholder: drawaiT('混合'), 'aria-label': label,
       onBlur: event => {
         const number = event.currentTarget.valueAsNumber
         const next = Number.isFinite(number) ? clampNumber(number, min, max) : v
@@ -810,25 +809,25 @@ function TextSettings({ cells, change, reset, edgeOnly = false }) {
       },
     }), suffix))
   }
-  const families = [['', '系统默认'], ['Microsoft YaHei', '微软雅黑'], ['PingFang SC', '苹方'], ['SimSun', '宋体'],
-    ['KaiTi', '楷体'], ['Noto Sans CJK SC', '思源黑体'], ['Arial', 'Arial'], ['Georgia', 'Georgia'], ['Consolas', 'Consolas']]
+  const families = [['', drawaiT('系统默认')], ['Microsoft YaHei', drawaiT('微软雅黑')], ['PingFang SC', drawaiT('苹方')], ['SimSun', drawaiT('宋体')],
+    ['KaiTi', drawaiT('楷体')], ['Noto Sans CJK SC', drawaiT('思源黑体')], ['Arial', 'Arial'], ['Georgia', 'Georgia'], ['Consolas', 'Consolas']]
   const family = value('fontFamily', '')
   if (family && !families.some(([key]) => key === family)) families.push([family, family])
   const textOnly = cells.every(cell => nodeShapeFromStyle(cell.style || '') === 'text')
   return h('div', { className: 'drawai-type-settings' },
-    h('div', { className: 'drawai-type-heading' }, h('strong', null, '文字排版'),
-      h('button', { type: 'button', onClick: reset, title: '清除所选文字或整个标签的格式' }, '清除格式')),
-    h('label', { className: 'drawai-type-row' }, '字体',
-      h('select', { 'aria-label': '字体', value: family, onChange: event => change({ fontFamily: event.target.value || null }) },
+    h('div', { className: 'drawai-type-heading' }, h('strong', null, drawaiT('文字排版')),
+      h('button', { type: 'button', onClick: reset, title: drawaiT('清除所选文字或整个标签的格式') }, drawaiT('清除格式'))),
+    h('label', { className: 'drawai-type-row' }, drawaiT('字体'),
+      h('select', { 'aria-label': drawaiT('字体'), value: family, onChange: event => change({ fontFamily: event.target.value || null }) },
         families.map(([key, title]) => h('option', { key, value: key, style: { fontFamily: key || 'inherit' } }, title)))),
-    !edgeOnly && options('align', '水平对齐', [['left', '左对齐'], ['center', '居中对齐'], ['right', '右对齐']], n => labelInsetsOf(n).align, true),
-    !edgeOnly && (!textOnly || value('drawaiTextFit', 'fixed') === 'fixed') && options('verticalAlign', '垂直对齐', [['top', '顶端对齐'], ['middle', '垂直居中'], ['bottom', '底端对齐']], n => labelInsetsOf(n).verticalAlign, true),
+    !edgeOnly && options('align', drawaiT('水平对齐'), [['left', drawaiT('左对齐')], ['center', drawaiT('居中对齐')], ['right', drawaiT('右对齐')]], n => labelInsetsOf(n).align, true),
+    !edgeOnly && (!textOnly || value('drawaiTextFit', 'fixed') === 'fixed') && options('verticalAlign', drawaiT('垂直对齐'), [['top', drawaiT('顶端对齐')], ['middle', drawaiT('垂直居中')], ['bottom', drawaiT('底端对齐')]], n => labelInsetsOf(n).verticalAlign, true),
     h('div', { className: 'drawai-type-spacing' },
-      numberField('lineHeight', '行高', 1, 3, .1, '倍', String(14 / 12)),
-      numberField('letterSpacing', '字距', -2, 40, .5, 'px', '0'),
-      numberField('paragraphSpacing', '段距', 0, 160, 2, 'px', '0')),
-    edgeOnly ? null : textOnly ? options('drawaiTextFit', '文字框', [['auto', '自动宽度'], ['wrap', '固定宽度'], ['fixed', '固定大小']], 'fixed')
-      : options('whiteSpace', '换行', [['wrap', '自动换行'], ['nowrap', '不换行']], 'wrap'))
+      numberField('lineHeight', drawaiT('行高'), 1, 3, .1, drawaiT('倍'), String(14 / 12)),
+      numberField('letterSpacing', drawaiT('字距'), -2, 40, .5, 'px', '0'),
+      numberField('paragraphSpacing', drawaiT('段距'), 0, 160, 2, 'px', '0')),
+    edgeOnly ? null : textOnly ? options('drawaiTextFit', drawaiT('文字框'), [['auto', drawaiT('自动宽度')], ['wrap', drawaiT('固定宽度')], ['fixed', drawaiT('固定大小')]], 'fixed')
+      : options('whiteSpace', drawaiT('换行'), [['wrap', drawaiT('自动换行')], ['nowrap', drawaiT('不换行')]], 'wrap'))
 }
 
 function CanvasShortcuts({ onClose }) {
@@ -842,26 +841,26 @@ function CanvasShortcuts({ onClose }) {
     return () => { if (dialog.open) dialog.close?.() }
   }, [])
   const groups = [
-    ['移动视野', [
-      ['平移', '空格 + 拖动', '中键拖动'], ['适应全部', 'Shift + 1'], ['适应选区', 'Shift + 2'],
-      ['实际大小', 'Ctrl + 0'], ['放大或缩小', 'Ctrl + 加号 / 减号'],
+    [drawaiT('移动视野'), [
+      [drawaiT('平移'), drawaiT('空格 + 拖动'), drawaiT('中键拖动')], [drawaiT('适应全部'), 'Shift + 1'], [drawaiT('适应选区'), 'Shift + 2'],
+      [drawaiT('实际大小'), 'Ctrl + 0'], [drawaiT('放大或缩小'), drawaiT('Ctrl + 加号 / 减号')],
     ]],
-    ['创建与连线', [
-      ['选择工具', 'V'], ['文字', 'T', '双击空白处'], ['矩形 / 椭圆', 'R / O'],
-      ['创建相邻节点', '单击连接点'], ['连接到已有节点', '拖动连接点'],
-      ['改接起点 / 终点', '拖动绿色 / 红色圆点'], ['自由移动端点', 'Alt + 拖动'],
+    [drawaiT('创建与连线'), [
+      [drawaiT('选择工具'), 'V'], [drawaiT('文字'), 'T', drawaiT('双击空白处')], [drawaiT('矩形 / 椭圆'), 'R / O'],
+      [drawaiT('创建相邻节点'), drawaiT('单击连接点')], [drawaiT('连接到已有节点'), drawaiT('拖动连接点')],
+      [drawaiT('改接起点 / 终点'), drawaiT('拖动绿色 / 红色圆点')], [drawaiT('自由移动端点'), drawaiT('Alt + 拖动')],
     ]],
-    ['选择与排列', [
-      ['增减选中项', 'Shift + 单击'], ['复制选区', 'Ctrl + D', 'Alt + 拖动'], ['沿单轴移动', 'Shift + 拖动'],
-      ['临时关闭吸附', '拖动后按 Alt'], ['微移 1 像素', 'Shift + 方向键'],
+    [drawaiT('选择与排列'), [
+      [drawaiT('增减选中项'), drawaiT('Shift + 单击')], [drawaiT('复制选区'), 'Ctrl + D', drawaiT('Alt + 拖动')], [drawaiT('沿单轴移动'), drawaiT('Shift + 拖动')],
+      [drawaiT('临时关闭吸附'), drawaiT('拖动后按 Alt')], [drawaiT('微移 1 像素'), drawaiT('Shift + 方向键')],
     ]],
-    ['编辑文字', [
-      ['全选文字 / 在末尾编辑', 'Enter / F2'], ['粗体、斜体、下划线', 'Ctrl + B / I / U'],
-      ['粘贴纯文本', 'Ctrl + Shift + V'], ['换行 / 完成', 'Enter / Ctrl + Enter'], ['取消本次编辑', 'Esc'],
+    [drawaiT('编辑文字'), [
+      [drawaiT('全选文字 / 在末尾编辑'), 'Enter / F2'], [drawaiT('粗体、斜体、下划线'), 'Ctrl + B / I / U'],
+      [drawaiT('粘贴纯文本'), 'Ctrl + Shift + V'], [drawaiT('换行 / 完成'), 'Enter / Ctrl + Enter'], [drawaiT('取消本次编辑'), 'Esc'],
     ]],
   ]
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
-  return h('dialog', { className: 'drawai-keyhelp', ref: dialogRef, 'aria-label': '画布快捷键',
+  return h('dialog', { className: 'drawai-keyhelp', ref: dialogRef, 'aria-label': drawaiT('画布快捷键'),
     onCancel: event => { event.preventDefault(); onClose() },
     onClick: event => { if (event.target === event.currentTarget) onClose() },
     onKeyDown: event => {
@@ -869,13 +868,13 @@ function CanvasShortcuts({ onClose }) {
       event.stopPropagation()
     },
   }, h('div', { className: 'drawai-keyhelp-inner' },
-    h('div', { className: 'drawai-keyhelp-title' }, h('strong', null, '画布快捷键'),
-      h('button', { type: 'button', 'aria-label': '关闭快捷键', onClick: onClose }, '×')),
+    h('div', { className: 'drawai-keyhelp-title' }, h('strong', null, drawaiT('画布快捷键')),
+      h('button', { type: 'button', 'aria-label': drawaiT('关闭快捷键'), onClick: onClose }, '×')),
     h('div', { className: 'drawai-keyhelp-groups' }, groups.map(([title, rows]) =>
       h('section', { key: title }, h('strong', null, title),
         rows.map(([label, ...keys]) => h('div', { key: label }, h('span', null, label),
           ...keys.map(key => h('kbd', { key }, mac ? key.replace('Ctrl', '⌘').replace('Alt', '⌥') : key))))))),
-    h('p', null, '在画布上按 ? 打开或收起。拖到画布边缘稍作停留，可继续向外移动。')))
+    h('p', null, drawaiT('在画布上按 ? 打开或收起。拖到画布边缘稍作停留，可继续向外移动。'))))
 }
 
 function NodeToolCard(props) {
@@ -942,7 +941,7 @@ function ToolbarPopover(props) {
   const panelRef = React.useRef(null)
   const closeTimerRef = React.useRef(null)
   const disabled = props.disabled === true
-  const label = props.label || '绘制'
+  const label = props.label || drawaiT('绘制')
   const positionPanel = () => {
     const details = detailsRef.current
     const panel = panelRef.current
@@ -1000,7 +999,7 @@ function ToolbarPopover(props) {
   },
     React.createElement('summary', {
       'aria-label': label, 'aria-disabled': disabled,
-      title: disabled ? props.disabledTitle || '请先导入图片文件后再绘制' : label,
+      title: disabled ? props.disabledTitle || drawaiT('请先导入图片文件后再绘制') : label,
       onClick: (event) => { event.preventDefault(); if (!disabled) { if (props.clickOnly && detailsRef.current?.open) close(); else keepOpen() } },
       onFocus: props.clickOnly ? undefined : keepOpen,
     },
@@ -1008,7 +1007,7 @@ function ToolbarPopover(props) {
         React.createElement('span', { className: 'drawai-color-caret' }, '⌃')),
       React.createElement('span', { className: 'drawai-color-label' }, label)),
     disabled ? null : React.createElement('div', {
-      ref: panelRef, popover: 'manual', className: 'drawai-palette-panel', role: 'group', 'aria-label': label + '面板',
+      ref: panelRef, popover: 'manual', className: 'drawai-palette-panel', role: 'group', 'aria-label': drawaiT('{label}面板', { label }),
       onPointerEnter: props.clickOnly ? undefined : keepOpen, onPointerLeave: props.clickOnly ? undefined : scheduleClose,
       onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() } },
     }, props.renderPanel ? props.renderPanel(close) : React.createElement(ImageTracePanel, {
@@ -1026,44 +1025,44 @@ function VideoTraceStatusCard(props) {
   const [collapsed, setCollapsed] = React.useState(false)
   const job = props.job
   const percent = Math.min(100, Math.round((job.done || 0) / Math.max(1, job.total || 1) * 100))
-  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': '视频复刻任务',
+  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': drawaiT('视频复刻任务'),
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation(),
   }, React.createElement('div', { className: 'drawai-trace-card-heading' },
-    React.createElement('span', null, job.busy ? '视频复刻 · ' + percent + '%' : job.error ? '视频复刻失败' : '视频复刻'),
+    React.createElement('span', null, job.busy ? drawaiT('视频复刻 · ') + percent + '%' : job.error ? drawaiT('视频复刻失败') : drawaiT('视频复刻')),
     React.createElement('div', { className: 'drawai-trace-card-actions' },
-      job.busy ? React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onCancel }, '取消') :
-        React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onClose }, '关闭'),
-      React.createElement('button', { type: 'button', className: 'drawai-trace-pin', 'aria-label': collapsed ? '展开复刻进度' : '收起复刻进度', 'aria-expanded': !collapsed,
-        onClick: () => setCollapsed(!collapsed) }, collapsed ? '展开' : '收起'))),
-    job.busy ? React.createElement('progress', { value: job.done || 0, max: job.total || 1, 'aria-label': '视频复刻进度' }) : null,
+      job.busy ? React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onCancel }, drawaiT('取消')) :
+        React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick: props.onClose }, drawaiT('关闭')),
+      React.createElement('button', { type: 'button', className: 'drawai-trace-pin', 'aria-label': collapsed ? drawaiT('展开复刻进度') : drawaiT('收起复刻进度'), 'aria-expanded': !collapsed,
+        onClick: () => setCollapsed(!collapsed) }, collapsed ? drawaiT('展开') : drawaiT('收起')))),
+    job.busy ? React.createElement('progress', { value: job.done || 0, max: job.total || 1, 'aria-label': drawaiT('视频复刻进度') }) : null,
     collapsed ? null : React.createElement('div', { className: 'drawai-video-task-detail' },
       React.createElement('div', { role: job.error ? 'alert' : 'status', 'aria-live': 'polite' }, job.message),
-      job.busy && job.total > 1 ? React.createElement('small', null, (job.done || 0).toLocaleString() + ' / ' + job.total.toLocaleString() + ' 帧') : null,
-      job.error && job.options ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: props.onRetry }, '重试复刻') : null))
+      job.busy && job.total > 1 ? React.createElement('small', null, (job.done || 0).toLocaleString() + ' / ' + job.total.toLocaleString() + drawaiT(' 帧')) : null,
+      job.error && job.options ? React.createElement('button', { type: 'button', className: 'drawai-btn', onClick: props.onRetry }, drawaiT('重试复刻')) : null))
 }
 
 function VideoExportJobs(props) {
   const [collapsed, setCollapsed] = React.useState(false)
   if (!props.jobs.length) return null
   const button = (label, onClick) => React.createElement('button', { type: 'button', className: 'drawai-trace-pin', onClick }, label)
-  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': '后台视频导出',
+  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': drawaiT('后台视频导出'),
     style: { top: 68, bottom: 'auto', left: 12, right: 'auto', width: 320, maxHeight: '45%', overflow: 'auto' },
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation(),
   }, React.createElement('div', { className: 'drawai-trace-card-heading' },
-    React.createElement('strong', null, '后台导出 · ' + props.jobs.length),
-    button(collapsed ? '展开' : '收起', () => setCollapsed(!collapsed))),
+    React.createElement('strong', null, drawaiT('后台导出 · ') + props.jobs.length),
+    button(collapsed ? drawaiT('展开') : drawaiT('收起'), () => setCollapsed(!collapsed))),
   collapsed ? null : props.jobs.map((job) => React.createElement('div', { key: job.token, className: 'drawai-video-task-detail' },
     React.createElement('strong', null, job.clip + ' · ' + job.format.toUpperCase() + ' · ' +
-      ({ preparing: '正在准备 FFmpeg', queued: '等待开始', rendering: '正在渲染', encoding: '正在编码', done: '已保存', error: '导出失败' }[job.status] || job.status)),
+      ({ preparing: drawaiT('正在准备 FFmpeg'), queued: drawaiT('等待开始'), rendering: drawaiT('正在渲染'), encoding: drawaiT('正在编码'), done: drawaiT('已保存'), error: drawaiT('导出失败') }[job.status] || job.status)),
     job.message ? React.createElement('small', { role: 'status' }, job.message) : null,
     ['rendering', 'encoding'].includes(job.status) ? React.createElement('small', null,
-      (job.status === 'rendering' ? job.received : job.encoded) + (job.count ? '/' + job.count : '') + ' 帧；切换页面后仍会继续') : null,
-    job.path ? React.createElement('small', { style: { overflowWrap: 'anywhere', userSelect: 'text' } }, '已保存：' + job.path) : null,
+      (job.status === 'rendering' ? job.received : job.encoded) + (job.count ? '/' + job.count : '') + drawaiT(' 帧；切换页面后仍会继续')) : null,
+    job.path ? React.createElement('small', { style: { overflowWrap: 'anywhere', userSelect: 'text' } }, drawaiT('已保存：') + job.path) : null,
     job.error ? React.createElement('div', { className: 'drawai-err', role: 'alert' }, job.error) : null,
     React.createElement('div', { className: 'drawai-trace-card-actions' },
-      job.error ? button('复制错误', () => writeClipboardText(job.error).catch(() => {})) : null,
-      job.status === 'done' ? button('下载文件', () => props.onDownload(job)) : null,
-      button(['done', 'error'].includes(job.status) ? '移除记录' : '取消导出', () => props.onDiscard(job))))))
+      job.error ? button(drawaiT('复制错误'), () => writeClipboardText(job.error).catch(() => {})) : null,
+      job.status === 'done' ? button(drawaiT('下载文件'), () => props.onDownload(job)) : null,
+      button(['done', 'error'].includes(job.status) ? drawaiT('移除记录') : drawaiT('取消导出'), () => props.onDiscard(job))))))
 }
 
 function DrawingQueuePanel(props) {
@@ -1074,46 +1073,46 @@ function DrawingQueuePanel(props) {
   const jobs = drawingQueue.list(props.sessionId || '')
   if (!jobs.length) return null
   const paused = drawingQueue.isPaused(props.sessionId)
-  const labels = { queued: '等待绘制', running: '绘制中', paused: '已暂停', cancelling: '正在取消', ready_to_apply: '等待加入原画布', applied: '正在自动保存', succeeded: '已完成', failed: '失败', cancelled: '已取消' }
+  const labels = { queued: drawaiT('等待绘制'), running: drawaiT('绘制中'), paused: drawaiT('已暂停'), cancelling: drawaiT('正在取消'), ready_to_apply: drawaiT('等待加入原画布'), applied: drawaiT('正在自动保存'), succeeded: drawaiT('已完成'), failed: drawaiT('失败'), cancelled: drawaiT('已取消') }
   const button = (label, action, disabled) => React.createElement('button', { key: label, type: 'button', className: 'drawai-trace-pin', disabled, onClick: action }, label)
   const done = jobs.filter((job) => ['succeeded', 'failed', 'cancelled'].includes(job.status))
-  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': '绘制队列',
+  return React.createElement('section', { className: 'drawai-video-task-card', role: 'region', 'aria-label': drawaiT('绘制队列'),
     style: { width: 340, maxHeight: '55%', overflow: 'auto' },
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation(),
   }, React.createElement('div', { className: 'drawai-trace-card-heading' },
-    React.createElement('span', null, '绘制队列 · ' + jobs.filter((job) => !['succeeded', 'failed', 'cancelled'].includes(job.status)).length + ' 项待完成'),
-    button(collapsed ? '展开' : '收起', () => setCollapsed(!collapsed))),
+    React.createElement('span', null, drawaiT('绘制队列 · ') + jobs.filter((job) => !['succeeded', 'failed', 'cancelled'].includes(job.status)).length + drawaiT(' 项待完成')),
+    button(collapsed ? drawaiT('展开') : drawaiT('收起'), () => setCollapsed(!collapsed))),
     collapsed ? null : React.createElement('div', null,
       React.createElement('div', { className: 'drawai-trace-card-actions' },
-        button(paused ? '继续队列' : '暂停队列', () => drawingQueue.pauseQueue(props.sessionId, !paused)),
-        done.length ? button('清除已结束', () => done.forEach((job) => drawingQueue.remove(job.id))) : null),
-      React.createElement('small', null, paused ? '当前任务继续；后续任务暂不启动。' : '依次绘制；切换标签或对话可继续。刷新或重启会中断。'),
+        button(paused ? drawaiT('继续队列') : drawaiT('暂停队列'), () => drawingQueue.pauseQueue(props.sessionId, !paused)),
+        done.length ? button(drawaiT('清除已结束'), () => done.forEach((job) => drawingQueue.remove(job.id))) : null),
+      React.createElement('small', null, paused ? drawaiT('当前任务继续；后续任务暂不启动。') : drawaiT('依次绘制；切换标签或对话可继续。刷新或重启会中断。')),
       error ? React.createElement('div', { className: 'drawai-err', role: 'alert' }, error) : null,
       jobs.map((job) => {
         const here = job.scope.path === props.path && job.scope.page === props.page
         const preview = job.kind === 'video' && job.status === 'running' ? canvasSessions.task(job.scope.sessionId, job.scope.path, job.scope.page).job?.svg : null
-        const message = job.error || (job.pauseRequested ? '等待当前在途帧完成后暂停' : job.status === 'running' ? job.message : '')
+        const message = job.error || (job.pauseRequested ? drawaiT('等待当前在途帧完成后暂停') : job.status === 'running' ? job.message : '')
         return React.createElement('div', { key: job.id, className: 'drawai-video-task-detail', style: { borderTop: '1px solid #8883', paddingTop: 8 } },
-          React.createElement('strong', null, job.label + ' · ' + (job.status === 'applied' && job.error ? '自动保存失败' : labels[job.status])),
-          React.createElement('small', null, String(job.scope.path).split(/[\\/]/).pop() + ' · 第 ' + (job.scope.page + 1) + ' 页 · ' + job.options.colors + ' 色 / ' + job.options.level),
-          job.status === 'running' && job.total > 1 ? React.createElement('progress', { value: job.done, max: job.total, 'aria-label': job.label + '绘制进度' }) : null,
-          preview ? React.createElement('img', { src: 'data:image/svg+xml,' + encodeURIComponent(preview), alt: '最近完成的绘制帧', style: { width: '100%', maxHeight: 140, objectFit: 'contain' } }) : null,
+          React.createElement('strong', null, job.label + ' · ' + (job.status === 'applied' && job.error ? drawaiT('自动保存失败') : labels[job.status])),
+          React.createElement('small', null, String(job.scope.path).split(/[\\/]/).pop() + drawaiT(' · 第 {page} 页 · ', { page: job.scope.page + 1 }) + job.options.colors + drawaiT(' 色 / ') + job.options.level),
+          job.status === 'running' && job.total > 1 ? React.createElement('progress', { value: job.done, max: job.total, 'aria-label': drawaiT('{label}绘制进度', { label: job.label }) }) : null,
+          preview ? React.createElement('img', { src: 'data:image/svg+xml,' + encodeURIComponent(preview), alt: drawaiT('最近完成的绘制帧'), style: { width: '100%', maxHeight: 140, objectFit: 'contain' } }) : null,
           message ? React.createElement('div', { className: job.error ? 'drawai-err' : 'drawai-note', style: { whiteSpace: 'pre-wrap' } }, message) : null,
           React.createElement('div', { className: 'drawai-trace-card-actions', style: { flexWrap: 'wrap' } },
-            job.status === 'queued' ? [button('上移', () => drawingQueue.move(job.id, -1)), button('下移', () => drawingQueue.move(job.id, 1)), button('暂停', () => drawingQueue.pause(job.id))] : null,
-            job.status === 'running' && job.kind === 'video' ? button('暂停', () => drawingQueue.pause(job.id), job.pauseRequested) : null,
-            job.status === 'paused' ? button('继续', () => drawingQueue.resume(job.id)) : null,
-            ['queued', 'running', 'paused'].includes(job.status) ? button('取消', () => drawingQueue.cancel(job.id)) : null,
-            ['failed', 'cancelled'].includes(job.status) ? button('重试', () => { try { drawingQueue.retry(job.id); setError('') } catch (error) { setError(String(error.message || error)) } }) : null,
-            job.error ? button('复制错误', () => writeClipboardText(job.error).catch(() => {})) : null,
-            job.status === 'applied' && job.error && here ? button('重试自动保存', props.onSave) : null,
-            job.status === 'ready_to_apply' && here ? button('加入画布', props.onApply) : null,
-            job.status === 'ready_to_apply' ? button('放弃结果', () => {
+            job.status === 'queued' ? [button(drawaiT('上移'), () => drawingQueue.move(job.id, -1)), button(drawaiT('下移'), () => drawingQueue.move(job.id, 1)), button(drawaiT('暂停'), () => drawingQueue.pause(job.id))] : null,
+            job.status === 'running' && job.kind === 'video' ? button(drawaiT('暂停'), () => drawingQueue.pause(job.id), job.pauseRequested) : null,
+            job.status === 'paused' ? button(drawaiT('继续'), () => drawingQueue.resume(job.id)) : null,
+            ['queued', 'running', 'paused'].includes(job.status) ? button(drawaiT('取消'), () => drawingQueue.cancel(job.id)) : null,
+            ['failed', 'cancelled'].includes(job.status) ? button(drawaiT('重试'), () => { try { drawingQueue.retry(job.id); setError('') } catch (error) { setError(String(error.message || error)) } }) : null,
+            job.error ? button(drawaiT('复制错误'), () => writeClipboardText(job.error).catch(() => {})) : null,
+            job.status === 'applied' && job.error && here ? button(drawaiT('重试自动保存'), props.onSave) : null,
+            job.status === 'ready_to_apply' && here ? button(drawaiT('加入画布'), props.onApply) : null,
+            job.status === 'ready_to_apply' ? button(drawaiT('放弃结果'), () => {
               const owner = canvasSessions.task(job.scope.sessionId, job.scope.path, job.scope.page)
               if (owner.result?.taskId === job.id) canvasSessions.update(owner, { result: null })
               drawingQueue.discardReady(job.id)
             }) : null,
-            ['ready_to_apply', 'applied'].includes(job.status) && !here ? React.createElement('small', null, '返回原画布页面后会自动接收并保存') : null))
+            ['ready_to_apply', 'applied'].includes(job.status) && !here ? React.createElement('small', null, drawaiT('返回原画布页面后会自动接收并保存')) : null))
       })))
 }
 
@@ -1165,43 +1164,43 @@ function ExportPanel(props) {
   const dimensions = (label, value, change) => React.createElement('label', { className: 'drawai-export-dimension' }, label,
     React.createElement('input', { type: 'number', min: 1, step: 1, 'aria-label': label, value, onChange: (event) => change(event.target.value), onKeyDown: (event) => event.stopPropagation() }))
   return React.createElement('div', { className: 'drawai-export-panel' },
-    React.createElement('div', { className: 'drawai-panel-heading' }, '导出'),
+    React.createElement('div', { className: 'drawai-panel-heading' }, drawaiT('导出')),
     React.createElement('div', { className: 'drawai-export-fields' },
-      field('范围', choice('导出范围', scope, [['all', '当前页 · 全部可见图层'], ['selection', '当前选区（' + selected.length + '）', selected.length === 0],
-        ['current-layer', '当前图层', !props.activeLayerId], ['layers', '指定图层', layers.length === 0]], setScope)),
+      field(drawaiT('范围'), choice(drawaiT('导出范围'), scope, [['all', drawaiT('当前页 · 全部可见图层')], ['selection', drawaiT('当前选区（') + selected.length + '）', selected.length === 0],
+        ['current-layer', drawaiT('当前图层'), !props.activeLayerId], ['layers', drawaiT('指定图层'), layers.length === 0]], setScope)),
       scope === 'layers' ? React.createElement('div', { className: 'drawai-export-layer-options' }, layers.map((layer, index) => React.createElement('label', { key: layer.id },
-        React.createElement('input', { type: 'checkbox', 'aria-label': '导出图层 ' + layerLabelOf(layer, index), checked: chosenLayers.includes(layer.id),
-          onChange: (event) => setChosenLayers((current) => event.target.checked ? current.concat(layer.id) : current.filter((id) => id !== layer.id)) }), layerLabelOf(layer, index) + (layer.visible === false ? '（隐藏）' : '')))) : null,
-      field('格式', choice('导出格式', format, [['png', 'PNG 图片'], ['svg', 'SVG 矢量图']], setFormat)),
-      field('背景', choice('导出背景', transparent ? 'transparent' : 'paper', [['paper', '保留背景'], ['transparent', '透明']], (value) => setTransparent(value === 'transparent'))),
-      format === 'png' && sizeMode === 'scale' ? field('分辨率', choice('导出分辨率', String(scale), [[1, '1×'], [2, '2×'], [4, '4×']], (value) => setScale(Number(value)))) : null,
-      field('文件名', React.createElement('div', { className: 'drawai-export-filename' },
-        React.createElement('input', { 'aria-label': '导出文件名', value: name, onChange: (event) => setName(event.target.value), onKeyDown: (event) => event.stopPropagation() }),
+        React.createElement('input', { type: 'checkbox', 'aria-label': drawaiT('导出图层 ') + layerLabelOf(layer, index), checked: chosenLayers.includes(layer.id),
+          onChange: (event) => setChosenLayers((current) => event.target.checked ? current.concat(layer.id) : current.filter((id) => id !== layer.id)) }), layerLabelOf(layer, index) + (layer.visible === false ? drawaiT('（隐藏）') : '')))) : null,
+      field(drawaiT('格式'), choice(drawaiT('导出格式'), format, [['png', drawaiT('PNG 图片')], ['svg', drawaiT('SVG 矢量图')]], setFormat)),
+      field(drawaiT('背景'), choice(drawaiT('导出背景'), transparent ? 'transparent' : 'paper', [['paper', drawaiT('保留背景')], ['transparent', drawaiT('透明')]], (value) => setTransparent(value === 'transparent'))),
+      format === 'png' && sizeMode === 'scale' ? field(drawaiT('分辨率'), choice(drawaiT('导出分辨率'), String(scale), [[1, '1×'], [2, '2×'], [4, '4×']], (value) => setScale(Number(value)))) : null,
+      field(drawaiT('文件名'), React.createElement('div', { className: 'drawai-export-filename' },
+        React.createElement('input', { 'aria-label': drawaiT('导出文件名'), value: name, onChange: (event) => setName(event.target.value), onKeyDown: (event) => event.stopPropagation() }),
         React.createElement('span', null, '.' + format))),
-      React.createElement('details', { className: 'drawai-export-advanced' }, React.createElement('summary', null, '更多设置'),
-        field('尺寸', choice('导出尺寸方式', sizeMode, [['scale', format === 'png' ? '按倍数' : '按内容'], ['custom', '指定宽高']], (value) => {
+      React.createElement('details', { className: 'drawai-export-advanced' }, React.createElement('summary', null, drawaiT('更多设置')),
+        field(drawaiT('尺寸'), choice(drawaiT('导出尺寸方式'), sizeMode, [['scale', format === 'png' ? drawaiT('按倍数') : drawaiT('按内容')], ['custom', drawaiT('指定宽高')]], (value) => {
           if (value === 'custom' && sizeMode !== 'custom') { setPixelWidth(output.width); setPixelHeight(output.height) }
           setSizeMode(value)
         })),
         sizeMode === 'custom' ? React.createElement('div', { className: 'drawai-export-dimensions' },
-          dimensions('宽度 px', pixelWidth, (value) => { setPixelWidth(value); if (lockAspect && Number(value) > 0) setPixelHeight(Math.max(1, Math.round(Number(value) / ratio))) }),
-          dimensions('高度 px', pixelHeight, (value) => { setPixelHeight(value); if (lockAspect && Number(value) > 0) setPixelWidth(Math.max(1, Math.round(Number(value) * ratio))) }),
-          React.createElement('label', { className: 'drawai-export-check' }, React.createElement('input', { type: 'checkbox', 'aria-label': '保持宽高比', checked: lockAspect, onChange: (event) => {
+          dimensions(drawaiT('宽度 px'), pixelWidth, (value) => { setPixelWidth(value); if (lockAspect && Number(value) > 0) setPixelHeight(Math.max(1, Math.round(Number(value) / ratio))) }),
+          dimensions(drawaiT('高度 px'), pixelHeight, (value) => { setPixelHeight(value); if (lockAspect && Number(value) > 0) setPixelWidth(Math.max(1, Math.round(Number(value) * ratio))) }),
+          React.createElement('label', { className: 'drawai-export-check' }, React.createElement('input', { type: 'checkbox', 'aria-label': drawaiT('保持宽高比'), checked: lockAspect, onChange: (event) => {
             setLockAspect(event.target.checked); if (event.target.checked && Number(pixelWidth) > 0) setPixelHeight(Math.max(1, Math.round(Number(pixelWidth) / ratio)))
-          } }), '保持宽高比'),
+          } }), drawaiT('保持宽高比')),
         ) : null,
-        field('留白 px', React.createElement('input', { type: 'number', min: 0, max: 2048, 'aria-label': '四周留白', value: padding, onChange: (event) => setPadding(event.target.value), onKeyDown: (event) => event.stopPropagation() })),
-        React.createElement('label', { className: 'drawai-export-check' }, React.createElement('input', { type: 'checkbox', 'aria-label': '导出网格', checked: grid, onChange: (event) => setGrid(event.target.checked) }), '显示网格'),
-        !transparent ? React.createElement(ColorPalette, { label: '背景色', kind: 'fill', value: backgroundColor, group: 'drawai-export-color', customColors: props.prefs && props.prefs.customColors,
+        field(drawaiT('留白 px'), React.createElement('input', { type: 'number', min: 0, max: 2048, 'aria-label': drawaiT('四周留白'), value: padding, onChange: (event) => setPadding(event.target.value), onKeyDown: (event) => event.stopPropagation() })),
+        React.createElement('label', { className: 'drawai-export-check' }, React.createElement('input', { type: 'checkbox', 'aria-label': drawaiT('导出网格'), checked: grid, onChange: (event) => setGrid(event.target.checked) }), drawaiT('显示网格')),
+        !transparent ? React.createElement(ColorPalette, { label: drawaiT('背景色'), kind: 'fill', value: backgroundColor, group: 'drawai-export-color', customColors: props.prefs && props.prefs.customColors,
           onPick: setBackgroundColor, onSaveColor: (color) => props.onPrefs({ customColors: customColorList(customColorList(props.prefs && props.prefs.customColors).concat(color)) }),
         }) : null,
       ),
       React.createElement('div', { className: 'drawai-export-info', 'aria-live': 'polite' },
-        format === 'png' ? output.width + ' × ' + output.height + ' px' : '矢量格式 · ' + output.width + ' × ' + output.height,
-        React.createElement('div', null, count + ' 个对象 · 当前页 ' + (numberOr(props.pageIndex, 0) + 1)),
-        estimate.status === 'ready' ? React.createElement('div', null, '预计文件大小：' + (estimate.bytes < 1048576 ? (estimate.bytes / 1024).toFixed(1) + ' KB' : (estimate.bytes / 1048576).toFixed(2) + ' MB'))
-          : React.createElement('div', null, estimate.status === 'loading' ? '正在编码预估文件大小…' : estimate.status === 'error' ? '暂时无法预估大小' : ''),
-        output.limited ? React.createElement('div', null, '尺寸已按浏览器容量限制等比缩小') : null),
+        format === 'png' ? output.width + ' × ' + output.height + ' px' : drawaiT('矢量格式 · ') + output.width + ' × ' + output.height,
+        React.createElement('div', null, count + drawaiT(' 个对象 · 当前页 ') + (numberOr(props.pageIndex, 0) + 1)),
+        estimate.status === 'ready' ? React.createElement('div', null, drawaiT('预计文件大小：') + (estimate.bytes < 1048576 ? (estimate.bytes / 1024).toFixed(1) + ' KB' : (estimate.bytes / 1048576).toFixed(2) + ' MB'))
+          : React.createElement('div', null, estimate.status === 'loading' ? drawaiT('正在编码预估文件大小…') : estimate.status === 'error' ? drawaiT('暂时无法预估大小') : ''),
+        output.limited ? React.createElement('div', null, drawaiT('尺寸已按浏览器容量限制等比缩小')) : null),
     ),
     React.createElement('div', { className: 'drawai-layer-footer' },
       React.createElement('button', { type: 'button', className: 'drawai-btn drawai-primary-btn', disabled: invalid || busy, onClick: () => {
@@ -1210,7 +1209,7 @@ function ExportPanel(props) {
         props.onPrefs({ exportOptions: { format, transparent, scale, padding: config.padding, grid, backgroundColor, sizeMode, pixelWidth: Number(pixelWidth), pixelHeight: Number(pixelHeight), lockAspect } })
         const filename = name.trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\.(png|svg)$/i, '') || 'diagram'
         props.onExport(Object.assign({}, config, { name: filename }))
-      } }, busy ? '正在导出…' : '导出'),
+      } }, busy ? drawaiT('正在导出…') : drawaiT('导出')),
     ),
   )
 }
@@ -1247,7 +1246,7 @@ function fontSizeRow(style, closeSelect, apply) {
       {
         key: 'fs-' + String(it[0]),
         className: 'drawai-btn' + (String(current) === String(it[0]) ? ' on' : ''),
-        title: '字号 ' + it[0] + 'px',
+        title: drawaiT('字号 ') + it[0] + 'px',
         onClick: () => {
           if (String(current) !== String(it[0])) apply(it[0])
           closeSelect()
@@ -1271,7 +1270,7 @@ function fontSizeRow(style, closeSelect, apply) {
     if (next !== current) apply(next)
   }
   cells.push(
-    React.createElement('button', { key: 'fs-minus', className: 'drawai-btn', title: '小一号', onClick: () => step(-1) }, '−'),
+    React.createElement('button', { key: 'fs-minus', className: 'drawai-btn', title: drawaiT('小一号'), onClick: () => step(-1) }, '−'),
     React.createElement('input', {
       key: 'fs-input-' + String(current),
       className: 'drawai-fontsize',
@@ -1280,8 +1279,8 @@ function fontSizeRow(style, closeSelect, apply) {
       max: FONT_SIZE_MAX,
       step: 1,
       defaultValue: current === null ? '' : String(current),
-      placeholder: '字号',
-      'aria-label': '字号',
+      placeholder: drawaiT('字号'),
+      'aria-label': drawaiT('字号'),
       onKeyDown: (event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -1293,7 +1292,7 @@ function fontSizeRow(style, closeSelect, apply) {
       },
       onBlur: (event) => commit(event.target.value, false),
     }),
-    React.createElement('button', { key: 'fs-plus', className: 'drawai-btn', title: '大一号', onClick: () => step(1) }, '＋'),
+    React.createElement('button', { key: 'fs-plus', className: 'drawai-btn', title: drawaiT('大一号'), onClick: () => step(1) }, '＋'),
   )
   return React.createElement('div', { className: 'drawai-fontrow' }, cells)
 }
@@ -1340,14 +1339,14 @@ function menuSelectRow(cats, menu, setMenu) {
 
 function textEditorMenu(menu, size, setMenu, onSave) {
   const svg = menu.kind === 'svg'
-  const title = svg ? 'SVG 图形内容' : menu.dataKind === 'edge' ? '连线的数据' : '节点的数据'
+  const title = svg ? drawaiT('SVG 图形内容') : menu.dataKind === 'edge' ? drawaiT('连线的数据') : drawaiT('节点的数据')
   const placeholder = svg
     ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n  <circle cx="12" cy="12" r="9"/>\n</svg>'
-    : '每行一项，形如：\nsubnet=192.168.0\nowner=我'
+    : drawaiT('每行一项，形如：\nsubnet=192.168.0\nowner=我')
   const hint = svg
-    ? '整段替换（没有"只改某一根线"）。要带 viewBox（否则放大缩小时图形不跟着变）；' +
-          '颜色写在标记自己身上（fill/stroke）。留空保存 = 清掉内容、这个节点回到矩形。'
-    : '空行与 # 开头的行忽略；没有 = 的行也忽略。这些属性写在 <object> 上，drawio 同样认。'
+    ? drawaiT('整段替换（没有"只改某一根线"）。要带 viewBox（否则放大缩小时图形不跟着变）；') +
+          drawaiT('颜色写在标记自己身上（fill/stroke）。留空保存 = 清掉内容、这个节点回到矩形。')
+    : drawaiT('空行与 # 开头的行忽略；没有 = 的行也忽略。这些属性写在 <object> 上，drawio 同样认。')
   const rows = [
     menuTitle(title),
     React.createElement('textarea', {
@@ -1360,8 +1359,8 @@ function textEditorMenu(menu, size, setMenu, onSave) {
     }),
     React.createElement('div', { className: 'drawai-note' }, hint),
     React.createElement('div', { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: onSave }, '保存'),
-      React.createElement('button', { className: 'drawai-btn', onClick: () => setMenu(null) }, '取消')),
+      React.createElement('button', { className: 'drawai-btn', onClick: onSave }, drawaiT('保存')),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => setMenu(null) }, drawaiT('取消'))),
   ]
   const left = Math.max(0, Math.min(menu.left, size.w - 214))
   const top = Math.max(0, Math.min(menu.top, size.h - 8))
@@ -1377,27 +1376,27 @@ function tableCellRows(menu, tableNode, setMenu, openTableCell, applyTableOp) {
   const rowCount = tableModel === null ? 0 : tableModel.rows.length
   const colCount = tableModel === null || !tableModel.rows.length ? 0 : tableModel.rows[0].length
   const fixedCols = tableModel !== null && tableModel.storyboard === true
-  rows.push(menuTitle('表格：第 ' + (cellRow + 1) + ' 行 · 第 ' + (cellCol + 1) + ' 列'))
+  rows.push(menuTitle(drawaiT('表格：第 {row} 行 · 第 {col} 列', { row: cellRow + 1, col: cellCol + 1 })))
   rows.push(
     React.createElement(
       'div',
       { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: () => { setMenu(null); openTableCell(menu.id, cellRow, cellCol) } }, '编辑此格'),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => { setMenu(null); openTableCell(menu.id, cellRow, cellCol) } }, drawaiT('编辑此格')),
     ),
   )
   rows.push(
     React.createElement(
       'div',
       { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-above', cellRow, cellCol) }, '上方插入行'),
-      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-below', cellRow, cellCol) }, '下方插入行'),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-above', cellRow, cellCol) }, drawaiT('上方插入行')),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-below', cellRow, cellCol) }, drawaiT('下方插入行')),
     ),
   )
   rows.push(
     React.createElement(
       'div',
       { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-delete', cellRow, cellCol), disabled: rowCount <= 2, title: rowCount <= 2 ? '至少要留 2 行' : '删除第 ' + (cellRow + 1) + ' 行' }, '删除本行'),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'row-delete', cellRow, cellCol), disabled: rowCount <= 2, title: rowCount <= 2 ? drawaiT('至少要留 2 行') : drawaiT('删除第 {row} 行', { row: cellRow + 1 }) }, drawaiT('删除本行')),
     ),
   )
   if (!fixedCols) {
@@ -1405,26 +1404,26 @@ function tableCellRows(menu, tableNode, setMenu, openTableCell, applyTableOp) {
       React.createElement(
         'div',
         { className: 'drawai-menu-row' },
-        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-left', cellRow, cellCol) }, '左侧插入列'),
-        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-right', cellRow, cellCol) }, '右侧插入列'),
+        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-left', cellRow, cellCol) }, drawaiT('左侧插入列')),
+        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-right', cellRow, cellCol) }, drawaiT('右侧插入列')),
       ),
     )
     rows.push(
       React.createElement(
         'div',
         { className: 'drawai-menu-row' },
-        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-delete', cellRow, cellCol), disabled: colCount <= 2, title: colCount <= 2 ? '至少要留 2 列' : '删除第 ' + (cellCol + 1) + ' 列' }, '删除本列'),
+        React.createElement('button', { className: 'drawai-btn', onClick: () => applyTableOp(menu.id, 'col-delete', cellRow, cellCol), disabled: colCount <= 2, title: colCount <= 2 ? drawaiT('至少要留 2 列') : drawaiT('删除第 {col} 列', { col: cellCol + 1 }) }, drawaiT('删除本列')),
       ),
     )
   } else {
-    rows.push(React.createElement('div', { className: 'drawai-note' }, '分镜表的列是固定的（结构由视频工作流决定），不能增删列。'))
+    rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('分镜表的列是固定的（结构由视频工作流决定），不能增删列。')))
   }
   return rows
 }
 
 function renameLayerRows(newName, setNewName, commitRenameLayer, cancel) {
   const rows = []
-  rows.push(menuTitle('重命名图层'))
+  rows.push(menuTitle(drawaiT('重命名图层')))
   rows.push(
     React.createElement('input', {
       className: 'drawai-edit doc-menu-input',
@@ -1437,7 +1436,7 @@ function renameLayerRows(newName, setNewName, commitRenameLayer, cancel) {
         }
       },
       value: newName,
-      placeholder: '图层名（可留空）',
+      placeholder: drawaiT('图层名（可留空）'),
       onChange: (event) => setNewName(event.target.value),
       onKeyDown: (event) => {
         if (event.key === 'Enter') commitRenameLayer(newName)
@@ -1445,19 +1444,19 @@ function renameLayerRows(newName, setNewName, commitRenameLayer, cancel) {
       },
     }),
   )
-  rows.push(React.createElement('div', { className: 'drawai-note' }, '空名字会显示为「第 N 层」。'))
+  rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('空名字会显示为「第 N 层」。')))
   rows.push(
     React.createElement(
       'div',
       { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: () => commitRenameLayer(newName) }, '确定'),
+      React.createElement('button', { className: 'drawai-btn', onClick: () => commitRenameLayer(newName) }, drawaiT('确定')),
       React.createElement(
         'button',
         {
           className: 'drawai-btn',
           onClick: cancel,
         },
-        '取消',
+        drawaiT('取消'),
       ),
     ),
   )
@@ -1466,13 +1465,13 @@ function renameLayerRows(newName, setNewName, commitRenameLayer, cancel) {
 
 function findMenuRows(hits, findQuery, setFindQuery, jumpToFindHit, close) {
   const rows = []
-  rows.push(menuTitle('查找'))
+  rows.push(menuTitle(drawaiT('查找')))
   rows.push(
     React.createElement('input', {
       className: 'drawai-edit doc-menu-input',
       autoFocus: true,
       value: findQuery,
-      placeholder: '标签或 id 子串',
+      placeholder: drawaiT('标签或 id 子串'),
       onChange: (event) => setFindQuery(event.target.value),
       onKeyDown: (event) => {
         if (event.key === 'Escape') close()
@@ -1481,11 +1480,11 @@ function findMenuRows(hits, findQuery, setFindQuery, jumpToFindHit, close) {
     }),
   )
   if (findQuery.trim().length === 0) {
-    rows.push(React.createElement('div', { className: 'drawai-note' }, '输入关键字，匹配节点/连线的标签或 id。'))
+    rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('输入关键字，匹配节点/连线的标签或 id。')))
   } else if (hits.length === 0) {
-    rows.push(React.createElement('div', { className: 'drawai-note' }, '没有匹配项'))
+    rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('没有匹配项')))
   } else {
-    rows.push(React.createElement('div', { className: 'drawai-note' }, hits.length + ' 项匹配（点一项选中并跳转）'))
+    rows.push(React.createElement('div', { className: 'drawai-note' }, hits.length + drawaiT(' 项匹配（点一项选中并跳转）')))
     for (let i = 0; i < Math.min(hits.length, 24); i += 1) {
       const hit = hits[i]
       rows.push(
@@ -1497,19 +1496,19 @@ function findMenuRows(hits, findQuery, setFindQuery, jumpToFindHit, close) {
             style: { display: 'block', width: '100%', textAlign: 'left', marginBottom: '3px' },
             onClick: () => jumpToFindHit(hit),
           },
-          (hit.kind === 'edge' ? '线 ' : '节点 ') + hit.id + (hit.label.length > 0 ? ' · ' + hit.label : ''),
+          (hit.kind === 'edge' ? drawaiT('线 ') : drawaiT('节点 ')) + hit.id + (hit.label.length > 0 ? ' · ' + hit.label : ''),
         ),
       )
     }
     if (hits.length > 24) {
-      rows.push(React.createElement('div', { className: 'drawai-note' }, '只显示前 24 项，请再缩小关键字'))
+      rows.push(React.createElement('div', { className: 'drawai-note' }, drawaiT('只显示前 24 项，请再缩小关键字')))
     }
   }
   rows.push(
     React.createElement(
       'div',
       { className: 'drawai-menu-row' },
-      React.createElement('button', { className: 'drawai-btn', onClick: close }, '关闭'),
+      React.createElement('button', { className: 'drawai-btn', onClick: close }, drawaiT('关闭')),
     ),
   )
   return rows
@@ -1517,8 +1516,8 @@ function findMenuRows(hits, findQuery, setFindQuery, jumpToFindHit, close) {
 
 function historyButton(back, disabled, run, rootRef) {
   return React.createElement('button', {
-    type: 'button', title: back ? '撤销  Ctrl+Z' : '重做  Ctrl+Shift+Z',
-    'aria-label': back ? '撤销上一步' : '重做上一步',
+    type: 'button', title: back ? drawaiT('撤销  Ctrl+Z') : drawaiT('重做  Ctrl+Shift+Z'),
+    'aria-label': back ? drawaiT('撤销上一步') : drawaiT('重做上一步'),
     disabled,
     onMouseDown: event => event.preventDefault(),
     onClick: () => { run(); rootRef.current?.focus({ preventScroll: true }) },

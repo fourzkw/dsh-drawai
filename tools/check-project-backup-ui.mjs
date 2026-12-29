@@ -22,6 +22,9 @@ const save = async (name) => {
   writeFileSync(resolve('.tmp', name + '.png'), Buffer.from(screen.value.data, 'base64'))
 }
 const start = async () => {
+  // This fixture locates controls by their Chinese accessible names.
+  mkdirSync(process.env.DRAWAI_HOME, { recursive: true })
+  writeFileSync(join(process.env.DRAWAI_HOME, 'studio-language'), 'zh')
   server = await startStudio({ native: true })
   page = await browser.newPage({ context: () => null, logLevel: 'error', indent: false, pageIndex: 0,
     onBrowserLog: null, onLog: () => {} })

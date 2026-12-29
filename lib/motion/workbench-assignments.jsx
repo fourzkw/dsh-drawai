@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 
 const styles = `
@@ -46,16 +47,16 @@ const active = (row) => ['open', 'claimed', 'review'].includes(row.status)
 const stamp = (n) => new Date(n).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const fresh = (id = '') => ({ clipId: id, route: '', brief: '' })
 const relevant = (route, item) => !route.clipId || item.clipId === route.clipId
-const description = (v, routes) => v.label + (v.expires ? ' · ' + (v.clipId || '整片') + ' · ' + stamp(v.expires) + ' 到期' +
+const description = (v, routes) => v.label + (v.expires ? ' · ' + (v.clipId || tr('整片')) + ' · ' + stamp(v.expires) + tr(' 到期') +
   (routes.some((r) => r.id !== v.id && r.label === v.label && r.clipId === v.clipId) ? ' · ' + v.id.slice(0, 5) : '') : '')
 const itemReady = (v, clips, routes) => !!v.brief.trim() && clips.some((c) => c.id === v.clipId) &&
   routes.some((r) => r.id === v.route && relevant(r, v))
 const taskInstruction = (row) => {
   const dsh = row.route === 'dsh'
-  return '请在当前 DrawAI 工程查看任务 ' + row.id + '，确认片段为 ' + row.clipId + '，按任务中的要求制作单镜头候选。' +
-    (dsh ? '使用 motion_edit 的 assignments 查看，assignment 领取，propose 交稿。' :
-      '使用 drawai_assignments 查看，drawai_assignment 领取，drawai_propose 交稿。DSH 可用 motion_edit 的同名动作。') +
-    '领取时传 taskAction=claim、assignmentId 和新 requestId。交稿时带 assignmentId、领取返回的 claimId、最新 baseRevision 和新 requestId。请保留原片，交给我审核。'
+  return tr('请在当前 DrawAI 工程查看任务 ') + row.id + tr('，确认片段为 ') + row.clipId + tr('，按任务中的要求制作单镜头候选。') +
+    (dsh ? tr('使用 motion_edit 的 assignments 查看，assignment 领取，propose 交稿。') :
+      tr('使用 drawai_assignments 查看，drawai_assignment 领取，drawai_propose 交稿。DSH 可用 motion_edit 的同名动作。')) +
+    tr('领取时传 taskAction=claim、assignmentId 和新 requestId。交稿时带 assignmentId、领取返回的 claimId、最新 baseRevision 和新 requestId。请保留原片，交给我审核。')
 }
 
 function TaskCard({ task, busy, blocked, routes, editing, cancelling, begin, cancel, compare, copy, copied }) {
@@ -65,28 +66,28 @@ function TaskCard({ task, busy, blocked, routes, editing, cancelling, begin, can
   const review = task.status === 'review'
   return <div className="wa-task" data-id={task.id} data-status={task.status}>
     <div className="wa-row">
-      <span className="wa-state">{statuses[task.status]}</span>
+      <span className="wa-state">{tr(statuses[task.status])}</span>
       <strong>{task.clipId}</strong>
-      <small>第 {task.range.startFrame}–{task.range.endFrame - 1} 帧{task.attempt > 1 ? ' · 第 ' + task.attempt + ' 轮' : ''}</small>
+      <small>{tr('第 {start}–{end} 帧', { start: task.range.startFrame, end: task.range.endFrame - 1 })}{task.attempt > 1 ? ' · ' + tr('第 {round} 轮', { round: task.attempt }) : ''}</small>
       <time className="wa-hint">{stamp(task.updatedAt)}</time>
     </div>
     <div className="wa-brief">{task.brief.length > 190 && !show ? task.brief.slice(0, 190) + '…' : task.brief}
-      {task.brief.length > 190 && <button className="wb-btn" onClick={() => toggle(!show)}>{show ? '收起' : '全文'}</button>}
+      {task.brief.length > 190 && <button className="wb-btn" onClick={() => toggle(!show)}>{show ? tr('收起') : tr('全文')}</button>}
     </div>
     <div className="wa-actions">
-      <small>{task.author || task.routeLabel}{task.expiresAt ? ' · ' + stamp(task.expiresAt) + ' 到期' : ''}
-        {missing && active(task) && !review && ' · 连接失效，请重派'}</small>
-      {review && <button className="wb-btn primary" disabled={busy} onClick={() => compare(task.candidateId)}>比较候选</button>}
-      {open && !blocked && !missing && <button className="wb-btn" disabled={busy} onClick={() => copy(task)}>{copied ? '已复制' : '复制指令'}</button>}
+      <small>{task.author || task.routeLabel}{task.expiresAt ? ' · ' + stamp(task.expiresAt) + tr(' 到期') : ''}
+        {missing && active(task) && !review && tr(' · 连接失效，请重派')}</small>
+      {review && <button className="wb-btn primary" disabled={busy} onClick={() => compare(task.candidateId)}>{tr('比较候选')}</button>}
+      {open && !blocked && !missing && <button className="wb-btn" disabled={busy} onClick={() => copy(task)}>{copied ? tr('已复制') : tr('复制指令')}</button>}
       {!blocked && !review && !cancelling && <>
-        {active(task) && <button className="wb-btn" disabled={busy || editing} onClick={() => cancel(task)}>取消任务</button>}
-        <button className="wb-btn" disabled={busy || editing} onClick={() => begin(task)}>重派</button>
+        {active(task) && <button className="wb-btn" disabled={busy || editing} onClick={() => cancel(task)}>{tr('取消任务')}</button>}
+        <button className="wb-btn" disabled={busy || editing} onClick={() => begin(task)}>{tr('重派')}</button>
       </>}
     </div>
     {cancelling && <div className="wa-row">
-      <small>取消后，当前领取的凭据将失效。</small>
-      <button className="wb-btn" disabled={busy} onClick={() => cancel(null)}>返回</button>
-      <button className="wb-btn" disabled={busy || blocked} onClick={() => cancel(task, true)}>确认取消</button>
+      <small>{tr('取消后，当前领取的凭据将失效。')}</small>
+      <button className="wb-btn" disabled={busy} onClick={() => cancel(null)}>{tr('返回')}</button>
+      <button className="wb-btn" disabled={busy || blocked} onClick={() => cancel(task, true)}>{tr('确认取消')}</button>
     </div>}
   </div>
 }
@@ -128,10 +129,10 @@ export function AssignmentPanel({ open, timeline, selected, revision, dirty, rea
   const changed = reopen || drafts.some((d) => d.brief.trim())
   const unavailable = reopen && tasks.find((t) => t.id === reopen.id)?.tag !== reopen.tag
   const disabled = busy || blocked || unavailable || (reopen ? !canUse(reopen) : incomplete.length > 0)
-  const message = readOnly ? '只读工作区可查看进度和比较候选。' :
-    dirty ? '请先保存或处理本地草稿再派发。' : stale ? '工程已变化，请重新载入工作台。' :
-      unavailable ? '此任务已变化，请退出重派再核对最新状态。' :
-        !clips.length ? '请先添加镜头或解锁轨道。' : ''
+  const message = readOnly ? tr('只读工作区可查看进度和比较候选。') :
+    dirty ? tr('请先保存或处理本地草稿再派发。') : stale ? tr('工程已变化，请重新载入工作台。') :
+      unavailable ? tr('此任务已变化，请退出重派再核对最新状态。') :
+        !clips.length ? tr('请先添加镜头或解锁轨道。') : ''
   React.useEffect(() => { onChanged(!!changed) }, [!!changed])
   React.useEffect(() => {
     if (!open || busy) return
@@ -193,7 +194,7 @@ export function AssignmentPanel({ open, timeline, selected, revision, dirty, rea
       if (!existing) { setDrafts([fresh(row.clipId)]); setIndex(0); receipt.current = null }
       if (!cancel) setReopen(null)
       changeFilter(cancel ? 'history' : 'active')
-      notify(cancel ? '任务已取消' : '已派发 ' + result.tasks.length + ' 项，等待 Agent 领取。')
+      notify(cancel ? tr('任务已取消') : tr('已派发 ') + result.tasks.length + tr(' 项，等待 Agent 领取。'))
       if (right.current) right.current.scrollTop = 0
     } catch (e) { fail(e.message) }
     finally {
@@ -211,59 +212,59 @@ export function AssignmentPanel({ open, timeline, selected, revision, dirty, rea
   return <main className="wa-view" hidden={!open}>
     <style>{styles}</style>
     <div className="wa-compose" ref={left}>
-      <div className="wa-row"><strong>{readOnly ? '镜头协作' : reopen ? '重新派发' : '派发镜头'}</strong>
-        {!readOnly && <small className="wa-hint">{reopen ? '第 ' + (reopen.attempt + 1) + ' 轮' : '每批最多 24 项'}</small>}
+      <div className="wa-row"><strong>{readOnly ? tr('镜头协作') : reopen ? tr('重新派发') : tr('派发镜头')}</strong>
+        {!readOnly && <small className="wa-hint">{reopen ? tr('第 {round} 轮', { round: reopen.attempt + 1 }) : tr('每批最多 24 项')}</small>}
       </div>
       {!readOnly && !reopen && clips.length > 0 && <div className="wa-drafts">
-        {drafts.map((v, i) => <button key={i} className="wb-btn" aria-label={'任务草稿 ' + (i + 1)}
+        {drafts.map((v, i) => <button key={i} className="wb-btn" aria-label={tr('任务草稿 ') + (i + 1)}
           aria-pressed={index === i} title={v.clipId + ' · ' + v.brief.slice(0, 40)}
           disabled={busy} onClick={() => setIndex(i)}>{i + 1}{canUse(v) && ' ✓'}</button>)}
-        <button className="wb-btn" onClick={add} disabled={busy || drafts.length >= 24}>＋ 添加</button>
-        {drafts.length > 1 && <button className="wb-btn" disabled={busy} onClick={remove}>移除此项</button>}
+        <button className="wb-btn" onClick={add} disabled={busy || drafts.length >= 24}>{tr('＋ 添加')}</button>
+        {drafts.length > 1 && <button className="wb-btn" disabled={busy} onClick={remove}>{tr('移除此项')}</button>}
       </div>}
       {!readOnly && clips.length > 0 && <>
-        <label>目标镜头
-          <select aria-label="目标镜头" value={row.clipId} disabled={busy || !!reopen} onChange={(e) => update({ clipId: e.target.value })}>
-            {!clips.some((v) => v.id === row.clipId) && <option value={row.clipId}>{row.clipId ? '镜头已移除或锁定' : '选择镜头'}</option>}
-            {clips.map((v) => <option key={v.id} value={v.id}>{v.id} · {v.name} · 帧 {v.frame}</option>)}
+        <label>{tr('目标镜头')}
+          <select aria-label={tr('目标镜头')} value={row.clipId} disabled={busy || !!reopen} onChange={(e) => update({ clipId: e.target.value })}>
+            {!clips.some((v) => v.id === row.clipId) && <option value={row.clipId}>{row.clipId ? tr('镜头已移除或锁定') : tr('选择镜头')}</option>}
+            {clips.map((v) => <option key={v.id} value={v.id}>{v.id} · {v.name} {tr('· 帧')} {v.frame}</option>)}
           </select>
         </label>
-        <label>交给谁
-          <select aria-label="接收任务的 Agent" value={row.route} disabled={busy} onChange={(e) => update({ route: e.target.value })}>
-            <option value="">选择会话或已授权的连接</option>
-            {row.route && !routes.some((r) => r.id === row.route) && <option value={row.route}>原连接已失效</option>}
+        <label>{tr('交给谁')}
+          <select aria-label={tr('接收任务的 Agent')} value={row.route} disabled={busy} onChange={(e) => update({ route: e.target.value })}>
+            <option value="">{tr('选择会话或已授权的连接')}</option>
+            {row.route && !routes.some((r) => r.id === row.route) && <option value={row.route}>{tr('原连接已失效')}</option>}
             {routes.filter((r) => relevant(r, row)).map((r) => <option key={r.id} value={r.id}>{description(r, routes)}</option>)}
           </select>
         </label>
-        <label><div className="wa-row">镜头要求<small className="wa-hint">{row.brief.length} / 1200</small></div>
-          <textarea aria-label="镜头要求" placeholder="描述想要的变化，以及需要保留的内容" maxLength={1200} rows={4}
+        <label><div className="wa-row">{tr('镜头要求')}<small className="wa-hint">{row.brief.length} / 1200</small></div>
+          <textarea aria-label={tr('镜头要求')} placeholder={tr('描述想要的变化，以及需要保留的内容')} maxLength={1200} rows={4}
             value={row.brief} disabled={busy} onChange={(e) => update({ brief: e.target.value })} />
         </label>
-        {reopen && <small className="wa-nudge">按当前保存的镜头重新派发。上一次的领取凭据会失效。</small>}
+        {reopen && <small className="wa-nudge">{tr('按当前保存的镜头重新派发。上一次的领取凭据会失效。')}</small>}
         {!reopen && !blocked && drafts.length > 1 && incomplete.length > 0 &&
-          <small>请补充第 {incomplete.join('、')} 项的接收方或镜头要求。</small>}
+          <small>{tr('请补充第')} {incomplete.join('、')} {tr('项的接收方或镜头要求。')}</small>}
         <button className="wb-btn primary wa-send" disabled={disabled} onClick={() => send()}>
-          {busy ? '正在同步…' : reopen ? '确认重派' : '派发 ' + drafts.length + ' 项任务'}</button>
+          {busy ? tr('正在同步…') : reopen ? tr('确认重派') : tr('派发 ') + drafts.length + tr(' 项任务')}</button>
       </>}
-      {reopen && <button className="wb-btn" disabled={busy} onClick={() => setReopen(null)}>退出重派</button>}
+      {reopen && <button className="wb-btn" disabled={busy} onClick={() => setReopen(null)}>{tr('退出重派')}</button>}
       {!!(message || offline || error) && <div className="wa-error" role={readOnly && !offline && !error ? 'status' : 'alert'}>
         {error || offline || message}</div>}
-      {!readOnly && <small>在工程中心连接 Agent 后可指定接收方。派发不会自动启动模型。复制任务指令交给相应的客户端，领取有效 30 分钟，可续期。</small>}
+      {!readOnly && <small>{tr('在工程中心连接 Agent 后可指定接收方。派发不会自动启动模型。复制任务指令交给相应的客户端，领取有效 30 分钟，可续期。')}</small>}
     </div>
     <div className="wa-list" ref={right}>
-      <div className="wa-row" aria-label="查看任务">
-        {[['active', '进行中', activeCount], ['review', '待审核', tasks.filter((v) => v.status === 'review').length],
-          ['history', '已结束', tasks.length - activeCount]].map(([key, label, n]) =>
+      <div className="wa-row" aria-label={tr('查看任务')}>
+        {[['active', tr('进行中'), activeCount], ['review', tr('待审核'), tasks.filter((v) => v.status === 'review').length],
+          ['history', tr('已结束'), tasks.length - activeCount]].map(([key, label, n]) =>
           <button className="wb-btn" key={key} aria-pressed={filter === key} onClick={() => changeFilter(key)}>{label} {n}</button>)}
-        <small className="wa-hint">{offline ? '同步暂停' : !data ? '正在读取…' : '自动刷新'}</small>
+        <small className="wa-hint">{offline ? tr('同步暂停') : !data ? tr('正在读取…') : tr('自动刷新')}</small>
       </div>
       {notice && <small className="wa-nudge" role="status">{notice}</small>}
-      {instruction && <label className="wa-field">浏览器未允许自动复制，可选中以下指令发送给客户端。
-        <textarea aria-label="任务指令" readOnly value={instruction} onFocus={(e) => e.target.select()} /></label>}
+      {instruction && <label className="wa-field">{tr('浏览器未允许自动复制，可选中以下指令发送给客户端。')}
+        <textarea aria-label={tr('任务指令')} readOnly value={instruction} onFocus={(e) => e.target.select()} /></label>}
       {!list.length && data && <div className="wa-empty">
-        <strong>{filter === 'history' ? '暂无已结束的任务' : filter === 'review' ? '暂无待审核的任务' : '暂无进行中的任务'}</strong>
-        <small>{filter === 'history' ? '这里保留最近 50 项已结束的任务。' :
-          '可给不同镜头分别派发，也可让多个 Agent 为同一镜头各提一版。候选通过你的审核才会写入原片。'}</small>
+        <strong>{filter === 'history' ? tr('暂无已结束的任务') : filter === 'review' ? tr('暂无待审核的任务') : tr('暂无进行中的任务')}</strong>
+        <small>{filter === 'history' ? tr('这里保留最近 50 项已结束的任务。') :
+          tr('可给不同镜头分别派发，也可让多个 Agent 为同一镜头各提一版。候选通过你的审核才会写入原片。')}</small>
       </div>}
       <div className="wa-cards">{list.map((task) => <TaskCard key={task.id} task={task} busy={busy}
         blocked={blocked} routes={routes} editing={!!reopen} cancelling={cancelling?.id === task.id}

@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { linkedKeyframes, shiftKeyframes } from './keyframes.js'
 
@@ -106,7 +107,7 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
     gesture.current = null
     setPreview(0)
     if (cancel) return
-    if (g.origin !== rows) return setError('关键帧已变化，请重新选择')
+    if (g.origin !== rows) return setError(tr('关键帧已变化，请重新选择'))
     if (g.delta) change(g.selected, g.delta, e.altKey)
     else { setSelection([id(g.row)]); jump(g.row.frame) }
   }
@@ -119,17 +120,17 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
       change(selection.includes(id(row)) ? picked : [row], delta, e.altKey)
     }
   }
-  return <div className="wb-kf-ruler" role="group" aria-label="关键帧时间调整" onKeyDown={(e) => {
+  return <div className="wb-kf-ruler" role="group" aria-label={tr('关键帧时间调整')} onKeyDown={(e) => {
     if (e.code === 'Space' || e.key === 'Enter') e.stopPropagation()
   }}>
     <style>{css}</style>
     <div className="wb-kf-top">
-      <span>{preview ? '偏移 ' + signed(preview) + ' 帧' : picked.length ? '选中 ' + picked.length + ' 个关键帧' : '点选定位 · 拖动改时间'}</span>
+      <span>{preview ? tr('偏移 ') + signed(preview) + tr(' 帧') : picked.length ? tr('选中 ') + picked.length + tr(' 个关键帧') : tr('点选定位 · 拖动改时间')}</span>
       <button type="button" className="wb-btn" aria-pressed={detail} onClick={() => setDetail(!detail)}
-        title="展开密集关键帧，横向滚动查看">{detail ? '全览' : '精细'}</button>
+        title={tr('展开密集关键帧，横向滚动查看')}>{detail ? tr('全览') : tr('精细')}</button>
       <button type="button" className="wb-btn" onClick={() => {
         setSelection(picked.length === rows.length ? [] : rows.map(id)); setError('')
-      }}>{picked.length === rows.length ? '取消全选' : '全选'}</button>
+      }}>{picked.length === rows.length ? tr('取消全选') : tr('全选')}</button>
     </div>
     <div ref={viewport} className="wb-kf-scroll">
     <div style={{ minWidth: detail ? Math.min(1000000, 70 + duration * 15) : 0 }}>
@@ -137,16 +138,16 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
       const items = rows.filter((r) => r.property === property)
       const name = labels[property] || property
       return <div className="wb-kf-label" key={property}>
-        <button type="button" onClick={() => { setSelection(items.map(id)); setError('') }} title={'选中全部' + name + '关键帧'}>{name}</button>
+        <button type="button" onClick={() => { setSelection(items.map(id)); setError('') }} title={tr('选中全部') + name + tr('关键帧')}>{name}</button>
         <div className="wb-kf-track">
           {frame >= 0 && frame <= duration && <div className="wb-kf-head" style={{ left: percent(frame) }} />}
           {items.map((row) => {
             const picked = selection.includes(id(row))
             const target = row.frame + (picked ? preview : 0)
             return <button type="button" className="wb-kf-dot" key={row.frame}
-              aria-label={name + '关键帧 ' + row.frame} aria-pressed={picked}
+              aria-label={name + tr('关键帧 ') + row.frame} aria-pressed={picked}
               data-property={property} data-frame={row.frame} style={{ left: percent(target) }}
-              title={name + ' · 第 ' + target + ' 帧 · ' + Number(row.value.toFixed(3)) + '，Ctrl 多选，Shift 区间，Alt 拖动复制'}
+              title={name + ' · ' + tr('第 {frame} 帧', { frame: target }) + ' · ' + Number(row.value.toFixed(3)) + tr('，Ctrl 多选，Shift 区间，Alt 拖动复制')}
               onClick={(e) => { if (e.detail === 0) { choose(row, e); jump(row.frame) } }}
               onKeyDown={(e) => keyboard(row, e)} onPointerDown={(e) => start(row, e)} onPointerMove={drag}
               onPointerUp={(e) => end(e, false)} onPointerCancel={(e) => end(e, true)} onLostPointerCapture={(e) => end(e, true)} />
@@ -158,20 +159,20 @@ export function KeyframeRuler({ rows, labels, duration, frame, disabled, move, s
     </div>
     {picked.length > 0 && !disabled && <div className="wb-kf-options">
       {!!effects.length && <label style={{ display:'flex', width:'100%', alignItems:'center', gap:5 }}>
-        同时移动音效
-        <select aria-label="同时移动音效" style={{ flex:1, minWidth:0 }} value={cue?.id || ''} onChange={(e) => setSound(e.target.value)}>
-          <option value="">仅移动关键帧</option>
-          {effects.map((v) => <option key={v.id} value={v.id}>{v.name || v.file || v.id} · 第 {v.from} 帧</option>)}
+        {tr('同时移动音效')}
+        <select aria-label={tr('同时移动音效')} style={{ flex:1, minWidth:0 }} value={cue?.id || ''} onChange={(e) => setSound(e.target.value)}>
+          <option value="">{tr('仅移动关键帧')}</option>
+          {effects.map((v) => <option key={v.id} value={v.id}>{v.name || v.file || v.id} {tr('· 第')} {v.from} {tr('帧')}</option>)}
         </select>
       </label>}
-      <span>偏移</span>
-      <input type="number" aria-label="关键帧偏移帧数" step="1" value={offset} onChange={(e) => setOffset(e.target.value)}
+      <span>{tr('偏移')}</span>
+      <input type="number" aria-label={tr('关键帧偏移帧数')} step="1" value={offset} onChange={(e) => setOffset(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); change(picked, Number(offset)) } }} />
-      <span>帧</span>
-      <button type="button" className="wb-btn" onClick={() => change(picked, Number(offset))}>平移</button>
-      <button type="button" className="wb-btn" disabled={!!cue} onClick={() => change(picked, Number(offset), true)}>复制</button>
+      <span>{tr('帧')}</span>
+      <button type="button" className="wb-btn" onClick={() => change(picked, Number(offset))}>{tr('平移')}</button>
+      <button type="button" className="wb-btn" disabled={!!cue} onClick={() => change(picked, Number(offset), true)}>{tr('复制')}</button>
     </div>}
-    <small className="wb-mini">Ctrl 多选 · Shift 连选 · 方向键微调</small>
+    <small className="wb-mini">{tr('Ctrl 多选 · Shift 连选 · 方向键微调')}</small>
     {error && <div role="alert">{error}</div>}
   </div>
 }

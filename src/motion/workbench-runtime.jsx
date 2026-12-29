@@ -1,3 +1,4 @@
+import { drawaiT as tr, drawaiUseLocale } from '../i18n.js'
 // 剪辑工作台编辑器。时间轴由此处维护，场景预览可在独立播放器中切换版本。
 
 import React from 'react'
@@ -46,6 +47,8 @@ let activeBundleVersion = ''
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 const frameOf = (value) => Math.round(Number(value) || 0)
+const clipCount = (count) => count === 1 ? tr('1 段') : tr('{count} 段', { count })
+const itemCount = (count) => count === 1 ? tr('1 项') : tr('{count} 项', { count })
 const fpsOf = (timeline) => Number(timeline?.fps) || 30
 const durationOf = (timeline) => Number(timeline?.durationInFrames) || 1
 const PLAYHEAD_UI_INTERVAL = 80
@@ -114,11 +117,13 @@ function createPlayheadStore(initialFrame) {
   }
 }
 
+// Memoized timeline rows and source cards also need to refresh on language changes.
+const WorkbenchLanguage = React.createContext('zh')
 const PlayheadContext = React.createContext(null)
 
 function usePlayheadStore() {
   const store = React.useContext(PlayheadContext)
-  if (!store) throw new Error('PlayheadContext 未挂载')
+  if (!store) throw new Error(tr('PlayheadContext 未挂载'))
   return store
 }
 
@@ -249,9 +254,9 @@ async function request(action, payload = {}, signal) {
 
 async function readResponse(response) {
   let data
-  try { data = await response.json() } catch { throw new Error('工作台接口返回不是 JSON（HTTP ' + response.status + '）') }
+  try { data = await response.json() } catch { throw new Error(tr('工作台接口返回不是 JSON（HTTP {status}）', { status: response.status })) }
   if (!response.ok) throw new Error(data?.error || ('HTTP ' + response.status))
-  if (data && data.ok === false && !data.conflict) throw new Error(data.error || '操作失败')
+  if (data && data.ok === false && !data.conflict) throw new Error(data.error || tr('操作失败'))
   return data
 }
 
@@ -300,9 +305,9 @@ function isPlayableSource(source) {
 }
 
 function sourceTypeLabel(source) {
-  if (source?.generator?.engine === 'hyperframes') return source.generator.transparent ? 'HyperFrames · 透明' : 'HyperFrames 动画'
-  if (source?.generator?.engine) return source.generator.engine + ' 动画'
-  return { graphic: '动态图形', sequence: '子序列', scene: '动画场景', image: '图片', video: '视频', shotcard: '镜头卡', mgstyle: '风格卡' }[recipeOf(source)] || '素材'
+  if (source?.generator?.engine === 'hyperframes') return source.generator.transparent ? tr('HyperFrames · 透明') : tr('HyperFrames 动画')
+  if (source?.generator?.engine) return source.generator.engine + tr(' 动画')
+  return { graphic: tr('动态图形'), sequence: tr('子序列'), scene: tr('动画场景'), image: tr('图片'), video: tr('视频'), shotcard: tr('镜头卡'), mgstyle: tr('风格卡') }[recipeOf(source)] || tr('素材')
 }
 
 const SOURCE_CATEGORIES = [
@@ -315,16 +320,16 @@ const EMPTY_SOURCE_USAGE = Object.freeze({ usedByClips: 0, referencedByClips: 0,
 
 function sourceLabel(source) {
   if (source?.styleName && source.name === '整片风格') return source.styleName
-  return source?.name || source?.label || source?.cardLabel || source?.id || '未命名素材'
+  return source?.name || source?.label || source?.cardLabel || source?.id || tr('未命名素材')
 }
 
 function sourceDurationLabel(source, fps) {
-  if (OPS.isStaticSource(source)) return '可自由拉长'
+  if (OPS.isStaticSource(source)) return tr('可自由拉长')
   const seconds = Number(source?.seconds)
   if (Number.isFinite(seconds) && seconds > 0) return seconds.toFixed(seconds >= 10 ? 1 : 2) + 's'
   const frames = Number(source?.sourceDurationFrames) || Number(source?.durationFrames)
   if (Number.isFinite(frames) && frames > 0) return (frames / fps).toFixed(2) + 's'
-  return '静态素材'
+  return tr('静态素材')
 }
 
 function sourceVersionOf(source) {
@@ -384,7 +389,7 @@ function sourceUsageByIdOf(timeline, entries) {
 function sourceReferenceTargetsOf(timeline, sources) {
   return (mainTrackOf(timeline)?.clips || []).map((clip, index) => ({
     id: clip.id,
-    label: '主轨第 ' + (index + 1) + ' 段 · ' + sourceLabel(sources.get(clip.shotId)) + ' · ' + clip.startFrame + 'f',
+    label: tr('主轨第 {index} 段', { index: index + 1 }) + ' · ' + sourceLabel(sources.get(clip.shotId)) + ' · ' + clip.startFrame + 'f',
   }))
 }
 
@@ -462,6 +467,11 @@ html,body,#root{height:100%;margin:0}
 body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
 .wb-root{height:100%;display:flex;overflow:auto;flex-direction:column;background:var(--wb-bg)}
 .wb-root:focus{outline:none}
+.wb-root:lang(en) .wb-export span{margin-inline-start:.25em}
+.wb-root:lang(en) .wb-tl-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.wb-root:lang(en) .wb-tl-toolbar>*{flex-shrink:0}
+.wb-root:lang(en) :is(.wb-library,.wb-inspector) .wb-btn{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:760px){.wb-root:lang(en) .wb-header .wb-heading{display:none}.wb-root:lang(en) .wb-header{flex-wrap:wrap}}
 .wb-header{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--wb-border);background:var(--wb-bg-elev);flex:0 0 auto;min-height:46px}
 .wb-heading{display:flex;align-items:center;gap:7px;min-width:0;max-width:min(46vw,460px);overflow:hidden}
 .wb-title{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -567,7 +577,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
   .wb-preview-col .wb-transport{gap:5px}
   .wb-preview-col .wb-transport .wb-btn{padding-inline:6px}
   .wb-preview-col .wb-res-open{max-width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .wb-preview-col .wb-transport select[aria-label="预览引擎"]{max-width:95px}
+  .wb-preview-col .wb-transport .wb-preview-engine{max-width:95px}
 }
 @media(max-width:1190px){.wb-header .wb-meta{display:none}.wb-heading{max-width:22vw}.wb-header{gap:6px}.wb-header>.wb-btn{padding-inline:8px}}
 @media(max-width:915px){.wb-header .wb-page{display:none}.wb-heading{max-width:18vw}}
@@ -851,6 +861,13 @@ function openingProxyReady(plan, failedSrc, mediaBase) {
 }
 
 function App() {
+  const locale = drawaiUseLocale(React)
+  const [activePage, setActivePage] = React.useState(BOOT.project?.page)
+  const [activeCanvas, setActiveCanvas] = React.useState(BOOT.project?.canvas || '')
+  React.useEffect(() => {
+    document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
+    document.title = activeCanvas ? tr('DrawAI 剪辑工作台 · ') + activeCanvas.split(/[\\/]/).pop() : tr('DrawAI 剪辑工作台')
+  }, [locale, activeCanvas])
   const initial = RESTORED_UI?.timeline || BOOT.timeline
   const [timeline, setTimeline] = React.useState(initial)
   const timelineRef = React.useRef(timeline)
@@ -922,9 +939,9 @@ function App() {
     try { window.localStorage.setItem('drawai.workbench.scene-preview-quality', next) } catch { /* storage optional */ }
   }, [])
   const [ppf, setPpf] = React.useState(() => Number(RESTORED_UI?.ppf) > 0 ? Number(RESTORED_UI.ppf) : 3)
-  const [message, setMessage] = React.useState(RESTORED_UI ? '已恢复时间轴草稿' : '')
+  const [message, setMessage] = React.useState(RESTORED_UI ? tr('已恢复时间轴草稿') : '')
   const [conflict, setConflict] = React.useState(() => RESTORED_UI && RESTORED_UI.revision !== BOOT.revision
-    ? { revision: BOOT.revision, error: '已恢复未保存草稿，原工程已有新版本，请比较后保存' } : null)
+    ? { revision: BOOT.revision, error: tr('已恢复未保存草稿，原工程已有新版本，请比较后保存') } : null)
   const [creativeOpen, setCreativeOpen] = React.useState(false)
   const [checksOpen, setChecksOpen] = React.useState(false)
   const [titleLayout, setTitleLayout] = React.useState(null)
@@ -980,7 +997,7 @@ function App() {
   const sources = React.useMemo(() => new Map(sourceList.map((source) => [source.id, source])), [sourceList])
   const latestSourceIds = React.useMemo(() => latestSourceIdsOf(sourceList), [sourceList])
   const sourceUsageById = React.useMemo(() => sourceUsageByIdOf(timeline, sourceList), [timeline, sourceList])
-  const sourceReferenceTargets = React.useMemo(() => sourceReferenceTargetsOf(timeline, sources), [timeline, sources])
+  const sourceReferenceTargets = React.useMemo(() => sourceReferenceTargetsOf(timeline, sources), [timeline, sources, locale])
   const resolution = React.useMemo(() => {
     const cueBindings = bindingsOf(timeline, bindings)
     return { cuts: cueBindings.cuts, sfxIds: cueBindings.sfx, musicCueId: cueBindings.musicCueId }
@@ -1030,8 +1047,8 @@ function App() {
       task.signal.throwIfAborted()
       const row = { ...segment, key, signature: cacheSignature(visiblePlan, segment) }
       setSegments((list) => [...list.filter((s) => s.start !== row.start).slice(-63), row])
-      setMessage(segment.reused ? '已复用分段预览' : '分段预览已就绪')
-    } catch (error) { setMessage(task.signal.aborted ? '已取消分段缓存' : error.message) }
+      setMessage(segment.reused ? tr('已复用分段预览') : tr('分段预览已就绪'))
+    } catch (error) { setMessage(task.signal.aborted ? tr('已取消分段缓存') : error.message) }
     finally { cacheRequest.current = null; setCaching(false) }
   }
   const previewInputs = React.useMemo(() => visiblePlan && ({
@@ -1057,7 +1074,7 @@ function App() {
     onFrame: onPreviewFrame,
     onBackend: setBackendLabel,
     onPlaying: onPreviewPlaying,
-    onError: (error) => setPreviewRefresh({ status: 'broken', error: '预览渲染失败：' + (error.message || error) }),
+    onError: (error) => setPreviewRefresh({ status: 'broken', error: tr('预览渲染失败：') + (error.message || error) }),
   })
   React.useEffect(() => {
     if (playing || !previewMedia.pending) return
@@ -1140,8 +1157,8 @@ function App() {
   React.useEffect(() => {
     if (renderJob?.status !== 'done' || !renderJob.id || notifiedJobsRef.current.has(renderJob.id)) return
     notifiedJobsRef.current.add(renderJob.id)
-    setMessage(renderJob.kind === 'jianying' ? '剪映草稿已生成，可在任务卡查看目录'
-      : '导出完成：' + (renderJob.outputUrl ? '可在任务卡打开成片' : '成片文件已保留'))
+    setMessage(renderJob.kind === 'jianying' ? tr('剪映草稿已生成，可在任务卡查看目录')
+      : tr('导出完成：') + (renderJob.outputUrl ? tr('可在任务卡打开成片') : tr('成片文件已保留')))
     postToParent({ type: 'drawai-workbench-exported', jobId: renderJob.id, projectId: BOOT.project?.projectId || '' })
   }, [renderJob?.id, renderJob?.status, renderJob?.kind, renderJob?.outputUrl])
 
@@ -1165,7 +1182,7 @@ function App() {
         window.sessionStorage.setItem(UI_STATE_KEY, snapshot)
         draftWarning.current = false
       } catch {
-        if (!draftWarning.current) setMessage('此标签页无法缓存完整草稿，关闭前请保存')
+        if (!draftWarning.current) setMessage(tr('此标签页无法缓存完整草稿，关闭前请保存'))
         draftWarning.current = true
       }
     }
@@ -1344,28 +1361,28 @@ function App() {
   const groupSelected = React.useCallback(() => {
     const clipIds = [...selectedClipIdSet]
     if (clipIds.length < 2) {
-      setMessage('先按住 Ctrl/⌘ 或 Shift 多选至少 2 个片段，再编组')
+      setMessage(tr('先按住 Ctrl/⌘ 或 Shift 多选至少 2 个片段，再编组'))
       return
     }
     try {
       snapshot()
       const next = runCommand(timelineRef.current, { op: 'group_clips', clipIds })
       apply(next)
-      setMessage('已编组 ' + clipIds.length + ' 个片段')
+      setMessage(tr('已编组 ') + clipIds.length + tr(' 个片段'))
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, selectedClipIdSet, snapshot])
 
   const ungroupSelected = React.useCallback(() => {
     const hit = selected?.kind === 'clip' ? clipInTimeline(timelineRef.current, selected.id) : null
     if (!hit?.clip.groupId) {
-      setMessage('当前选中的片段不在分组里')
+      setMessage(tr('当前选中的片段不在分组里'))
       return
     }
     try {
       snapshot()
       const next = runCommand(timelineRef.current, { op: 'ungroup_clips', groupId: hit.clip.groupId })
       apply(next)
-      setMessage('已解除片段分组')
+      setMessage(tr('已解除片段分组'))
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, selected, snapshot])
 
@@ -1394,12 +1411,12 @@ function App() {
       const startFrame = Math.min(playheadStore.getFrame(), Math.max(0, total - 1))
       const endFrame = Math.min(total, startFrame + Math.max(1, Math.round(fps * 2.5)))
       const next = runCommand(timelineRef.current, {
-        op: 'add_caption', subtitleId: id, text: '新字幕', startFrame, endFrame,
+        op: 'add_caption', subtitleId: id, text: tr('新字幕'), startFrame, endFrame,
       })
       apply(next)
       setSelected({ kind: 'caption', id })
       setSelectedClipIds([])
-      setMessage('已在播放头添加字幕')
+      setMessage(tr('已在播放头添加字幕'))
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, fps, playheadStore, snapshot, total])
 
@@ -1416,11 +1433,11 @@ function App() {
         ? { operations, baseRevision }
         : { timeline: submitted, baseRevision })
       if (result.conflict) {
-        setConflict({ revision: result.revision, error: result.error || '工程已被其他编辑修改' })
+        setConflict({ revision: result.revision, error: result.error || tr('工程已被其他编辑修改') })
         return null
       }
       if (baseRevision !== revisionRef.current) {
-        setConflict({ revision: result.revision, error: '保存期间版本已变化，请比较修改' })
+        setConflict({ revision: result.revision, error: tr('保存期间版本已变化，请比较修改') })
         return null
       }
       const saved = result.timeline || submitted
@@ -1434,7 +1451,7 @@ function App() {
       // drag, undo or keystroke: acknowledge only the submitted snapshot.
       if (timelineRef.current !== submitted) {
         fullSaveRequiredRef.current = true
-        setMessage('已保存先前的修改，最新编辑仍在草稿中')
+        setMessage(tr('已保存先前的修改，最新编辑仍在草稿中'))
         return null
       }
       setTimeline(saved)
@@ -1444,17 +1461,17 @@ function App() {
       setDirty(false)
       setConflict(null)
       fullSaveRequiredRef.current = false
-      setMessage(useOperations ? '已保存 ' + result.applied + ' 个变更' : '已保存')
+      setMessage(useOperations ? (result.applied === 1 ? tr('已保存 1 个变更') : tr('已保存 {count} 个变更', { count: result.applied })) : tr('已保存'))
       return { revision: result.revision }
     } catch (error) {
-      setMessage('保存失败：' + error.message)
+      setMessage(tr('保存失败：') + error.message)
       return null
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly])
 
   const saveCreative = React.useCallback(async (patch, styleSlug) => {
-    if (readOnly || writePending.current) throw new Error('当前工程不可写或正在保存')
-    if (conflictRef.current) throw new Error('请先比较时间线修改')
+    if (readOnly || writePending.current) throw new Error(tr('当前工程不可写或正在保存'))
+    if (conflictRef.current) throw new Error(tr('请先比较时间线修改'))
     const submitted = timelineRef.current
     const baseRevision = revisionRef.current
     writePending.current = true
@@ -1464,7 +1481,7 @@ function App() {
         ...(dirtyRef.current ? { timeline: submitted } : {}) })
       if (result.conflict || revisionRef.current !== baseRevision) {
         setConflict({ revision: result.revision, error: result.error })
-        throw new Error(result.error || '工程已变化，请比较修改')
+        throw new Error(result.error || tr('工程已变化，请比较修改'))
       }
       const settings = { creative: result.policy }
       if (styleSlug !== undefined) {
@@ -1494,26 +1511,26 @@ function App() {
         setFuture((list) => list.map((entry) => ({ ...entry, ...settings })))
       }
       setCreativeOpen(false)
-      setMessage('创作设置已保存')
+      setMessage(tr('创作设置已保存'))
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly])
 
   const decideCandidate = React.useCallback(async (decision, id, review) => {
-    if (readOnly || writePending.current) throw new Error('工程只读或正在保存')
+    if (readOnly || writePending.current) throw new Error(tr('工程只读或正在保存'))
     const taking = decision === 'accept'
     if (taking && (dirtyRef.current || conflictRef.current || !review || review.revision !== revisionRef.current)) {
-      throw new Error('请先保存草稿或重新比较最新版本')
+      throw new Error(tr('请先保存草稿或重新比较最新版本'))
     }
     const submitted = timelineRef.current
     writePending.current = true
     setSaving(true)
     try {
       const result = await request('decide-candidate', { id, decision, baseRevision: review?.revision, reviewKey: review?.reviewKey })
-      if (result.conflict) throw new Error(result.error || '候选已变化，请重新比较')
+      if (result.conflict) throw new Error(result.error || tr('候选已变化，请重新比较'))
       setCandidateCount((v) => Math.max(0, v - 1))
       if (!taking) return
       if (timelineRef.current !== submitted || dirtyRef.current || revisionRef.current !== review.revision) {
-        setConflict({ revision: result.revision, error: '候选已保存，期间又有编辑，请比较本地草稿' })
+        setConflict({ revision: result.revision, error: tr('候选已保存，期间又有编辑，请比较本地草稿') })
         return
       }
       snapshot()
@@ -1532,7 +1549,7 @@ function App() {
       setSelectedClipIds([result.candidate.clipId])
       seek(Math.floor((startFrame + endFrame - 1) / 2))
       setMessage(result.warnings?.find((w) => ['candidate_pending', 'history_write_failed'].includes(w.code))?.message ||
-        '已采用 ' + result.candidate.author + ' 的候选 · 可撤销')
+        tr('已采用 ') + result.candidate.author + tr(' 的候选 · 可撤销'))
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly, seek, snapshot])
 
@@ -1543,25 +1560,25 @@ function App() {
       const disk = await request('reload')
       if (writePending.current) return
       setReview({ base: baseTimelineRef.current, draft: timelineRef.current, disk })
-    } catch (err) { setMessage('读取最新版本失败：' + err.message) }
+    } catch (err) { setMessage(tr('读取最新版本失败：') + err.message) }
   }, [])
 
   const confirmReview = React.useCallback(async (detail, merged) => {
-    if (writePending.current || (readOnly && merged)) throw new Error('正在保存或当前工程只读')
-    if (detail.draft !== timelineRef.current || detail.base !== baseTimelineRef.current) throw new Error('本地编辑有变化，请返回草稿后重新比较')
+    if (writePending.current || (readOnly && merged)) throw new Error(tr('正在保存或当前工程只读'))
+    if (detail.draft !== timelineRef.current || detail.base !== baseTimelineRef.current) throw new Error(tr('本地编辑有变化，请返回草稿后重新比较'))
     writePending.current = true
     setSaving(true)
     try {
       const result = merged ? await request('save', { baseRevision: detail.disk.revision, timeline: merged }) : await request('reload')
       if (result.conflict || (!merged && detail.disk.revision !== result.revision)) {
         const disk = await request('reload')
-        const notice = '比较期间工程又有修改，已保留草稿，请按最新版本重新选择'
+        const notice = tr('比较期间工程又有修改，已保留草稿，请按最新版本重新选择')
         setConflict({ revision: disk.revision, error: notice })
         setReview({ ...detail, disk, notice })
         return
       }
       if (detail.draft !== timelineRef.current) {
-        setConflict({ revision: result.revision, error: '本地编辑又有变化，请重新比较' })
+        setConflict({ revision: result.revision, error: tr('本地编辑又有变化，请重新比较') })
         setReview(null)
         return
       }
@@ -1581,7 +1598,7 @@ function App() {
       fullSaveRequiredRef.current = false
       setBundleStale(result.bundleStale === true)
       playheadStore.setFrame(clamp(playheadStore.getFrame(), 0, Math.max(0, durationOf(next) - 1)), { immediate: true })
-      setMessage(merged ? '已保存比较结果，撤销会保留其他窗口的修改' : '已载入最新版本')
+      setMessage(merged ? tr('已保存比较结果，撤销会保留其他窗口的修改') : tr('已载入最新版本'))
     } finally { writePending.current = false; setSaving(false) }
   }, [readOnly, playheadStore])
 
@@ -1604,7 +1621,7 @@ function App() {
       await activatePreview(BOOT)
     } catch (error) {
       const failedSrc = !retry && BOOT.previewMedia?.pending && error.name === 'MediaPlaybackError' ? error.src : ''
-      if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: '预览加载失败：' + error.message, failedSrc })
+      if (workbenchMounted.current) setPreviewRefresh({ status: 'error', error: tr('预览加载失败：') + error.message, failedSrc })
     } finally { previewRefreshLock.current = false }
   }, [activatePreview])
 
@@ -1633,7 +1650,7 @@ function App() {
     try {
       const result = await request('bundle')
       if (!workbenchMounted.current) return
-      if (!result.bundleUrl) throw new Error('预览打包没有返回 bundle')
+      if (!result.bundleUrl) throw new Error(tr('预览打包没有返回 bundle'))
       if (conflictRef.current || playerRef.current?.isPlaying?.()) {
         setPreviewRefresh({ status: 'idle', error: '' })
         return
@@ -1645,7 +1662,7 @@ function App() {
       setPreviewRefresh({ status: 'idle', error: '' })
     } catch (error) {
       if (!workbenchMounted.current) return
-      setPreviewRefresh({ status: 'error', error: '自动更新预览失败：' + error.message })
+      setPreviewRefresh({ status: 'error', error: tr('自动更新预览失败：') + error.message })
       previewRetryTimer.current = setTimeout(() => {
         previewRetryTimer.current = null
         void autoRefreshRef.current?.()
@@ -1724,14 +1741,14 @@ function App() {
       const quality = exportEngine === 'drawai-2x' ? { backend: 'drawai', scale: 2 } : { backend: exportEngine }
       const result = await request('render', { baseRevision, format, ...quality, ...(quality.backend === 'drawai' && sampling) })
       if (result.conflict) {
-        setConflict({ revision: result.revision, error: result.error || '工程已保存为更新版本' })
+        setConflict({ revision: result.revision, error: result.error || tr('工程已保存为更新版本') })
         return
       }
       setRenderJob(result.job)
       setJobs((list) => [result.job, ...list.filter((item) => item.id !== result.job.id)])
-      setMessage('已提交导出：' + result.job.id + (result.job.backend ? ' · ' + result.job.backend : '') + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
+      setMessage(tr('已提交导出：') + result.job.id + (result.job.backend ? ' · ' + result.job.backend : '') + (result.warnings?.length ? ' · ' + result.warnings[0] : ''))
     } catch (error) {
-      setMessage('渲染启动失败：' + error.message)
+      setMessage(tr('渲染启动失败：') + error.message)
     } finally { setRenderBusy(false) }
   }, [conflict, dirty, renderBusy, save, exportEngine, sampling])
 
@@ -1745,7 +1762,7 @@ function App() {
 
   const addSourceAtPlayhead = React.useCallback((source, role, mode = 'insert') => {
     if (!source || !isPlayableSource(source)) {
-      setMessage('这张' + sourceTypeLabel(source) + '不能直接上轨；镜头卡和风格卡只用于参考')
+      setMessage(tr('这张') + sourceTypeLabel(source) + tr('不能直接上轨；镜头卡和风格卡只用于参考'))
       return
     }
     try {
@@ -1758,21 +1775,23 @@ function App() {
         startFrame: playheadStore.getFrame(),
       })
       apply(next)
-      setMessage('已把「' + sourceLabel(source) + '」' + (overwrite ? '覆盖到' : '添加到') + (role === 'main' ? '主轨' : '叠加轨') + '播放头')
+      setMessage(tr(overwrite ? '已把「{source}」覆盖到{track}播放头' : '已把「{source}」添加到{track}播放头', {
+        source: sourceLabel(source), track: tr(role === 'main' ? '主轨' : '叠加轨'),
+      }))
     } catch (error) { setMessage(error.message || String(error)) }
   }, [apply, playheadStore, snapshot])
 
   // A remote mutation can finish while a user is still editing in another
   // inspector. Never replace that draft with the server's older response.
   const changeProject = React.useCallback(async (action, args) => {
-    if (writePending.current || conflictRef.current) throw new Error('请先处理正在保存或冲突的修改')
+    if (writePending.current || conflictRef.current) throw new Error(tr('请先处理正在保存或冲突的修改'))
     const submitted = timelineRef.current
     writePending.current = true
     setSaving(true)
     try {
       const result = await request(action, args)
       if (submitted !== timelineRef.current || args.baseRevision !== revisionRef.current)
-        return { conflict: true, revision: result.revision, error: '操作期间还有新编辑，请比较修改' }
+        return { conflict: true, revision: result.revision, error: tr('操作期间还有新编辑，请比较修改') }
       return result
     } finally { writePending.current = false; setSaving(false) }
   }, [])
@@ -1789,8 +1808,8 @@ function App() {
       }
       const result = await changeProject('style', { sourceId: source.id, baseRevision: revisionRef.current })
       if (result.conflict) {
-        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
-        setMessage(result.error || '工程已被其他窗口修改，请先重新载入')
+        setConflict({ revision: result.revision, error: result.error || tr('工程已被其他窗口修改') })
+        setMessage(result.error || tr('工程已被其他窗口修改，请先重新载入'))
         return
       }
       setTimeline(result.timeline)
@@ -1809,8 +1828,8 @@ function App() {
       setBundleStale(result.bundleStale === true)
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
-      setMessage('已把「' + sourceLabel(source) + '」设为整片风格')
-    } catch (error) { setMessage('设置整片风格失败：' + error.message) }
+      setMessage(tr('已把「{source}」设为整片风格', { source: sourceLabel(source) }))
+    } catch (error) { setMessage(tr('设置整片风格失败：') + error.message) }
     finally { setStyleBusy(false) }
   }, [conflict, dirty, readOnly, save, styleBusy, changeProject])
 
@@ -1834,10 +1853,10 @@ function App() {
         const mergePlan = projectImportMergePlan(timelineRef.current, baseTimelineRef.current, diskTimeline)
         if (!mergePlan.importsOnly || !mergePlan.canAdvanceBase) {
           const conflictError = mergePlan.importsOnly
-            ? 'AI 或另一个窗口也修改了音轨，本地音频草稿仍保留'
-            : 'AI 或另一个窗口修改了时间轴结构，本地草稿仍保留'
+            ? tr('AI 或另一个窗口也修改了音轨，本地音频草稿仍保留')
+            : tr('AI 或另一个窗口修改了时间轴结构，本地草稿仍保留')
           setConflict({ revision: result.revision, error: conflictError })
-          setMessage((automatic ? '自动同步已暂停：' : '素材区已刷新；') + conflictError)
+          setMessage((automatic ? tr('自动同步已暂停：') : tr('素材区已刷新；')) + conflictError)
           return false
         }
         if (typeof result.revision === 'string' && result.revision) {
@@ -1859,11 +1878,11 @@ function App() {
         revisionRef.current = result.revision
       }
       setMessage(automatic
-        ? 'AI 新增的剪辑素材与音轨已同步；时间轴草稿、播放头与历史保持不变'
-        : '剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变')
+        ? tr('AI 新增的剪辑素材与音轨已同步；时间轴草稿、播放头与历史保持不变')
+        : tr('剪辑素材与音轨已更新；时间轴草稿、播放头与历史保持不变'))
       return true
     } catch (error) {
-      setMessage('刷新剪辑素材失败：' + error.message)
+      setMessage(tr('刷新剪辑素材失败：') + error.message)
       return false
     }
   }, [])
@@ -1874,9 +1893,9 @@ function App() {
     setImportingVideo(true)
     try {
       const result = await uploadLocalVideo(file)
-      if (await refreshSources()) setMessage((result.duplicate ? '复用已导入视频：' : '已导入：') + result.source.name)
+      if (await refreshSources()) setMessage((result.duplicate ? tr('复用已导入视频：') : tr('已导入：')) + result.source.name)
     } catch (error) {
-      setMessage('导入视频失败：' + error.message)
+      setMessage(tr('导入视频失败：') + error.message)
     } finally {
       setImportingVideo(false)
     }
@@ -1884,12 +1903,12 @@ function App() {
 
   const openCanvasPicker = React.useCallback(() => {
     if (readOnly) {
-      setMessage('当前画布是只读的，不能从画布添加素材')
+      setMessage(tr('当前画布是只读的，不能从画布添加素材'))
       return
     }
     setCanvasPicker({ loading: true, busy: false, error: '', nodes: [], selectedIds: [] })
     if (!postToParent({ type: 'drawai-workbench-pick-canvas' })) {
-      setCanvasPicker({ loading: false, busy: false, error: '画布窗口没有响应，请重新打开剪辑工作台', nodes: [], selectedIds: [] })
+      setCanvasPicker({ loading: false, busy: false, error: tr('画布窗口没有响应，请重新打开剪辑工作台'), nodes: [], selectedIds: [] })
     }
   }, [readOnly])
   const closeLibrary = React.useCallback(() => setLibraryOpen(false), [setLibraryOpen])
@@ -1897,18 +1916,18 @@ function App() {
   const importPickedCanvasNodes = React.useCallback(() => {
     const selectedIds = Array.isArray(canvasPicker?.selectedIds) ? canvasPicker.selectedIds.slice(0, 32) : []
     if (!selectedIds.length) {
-      setCanvasPicker((current) => current ? { ...current, error: '请至少选择一个画布元素' } : current)
+      setCanvasPicker((current) => current ? { ...current, error: tr('请至少选择一个画布元素') } : current)
       return
     }
     setCanvasPicker((current) => current ? { ...current, busy: true, error: '' } : current)
     if (!postToParent({ type: 'drawai-workbench-import-canvas', nodeIds: selectedIds, atFrame: playheadStore.getFrame() })) {
-      setCanvasPicker((current) => current ? { ...current, busy: false, error: '无法连接到画布，请重新打开剪辑工作台' } : current)
+      setCanvasPicker((current) => current ? { ...current, busy: false, error: tr('无法连接到画布，请重新打开剪辑工作台') } : current)
     }
   }, [canvasPicker?.selectedIds, playheadStore])
 
   const setSourceAsReference = React.useCallback((source, clipId) => {
     if (!clipId) {
-      setMessage('先在主轨放一个画面片段，再选择它作为参考目标')
+      setMessage(tr('先在主轨放一个画面片段，再选择它作为参考目标'))
       return
     }
     run((current) => runCommand(current, {
@@ -1924,13 +1943,13 @@ function App() {
         },
       },
     }))
-    setMessage('已把镜头卡设为指定片段的动效参考')
+    setMessage(tr('已把镜头卡设为指定片段的动效参考'))
   }, [run])
 
   const replaceSelectedSource = React.useCallback((clipId, sourceId) => {
     if (!clipId || !sourceId) return
     run((current) => runCommand(current, { op: 'replace_clip_asset', clipId, shotId: sourceId }))
-    setMessage('片段已换到所选素材版本；旧片段仍保留原版本引用')
+    setMessage(tr('片段已换到所选素材版本；旧片段仍保留原版本引用'))
   }, [run])
 
   const removeSourceFromProject = React.useCallback(async (source) => {
@@ -1947,8 +1966,8 @@ function App() {
         baseRevision: revisionRef.current,
       })
       if (result.conflict) {
-        setConflict({ revision: result.revision, error: result.error || '工程已被其他窗口修改' })
-        setMessage(result.error || '工程已被其他窗口修改，请重新载入后再删除')
+        setConflict({ revision: result.revision, error: result.error || tr('工程已被其他窗口修改') })
+        setMessage(result.error || tr('工程已被其他窗口修改，请重新载入后再删除'))
         return false
       }
       const next = result.timeline
@@ -1967,10 +1986,10 @@ function App() {
       setBundleStale(result.bundleStale === true)
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
-      setMessage('已从剪辑素材中删除「' + (result.removed?.name || sourceLabel(source)) + '」；画布原件未改动')
+      setMessage(tr('已从剪辑素材中删除「') + (result.removed?.name || sourceLabel(source)) + tr('」；画布原件未改动'))
       return true
     } catch (error) {
-      setMessage('删除剪辑素材失败：' + error.message)
+      setMessage(tr('删除剪辑素材失败：') + error.message)
       return false
     } finally {
       setSourceDeleting('')
@@ -1982,8 +2001,8 @@ function App() {
       const result = await request('jobs')
       setJobs(result.jobs || [])
       if (result.jobsRevision) jobsRevisionRef.current = result.jobsRevision
-      if (!options || options.silent !== true) setMessage('已刷新成片历史')
-    } catch (error) { setMessage('刷新成片历史失败：' + error.message) }
+      if (!options || options.silent !== true) setMessage(tr('已刷新成片历史'))
+    } catch (error) { setMessage(tr('刷新成片历史失败：') + error.message) }
   }, [])
 
   const syncDiskVersion = React.useCallback(async () => {
@@ -1996,7 +2015,7 @@ function App() {
       const result = await request('reload')
       if (writePending.current || revisionRef.current !== before || conflictRef.current) return false
       if (dirtyRef.current) return refreshSources({ automatic: true })
-      if (!result.timeline || typeof result.timeline !== 'object') throw new Error('磁盘工程没有有效时间轴')
+      if (!result.timeline || typeof result.timeline !== 'object') throw new Error(tr('磁盘工程没有有效时间轴'))
       const next = result.timeline
       setTimeline(next)
       timelineRef.current = next
@@ -2024,10 +2043,10 @@ function App() {
       setBundleStale(result.bundleStale === true)
       commandJournalRef.current.length = 0
       fullSaveRequiredRef.current = false
-      setMessage('AI 已更新工程，时间轴与素材已同步')
+      setMessage(tr('AI 已更新工程，时间轴与素材已同步'))
       return true
     } catch (error) {
-      setMessage('同步后台工程失败：' + error.message)
+      setMessage(tr('同步后台工程失败：') + error.message)
       return false
     }
   }, [playheadStore, refreshSources])
@@ -2041,7 +2060,7 @@ function App() {
   }, [])
 
   const close = React.useCallback(() => {
-    if (dirty && !window.confirm('时间轴还有未保存的修改，确定关闭工作台？')) return
+    if (dirty && !window.confirm(tr('时间轴还有未保存的修改，确定关闭工作台？'))) return
     closeConfirmed.current = true
     try { if (UI_STATE_KEY) window.sessionStorage.removeItem(UI_STATE_KEY) } catch { /* unavailable */ }
     if (!postToParent({ type: 'drawai-workbench-close' })) window.close()
@@ -2061,7 +2080,7 @@ function App() {
         setCanvasPicker({ loading: false, busy: false, error, nodes, selectedIds })
       } else if (type === 'drawai-workbench-import-result') {
         const message = typeof event.data?.message === 'string' && event.data.message
-          ? event.data.message : event.data?.ok === true ? '已加入剪辑工程' : '加入剪辑失败'
+          ? event.data.message : event.data?.ok === true ? tr('已加入剪辑工程') : tr('加入剪辑失败')
         setMessage(message)
         if (event.data?.ok === true) {
           setCanvasPicker(null)
@@ -2073,9 +2092,8 @@ function App() {
       else if (type === 'drawai-workbench-context') {
         const page = Number(event.data?.page)
         const canvas = typeof event.data?.canvas === 'string' ? event.data.canvas : ''
-        const node = document.querySelector('.wb-page')
-        if (node && Number.isFinite(page) && page > 0) node.textContent = '第 ' + page + ' 页'
-        if (canvas) document.title = 'DrawAI 剪辑工作台 · ' + canvas.split(/[\\/]/).pop()
+        if (Number.isFinite(page) && page > 0) setActivePage(page)
+        if (canvas) setActiveCanvas(canvas)
       }
       else if (type === 'drawai-workbench-suspend') {
         previewSuspended.current = true
@@ -2183,7 +2201,7 @@ function App() {
     const nextStart = placeholders.find((row) => row.startFrame > frame)?.startFrame ?? total
     const endFrame = Math.min(nextStart, frame + fps * 3)
     run((current) => {
-      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: '待补素材', startFrame: frame, endFrame })
+      const next = runCommand(current, { op: 'add_placeholder', placeholderId: id, name: tr('待补素材'), startFrame: frame, endFrame })
       selectPlaceholder(next.placeholders.find((row) => row.id === id))
       return next
     })
@@ -2221,11 +2239,11 @@ function App() {
     const target = clip || cue
     setTitleLayout({ at: playheadStore.getFrame(), revision, target: target && {
       start: clip ? clip.startFrame : cue.from, frames: clip ? clip.durationFrames : cue.durationInFrames,
-      label: clip ? '所选片段' : '所选音频' } })
+      label: clip ? tr('所选片段') : tr('所选音频') } })
   }
   function adoptTitles(result) {
     if (readOnly || conflict || saving || dirtyRef.current || result.revision !== revisionRef.current)
-      throw Error('工程状态已变化，请先保存或刷新后再试排')
+      throw Error(tr('工程状态已变化，请先保存或刷新后再试排'))
     const { operations, ranges } = result
     const next = COMMANDS.applyTimelineCommands(timelineRef.current, operations).timeline
     const clipId = operations.find((v) => v.clipId)?.clipId
@@ -2239,7 +2257,7 @@ function App() {
       setSelectedClipIds([clipId])
       setInspectorOpen(true)
     }
-    setMessage('已加入 ' + ranges.length + ' 段可编辑标题，可整体撤销')
+    setMessage(tr('已加入 ') + ranges.length + tr(' 段可编辑标题，可整体撤销'))
   }
   const openSequence = React.useCallback((source, clip) => {
     playerRef.current?.pause()
@@ -2273,68 +2291,69 @@ function App() {
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
 
   return (
+    <WorkbenchLanguage.Provider value={locale}>
     <PlayheadContext.Provider value={playheadStore}>
       <div className="wb-root" style={layout.style} data-expanded={expanded} ref={rootRef} tabIndex={-1} onPointerDownCapture={focusWorkbench} onPointerUpCapture={focusWorkbench}>
       <header className="wb-header">
-        <button type="button" className="wb-btn back" onClick={backToCanvas} title="返回画布，保留草稿、播放头和撤销历史" aria-label="返回画布">←<span> 返回画布</span></button>
+        <button type="button" className="wb-btn back" onClick={backToCanvas} title={tr('返回画布，保留草稿、播放头和撤销历史')} aria-label={tr('返回画布')}>←<span> {tr('返回画布')}</span></button>
         <div className="wb-heading" title={BOOT.project?.canvas || BOOT.project?.dir || ''}>
-          <div className="wb-title">{BOOT.project?.name || '剪辑工作台'}</div>
-          {BOOT.project?.page ? <span className="wb-page">第 {BOOT.project.page} 页</span> : null}
+          <div className="wb-title">{BOOT.project?.name || tr('剪辑工作台')}</div>
+          {activePage ? <span className="wb-page">{tr('第 {page} 页', { page: activePage })}</span> : null}
         </div>
         <div className="wb-meta">
           {timeline.width}×{timeline.height} · {fps}fps · {(total / fps).toFixed(2)}s
-          {main.clips.length ? ' · ' + main.clips.length + ' 镜' : ''}
-          {timeline.subtitles?.length ? ' · ' + timeline.subtitles.length + ' 字幕' : ''}
+          {main.clips.length ? ' · ' + (main.clips.length === 1 ? tr('1 镜') : tr('{count} 镜', { count: main.clips.length })) : ''}
+          {timeline.subtitles?.length ? ' · ' + (timeline.subtitles.length === 1 ? tr('1 字幕') : tr('{count} 字幕', { count: timeline.subtitles.length })) : ''}
           {timeline.scenes?.length ? ' · ' + timeline.scenes.length + ' Scene' : ''}
-          {overlayClipCount ? ' · 叠加 ' + overlayClipCount + ' 段 / ' + overlays.length + ' 层' : ''}
+          {overlayClipCount ? tr(' · 叠加 ') + clipCount(overlayClipCount) + ' / ' + (overlays.length === 1 ? tr('1 层') : tr('{count} 层', { count: overlays.length })) : ''}
         </div>
-        <button type="button" className="wb-btn wb-creative-toggle" aria-label="创作设置" disabled={saving}
-          title="创作方向、交付要求和锁定内容" onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
-          创作
+        <button type="button" className="wb-btn wb-creative-toggle" aria-label={tr('创作设置')} disabled={saving}
+          title={tr('创作方向、交付要求和锁定内容')} onClick={() => { playerRef.current?.pause(); setCreativeOpen(true) }}>
+          {tr('创作')}
         </button>
-        <button type="button" className="wb-btn wb-check-toggle" title="检查工程、画面和声音" disabled={saving}
-          onClick={() => { playerRef.current?.pause(); setChecksOpen(true) }}>检查</button>
+        <button type="button" className="wb-btn wb-check-toggle" title={tr('检查工程、画面和声音')} disabled={saving}
+          onClick={() => { playerRef.current?.pause(); setChecksOpen(true) }}>{tr('检查')}</button>
         <div className="wb-spacer" />
         <button type="button" className="wb-btn library-toggle" aria-expanded={libraryOpen} aria-controls="wb-library"
-          title="展开或收起剪辑素材" onClick={() => {
+          title={tr('展开或收起剪辑素材')} onClick={() => {
             const next = !libraryOpen
             setLibraryOpen(next)
             if (next && inspectorDrawer) setInspectorOpen(false)
-          }}>素材</button>
+          }}>{tr('素材')}</button>
         <button type="button" className="wb-btn inspector-toggle" onClick={() => {
           const next = !inspectorOpen
           setInspectorOpen(next)
           if (next && typeof window !== 'undefined' && window.innerWidth <= 980) setLibraryOpen(false)
-        }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title="展开或收起片段属性">属性</button>
+        }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title={tr('展开或收起片段属性')}>{tr('属性')}</button>
         <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => conflict ? showReview() : save()} disabled={readOnly || saving || !dirty}
-          title={dirty ? '保存时间轴修改' : '时间轴已保存'} aria-label={dirty ? '保存时间轴，当前有未保存修改' : '时间轴已保存'}>{saving ? '保存中…' : dirty ? '未保存' : '已保存'}</button>
-        <button className="wb-btn primary wb-export" aria-label={someActive ? '导出中' : '导出成片'} onClick={() => startRender()}
-          disabled={readOnly || renderBusy || someActive}>{someActive ? '导出中…' : <>导出<span>成片</span></>}</button>
+          title={dirty ? tr('保存时间轴修改') : tr('时间轴已保存')} aria-label={dirty ? tr('保存时间轴，当前有未保存修改') : tr('时间轴已保存')}>{saving ? tr('保存中…') : dirty ? tr('未保存') : tr('已保存')}</button>
+        <button className="wb-btn primary wb-export" aria-label={someActive ? tr('导出中') : tr('导出成片')} onClick={() => startRender()}
+          disabled={readOnly || renderBusy || someActive}>{someActive ? tr('导出中…') : <>{tr('导出')}<span>{tr('成片')}</span></>}</button>
         <MoreMenu count={candidateCount}>
           <button type="button" className="wb-btn" aria-pressed={selected?.kind === 'project'} onClick={() => {
             setSelected({ kind: 'project' })
             setSelectedClipIds([])
             setInspectorOpen(true)
             if (window.innerWidth <= 980) setLibraryOpen(false)
-          }}>工程规格</button>
-          <button type="button" className="wb-btn wb-candidate-toggle" title="派发镜头任务和比较 Agent 提交的候选" aria-label="镜头候选"
+          }}>{tr('工程规格')}</button>
+          <button type="button" className="wb-btn wb-candidate-toggle" title={tr('派发镜头任务和比较 Agent 提交的候选')} aria-label={tr('镜头候选')}
             disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
-            镜头候选{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
+            {tr('镜头候选')}{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
           </button>
-          <label>成片导出引擎
-            <select className="wb-btn" aria-label="成片导出引擎" value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
-              title="DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。">
-              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '标准渲染（需运行时）' : '标准渲染'}</option>
-              <option value="auto">自动（优先 DrawAI）</option>
-              <option value="drawai">DrawAI 合成</option><option value="drawai-2x">DrawAI 精细 2×</option>
-              <option value="ffmpeg">优先直剪</option>
+          <label>{tr('成片导出引擎')}
+            <select className="wb-btn" aria-label={tr('成片导出引擎')} value={exportEngine} onChange={(e) => chooseExportEngine(e.target.value)}
+              title={tr('DrawAI 逐帧合成。精细 2× 先按两倍宽高绘制再缩回工程尺寸，更适合细线和小字，导出耗时更长。常用 TSX 场景自动在隔离线程中合成。')}>
+              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? tr('标准渲染（需运行时）') : tr('标准渲染')}</option>
+              <option value="auto">{tr('自动（优先 DrawAI）')}</option>
+              <option value="drawai">{tr('DrawAI 合成')}</option><option value="drawai-2x">{tr('DrawAI 精细 2×')}</option>
+              <option value="ffmpeg">{tr('优先直剪')}</option>
             </select>
           </label>
           <button className="wb-btn" type="button" disabled={readOnly || !!conflict || renderBusy || playing || someActive}
-            aria-label="时间采样与精确抽帧" title="按当前时间采样检查画面。不会改变实时播放预算。"
+            aria-label={tr('时间采样与精确抽帧')} title={tr('按当前时间采样检查画面。不会改变实时播放预算。')}
             onClick={() => setProofFrame(getPlayhead())}>{sampling && exportEngine.startsWith('drawai')
-              ? '时间采样 · ' + (sampling.shutter ? sampling.samples : 1) + ' 次' : '时间采样与精确抽帧'}</button>
-          <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>导出剪映草稿</button>
+              ? tr('时间采样 · ') + (sampling.shutter ? sampling.samples : 1) + tr(' 次') : tr('时间采样与精确抽帧')}</button>
+          <button className="wb-btn" onClick={() => startRender('jianying-project')} disabled={readOnly || renderBusy || someActive}>{tr('导出剪映草稿')}</button>
         </MoreMenu>
       </header>
 
@@ -2357,16 +2376,16 @@ function App() {
       {titleLayout && <TitleLayout context={titleLayout} fps={fps} total={total} request={request}
         blocked={dirty || readOnly || !!conflict || saving || revision !== titleLayout.revision}
         onApply={adoptTitles} onClose={() => setTitleLayout(null)} />}
-      {readOnly ? <div className="wb-banner">只读模式下可以预览和试编，改动不会保存。</div> : null}
+      {readOnly ? <div className="wb-banner">{tr('只读模式下可以预览和试编，改动不会保存。')}</div> : null}
       {conflict && <div className="wb-banner wb-draft-conflict">
-        <span>{conflict.error || '另一窗口已保存新版本，当前草稿已保留'}</span>
-        <button className="wb-btn" disabled={saving} onClick={showReview}>比较修改</button>
+        <span>{conflict.error || tr('另一窗口已保存新版本，当前草稿已保留')}</span>
+        <button className="wb-btn" disabled={saving} onClick={showReview}>{tr('比较修改')}</button>
       </div>}
       {review && <TimelineReview key={review.disk.revision} review={review} readOnly={readOnly}
         onCancel={() => setReview(null)} onConfirm={confirmReview} />}
-      {bundleStale && readOnly ? <div className="wb-banner"><span>素材或场景已变化；当前为只读，重新打开工作台后会更新预览。</span></div> : null}
+      {bundleStale && readOnly ? <div className="wb-banner"><span>{tr('素材或场景已变化；当前为只读，重新打开工作台后会更新预览。')}</span></div> : null}
       <div className="wb-main">
-        {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label="收起剪辑素材" onClick={() => setLibraryOpen(false)} /> : null}
+        {libraryOpen ? <button type="button" className="wb-library-backdrop" aria-label={tr('收起剪辑素材')} onClick={() => setLibraryOpen(false)} /> : null}
         <SourceMonitorContext.Provider value={monitorSource}>
         <SourceLibrary arrange={readOnly ? null : editNative}
           open={libraryOpen} onClose={closeLibrary}
@@ -2377,39 +2396,39 @@ function App() {
           onPickCanvas={openCanvasPicker} onImportVideo={importVideo} importingVideo={importingVideo}
         />
         </SourceMonitorContext.Provider>
-        {libraryOpen && layout.handle('library', '调整素材库宽度')}
+        {libraryOpen && layout.handle('library', tr('调整素材库宽度'))}
         <div className="wb-preview-col">
           <div className="wb-transport">
-            <button className="wb-btn" aria-pressed={!sourceMonitor} onClick={() => showSource(null)}>成片</button>
-            {sourceMonitor && <span>素材试播</span>}
-            <select className="wb-btn" aria-label="预览引擎" value={backend} disabled={playing}
-              title="混合预览按图层选择 WebGL、DOM 或 Remotion，兼容预览沿用标准渲染合成"
+            <button className="wb-btn" aria-pressed={!sourceMonitor} onClick={() => showSource(null)}>{tr('成片')}</button>
+            {sourceMonitor && <span>{tr('素材试播')}</span>}
+            <select className="wb-btn wb-preview-engine" aria-label={tr('预览引擎')} value={backend} disabled={playing}
+              title={tr('混合预览按图层选择 WebGL、DOM 或 Remotion，兼容预览沿用标准渲染合成')}
               onChange={(e) => {
                 chooseBackend(e.target.value)
                 try { window.localStorage.setItem('drawai.workbench.preview-engine', e.target.value) } catch { /* optional */ }
               }}>
-              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? '兼容预览（需运行时）' : '兼容预览'}</option>
-              <option value="media">混合预览</option>
+              <option value="remotion" disabled={BOOT.nativeOnly}>{BOOT.nativeOnly ? tr('兼容预览（需运行时）') : tr('兼容预览')}</option>
+              <option value="media">{tr('混合预览')}</option>
             </select>
             {backend === 'media' && (previewMedia.videos?.length > 0 || timeline.shots.some((shot) => shot.previewVideo)) &&
-              <select className="wb-btn" aria-label="代理跳帧方式" value={proxyMode} disabled={playing}
-                title="暂停或拖动时使用。自动模式先用视频解码，回看时复用缓存。"
+              <select className="wb-btn" aria-label={tr('代理跳帧方式')} value={proxyMode} disabled={playing}
+                title={tr('暂停或拖动时使用。自动模式先用视频解码，回看时复用缓存。')}
                 onChange={(event) => setProxyMode(event.target.value)}>
-                <option value="auto">跳帧 · 自动</option>
-                <option value="webcodecs">跳帧 · WebCodecs</option>
-                <option value="video">跳帧 · 不缓存</option>
+                <option value="auto">{tr('跳帧 · 自动')}</option>
+                <option value="webcodecs">{tr('跳帧 · WebCodecs')}</option>
+                <option value="video">{tr('跳帧 · 不缓存')}</option>
               </select>}
             <ResourceMonitor label={backendLabel} playerRef={playerRef} profile={resourceProfile}
               choose={chooseBudget} playing={playing} request={request} readOnly={readOnly} />
             <button className="wb-btn" onClick={cacheHere}
               disabled={!caching && (readOnly || dirty || !!codeDraft || playing || !previewReady || bundleStale || !!conflict || !!sourceMonitor)}
-              title={dirty ? '保存时间线后可缓存' : '后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效'}>
-              {caching ? '取消缓存' : '缓存本段'}</button>
-            {segments.length > 0 && <button className="wb-btn" onClick={() => setSegments([])}>停用缓存</button>}
+              title={dirty ? tr('保存时间线后可缓存') : tr('后台渲染播放头所在的 3 秒区间，绿色标记表示缓存生效')}>
+              {caching ? tr('取消缓存') : tr('缓存本段')}</button>
+            {segments.length > 0 && <button className="wb-btn" onClick={() => setSegments([])}>{tr('停用缓存')}</button>}
             <button className="wb-btn" disabled={readOnly || playing || !!sourceMonitor} aria-pressed={editingStage}
-              onClick={() => { editStage(!editingStage); setDraftPose(null) }}>画面编辑</button>
+              onClick={() => { editStage(!editingStage); setDraftPose(null) }}>{tr('画面编辑')}</button>
             <span className="wb-spacer" />
-            <button className="wb-btn" onClick={() => expand(!expanded)}>{expanded ? '恢复布局' : '放大预览'}</button>
+            <button className="wb-btn" onClick={() => expand(!expanded)}>{expanded ? tr('恢复布局') : tr('放大预览')}</button>
           </div>
           <div className="wb-stage" onClick={previewInputs ? togglePlay : undefined}>
             <div ref={stageRef} className="wb-stage-frames" />
@@ -2420,17 +2439,17 @@ function App() {
               enter={(instancePath, focusClip) => editSequence({ instancePath, focusClip, projectFrame: getPlayhead() })}
               pause={() => playerRef.current?.pause()} preview={setDraftPose} commit={editNative} />}
             {!previewReady ? <div className="wb-stage-empty">
-              {BOOT.bundleError || '正在加载视频预览…'}
+              {BOOT.bundleError || tr('正在加载视频预览…')}
             </div> : null}
-            {previewRefresh.status === 'refreshing' ? <span className="wb-preview-status" role="status">正在更新场景预览…</span> : null}
+            {previewRefresh.status === 'refreshing' ? <span className="wb-preview-status" role="status">{tr('正在更新场景预览…')}</span> : null}
             {planState.error || previewRefresh.error || scenePack?.previewIssue ? <span className="wb-preview-status error" role="status">
-              {planState.error ? '时间轴数据无效：' + planState.error : previewRefresh.error || scenePack?.previewIssue}
+              {planState.error ? tr('时间轴数据无效：') + planState.error : previewRefresh.error || scenePack?.previewIssue}
             </span> : null}
           </div>
           {previewMedia.pending || previewMedia.warnings?.length ? <div className="wb-banner" role="status">
             <span title={(previewMedia.warnings || []).join('\n')}>
-              {previewMedia.pending ? '正在后台准备代理素材，暂停后自动启用。'
-                : '部分预览代理不可用，将使用原素材。' + (previewMedia.warnings?.[0] || '')}
+              {previewMedia.pending ? tr('正在后台准备代理素材，暂停后自动启用。')
+                : tr('部分预览代理不可用，将使用原素材。') + (previewMedia.warnings?.[0] || '')}
             </span>
           </div> : null}
           <TransportControls fps={fps} total={total} loop={loop} setLoop={setLoop} seek={seek}
@@ -2438,10 +2457,10 @@ function App() {
             previewQuality={previewQuality} choosePreviewQuality={choosePreviewQuality} />
         </div>
 
-        {inspectorOpen && layout.handle('inspector', '调整属性宽度')}
-        {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label="收起片段属性" onClick={() => setInspectorOpen(false)} /> : null}
-        <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} inert={!inspectorOpen} aria-label="片段属性">
-          <div className="wb-inspector-head"><h3>属性</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label="收起片段属性">收起</button></div>
+        {inspectorOpen && layout.handle('inspector', tr('调整属性宽度'))}
+        {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label={tr('收起片段属性')} onClick={() => setInspectorOpen(false)} /> : null}
+        <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} inert={!inspectorOpen} aria-label={tr('片段属性')}>
+          <div className="wb-inspector-head"><h3>{tr('属性')}</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label={tr('收起片段属性')}>{tr('收起')}</button></div>
           {selected?.kind === 'project' ? (
             <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
               timeline={timeline} readOnly={readOnly} onCommand={editNative} />
@@ -2463,7 +2482,7 @@ function App() {
             <div>
               <h4>{selectedScene.name}</h4>
               {selectedScene.purpose ? <p>{selectedScene.purpose}</p> : null}
-              <StylePicker label="场景风格" assignment={selectedScene} inherited="继承整片风格"
+              <StylePicker label={tr('场景风格')} assignment={selectedScene} inherited={tr('继承整片风格')}
                 resolved={styleResolver.scene(selectedScene.id)} disabled={readOnly || timeline.tracks.some((track) =>
                   track.locked && track.clips.some((clip) => clip.sceneId === selectedScene.id))}
                 onChange={(styleSlug) => editNative({ op: 'set_scene_style', sceneId: selectedScene.id, styleSlug, replace: true })} />
@@ -2480,21 +2499,21 @@ function App() {
             />
           ) : (
             <div className="wb-empty">
-              选中时间轴上的片段、字幕或音频，在这里调整属性。
+              {tr('选中时间轴上的片段、字幕或音频，在这里调整属性。')}
               <details className="wb-tips">
-                <summary>剪辑快捷键与操作</summary>
-                <p>空格播放或暂停。← → 逐帧移动，按住 Shift 每次跳一秒。</p>
-                <p>拖动主轨片段重排，拖两端裁剪。选中片段后按 S 在播放头处分割。</p>
-                <p>按住 Ctrl、⌘ 或 Shift 多选，再点「编组」。叠加轨分组可一起移动。</p>
-                <p>拖动字幕调时间，选中后改文字和颜色。音频可调音量和时长，卡点音频要先解除绑定才能移动。</p>
+                <summary>{tr('剪辑快捷键与操作')}</summary>
+                <p>{tr('空格播放或暂停。← → 逐帧移动，按住 Shift 每次跳一秒。')}</p>
+                <p>{tr('拖动主轨片段重排，拖两端裁剪。选中片段后按 S 在播放头处分割。')}</p>
+                <p>{tr('按住 Ctrl、⌘ 或 Shift 多选，再点「编组」。叠加轨分组可一起移动。')}</p>
+                <p>{tr('拖动字幕调时间，选中后改文字和颜色。音频可调音量和时长，卡点音频要先解除绑定才能移动。')}</p>
               </details>
             </div>
           )}
 
           <div className="wb-render">
             <div className="wb-inspector-head" style={{ marginBottom: 4 }}>
-              <h3 style={{ margin: 0 }}>{renderJob || jobs.length ? '导出任务' : '暂无导出任务'}</h3>
-              <button type="button" className="wb-btn icon" onClick={refreshJobs} title="刷新导出任务">刷新</button>
+              <h3 style={{ margin: 0 }}>{renderJob || jobs.length ? tr('导出任务') : tr('暂无导出任务')}</h3>
+              <button type="button" className="wb-btn icon" onClick={refreshJobs} title={tr('刷新导出任务')}>{tr('刷新')}</button>
             </div>
             {renderJob ? <JobCard job={renderJob} currentRevision={revision} dirty={dirty} onCancel={cancelRender}
               retry={!readOnly && !someActive && !renderBusy && !conflict ? startRender : null} /> : null}
@@ -2506,7 +2525,7 @@ function App() {
         </aside>
       </div>
 
-      {layout.handle('tracks', '调整时间轴高度')}
+      {layout.handle('tracks', tr('调整时间轴高度'))}
       <TimelinePanel onCommand={editNative} onGraphic={addGraphic} onTitles={showTitles} previewSegments={previewSegments}
         timeline={timeline} sources={sources} ppf={ppf} setPpf={setPpf} total={total} fps={fps}
         selected={selected} selectedClipIds={selectedClipIdSet} selectedGroupId={selectedGroupId} clipGroups={clipGroups}
@@ -2548,6 +2567,7 @@ function App() {
       ) : null}
       </div>
     </PlayheadContext.Provider>
+    </WorkbenchLanguage.Provider>
   )
 }
 
@@ -2556,25 +2576,25 @@ function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onI
   const nodes = Array.isArray(state.nodes) ? state.nodes : []
   return (
     <div className="wb-picker-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <section className="wb-picker" role="dialog" aria-modal="true" aria-label="从画布添加素材">
+      <section className="wb-picker" role="dialog" aria-modal="true" aria-label={tr('从画布添加素材')}>
         <div className="wb-picker-head">
-          <h3>从画布添加</h3>
-          <span className="wb-mini">{nodes.length} 个元素 · 已选 {selected.size}</span>
+          <h3>{tr('从画布添加')}</h3>
+          <span className="wb-mini">{nodes.length} {tr('个元素 · 已选')} {selected.size}</span>
           <span className="wb-spacer" />
-          <button type="button" className="wb-btn icon" onClick={onClose} aria-label="关闭画布元素选择">关闭</button>
+          <button type="button" className="wb-btn icon" onClick={onClose} aria-label={tr('关闭画布元素选择')}>{tr('关闭')}</button>
         </div>
         <div className="wb-picker-body">
-          {state.loading ? <div className="wb-picker-empty">正在读取当前页的画布元素…</div>
-          : !nodes.length ? <div className="wb-picker-empty">{state.error || '当前页没有可加入的字形、图片、视频、卡片或音频元素。'}</div>
+          {state.loading ? <div className="wb-picker-empty">{tr('正在读取当前页的画布元素…')}</div>
+          : !nodes.length ? <div className="wb-picker-empty">{state.error || tr('当前页没有可加入的字形、图片、视频、卡片或音频元素。')}</div>
           : nodes.map((node) => {
             const checked = selected.has(node.id)
             const disabled = readOnly || node.locked || state.busy
             return (
               <label key={node.id} className={'wb-picker-row' + (checked ? ' selected' : '') + (disabled && !checked ? ' disabled' : '')}
-                title={node.locked ? '这个元素在锁定图层上，先解锁再添加' : node.id}>
+                title={node.locked ? tr('这个元素在锁定图层上，先解锁再添加') : node.id}>
                 <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggle(node.id)} />
                 <span className="name">{node.label || node.id}</span>
-                {node.audio ? <span className="kind">音频轨</span> : <span className="kind">{node.kind || '元素'}</span>}
+                {node.audio ? <span className="kind">{tr('音频轨')}</span> : <span className="kind">{node.kind || tr('元素')}</span>}
                 {node.width && node.height ? <span className="size">{Math.round(node.width)}×{Math.round(node.height)}</span> : null}
               </label>
             )
@@ -2583,12 +2603,12 @@ function CanvasNodePicker({ state, readOnly, onClose, onToggle, onSelectAll, onI
         {state.error && nodes.length ? <div className="wb-picker-error" role="alert">{state.error}</div> : null}
         <div className="wb-picker-foot">
           <button type="button" className="wb-btn" disabled={state.loading || state.busy || readOnly || !nodes.length}
-            onClick={onSelectAll}>全选可加入项</button>
-          <span className="wb-mini">一次最多 32 个；音频会按工作台播放头加入对应音轨</span>
+            onClick={onSelectAll}>{tr('全选可加入项')}</button>
+          <span className="wb-mini">{tr('一次最多 32 个；音频会按工作台播放头加入对应音轨')}</span>
           <span className="wb-spacer" />
-          <button type="button" className="wb-btn" disabled={state.busy} onClick={onClose}>取消</button>
+          <button type="button" className="wb-btn" disabled={state.busy} onClick={onClose}>{tr('取消')}</button>
           <button type="button" className="wb-btn primary" disabled={state.loading || state.busy || readOnly || !selected.size}
-            onClick={onImport}>{state.busy ? '加入中…' : '加入剪辑工程'}</button>
+            onClick={onImport}>{state.busy ? tr('加入中…') : tr('加入剪辑工程')}</button>
         </div>
       </section>
     </div>
@@ -2605,11 +2625,11 @@ function StylePicker({ label, assignment, inherited, resolved, disabled, onChang
         <span>{label}</span>
         <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
           <option value="">{inherited}</option>
-          {custom ? <option value="__custom" disabled>{slug || '局部参数'}</option> : null}
-          {builtinMotionStyles.map((style) => <option key={style.slug} value={style.slug}>{style.name}</option>)}
+          {custom ? <option value="__custom" disabled>{slug || tr('局部参数')}</option> : null}
+          {builtinMotionStyles.map((style) => <option key={style.slug} value={style.slug}>{tr(style.name)}</option>)}
         </select>
       </label>
-      {resolved?.name && resolved.slug !== slug ? <div className="wb-mini">当前生效 · {resolved.name}</div> : null}
+      {resolved?.name && resolved.slug !== slug ? <div className="wb-mini">{tr('当前生效 ·')} {resolved.name}</div> : null}
     </>
   )
 }
@@ -2629,7 +2649,7 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
       return { count: Object.values(changes).reduce((n, rows) => n + rows.length, 0), changes }
     } catch (error) { return { reason:error.message } }
   }, [duration, shorter, timeline])
-  const fields = [['width', '宽度（像素）'], ['height', '高度（像素）'], ['fps', '帧率'], ['duration', '时长（秒）']]
+  const fields = [['width', tr('宽度（像素）')], ['height', tr('高度（像素）')], ['fps', tr('帧率')], ['duration', tr('时长（秒）')]]
   const submit = (event) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -2639,7 +2659,7 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
   }
   return (
     <form onSubmit={submit}>
-      <h4>工程规格</h4>
+      <h4>{tr('工程规格')}</h4>
       {fields.map(([key, label]) => (
         <label key={key} className="wb-field">{label}
           <input type="number" name={key} defaultValue={values[key]} step={key === 'duration' ? 'any' : 1}
@@ -2649,11 +2669,11 @@ function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
       ))}
       {trim?.reason && <p className="wb-hint" role="alert">{trim.reason}</p>}
       {trim?.count > 0 && <div className="wb-field">
-        <label><input type="checkbox" aria-label="同步裁短片尾" name="trimTail" disabled={readOnly} /> 同步裁短片尾</label>
-        <small>只裁右侧，起点不动。涉及 {trim.changes.clips.length} 个片段、{trim.changes.audio.length} 条音轨、{trim.changes.subtitles.length} 条字幕。
-          {trim.changes.scenes.length + trim.changes.placeholders.length > 0 && '场景与占位一起收尾。'}可一次撤销。</small>
+        <label><input type="checkbox" aria-label={tr('同步裁短片尾')} name="trimTail" disabled={readOnly} /> {tr('同步裁短片尾')}</label>
+        <small>{tr('只裁右侧，起点不动。涉及')} {trim.changes.clips.length} {tr('个片段、')}{trim.changes.audio.length} {tr('条音轨、')}{trim.changes.subtitles.length} {tr('条字幕。')}
+          {trim.changes.scenes.length + trim.changes.placeholders.length > 0 && tr('场景与占位一起收尾。')}{tr('可一次撤销。')}</small>
       </div>}
-      <button type="submit" className="wb-btn" disabled={readOnly}>应用规格</button>
+      <button type="submit" className="wb-btn" disabled={readOnly}>{tr('应用规格')}</button>
     </form>
   )
 }
@@ -2677,27 +2697,27 @@ function PlaceholderInspector({ row, fps, sources, readOnly, locked, onCommand }
   }
   return (
     <div>
-      <h4>素材占位 · {PLACEHOLDER_STATUS[row.status]}</h4>
-      <div className="wb-mini">{timecode(row.startFrame, fps)} – {timecode(row.endFrame, fps)} · 待补 {(row.remainingFrames / fps).toFixed(2)} 秒</div>
+      <h4>{tr('素材占位 ·')} {tr(PLACEHOLDER_STATUS[row.status])}</h4>
+      <div className="wb-mini">{timecode(row.startFrame, fps)} – {timecode(row.endFrame, fps)} {tr('· 待补')} {(row.remainingFrames / fps).toFixed(2)} {tr('秒')}</div>
       <form onSubmit={save}>
-        <label className="wb-field">素材名称<input name="name" required defaultValue={row.name} disabled={readOnly} /></label>
-        <label className="wb-field">起始帧<input type="number" name="startFrame" required min={0} defaultValue={row.startFrame} disabled={readOnly} /></label>
-        <label className="wb-field">结束帧（不含）<input type="number" name="endFrame" required min={1} defaultValue={row.endFrame} disabled={readOnly} /></label>
-        <label className="wb-field">对应口播<textarea name="script" defaultValue={row.script} disabled={readOnly} /></label>
-        <label className="wb-field">录制内容<textarea name="notes" defaultValue={row.notes} disabled={readOnly} /></label>
-        <label className="wb-field">画面比例<input name="aspectRatio" placeholder="16:9" defaultValue={row.aspectRatio} disabled={readOnly} /></label>
-        <label className="wb-field">景别或取景<input name="framing" placeholder="全屏、局部特写或窗口" defaultValue={row.framing} disabled={readOnly} /></label>
-        <label className="wb-field">操作标注<textarea name="annotations" defaultValue={row.annotations} disabled={readOnly} /></label>
-        <button type="submit" className="wb-btn" disabled={readOnly}>应用占位</button>
+        <label className="wb-field">{tr('素材名称')}<input name="name" required defaultValue={row.name} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('起始帧')}<input type="number" name="startFrame" required min={0} defaultValue={row.startFrame} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('结束帧（不含）')}<input type="number" name="endFrame" required min={1} defaultValue={row.endFrame} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('对应口播')}<textarea name="script" defaultValue={row.script} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('录制内容')}<textarea name="notes" defaultValue={row.notes} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('画面比例')}<input name="aspectRatio" placeholder="16:9" defaultValue={row.aspectRatio} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('景别或取景')}<input name="framing" placeholder={tr('全屏、局部特写或窗口')} defaultValue={row.framing} disabled={readOnly} /></label>
+        <label className="wb-field">{tr('操作标注')}<textarea name="annotations" defaultValue={row.annotations} disabled={readOnly} /></label>
+        <button type="submit" className="wb-btn" disabled={readOnly}>{tr('应用占位')}</button>
       </form>
       <form onSubmit={fill} className="wb-render">
-        <label className="wb-field">填入主轨素材
+        <label className="wb-field">{tr('填入主轨素材')}
           <select name="shotId" required defaultValue="" disabled={readOnly || locked || !fillable}>
-            <option value="">选择已导入素材</option>
+            <option value="">{tr('选择已导入素材')}</option>
             {playable.map((source) => <option key={source.id} value={source.id}>{sourceLabel(source)}</option>)}
           </select>
         </label>
-        <button type="submit" className="wb-btn" disabled={readOnly || locked || !fillable || !playable.length}>填入空档</button>
+        <button type="submit" className="wb-btn" disabled={readOnly || locked || !fillable || !playable.length}>{tr('填入空档')}</button>
       </form>
     </div>
   )
@@ -2729,50 +2749,50 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
     <label className="wb-field">
       <span>{label}</span>
       <select value={value} required disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        <option value="">选择元素</option>
+        <option value="">{tr('选择元素')}</option>
         {rows.map((item) => <option key={item.id} value={item.id}>{item.label || item.id}</option>)}
       </select>
     </label>
   )
   return (
     <form onSubmit={saveTransition} className="wb-field">
-      <strong>转场至 {sourceLabel(toSource) || to.id}</strong>
-      {transition?.problem ? <div className="wb-mini">暂停应用 · {transition.problem}</div> : null}
-      <label className="wb-field"><span>类型</span>
+      <strong>{tr('转场至')} {sourceLabel(toSource) || to.id}</strong>
+      {transition?.problem ? <div className="wb-mini">{tr('暂停应用 ·')} {transition.problem}</div> : null}
+      <label className="wb-field"><span>{tr('类型')}</span>
         <select value={draft.type} disabled={disabled} onChange={(event) => update({ type: event.target.value })}>
           {TRANSITION_TYPES.map((type) => <option key={type} value={type}
-            disabled={type === 'shared_element' && !(sourceElements.length && targetElements.length)}>{TRANSITION_LABELS[type]}</option>)}
+            disabled={type === 'shared_element' && !(sourceElements.length && targetElements.length)}>{tr(TRANSITION_LABELS[type])}</option>)}
         </select>
       </label>
-      <label className="wb-field"><span>时长（帧）</span>
+      <label className="wb-field"><span>{tr('时长（帧）')}</span>
         <input type="number" min={2} step={1} required value={draft.durationFrames} disabled={disabled}
           onChange={(event) => update({ durationFrames: event.target.value })} />
       </label>
-      <label className="wb-field"><span>缓动</span>
-        <EasingSelect label="转场缓动" value={draft.easing} disabled={disabled} change={(easing) => update({ easing })} />
+      <label className="wb-field"><span>{tr('缓动')}</span>
+        <EasingSelect label={tr('转场缓动')} value={draft.easing} disabled={disabled} change={(easing) => update({ easing })} />
       </label>
       <CurveEditor value={draft.easing} disabled={disabled} change={(easing) => update({ easing })} />
-      {draft.type === 'wipe' ? <label className="wb-field"><span>揭示方向</span>
+      {draft.type === 'wipe' ? <label className="wb-field"><span>{tr('揭示方向')}</span>
         <select value={draft.direction} disabled={disabled} onChange={(event) => update({ direction: event.target.value })}>
-          {WIPE_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{DIRECTION_LABELS[direction]}</option>)}
+          {WIPE_DIRECTIONS.map((direction) => <option key={direction} value={direction}>{tr(DIRECTION_LABELS[direction])}</option>)}
         </select>
       </label> : null}
       {shared ? draft.elements.map((pair, index) => (
         <div key={index} className="row">
-          {elementSelect('起始元素', sourceElements, pair.fromElementId, (fromElementId) => setPair(index, { fromElementId }))}
-          {elementSelect('目标元素', targetElements, pair.toElementId, (toElementId) => setPair(index, { toElementId }))}
+          {elementSelect(tr('起始元素'), sourceElements, pair.fromElementId, (fromElementId) => setPair(index, { fromElementId }))}
+          {elementSelect(tr('目标元素'), targetElements, pair.toElementId, (toElementId) => setPair(index, { toElementId }))}
           {draft.elements.length > 1 ? <button type="button" className="wb-btn" disabled={disabled}
-            onClick={() => update({ elements: draft.elements.filter((_, at) => index !== at) })}>移除配对</button> : null}
+            onClick={() => update({ elements: draft.elements.filter((_, at) => index !== at) })}>{tr('移除配对')}</button> : null}
         </div>
       )) : null}
       {shared && draft.elements.length < Math.min(sourceElements.length, targetElements.length) ? (
         <button type="button" className="wb-btn" disabled={disabled}
-          onClick={() => update({ elements: [...draft.elements, { fromElementId: '', toElementId: '' }] })}>添加元素配对</button>
+          onClick={() => update({ elements: [...draft.elements, { fromElementId: '', toElementId: '' }] })}>{tr('添加元素配对')}</button>
       ) : null}
       <div className="row">
-        <button type="submit" className="wb-btn" disabled={disabled}>{transition ? '更新转场' : '添加转场'}</button>
+        <button type="submit" className="wb-btn" disabled={disabled}>{transition ? tr('更新转场') : tr('添加转场')}</button>
         {transition ? <button type="button" className="wb-btn" disabled={disabled}
-          onClick={() => onCommand({ op: 'delete_transition', transitionId: transition.id })}>移除转场</button> : null}
+          onClick={() => onCommand({ op: 'delete_transition', transitionId: transition.id })}>{tr('移除转场')}</button> : null}
       </div>
     </form>
   )
@@ -2819,7 +2839,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   const edit = (operation) => {
     if (locked) {
-      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再修改片段。')
+      onMessage(tr('轨道「') + track.name + tr('」已锁定；先点轨道头解锁再修改片段。'))
       return
     }
     if (onScopedEdit) return onScopedEdit(operation)
@@ -2828,14 +2848,14 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const updateClip = (patch) => edit({ op: 'update_clip', clipId: clip.id, patch })
   const moveLayer = (direction) => {
     if (locked) {
-      onMessage('轨道「' + track.name + '」已锁定；先点轨道头解锁再调整层级。')
+      onMessage(tr('轨道「') + track.name + tr('」已锁定；先点轨道头解锁再调整层级。'))
       return
     }
     try {
       onBegin()
       if (onScopedEdit) return onScopedEdit({ op: 'move_track_layer', trackId: track.id, direction })
       onApply(runCommand(clone(timeline), { op: 'move_track_layer', trackId: track.id, direction }))
-      onMessage(direction > 0 ? '叠加轨已上移一层' : '叠加轨已下移一层')
+      onMessage(direction > 0 ? tr('叠加轨已上移一层') : tr('叠加轨已下移一层'))
     } catch (error) { onMessage(error.message) }
   }
   const editTransform = (patch) => updateClip({ transform: patch })
@@ -2845,9 +2865,9 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const parameterKeys = codeParameters(source?.graphic)
   const keySpecs = { ...THREE_KEYS, ...parameterKeys }
   const keyframeLabels = {
-    opacity: '透明度', 'transform.x': '位置 X', 'transform.y': '位置 Y',
-    'transform.scale': '缩放', 'transform.rotation': '旋转',
-    ...Object.fromEntries(Object.entries(keySpecs).map(([id, spec]) => [id, spec.label])),
+    opacity: tr('透明度'), 'transform.x': tr('位置 X'), 'transform.y': tr('位置 Y'),
+    'transform.scale': tr('缩放'), 'transform.rotation': tr('旋转'),
+    ...Object.fromEntries(Object.entries(keySpecs).map(([id, spec]) => [id, THREE_KEYS[id] ? tr(spec.label) : spec.label])),
   }
   const keyframeFallback = (property) => {
     if (elementId) return property === 'opacity' || property === 'transform.scale' ? 1 : 0
@@ -2882,7 +2902,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   const recordKeyframe = () => {
     if (localFrame < 0 || localFrame > clip.durationFrames) {
-      onMessage('播放头不在这个片段内，不能记录关键帧')
+      onMessage(tr('播放头不在这个片段内，不能记录关键帧'))
       return
     }
     begin()
@@ -2922,22 +2942,22 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   }
   return (
     <div>
-      <div className="wb-pill">{track.role === 'main' ? '主镜头轨' : '画面叠加轨 · 第 ' + (overlayIndex + 1) + ' 层'}</div>
+      <div className="wb-pill">{track.role === 'main' ? tr('主镜头轨') : tr('画面叠加轨 · 第 {level} 层', { level: overlayIndex + 1 })}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
       {onOpenSequence && source?.recipeId === 'sequence' &&
-        <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source, clip)}>编辑子序列</button>}
-      {locked ? <div className="wb-pill lock">🔒 轨道已锁定，编辑命令会拒绝修改</div> : null}
+        <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source, clip)}>{tr('编辑子序列')}</button>}
+      {locked ? <div className="wb-pill lock">{tr('🔒 轨道已锁定，编辑命令会拒绝修改')}</div> : null}
       {source?.recipeId === 'graphic' && <GraphicInspector key={clip.id} source={source} clip={clip} sources={timeline.shots}
         disabled={readOnly || locked} begin={begin} update={updateClip} fps={timeline.fps} onSeek={onSeek} playhead={playhead}
         updateSource={onScopedEdit ? null : onCommand} codePreview={codePreview}
         uses={source.graphic.preset === 'code' ? [...timeline.tracks, ...timeline.shots.flatMap((s) => s.sequence?.tracks || [])]
           .reduce((n, track) => n + track.clips.filter((c) => c.shotId === source.id).length, 0) : 0} />}
-      {!onScopedEdit && <StylePicker label="片段风格" assignment={clip} inherited={clip.sceneId ? '继承场景风格' : '继承整片风格'}
+      {!onScopedEdit && <StylePicker label={tr('片段风格')} assignment={clip} inherited={clip.sceneId ? tr('继承场景风格') : tr('继承整片风格')}
         resolved={styleResolver.clip(clip).resolvedStyle} disabled={readOnly || locked}
         onChange={(styleSlug) => onCommand({ op: 'set_clip_style', clipId: clip.id, styleSlug, replace: true })} />}
       {onCreateScene && !clip.sceneId && !locked && !readOnly ? (
-        <button type="button" className="wb-btn" onClick={() => onCreateScene(clip, source)}>为片段创建场景</button>
+        <button type="button" className="wb-btn" onClick={() => onCreateScene(clip, source)}>{tr('为片段创建场景')}</button>
       ) : null}
       {transitionTargets.map(({ transition, to }) => (
         <TransitionInspector key={transition ? JSON.stringify(transition) : clip.id + ':' + to.id}
@@ -2945,94 +2965,94 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
           toSource={sources.find((item) => item.id === to.shotId)} fps={timeline.fps}
           disabled={readOnly || locked} onCommand={onCommand} />
       ))}
-      {clip.groupId ? <div className="wb-pill">组 · {clip.groupId.slice(-8)}</div> : null}
-      {boundStart || boundEnd ? <div className="wb-pill lock">🔒 卡点绑定边界</div> : null}
-      {elementAnimations.length ? <div className="wb-pill" title={elementAnimations.map((row) => row.elementId + ' · ' + row.count + ' 关键帧').join('\n')}>
-        元素动画 · {elementAnimations.length} 个元素
+      {clip.groupId ? <div className="wb-pill">{tr('组 ·')} {clip.groupId.slice(-8)}</div> : null}
+      {boundStart || boundEnd ? <div className="wb-pill lock">{tr('🔒 卡点绑定边界')}</div> : null}
+      {elementAnimations.length ? <div className="wb-pill" title={elementAnimations.map((row) => row.elementId + ' · ' + row.count + tr(' 关键帧')).join('\n')}>
+        {tr('元素动画 ·')} {elementAnimations.length} {tr('个元素')}
       </div> : null}
-      <div className="wb-field"><label>素材版本</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
-      <div className="wb-field"><label>时间轴起点（帧）</label><div>{clip.startFrame}</div></div>
+      <div className="wb-field"><label>{tr('素材版本')}</label><div>{source?.id || clip.shotId}{source?.versionAt ? ' · ' + new Date(source.versionAt).toLocaleString() : ''}</div></div>
+      <div className="wb-field"><label>{tr('时间轴起点（帧）')}</label><div>{clip.startFrame}</div></div>
       <div className="wb-field">
-        <label>片段长度（帧）{sourceLimited ? '，源素材最多 ' + maxDuration : OPS.isStaticSource(source) ? '，图片可自由拉长' : '，可按剪辑拉长'}</label>
+        <label>{tr('片段长度（帧）')}{sourceLimited ? tr('，源素材最多 ') + maxDuration : OPS.isStaticSource(source) ? tr('，图片可自由拉长') : tr('，可按剪辑拉长')}</label>
         <input type="number" min={MIN_DURATION} max={sourceLimited ? maxDuration : undefined} value={clip.durationFrames}
           disabled={locked} onFocus={begin}
           onChange={(event) => updateClip({ durationFrames: Math.max(MIN_DURATION, Number(event.target.value)) })} />
       </div>
-      <div className="wb-field"><label>裁入点（源帧）</label><div>{clip.inOffset}</div></div>
+      <div className="wb-field"><label>{tr('裁入点（源帧）')}</label><div>{clip.inOffset}</div></div>
       <div className="wb-field">
-        <label>透明度 {Math.round((clip.opacity ?? 1) * 100)}%</label>
+        <label>{tr('透明度')} {Math.round((clip.opacity ?? 1) * 100)}%</label>
         <input type="range" min={0} max={100} value={Math.round((clip.opacity ?? 1) * 100)}
           disabled={locked} onPointerDown={begin}
           onChange={(event) => updateClip({ opacity: Number(event.target.value) / 100 })} />
       </div>
-      <div className="wb-field"><label>位置 X / Y</label><div className="row">
+      <div className="wb-field"><label>{tr('位置 X / Y')}</label><div className="row">
         <input type="number" step="1" value={Math.round(transform.x)} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ x: Number(event.target.value) })} />
         <input type="number" step="1" value={Math.round(transform.y)} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ y: Number(event.target.value) })} />
       </div></div>
-      <div className="wb-field"><label>缩放 / 旋转</label><div className="row">
+      <div className="wb-field"><label>{tr('缩放 / 旋转')}</label><div className="row">
         <input type="number" min="0.01" step="0.01" value={transform.scale} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ scale: Math.max(0.01, Number(event.target.value) || 1) })} />
         <input type="number" step="1" value={transform.rotation} disabled={locked} onFocus={begin}
           onChange={(event) => editTransform({ rotation: Number(event.target.value) || 0 })} />
       </div></div>
-      <div className="wb-field"><label>适配</label>
+      <div className="wb-field"><label>{tr('适配')}</label>
         <select value={transform.fit} disabled={locked} onFocus={begin} onChange={(event) => editTransform({ fit: event.target.value })}>
-          <option value="contain">完整显示（contain）</option>
-          <option value="cover">填满裁切（cover）</option>
-          <option value="fill">拉伸（fill）</option>
+          <option value="contain">{tr('完整显示（contain）')}</option>
+          <option value="cover">{tr('填满裁切（cover）')}</option>
+          <option value="fill">{tr('拉伸（fill）')}</option>
         </select>
       </div>
-      {recipeOf(source) === 'video' && <div className="wb-field"><label>播放速度</label>
+      {recipeOf(source) === 'video' && <div className="wb-field"><label>{tr('播放速度')}</label>
         <select value={clip.speed || 1} disabled={locked} onFocus={begin}
           onChange={(event) => updateClip({ speed: Number(event.target.value) })}>
           {[0.5, 1, 1.5, 2, 3, 4].map((speed) => <option value={speed} key={speed}>{speed}×</option>)}
         </select>
       </div>}
       <details className="wb-field">
-        <summary>裁剪、蒙版与混合</summary>
-        <label>裁剪百分比 · 上 / 右 / 下 / 左</label>
+        <summary>{tr('裁剪、蒙版与混合')}</summary>
+        <label>{tr('裁剪百分比 · 上 / 右 / 下 / 左')}</label>
         <div className="row">
           {crop.map((n, i) => <input key={i} type="number" min="0" max={99 - crop[(i + 2) % 4]}
-            aria-label={'裁剪' + '上右下左'[i]} value={n} onFocus={begin} disabled={locked}
+            aria-label={tr('裁剪' + '上右下左'[i])} value={n} onFocus={begin} disabled={locked}
             onChange={(e) => adjust({ crop: crop.map((v, k) => k === i ? Number(e.target.value) : v) })} />)}
         </div>
-        <label>蒙版</label>
+        <label>{tr('蒙版')}</label>
         <select disabled={locked} value={appearance.mask || 'none'} onFocus={begin} onChange={(e) => adjust({ mask: e.target.value })}>
-          <option value="none">无</option><option value="circle">圆形</option><option value="ellipse">椭圆</option><option value="rounded">圆角</option>
+          <option value="none">{tr('无')}</option><option value="circle">{tr('圆形')}</option><option value="ellipse">{tr('椭圆')}</option><option value="rounded">{tr('圆角')}</option>
         </select>
-        <label>画面效果</label>
+        <label>{tr('画面效果')}</label>
         <select disabled={locked} value={appearance.effect || 'none'} onFocus={begin} onChange={(e) => adjust({ effect: e.target.value })}>
-          <option value="none">原色</option><option value="grayscale">黑白</option><option value="sepia">怀旧</option>
-          <option value="blur">模糊</option><option value="contrast">高对比</option><option value="saturate">鲜艳</option>
+          <option value="none">{tr('原色')}</option><option value="grayscale">{tr('黑白')}</option><option value="sepia">{tr('怀旧')}</option>
+          <option value="blur">{tr('模糊')}</option><option value="contrast">{tr('高对比')}</option><option value="saturate">{tr('鲜艳')}</option>
         </select>
-        {!isMain && <><label>混合模式</label>
+        {!isMain && <><label>{tr('混合模式')}</label>
           <select disabled={locked} value={appearance.blendMode || 'normal'} onFocus={begin} onChange={(e) => adjust({ blendMode: e.target.value })}>
-            <option value="normal">正常</option><option value="multiply">正片叠底</option><option value="screen">滤色</option>
-            <option value="overlay">叠加</option><option value="lighten">变亮</option><option value="darken">变暗</option><option value="difference">差值</option>
+            <option value="normal">{tr('正常')}</option><option value="multiply">{tr('正片叠底')}</option><option value="screen">{tr('滤色')}</option>
+            <option value="overlay">{tr('叠加')}</option><option value="lighten">{tr('变亮')}</option><option value="darken">{tr('变暗')}</option><option value="difference">{tr('差值')}</option>
           </select></>}
       </details>
-      <details className="wb-field" aria-label="调色">
-        <summary>调色{appearance.grade ? ' · 已调整' : ''}</summary>
+      <details className="wb-field" aria-label={tr('调色')}>
+        <summary>{tr('调色')}{appearance.grade ? tr(' · 已调整') : ''}</summary>
         {Object.entries(gradeControls).map(([key, { name, min, max, neutral, unit }]) => {
           const value = appearance.grade?.[key] ?? neutral
           return <label key={key} style={{ display: 'block', marginBlock: 8 }}>
             <span style={{ display: 'flex', justifyContent: 'space-between' }}>
-              {name}<output style={{ fontVariantNumeric: 'tabular-nums' }}>{value}{unit}</output>
+              {tr(name)}<output style={{ fontVariantNumeric: 'tabular-nums' }}>{value}{unit}</output>
             </span>
-            <input type="range" aria-label={'调色' + name} min={min} max={max} step={1} disabled={locked}
+            <input type="range" aria-label={tr('调色{name}', { name: tr(name) })} min={min} max={max} step={1} disabled={locked}
               value={value} onPointerDown={begin} onKeyDown={begin}
               onChange={(event) => adjust({ grade: { ...appearance.grade, [key]: Number(event.target.value) } })} />
           </label>
         })}
         <button className="wb-btn" type="button" disabled={locked || !appearance.grade}
-          onClick={() => { begin(); adjust({ grade: {} }) }}>重置调色</button>
+          onClick={() => { begin(); adjust({ grade: {} }) }}>{tr('重置调色')}</button>
       </details>
       <div className="wb-field wb-keyframe-editor">
-        <label>关键帧 · 片段内第 {localFrame} 帧</label>
-        {targets.length > 0 && <select aria-label="关键帧目标" value={elementId} onChange={(e) => setTarget(e.target.value)}>
-          <option value="">整个片段{clip.keyframes?.length ? ' · ◆' + clip.keyframes.length : ''}</option>
+        <label>{tr('关键帧 · 片段内第 {frame} 帧', { frame: localFrame })}</label>
+        {targets.length > 0 && <select aria-label={tr('关键帧目标')} value={elementId} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">{tr('整个片段')}{clip.keyframes?.length ? ' · ◆' + clip.keyframes.length : ''}</option>
           {targets.map((element) => <option key={element.id} value={element.id}>
             {(element.label && element.label !== element.id ? element.label + ' · ' : '') + element.id}
             {clip.elementKeyframes?.[element.id]?.length ? ' · ◆' + clip.elementKeyframes[element.id].length : ''}
@@ -3040,25 +3060,25 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
         </select>}
         {targets.length > 1 && <ElementStagger key={clip.id + ':' + clip.shotId} targets={targets} clip={clip}
           frame={localFrame} fps={timeline.fps} disabled={locked || readOnly} submit={(op) => { begin(); edit(op) }} />}
-        {elementId && <select aria-label="元素动画预设" value="" disabled={locked || readOnly || localFrame < 0 || clip.durationFrames - localFrame < 3}
+        {elementId && <select aria-label={tr('元素动画预设')} value="" disabled={locked || readOnly || localFrame < 0 || clip.durationFrames - localFrame < 3}
           onChange={(e) => applyElementPreset(e.target.value)}>
-          <option value="">{keyframes.length ? '用预设替换此元素动画…' : '从当前帧添加元素动画…'}</option>
-          <option value="fade_in">淡入</option><option value="rise_in">向上浮现</option>
-          <option value="slide_in_left">从左滑入</option><option value="slide_in_right">从右滑入</option>
-          <option value="pop_in">弹出</option><option value="pulse">脉冲</option><option value="highlight">强调</option>
+          <option value="">{keyframes.length ? tr('用预设替换此元素动画…') : tr('从当前帧添加元素动画…')}</option>
+          <option value="fade_in">{tr('淡入')}</option><option value="rise_in">{tr('向上浮现')}</option>
+          <option value="slide_in_left">{tr('从左滑入')}</option><option value="slide_in_right">{tr('从右滑入')}</option>
+          <option value="pop_in">{tr('弹出')}</option><option value="pulse">{tr('脉冲')}</option><option value="highlight">{tr('强调')}</option>
         </select>}
         <div className="row">
-          <select aria-label="关键帧属性" value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked || readOnly}>
+          <select aria-label={tr('关键帧属性')} value={keyframeProperty} onChange={(event) => setKeyframeProperty(event.target.value)} disabled={locked || readOnly}>
             {properties.map((property) => (
               <option key={property} value={property}>{keyframeLabels[property] || property}</option>
             ))}
           </select>
           <button type="button" className="wb-btn" disabled={locked || readOnly || localFrame < 0 || localFrame > clip.durationFrames}
-            onClick={recordKeyframe}>记录</button>
+            onClick={recordKeyframe}>{tr('记录')}</button>
         </div>
         {pathPreview && <button type="button" className="wb-btn wb-path-toggle" style={{ marginTop: 7, width: '100%' }}
           disabled={locked || readOnly || clip.durationFrames < 2} onClick={() => { pathPreview.pause(); setPathOpen(true) }}>
-          {hasMotionPath(keyframes) ? '编辑空间路径' : '绘制空间路径'}
+          {hasMotionPath(keyframes) ? tr('编辑空间路径') : tr('绘制空间路径')}
         </button>}
         {pathOpen && pathPreview && <PathEditor key={clip.id + ':' + elementId} timeline={timeline} clip={clip} rows={keyframes}
           elementId={elementId} disabled={locked || readOnly} preview={pathPreview} initial={localFrame}
@@ -3088,46 +3108,46 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
                     max={row.property === 'opacity' ? 1 : keySpecs[row.property]?.max}
                     step={row.property === 'opacity' || row.property === 'transform.scale' ? 0.01 : keySpecs[row.property]?.step ?? 1}
                     value={row.value} disabled={locked || readOnly} onFocus={begin}
-                    onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label="关键帧值" />
-                  <EasingSelect label="关键帧缓动" value={row.easing || 'linear'} disabled={locked || readOnly}
+                    onChange={(event) => changeKeyframeValue(row, event.target.value)} aria-label={tr('关键帧值')} />
+                  <EasingSelect label={tr('关键帧缓动')} value={row.easing || 'linear'} disabled={locked || readOnly}
                     change={(easing) => changeKeyframeEasing(row, easing)} />
                   <button type="button" className="wb-btn danger" disabled={locked || readOnly}
-                    onClick={() => removeKeyframe(row)} aria-label="删除关键帧">×</button>
+                    onClick={() => removeKeyframe(row)} aria-label={tr('删除关键帧')}>×</button>
                 </div>
                 <CurveEditor value={row.easing} range={row.easingRange} disabled={locked || readOnly}
                   change={(easing) => changeKeyframeEasing(row, easing)} />
               </React.Fragment>
             ))}
             <button type="button" className="wb-btn" disabled={locked || readOnly} onClick={clearKeyframes}>
-              {elementId ? '清除此元素的关键帧' : '清除全部关键帧'}</button>
+              {elementId ? tr('清除此元素的关键帧') : tr('清除全部关键帧')}</button>
           </div>
-        ) : <div className="wb-mini">还没有关键帧。移动播放头到片段内，选择属性后点“记录”。</div>}
-        <div className="wb-mini">{elementId && source?.graphic?.model === 'glb' ? '沿节点局部轴移动。位移以模型中心平面上的工程像素换算，旋转绕局部 Z 轴。' :
-          elementId ? '只修改本片段内的选中元素。位置单位为素材像素。' :
-          '有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。'}</div>
+        ) : <div className="wb-mini">{tr('还没有关键帧。移动播放头到片段内，选择属性后点“记录”。')}</div>}
+        <div className="wb-mini">{elementId && source?.graphic?.model === 'glb' ? tr('沿节点局部轴移动。位移以模型中心平面上的工程像素换算，旋转绕局部 Z 轴。') :
+          elementId ? tr('只修改本片段内的选中元素。位置单位为素材像素。') :
+          tr('有关键帧的属性由关键帧值控制，基础透明度/变换只作为无关键帧时的值。')}</div>
       </div>
       <div className="wb-field">
-        <label>换成本素材的新版本</label>
+        <label>{tr('换成本素材的新版本')}</label>
         <select value={replaceId} onChange={(event) => setReplaceId(event.target.value)} disabled={!versions.length || locked}>
-          <option value="">{versions.length ? '选择另一版本…' : '没有同源的其他版本'}</option>
+          <option value="">{versions.length ? tr('选择另一版本…') : tr('没有同源的其他版本')}</option>
           {versions.map((item) => <option key={item.id} value={item.id}>
             {sourceLabel(item)} · {item.versionAt ? new Date(item.versionAt).toLocaleString() : item.id}
           </option>)}
         </select>
         <button type="button" className="wb-btn" disabled={!replaceId || locked} onClick={() => onReplace?.(clip.id, replaceId)}
-          style={{ marginTop: 5 }}>替换片段素材</button>
+          style={{ marginTop: 5 }}>{tr('替换片段素材')}</button>
       </div>
-      <div className="wb-field"><label>播放头</label><div>{playhead}（片段内 {playhead - clip.startFrame}）</div></div>
+      <div className="wb-field"><label>{tr('播放头')}</label><div>{playhead}{tr('（片段内')} {playhead - clip.startFrame}）</div></div>
       {!isMain ? (
-        <div className="wb-field"><label>叠加图层顺序</label><div className="row">
-          <button type="button" className="wb-btn" disabled={!canLayerUp || locked} onClick={() => moveLayer(1)}>上移一层</button>
-          <button type="button" className="wb-btn" disabled={!canLayerDown || locked} onClick={() => moveLayer(-1)}>下移一层</button>
+        <div className="wb-field"><label>{tr('叠加图层顺序')}</label><div className="row">
+          <button type="button" className="wb-btn" disabled={!canLayerUp || locked} onClick={() => moveLayer(1)}>{tr('上移一层')}</button>
+          <button type="button" className="wb-btn" disabled={!canLayerDown || locked} onClick={() => moveLayer(-1)}>{tr('下移一层')}</button>
         </div></div>
       ) : null}
-      <div className="wb-hint">主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度、变换和关键帧。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。</div>
+      <div className="wb-hint">{tr('主轨变长会自动顺延后续片段；叠加片段撞到同轨已有画面时会自动换到空叠加轨，必要时新建一条。同一素材可以多次上轨，每段独立保存时长、裁入点、透明度、变换和关键帧。分组只影响选择、整体删除和纯叠加轨整体平移，不锁定单段裁剪。')}</div>
       <div className="row" style={{ display: 'flex', gap: 6 }}>
-        <button className="wb-btn" onClick={onSplit} disabled={locked || playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove} disabled={locked}>{clip.groupId ? '删除分组' : '删除片段'}</button>
+        <button className="wb-btn" onClick={onSplit} disabled={locked || playhead <= clip.startFrame || playhead >= clip.startFrame + clip.durationFrames}>{tr('分割')}</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={locked}>{clip.groupId ? tr('删除分组') : tr('删除片段')}</button>
       </div>
     </div>
   )
@@ -3141,24 +3161,24 @@ function CueInspector({ timeline, cue, resolution, onBegin, onApply, onMessage }
   }
   return (
     <div>
-      <div className="wb-pill">{cue.role === 'voice' ? '旁白' : cue.role === 'bgm' ? '配乐' : '音效'}</div>
+      <div className="wb-pill">{cue.role === 'voice' ? tr('旁白') : cue.role === 'bgm' ? tr('配乐') : tr('音效')}</div>
       <div className="wb-pill" title={cue.file}>{cue.file}</div>
-      {bound ? <div className="wb-pill lock">🔒 {resolution.musicCueId === cue.id ? '卡点音乐' : '卡点音效'}：位置绑定</div> : null}
-      <div className="wb-field"><label>起始帧</label><input type="number" min={0} max={durationOf(timeline) - 1} value={cue.from} disabled={bound}
+      {bound ? <div className="wb-pill lock">🔒 {resolution.musicCueId === cue.id ? tr('卡点音乐') : tr('卡点音效')}{tr('：位置绑定')}</div> : null}
+      <div className="wb-field"><label>{tr('起始帧')}</label><input type="number" min={0} max={durationOf(timeline) - 1} value={cue.from} disabled={bound}
         onFocus={onBegin} onChange={(event) => edit({ from: Number(event.target.value) })} /></div>
-      <div className="wb-field"><label>时长（帧）</label><input type="number" min={1} value={cue.durationInFrames} disabled={bound}
+      <div className="wb-field"><label>{tr('时长（帧）')}</label><input type="number" min={1} value={cue.durationInFrames} disabled={bound}
         onFocus={onBegin} onChange={(event) => edit({ durationInFrames: Number(event.target.value) })} /></div>
-      <div className="wb-field"><label>裁入（秒）</label><input type="number" min={0} step="0.01" value={Number(cue.trimStart) || 0} disabled={bound}
+      <div className="wb-field"><label>{tr('裁入（秒）')}</label><input type="number" min={0} step="0.01" value={Number(cue.trimStart) || 0} disabled={bound}
         onFocus={onBegin} onChange={(event) => edit({ trimStart: Math.max(0, Number(event.target.value)) })} /></div>
-      <div className="wb-field"><label>音量 {Number(cue.gainDb || 0).toFixed(1)} dB</label>
+      <div className="wb-field"><label>{tr('音量')} {Number(cue.gainDb || 0).toFixed(1)} dB</label>
         <input type="range" min={-40} max={12} step={0.5} value={Number(cue.gainDb) || 0} onPointerDown={onBegin}
           onChange={(event) => edit({ gainDb: Number(event.target.value) })} /></div>
-      <div className="wb-field"><label>淡入 / 淡出（帧）</label><div className="row">
+      <div className="wb-field"><label>{tr('淡入 / 淡出（帧）')}</label><div className="row">
         <input type="number" min={0} value={cue.fadeIn || 0} onFocus={onBegin} onChange={(event) => edit({ fadeIn: Number(event.target.value) })} />
         <input type="number" min={0} value={cue.fadeOut || 0} onFocus={onBegin} onChange={(event) => edit({ fadeOut: Number(event.target.value) })} />
       </div></div>
-      <div className="wb-field"><label><input type="checkbox" checked={cue.duck === true} onChange={(event) => edit({ duck: event.target.checked })} /> 旁白避让（仅配乐）</label></div>
-      <div className="wb-hint">旁白避让与淡入淡出沿用原语义。音效的落点若被卡点绑定，先调整绑定再移动；音量始终可调。</div>
+      <div className="wb-field"><label><input type="checkbox" checked={cue.duck === true} onChange={(event) => edit({ duck: event.target.checked })} /> {tr('旁白避让（仅配乐）')}</label></div>
+      <div className="wb-hint">{tr('旁白避让与淡入淡出沿用原语义。音效的落点若被卡点绑定，先调整绑定再移动；音量始终可调。')}</div>
     </div>
   )
 }
@@ -3173,41 +3193,41 @@ function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRe
   const editStyle = (patch) => edit({ style: patch })
   const commitText = () => {
     const value = String(draft || '').trim()
-    if (!value) { onMessage('字幕文字不能为空'); setDraft(caption.text || ''); return }
+    if (!value) { onMessage(tr('字幕文字不能为空')); setDraft(caption.text || ''); return }
     if (value !== caption.text) edit({ text: value })
   }
   return (
     <div>
-      <div className="wb-pill">字幕</div>
+      <div className="wb-pill">{tr('字幕')}</div>
       {caption.audioCueId ? <div className="wb-pill" title={caption.audioCueId}>🔗 {caption.audioCueId}</div> : null}
-      {caption.wordTimingSource ? <div className="wb-pill">{caption.wordTimingSource === 'provider' ? '词级时间戳' : '按字估算'}</div> : null}
-      <div className="wb-field"><label>文字</label><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commitText} /></div>
-      <div className="wb-field"><label>起始帧 / 结束帧</label><div className="row">
+      {caption.wordTimingSource ? <div className="wb-pill">{caption.wordTimingSource === 'provider' ? tr('词级时间戳') : tr('按字估算')}</div> : null}
+      <div className="wb-field"><label>{tr('文字')}</label><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commitText} /></div>
+      <div className="wb-field"><label>{tr('起始帧 / 结束帧')}</label><div className="row">
         <input type="number" min={0} max={durationOf(timeline) - 1} value={caption.startFrame} onFocus={onBegin}
           onChange={(event) => edit({ startFrame: Number(event.target.value) })} />
         <input type="number" min={1} max={durationOf(timeline)} value={caption.endFrame} onFocus={onBegin}
           onChange={(event) => edit({ endFrame: Number(event.target.value) })} />
       </div></div>
-      <div className="wb-field"><label>字号 / 底部距离</label><div className="row">
+      <div className="wb-field"><label>{tr('字号 / 底部距离')}</label><div className="row">
         <input type="number" min={12} max={160} value={style.fontSize} onFocus={onBegin}
           onChange={(event) => editStyle({ fontSize: Number(event.target.value) })} />
         <input type="number" min={0} value={style.bottom} onFocus={onBegin}
           onChange={(event) => editStyle({ bottom: Number(event.target.value) })} />
       </div></div>
-      <div className="wb-field"><label>文字 / 高亮颜色</label><div className="row">
+      <div className="wb-field"><label>{tr('文字 / 高亮颜色')}</label><div className="row">
         <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.color || '') ? style.color : '#ffffff'} onFocus={onBegin}
           onChange={(event) => editStyle({ color: event.target.value })} />
         <input type="color" value={/^#[0-9a-f]{6}$/i.test(style.highlightColor || '') ? style.highlightColor : '#ffd66b'} onFocus={onBegin}
           onChange={(event) => editStyle({ highlightColor: event.target.value })} />
       </div></div>
-      <div className="wb-field"><label>对齐</label><select value={style.align} onFocus={onBegin}
+      <div className="wb-field"><label>{tr('对齐')}</label><select value={style.align} onFocus={onBegin}
         onChange={(event) => editStyle({ align: event.target.value })}>
-        <option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option>
+        <option value="left">{tr('左对齐')}</option><option value="center">{tr('居中')}</option><option value="right">{tr('右对齐')}</option>
       </select></div>
-      <div className="wb-field"><label>最大宽度</label><input type="number" min={120} max={4096} value={style.maxWidth} onFocus={onBegin}
+      <div className="wb-field"><label>{tr('最大宽度')}</label><input type="number" min={120} max={4096} value={style.maxWidth} onFocus={onBegin}
         onChange={(event) => editStyle({ maxWidth: Number(event.target.value) })} /></div>
-      <div className="wb-hint">拖动字幕块调整时间，拖两端裁剪。词级高亮由 words 时间戳驱动；没有 provider 时间戳时保留按字估算标记，方便后续人工校正。</div>
-      <button className="wb-btn danger" onClick={onRemove}>删除字幕</button>
+      <div className="wb-hint">{tr('拖动字幕块调整时间，拖两端裁剪。词级高亮由 words 时间戳驱动；没有 provider 时间戳时保留按字估算标记，方便后续人工校正。')}</div>
+      <button className="wb-btn danger" onClick={onRemove}>{tr('删除字幕')}</button>
     </div>
   )
 }
@@ -3220,25 +3240,25 @@ function JobCard({ job, currentRevision, dirty, onCancel, retry }) {
   const jianying = job.kind === 'jianying'
   return (
     <div className="wb-job">
-      <div><strong>{jianying ? '剪映草稿' : job.kind === 'pilot' ? '样片' : job.kind === 'still' ? '静帧' : '整片'}</strong> · {job.status === 'interrupted' ? '已中断' : job.status}{job.phase && job.phase !== job.status ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
+      <div><strong>{jianying ? tr('剪映草稿') : job.kind === 'pilot' ? tr('样片') : job.kind === 'still' ? tr('静帧') : tr('整片')}</strong> · {job.status === 'interrupted' ? tr('已中断') : job.status}{job.phase && job.phase !== job.status ? ' · ' + job.phase : ''} {job.id ? <span style={{ opacity: .5 }}>{job.id.slice(-8)}</span> : null}</div>
       {!terminal ? <div className="wb-progress"><div style={{ width: percent + '%' }} /></div> : null}
       {job.message ? <div>{job.message}</div> : null}
-      {job.timelineRevision ? <div className={stale ? 'stale' : ''}>{stale ? '结果对应旧版本 ' : '版本 '}{job.timelineRevision}{stale ? '（已保存版本 ' + currentRevision + '）' : ''}</div> : null}
-      {dirty && job.timelineRevision && job.timelineRevision === currentRevision ? <div className="stale">当前草稿在提交后又改过；这个结果对应上次保存的版本。</div> : null}
+      {job.timelineRevision ? <div className={stale ? 'stale' : ''}>{stale ? tr('结果对应旧版本 ') : tr('版本 ')}{job.timelineRevision}{stale ? tr('（已保存版本 {revision}）', { revision: currentRevision }) : ''}</div> : null}
+      {dirty && job.timelineRevision && job.timelineRevision === currentRevision ? <div className="stale">{tr('当前草稿在提交后又改过；这个结果对应上次保存的版本。')}</div> : null}
       {job.error ? <div className="wb-error">{job.error}</div> : null}
       {job.historyWarning && <div className="wb-error">{job.historyWarning}</div>}
-      {!terminal && job.cancelHere === false ? <div className="wb-mini">在其他窗口导出中，取消请回到发起窗口。</div> : null}
+      {!terminal && job.cancelHere === false ? <div className="wb-mini">{tr('在其他窗口导出中，取消请回到发起窗口。')}</div> : null}
       {job.status === 'interrupted' && job.kind === 'film' && retry && !dirty && !stale && job.timelineRevision === currentRevision
-        ? <button className="wb-btn" onClick={() => retry()}>按当前设置重新导出</button> : null}
-      {!terminal && job.cancelHere !== false && onCancel ? <button className="wb-btn" onClick={onCancel}>取消</button> : null}
-      {done && job.frameReuse && <div className="wb-mini">重绘 {job.frameReuse.rendered} 帧 · 复用 {job.frameReuse.reused} 帧无损画面</div>}
-      {done && job.evidenceUrl && <a className="wb-btn" target="_blank" rel="noreferrer" href={job.evidenceUrl}>成片抽帧 · {job.evidence.frames.length}</a>}
-      {done && job.evidence && <div className="wb-mini">成片共 {job.evidence.info.frames} 帧 · {job.evidence.failures.length} 项偏差 · {job.evidence.pending.length} 项待复核</div>}
-      {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">打开成片</a> : null}
-      {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? '草稿目录：' : '成片文件：'}{job.output}</div> : null}
-      {done && jianying ? <div className="wb-mini">按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。</div> : null}
-      {done && job.kind === 'pilot' ? <div className="wb-mini">样片作为历史成片保留，不写回画布。</div> : null}
-      {done && job.kind === 'film' ? <div className="wb-mini">导出不会增删或改写画布节点。</div> : null}
+        ? <button className="wb-btn" onClick={() => retry()}>{tr('按当前设置重新导出')}</button> : null}
+      {!terminal && job.cancelHere !== false && onCancel ? <button className="wb-btn" onClick={onCancel}>{tr('取消')}</button> : null}
+      {done && job.frameReuse && <div className="wb-mini">{tr('重绘')} {job.frameReuse.rendered} {tr('帧 · 复用')} {job.frameReuse.reused} {tr('帧无损画面')}</div>}
+      {done && job.evidenceUrl && <a className="wb-btn" target="_blank" rel="noreferrer" href={job.evidenceUrl}>{tr('成片抽帧 ·')} {job.evidence.frames.length}</a>}
+      {done && job.evidence && <div className="wb-mini">{tr('成片共')} {job.evidence.info.frames} {tr('帧 ·')} {job.evidence.failures.length} {tr('项偏差 ·')} {job.evidence.pending.length} {tr('项待复核')}</div>}
+      {done && job.outputUrl ? <a className="wb-btn primary wb-open-film" href={job.outputUrl} target="_blank" rel="noreferrer">{tr('打开成片')}</a> : null}
+      {done && !job.outputUrl && job.output ? <div className="wb-output-path">{jianying ? tr('草稿目录：') : tr('成片文件：')}{job.output}</div> : null}
+      {done && jianying ? <div className="wb-mini">{tr('按导出目录中的 README 安装草稿，再从剪映的「本地草稿」打开。')}</div> : null}
+      {done && job.kind === 'pilot' ? <div className="wb-mini">{tr('样片作为历史成片保留，不写回画布。')}</div> : null}
+      {done && job.kind === 'film' ? <div className="wb-mini">{tr('导出不会增删或改写画布节点。')}</div> : null}
     </div>
   )
 }
@@ -3248,25 +3268,26 @@ function TransportControls({ fps, total, loop, setLoop, seek, togglePlay, previe
   const playhead = useUiPlayhead()
   return (
     <div className="wb-transport">
-      <button className="wb-btn" onClick={() => seek(0)} title="到开头">⏮</button>
-      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() - 1)} title="上一帧 ←">◀|</button>
-      <button className="wb-btn" onClick={togglePlay} title="播放/暂停 Space" disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
-      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() + 1)} title="下一帧 →">|▶</button>
+      <button className="wb-btn" onClick={() => seek(0)} title={tr('到开头')}>⏮</button>
+      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() - 1)} title={tr('上一帧 ←')}>◀|</button>
+      <button className="wb-btn" onClick={togglePlay} title={tr('播放/暂停 Space')} disabled={!previewReady || !previewInputs}>{playing ? '⏸' : '▶'}</button>
+      <button className="wb-btn" onClick={() => seek(playheadStore.getFrame() + 1)} title={tr('下一帧 →')}>|▶</button>
       <span className="tc">{timecode(playhead, fps)}</span>
       <span style={{ opacity: .55 }}>/ {timecode(total - 1, fps)}</span>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> 循环</label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input type="checkbox" checked={loop} onChange={(event) => setLoop(event.target.checked)} /> {tr('循环')}</label>
       <span className="wb-spacer" />
-      <select className="wb-btn" aria-label="动效预览画质" value={previewQuality} disabled={playing}
-        onChange={(event) => choosePreviewQuality(event.target.value)} title="调整加速预览分辨率和支持降画质的场景，不影响正式导出">
-        <option value="full">动效预览：标准</option>
-        <option value="low">动效预览：低画质</option>
+      <select className="wb-btn" aria-label={tr('动效预览画质')} value={previewQuality} disabled={playing}
+        onChange={(event) => choosePreviewQuality(event.target.value)} title={tr('调整加速预览分辨率和支持降画质的场景，不影响正式导出')}>
+        <option value="full">{tr('动效预览：标准')}</option>
+        <option value="low">{tr('动效预览：低画质')}</option>
       </select>
-      <span className="wb-mini">帧 {playhead}</span>
+      <span className="wb-mini">{tr('帧 {frame}', { frame: playhead })}</span>
     </div>
   )
 }
 
 const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, referenceTargets, timelineStyleSlug, readOnly, onAdd, onStyle, onReference, onDelete, deleting, styleBusy }) {
+  React.useContext(WorkbenchLanguage)
   const type = recipeOf(source)
   const monitor = React.useContext(SourceMonitorContext)
   const playable = isPlayableSource(source)
@@ -3278,12 +3299,12 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
   const referencedBySources = usage.referencedBySources
   const deleteBlocked = usedByClips > 0 || referencedByClips > 0 || referencedBySources > 0
   const deleteTitle = usedByClips
-    ? '仍在时间轴中使用（' + usedByClips + ' 个片段），先删除或替换片段'
+    ? tr('仍在时间轴中使用（') + usedByClips + tr(' 个片段），先删除或替换片段')
     : referencedByClips
-      ? '仍是 ' + referencedByClips + ' 个镜头的动效参考，先更换参考'
+      ? tr('仍是 ') + referencedByClips + tr(' 个镜头的动效参考，先更换参考')
       : referencedBySources
-        ? '仍被 ' + referencedBySources + ' 个其它素材引用，先移除引用'
-        : '从剪辑素材中删除；画布原件不受影响'
+        ? tr('仍被 ') + referencedBySources + tr(' 个其它素材引用，先移除引用')
+        : tr('从剪辑素材中删除；画布原件不受影响')
   const isCurrentStyle = source.styleSlug && timelineStyleSlug === source.styleSlug
   const style = type === 'mgstyle' && builtinMotionStyles.find((item) => item.slug === source.styleSlug)
   const isLatest = latest.has(source.id)
@@ -3294,10 +3315,10 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
   const thumbnail = style?.preview ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(style.preview) : preview
   const detailText = type === 'shotcard'
     ? [
-        '卡片 ID：' + (source.cardId || '—'),
-        '样式 ID：' + (source.styleKey || '—'),
-        source.summary ? '用途：' + source.summary : '',
-        source.use ? '建议：' + source.use : '',
+        tr('卡片 ID：') + (source.cardId || '—'),
+        tr('样式 ID：') + (source.styleKey || '—'),
+        source.summary ? tr('用途：') + source.summary : '',
+        source.use ? tr('建议：') + source.use : '',
       ].filter(Boolean).join('\n')
     : type === 'mgstyle'
       ? JSON.stringify({
@@ -3305,14 +3326,14 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
           name: source.styleName || sourceLabel(source),
           palette: source.style?.palette || null,
           fonts: source.style?.fonts || null,
-          description: source.style?.description || source.style?.oneLiner || source.style?.summary || style?.oneLiner || '',
+          description: source.style?.description || source.style?.oneLiner || source.style?.summary || tr(style?.oneLiner) || '',
         }, null, 2)
       : ''
 
   return (
     <article className={'wb-source' + (isCurrentStyle ? ' current' : '')}>
-      <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title="打开素材预览" onClick={(event) => { if (!preview) event.preventDefault() }}>
-        {thumbnail ? <img src={thumbnail} alt={sourceLabel(source) + ' 预览'} loading="lazy" decoding="async" draggable={false} /> : null}
+      <a className="wb-source-preview" href={preview || undefined} target="_blank" rel="noreferrer" title={tr('打开素材预览')} onClick={(event) => { if (!preview) event.preventDefault() }}>
+        {thumbnail ? <img src={thumbnail} alt={sourceLabel(source) + tr(' 预览')} loading="lazy" decoding="async" draggable={false} /> : null}
         {!thumbnail && (type === 'graphic'
           ? <GraphicThumbnail source={source} fps={fps} />
           : <span className="placeholder">{sourceTypeLabel(source)}</span>)}
@@ -3324,76 +3345,76 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
         <div className="wb-source-name" title={sourceLabel(source)}>{sourceLabel(source)}</div>
         <div className="wb-source-meta">{sourceTypeLabel(source)}{source.width && source.height ? ' · ' + source.width + '×' + source.height : ''}</div>
         <div className="wb-source-tags">
-          {!playable ? <span className="wb-source-tag">仅参考</span> : null}
-          {!isLatest ? <span className="wb-source-tag old">旧版</span> : null}
-          {isCurrentStyle ? <span className="wb-source-tag new">整片风格</span> : null}
-          {usedByClips ? <span className="wb-source-tag">时间轴 {usedByClips} 段</span> : null}
-          {referencedByClips ? <span className="wb-source-tag">参考 {referencedByClips} 段</span> : null}
+          {!playable ? <span className="wb-source-tag">{tr('仅参考')}</span> : null}
+          {!isLatest ? <span className="wb-source-tag old">{tr('旧版')}</span> : null}
+          {isCurrentStyle ? <span className="wb-source-tag new">{tr('整片风格')}</span> : null}
+          {usedByClips ? <span className="wb-source-tag">{tr('时间轴')} {clipCount(usedByClips)}</span> : null}
+          {referencedByClips ? <span className="wb-source-tag">{tr('参考')} {clipCount(referencedByClips)}</span> : null}
         </div>
 
         {playable ? (
           <div className="wb-source-actions">
             <button type="button" className="wb-btn primary" onClick={() => onAdd(source, 'main')}
-              title="添加到当前播放头，作为主轨画面">＋ 主轨</button>
+              title={tr('添加到当前播放头，作为主轨画面')}>{tr('＋ 主轨')}</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'overlay')}
-              title="叠加到当前播放头">＋ 叠加</button>
+              title={tr('叠加到当前播放头')}>{tr('＋ 叠加')}</button>
             <button type="button" className="wb-btn" onClick={() => onAdd(source, 'main', 'overwrite')}
-              title="覆盖当前播放头之后的主轨内容，不移动后续片段">覆盖</button>
-            {['video', 'image'].includes(type) && source.file && <button className="wb-btn" type="button" onClick={() => monitor(source)}>试播</button>}
-            {type === 'sequence' && <button className="wb-btn" type="button" onClick={() => monitor(source)}>编辑</button>}
+              title={tr('覆盖当前播放头之后的主轨内容，不移动后续片段')}>{tr('覆盖')}</button>
+            {['video', 'image'].includes(type) && source.file && <button className="wb-btn" type="button" onClick={() => monitor(source)}>{tr('试播')}</button>}
+            {type === 'sequence' && <button className="wb-btn" type="button" onClick={() => monitor(source)}>{tr('编辑')}</button>}
           </div>
         ) : null}
         {confirmDelete && !deleteBlocked ? (
           <div className="wb-source-confirm" role="alert">
-            <span>从剪辑素材中删除「{sourceLabel(source)}」？画布原件不会改动。</span>
+            <span>{tr('从剪辑素材中删除「')}{sourceLabel(source)}{tr('」？画布原件不会改动。')}</span>
             <button type="button" className="wb-btn danger" disabled={deleting}
-              aria-label={'确认删除素材 ' + sourceLabel(source)}
+              aria-label={tr('确认删除素材 ') + sourceLabel(source)}
               onClick={async () => {
                 const removed = await onDelete(source)
                 if (!removed) setConfirmDelete(false)
-              }}>{deleting ? '删除中…' : '确认删除'}</button>
-            <button type="button" className="wb-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>取消</button>
+              }}>{deleting ? tr('删除中…') : tr('确认删除')}</button>
+            <button type="button" className="wb-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>{tr('取消')}</button>
           </div>
         ) : null}
 
         <details className="wb-source-more">
-          <summary>{type === 'shotcard' ? '镜头参考与配方' : type === 'mgstyle' ? '创作风格与应用' : '素材详情'}</summary>
+          <summary>{type === 'shotcard' ? tr('镜头参考与配方') : type === 'mgstyle' ? tr('创作风格与应用') : tr('素材详情')}</summary>
           {type === 'shotcard' ? <>
-            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开镜头卡预览</a> : null}
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">{tr('打开镜头卡预览')}</a> : null}
             <pre>{detailText}</pre>
             {referenceTargets.length ? (
               <>
-                <select aria-label="镜头参考目标" value={selectedReference} onChange={(event) => setReferenceTarget(event.target.value)}>
+                <select aria-label={tr('镜头参考目标')} value={selectedReference} onChange={(event) => setReferenceTarget(event.target.value)}>
                   {referenceTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
                 </select>
                 <div className="row">
                   <button type="button" className="wb-btn primary" disabled={readOnly || !selectedReference} onClick={() => onReference(source, selectedReference)}>
-                    设为该镜头动效参考
+                    {tr('设为该镜头动效参考')}
                   </button>
                 </div>
               </>
-            ) : <div>先在主轨放一个画面片段，再把镜头卡设为它的动效参考。</div>}
-            {source.recipe ? <><div>配方</div><pre>{String(source.recipe)}</pre></> : null}
-            {source.demoSource ? <><div>示例源码</div><pre>{String(source.demoSource)}</pre></> : null}
+            ) : <div>{tr('先在主轨放一个画面片段，再把镜头卡设为它的动效参考。')}</div>}
+            {source.recipe ? <><div>{tr('配方')}</div><pre>{String(source.recipe)}</pre></> : null}
+            {source.demoSource ? <><div>{tr('示例源码')}</div><pre>{String(source.demoSource)}</pre></> : null}
           </> : type === 'mgstyle' ? <>
             <div className="row">
               <button type="button" className="wb-btn primary" disabled={readOnly || styleBusy || isCurrentStyle} onClick={() => onStyle(source)}>
-                {isCurrentStyle ? '已是整片风格' : styleBusy ? '设置中…' : '设为整片风格'}
+                {isCurrentStyle ? tr('已是整片风格') : styleBusy ? tr('设置中…') : tr('设为整片风格')}
               </button>
             </div>
             {style?.projectHint && <p>{style.projectHint}</p>}
-            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">打开风格卡预览</a> : null}
+            {preview ? <a className="preview-link" href={preview} target="_blank" rel="noreferrer">{tr('打开风格卡预览')}</a> : null}
             <pre>{detailText}</pre>
           </> : <>
-            <div>素材 ID：{source.id}</div>
-            {source.file ? <div>工程文件　{type === 'scene' ? '' : 'assets/'}{source.file}</div> : null}
-            {source.generator && <div>动画源码　{source.generator.entry}{source.generator.scene ? ' · ' + source.generator.scene : ''}</div>}
+            <div>{tr('素材 ID：')}{source.id}</div>
+            {source.file ? <div>{tr('工程文件')}　{type === 'scene' ? '' : 'assets/'}{source.file}</div> : null}
+            {source.generator && <div>{tr('动画源码')}　{source.generator.entry}{source.generator.scene ? ' · ' + source.generator.scene : ''}</div>}
           </>}
-          <div>导入版本：{versionLabel}</div>
+          <div>{tr('导入版本：')}{versionLabel}</div>
           <div className="wb-source-manage">
             <button type="button" className="wb-btn" disabled={readOnly || deleteBlocked || deleting}
-              title={deleteTitle} aria-label={'删除素材 ' + sourceLabel(source)}
-              onClick={() => setConfirmDelete(true)}>{deleting ? '删除中…' : '从工程删除素材'}</button>
+              title={deleteTitle} aria-label={tr('删除素材 ') + sourceLabel(source)}
+              onClick={() => setConfirmDelete(true)}>{deleting ? tr('删除中…') : tr('从工程删除素材')}</button>
           </div>
         </details>
       </div>
@@ -3403,11 +3424,12 @@ const SourceCard = React.memo(function SourceCard({ source, fps, latest, usage, 
 
 function LibraryPlayhead({ fps }) {
   const playhead = useUiPlayhead()
-  return <><span>播放头</span><strong>{timecode(playhead, fps)}</strong></>
+  return <><span>{tr('播放头')}</span><strong>{timecode(playhead, fps)}</strong></>
 }
 
 const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose, sources, fps, latest, usageById, referenceTargets, timelineStyleSlug,
   readOnly, onAdd, onStyle, onReference, onDelete, deletingSourceId, styleBusy, onPickCanvas, onImportVideo, importingVideo }) {
+  const locale = React.useContext(WorkbenchLanguage)
   const [query, setQuery] = React.useState('')
   const [category, setCategory] = React.useState('all')
   const videoInput = React.useRef(null)
@@ -3420,7 +3442,7 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
         .filter(Boolean).join('\n').normalize('NFKC').toLowerCase()
       return terms.every((word) => text.includes(word))
     })
-  }, [needle, sources])
+  }, [needle, sources, locale])
   const categoryCounts = React.useMemo(() => new Map(SOURCE_CATEGORIES.map((item) => [
     item.id, matches.filter(item.match).length,
   ])), [matches])
@@ -3431,19 +3453,19 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
     return latest.has(s.id) && isPlayableSource(s) && !usage?.usedByClips && !usage?.referencedBySources
   }) : []
   return (
-    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} inert={!open} aria-label="剪辑素材">
+    <aside id="wb-library" className={'wb-library' + (open ? ' open' : '')} inert={!open} aria-label={tr('剪辑素材')}>
       {open ? <>
       <div className="wb-library-head">
         <div className="wb-library-title">
-          <h3>剪辑素材</h3>
-          <span className="count">{filtered.length === sources.length ? sources.length + ' 项' : filtered.length + ' / ' + sources.length}</span>
-          <button type="button" className="wb-btn icon wb-library-close" onClick={onClose} aria-label="收起剪辑素材">收起</button>
+          <h3>{tr('剪辑素材')}</h3>
+          <span className="count">{filtered.length === sources.length ? itemCount(sources.length) : filtered.length + ' / ' + sources.length}</span>
+          <button type="button" className="wb-btn icon wb-library-close" onClick={onClose} aria-label={tr('收起剪辑素材')}>{tr('收起')}</button>
         </div>
         <div className="wb-library-import">
           <button type="button" className="wb-btn primary" disabled={readOnly} onClick={onPickCanvas}
-            title="从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程">＋ 从画布添加</button>
+            title={tr('从当前画布页面选择文字、图片、视频、卡片或音频，直接加入这个剪辑工程')}>{tr('＋ 从画布添加')}</button>
           <button type="button" className="wb-btn" disabled={readOnly || importingVideo} onClick={() => videoInput.current?.click()}>
-            {importingVideo ? '导入中…' : '导入本地视频'}
+            {importingVideo ? tr('导入中…') : tr('导入本地视频')}
           </button>
           <input type="file" ref={videoInput} hidden accept=".mp4,.webm,.mov,.mkv" onChange={(event) => {
             const file = event.currentTarget.files?.[0]
@@ -3453,25 +3475,25 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
         </div>
         {Boolean(sources.length || query || category !== 'all') && <>
           <label className="wb-library-search">
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、类型或卡片 ID" aria-label="筛选剪辑素材" />
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr('搜索名称、类型或卡片 ID')} aria-label={tr('筛选剪辑素材')} />
           </label>
-          <div className="wb-library-filters" role="group" aria-label="素材分类">
+          <div className="wb-library-filters" role="group" aria-label={tr('素材分类')}>
             {SOURCE_CATEGORIES.map((item) => {
               const count = categoryCounts.get(item.id) || 0
               return (
                 <button key={item.id} type="button" className="wb-library-filter" aria-pressed={category === item.id}
-                  onClick={() => setCategory(item.id)}>{item.label}<span className="count">{count}</span></button>
+                  onClick={() => setCategory(item.id)}>{tr(item.label)}<span className="count">{count}</span></button>
               )
             })}
           </div>
         </>}
       </div>
       {unused.length > 0 && (unused.length <= 200
-        ? <button type="button" className="wb-btn wb-arrange" title="按当前列表顺序，把未使用的最新版素材追加到主轨末尾"
+        ? <button type="button" className="wb-btn wb-arrange" title={tr('按当前列表顺序，把未使用的最新版素材追加到主轨末尾')}
             onClick={() => arrange({ op: 'arrange_sources', shotIds: unused.map((s) => s.id), idPrefix: OPS.newClipId('arrange') })}>
-            追加 {unused.length} 项未用素材到主轨
+            {tr('追加')} {unused.length} {tr('项未用素材到主轨')}
           </button>
-        : <div className="wb-mini">未用素材超过 200 项，筛选后可批量追加。</div>)}
+        : <div className="wb-mini">{tr('未用素材超过 200 项，筛选后可批量追加。')}</div>)}
       <div className="wb-library-grid">
         {filtered.length ? filtered.map((source) => (
           <SourceCard key={source.id} source={source} fps={fps} latest={latest} usage={usageById.get(source.id) || EMPTY_SOURCE_USAGE}
@@ -3481,13 +3503,13 @@ const SourceLibrary = React.memo(function SourceLibrary({ arrange, open, onClose
         )) : (
           <div className="wb-source-empty">
             {sources.length ? <>
-              没有匹配的素材
-              <button type="button" className="wb-btn" onClick={() => { setQuery(''); setCategory('all') }}>清除筛选</button>
-            </> : readOnly ? '工程里还没有素材。' : '从画布添加元素或导入视频，再点「＋ 主轨」开始剪辑。'}
+              {tr('没有匹配的素材')}
+              <button type="button" className="wb-btn" onClick={() => { setQuery(''); setCategory('all') }}>{tr('清除筛选')}</button>
+            </> : readOnly ? tr('工程里还没有素材。') : tr('从画布添加元素或导入视频，再点「＋ 主轨」开始剪辑。')}
           </div>
         )}
       </div>
-      <div className="wb-library-foot"><LibraryPlayhead fps={fps} /><span className="wb-spacer" /><span>{filtered.length} 项</span></div>
+      <div className="wb-library-foot"><LibraryPlayhead fps={fps} /><span className="wb-spacer" /><span>{itemCount(filtered.length)}</span></div>
       </> : null}
     </aside>
   )
@@ -3508,6 +3530,7 @@ function TimelinePlayhead({ ppf }) {
 }
 
 const TimelinePanel = React.memo(function TimelinePanel(props) {
+  const locale = React.useContext(WorkbenchLanguage)
   const { timeline, sources, ppf, setPpf, total, fps, selected, selectedClipIds, selectedGroupId, clipGroups, onSelectClip, onSelectAudio, onSelectCaption, onSelectScene, onClearSelection, onAddCaption, onGroup, onUngroup, seek, resolution, snapshot, apply, message, main, overlays = [], drag, setDrag, onSplit, onRemove, onUndo, onRedo, canUndo, canRedo } = props
   const { readOnly, placeholders, onSelectPlaceholder, onAddPlaceholder } = props
   const scrollerRef = React.useRef(null)
@@ -3521,9 +3544,9 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
     return rows
   }, [fps, ppf, total])
   const lanes = React.useMemo(() => [
-    { role: 'voice', name: '旁白' },
-    { role: 'bgm', name: '配乐' },
-    { role: 'sfx', name: '音效' },
+    { role: 'voice', name: tr('旁白') },
+    { role: 'bgm', name: tr('配乐') },
+    { role: 'sfx', name: tr('音效') },
   ].flatMap(({ role, name }) => {
     const rows = OPS.audioLanesOf(timeline.audio.filter((cue) => cue.role === role))
     return rows.map((cues, index) => ({
@@ -3531,7 +3554,7 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
       name: rows.length > 1 ? name + ' ' + (index + 1) : name,
       cues,
     }))
-  }), [timeline.audio])
+  }), [timeline.audio, locale])
   const selectionLocked = React.useMemo(() => timeline.tracks.some((track) => track.locked === true && track.clips.some((clip) =>
     selectedClipIds.has(clip.id) || (selectedGroupId && clip.groupId === selectedGroupId))),
   [selectedClipIds, selectedGroupId, timeline.tracks])
@@ -3577,35 +3600,35 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
   return (
     <section className="wb-timeline">
       <div className="wb-tl-toolbar">
-        <button className="wb-btn" onClick={onUndo} disabled={!canUndo} title="撤销 Ctrl+Z" aria-label="撤销">撤销</button>
-        <button className="wb-btn" onClick={onRedo} disabled={!canRedo} title="重做 Ctrl+Shift+Z" aria-label="重做">重做</button>
+        <button className="wb-btn" onClick={onUndo} disabled={!canUndo} title={tr('撤销 Ctrl+Z')} aria-label={tr('撤销')}>{tr('撤销')}</button>
+        <button className="wb-btn" onClick={onRedo} disabled={!canRedo} title={tr('重做 Ctrl+Shift+Z')} aria-label={tr('重做')}>{tr('重做')}</button>
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
-        <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>分割</button>
-        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selected.kind === 'project' || selectionLocked || readOnly && selected.kind === 'placeholder'}>删除</button>
+        <button className="wb-btn" onClick={onSplit} disabled={!selected || selected.kind !== 'clip' || selectionLocked}>{tr('分割')}</button>
+        <button className="wb-btn danger" onClick={onRemove} disabled={!selected || selected.kind === 'project' || selectionLocked || readOnly && selected.kind === 'placeholder'}>{tr('删除')}</button>
         <button className="wb-btn" disabled={readOnly || !selectedClipIds.size}
           onClick={() => props.onCommand({ op: 'capture_sequence', sourceId: OPS.newClipId('sequence'),
-            clipIds: [...selectedClipIds], name: '子序列 ' + (timeline.shots.filter((s) => s.recipeId === 'sequence').length + 1) })}
-          title="将选中的画面片段存入素材库，可重复上轨">存为子序列</button>
-        <button className="wb-btn" onClick={onAddCaption}>加字幕</button>
+            clipIds: [...selectedClipIds], name: tr('子序列 ') + (timeline.shots.filter((s) => s.recipeId === 'sequence').length + 1) })}
+          title={tr('将选中的画面片段存入素材库，可重复上轨')}>{tr('存为子序列')}</button>
+        <button className="wb-btn" onClick={onAddCaption}>{tr('加字幕')}</button>
         <button className="wb-btn" onClick={props.onTitles} disabled={readOnly}
-          title="按阅读时间排标题，先预览再加入时间线">标题试排</button>
+          title={tr('按阅读时间排标题，先预览再加入时间线')}>{tr('标题试排')}</button>
         <GraphicPicker disabled={readOnly} onSelect={props.onGraphic} message={message} />
-        <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>加素材占位</button>
-        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>编组</button>
-        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>解组</button>
-        {selectedClipIds.size > 1 ? <span className="wb-mini">已选 {selectedClipIds.size} 段</span> : null}
+        <button className="wb-btn" onClick={onAddPlaceholder} disabled={readOnly}>{tr('加素材占位')}</button>
+        <button className="wb-btn" onClick={onGroup} disabled={selectedClipIds.size < 2 || selectionLocked}>{tr('编组')}</button>
+        <button className="wb-btn" onClick={onUngroup} disabled={!selectedGroupId || selectionLocked}>{tr('解组')}</button>
+        {selectedClipIds.size > 1 ? <span className="wb-mini">{tr('已选')} {clipCount(selectedClipIds.size)}</span> : null}
         <span style={{ width: 1, height: 18, background: '#2e313a' }} />
         <span className="wb-spacer" />
-        <button className="wb-btn" onClick={fit}>适配</button>
-        <span className="wb-mini">缩放</span>
+        <button className="wb-btn" onClick={fit}>{tr('适配')}</button>
+        <span className="wb-mini">{tr('缩放')}</span>
         <input type="range" min={0.02} max={9} step={0.01} value={ppf} onChange={(event) => setPpf(Number(event.target.value))} style={{ width: 110, accentColor: '#7d6ae0' }} />
       </div>
       <div className="wb-tl-scroll" ref={scrollerRef}>
         <div className="wb-tl-content" style={{ width: HEADER_W + contentW }}>
           <div className="wb-ruler-row">
-            <div className="wb-track-head" style={{ position: 'sticky' }}>时间</div>
+            <div className="wb-track-head" style={{ position: 'sticky' }}>{tr('时间')}</div>
             <div className="wb-ruler" style={{ width: contentW }} onPointerDown={(event) => scrub(event, event.currentTarget)}>
-              {props.previewSegments.map((s) => <div key={s.file} title="已缓存"
+              {props.previewSegments.map((s) => <div key={s.file} title={tr('已缓存')}
                 style={{ position: 'absolute', bottom: 0, left: s.start * ppf, width: (s.end - s.start) * ppf, height: 3, background: '#2bb487' }} />)}
               {ticks.map(({ sec, major }, index) => (
                 <div key={index} className={'wb-tick' + (major ? ' major' : '')} style={{ left: sec * fps * ppf }}>
@@ -3617,7 +3640,7 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
 
           {(timeline.scenes || []).length ? (
             <div className="wb-track-row caption">
-              <div className="wb-track-head"><span>镜头语义</span><small>{timeline.scenes.length}</small></div>
+              <div className="wb-track-head"><span>{tr('镜头语义')}</span><small>{timeline.scenes.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {timeline.scenes.map((scene) => (
                   <button type="button" key={scene.id} className="wb-scene-band" aria-pressed={selected?.kind === 'scene' && selected.id === scene.id}
@@ -3633,15 +3656,15 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
 
           {placeholders.length ? (
             <div className="wb-track-row caption">
-              <div className="wb-track-head"><span>素材占位</span><small>{placeholders.length}</small></div>
+              <div className="wb-track-head"><span>{tr('素材占位')}</span><small>{placeholders.length}</small></div>
               <div className="wb-lane" style={{ width: contentW }}>
                 {placeholders.map((row) => (
                   <button type="button" key={row.id} className={'wb-scene-band wb-placeholder-band ' + row.status}
                     aria-pressed={selected?.kind === 'placeholder' && selected.id === row.id}
                     style={{ left: row.startFrame * ppf, width: Math.max(10, (row.endFrame - row.startFrame) * ppf) }}
-                    title={[row.name, PLACEHOLDER_STATUS[row.status], row.notes].filter(Boolean).join('\n')}
+                    title={[row.name, tr(PLACEHOLDER_STATUS[row.status]), row.notes].filter(Boolean).join('\n')}
                     onClick={() => onSelectPlaceholder(row)}>
-                    <strong>{row.name}</strong>{PLACEHOLDER_STATUS[row.status]}
+                    <strong>{row.name}</strong>{tr(PLACEHOLDER_STATUS[row.status])}
                   </button>
                 ))}
               </div>
@@ -3652,15 +3675,15 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
             <TrackRow key={track.id} track={track} sources={sources} ppf={ppf} total={total} fps={fps}
               selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
               resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
-              onReorder={null} label={track.name || '画面叠加'} />
+              onReorder={null} label={track.name || tr('画面叠加')} />
           ))}
           <TrackRow track={main} sources={sources} ppf={ppf} total={total} fps={fps}
             selectedClipIds={selectedClipIds} clipGroups={clipGroups} onSelectClip={onSelectClip} onClearSelection={onClearSelection}
             resolution={resolution} snapshot={snapshot} apply={apply} message={message} drag={drag} setDrag={setDrag}
-            onReorder={onReorderMain} label="主镜头" />
+            onReorder={onReorderMain} label={tr('主镜头')} />
 
           <div className="wb-track-row caption">
-            <div className="wb-track-head"><span>字幕</span><small>{(timeline.subtitles || []).length}</small></div>
+            <div className="wb-track-head"><span>{tr('字幕')}</span><small>{(timeline.subtitles || []).length}</small></div>
             <div className="wb-lane" style={{ width: contentW }}
               onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
               {(timeline.subtitles || []).map((caption) => (
@@ -3686,7 +3709,7 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
 
           {[...resolution.cuts.values()].map((cut) => (
             <div key={'bound-' + cut.id} className="wb-bound" style={{ left: HEADER_W + cut.frame * ppf, top: 28 }}
-              title={'卡点 ' + cut.id + ' · 第 ' + cut.frame + ' 帧'} />
+              title={tr('卡点 ') + cut.id + ' · ' + tr('第 {frame} 帧', { frame: cut.frame })} />
           ))}
           <TimelinePlayhead ppf={ppf} />
         </div>
@@ -3696,21 +3719,22 @@ const TimelinePanel = React.memo(function TimelinePanel(props) {
 })
 
 const TrackRow = React.memo(function TrackRow({ track, sources, ppf, total, fps, selectedClipIds, clipGroups, onSelectClip, onClearSelection, resolution, snapshot, apply, message, drag, setDrag, onReorder, label }) {
+  React.useContext(WorkbenchLanguage)
   if (!track) return null
   const locked = track.locked === true
   const toggleLock = () => {
     snapshot()
     try {
       apply(runCommand(LIVE_TIMELINE, { op: 'update_track', trackId: track.id, patch: { locked: !locked } }))
-      message(locked ? '轨道已解锁' : '轨道已锁定；片段编辑与联动修改会先检查锁定冲突')
+      message(locked ? tr('轨道已解锁') : tr('轨道已锁定；片段编辑与联动修改会先检查锁定冲突'))
     } catch (error) { message(error.message) }
   }
   return (
     <div className={'wb-track-row' + (locked ? ' locked' : '')}>
       <div className="wb-track-head">
-        <button type="button" className="wb-track-lock" aria-pressed={locked} aria-label={locked ? '解锁轨道' : '锁定轨道'}
-          title={locked ? '解锁轨道' : '锁定轨道，防止误改'} onClick={toggleLock}>{locked ? '🔒' : '🔓'}</button>
-        <span>{label}</span><small>{track.clips.length} 段</small>
+        <button type="button" className="wb-track-lock" aria-pressed={locked} aria-label={locked ? tr('解锁轨道') : tr('锁定轨道')}
+          title={locked ? tr('解锁轨道') : tr('锁定轨道，防止误改')} onClick={toggleLock}>{locked ? '🔒' : '🔓'}</button>
+        <span>{label}</span><small>{clipCount(track.clips.length)}</small>
       </div>
       <div className={'wb-lane ' + (track.role === 'main' ? 'main' : 'overlay')} style={{ width: Math.max(600, total * ppf + 140) }}
         onPointerDown={(event) => { if (event.target === event.currentTarget) onClearSelection() }}>
@@ -3730,6 +3754,7 @@ const TrackRow = React.memo(function TrackRow({ track, sources, ppf, total, fps,
 })
 
 const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps, source, selected, group, boundStart, boundEnd, onSelectClip, snapshot, apply, message, drag, setDrag, onReorder }) {
+  React.useContext(WorkbenchLanguage)
   const [trimEdge, setTrimEdge] = React.useState('')
   const playheadStore = usePlayheadStore()
   const locked = track.locked === true
@@ -3742,13 +3767,13 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
     const additive = event.ctrlKey || event.metaKey || event.shiftKey
     onSelectClip(clip.id, additive)
     if (locked) {
-      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再移动片段。')
+      message(tr('轨道「') + track.name + tr('」已锁定；先点轨道头解锁再移动片段。'))
       return
     }
     if (additive) return
     if (clip.groupId) {
       if (!group || group.hasMain) {
-        message('这个分组包含主轨片段，不能整体自由拖动；请调整主轨顺序或先解组。')
+        message(tr('这个分组包含主轨片段，不能整体自由拖动；请调整主轨顺序或先解组。'))
         return
       }
       snapshot()
@@ -3773,7 +3798,7 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
       return
     }
     if (track.role === 'main' && (boundStart || boundEnd)) {
-      message('这个片段的首尾有卡点绑定，不能直接拖动重排；先调整绑定。')
+      message(tr('这个片段的首尾有卡点绑定，不能直接拖动重排；先调整绑定。'))
       return
     }
     snapshot()
@@ -3808,11 +3833,11 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
     if (event.button !== 0) return
     event.stopPropagation(); event.preventDefault()
     if (locked) {
-      message('轨道「' + track.name + '」已锁定；先点轨道头解锁再裁剪。')
+      message(tr('轨道「') + track.name + tr('」已锁定；先点轨道头解锁再裁剪。'))
       return
     }
     if ((edge === 'left' && boundStart) || (edge === 'right' && boundEnd)) {
-      message('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。')
+      message(tr('这个边界由卡点绑定。先在对话里调整绑定（motion_sync），再回来裁剪。'))
       return
     }
     onSelectClip(clip.id, event.ctrlKey || event.metaKey || event.shiftKey); snapshot(); setTrimEdge(edge)
@@ -3830,14 +3855,14 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
   return (
     <div className={'wb-clip' + (selected ? ' selected' : '') + (clip.groupId ? ' grouped' : '') + (boundStart || boundEnd ? ' bound' : '') + (locked ? ' locked' : '')}
       data-clip-id={clip.id} style={{ left: start * ppf, width: Math.max(10, clip.durationFrames * ppf) }}
-      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? ' · 分组 ' + clip.groupId : '') + (locked ? ' · 轨道已锁定' : '')}>
+      onPointerDown={onBodyDown} title={(source ? sourceLabel(source) + (source.file ? ' · assets/' + source.file : '') : clip.shotId) + (clip.groupId ? tr(' · 分组 ') + clip.groupId : '') + (locked ? tr(' · 轨道已锁定') : '')}>
       <div className="label">{sourceLabel(source || { id: clip.shotId })}{clip.opacity !== undefined && clip.opacity < 1 ? ' · ' + Math.round(clip.opacity * 100) + '%' : ''}{keyframeFrames.length ? ' · ◆' + keyframeFrames.length : ''}</div>
       <div className="meta">{(clip.durationFrames / fps).toFixed(2)}s · in {clip.inOffset} · #{start}</div>
       {keyframeFrames.map((frame) => (
-        <span key={frame} className="wb-keyframe-marker" title={'关键帧 @ ' + frame}
+        <span key={frame} className="wb-keyframe-marker" title={tr('关键帧 @ ') + frame}
           style={{ left: (frame / Math.max(1, clip.durationFrames)) * 100 + '%' }} />
       ))}
-      {clip.groupId ? <div className="wb-group-tag">组</div> : null}
+      {clip.groupId ? <div className="wb-group-tag">{tr('组')}</div> : null}
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />
       {boundStart || boundEnd ? <div className="meta" style={{ left: 'auto', right: 8, color: '#e0a94b' }}>🔒</div> : null}
@@ -3846,12 +3871,13 @@ const VideoBlock = React.memo(function VideoBlock({ clip, track, ppf, total, fps
 })
 
 const AudioBlock = React.memo(function AudioBlock({ cue, ppf, total, fps, selected, bound, onSelectAudio, snapshot, apply, message }) {
+  React.useContext(WorkbenchLanguage)
   const [trimEdge, setTrimEdge] = React.useState('')
   const playheadStore = usePlayheadStore()
   const onBodyDown = (event) => {
     if (event.button !== 0) return
     event.stopPropagation(); onSelectAudio(cue.id)
-    if (bound) { message('这条音轨被卡点绑定，位置不能直接移动；音量仍可调。'); return }
+    if (bound) { message(tr('这条音轨被卡点绑定，位置不能直接移动；音量仍可调。')); return }
     snapshot()
     const startX = event.clientX, origin = cue.from
     const move = (ev) => {
@@ -3867,7 +3893,7 @@ const AudioBlock = React.memo(function AudioBlock({ cue, ppf, total, fps, select
   const onTrimDown = (edge) => (event) => {
     if (event.button !== 0) return
     event.stopPropagation(); event.preventDefault()
-    if (bound) { message('这条音轨被卡点绑定，位置和长度不能直接改；音量仍可调。'); return }
+    if (bound) { message(tr('这条音轨被卡点绑定，位置和长度不能直接改；音量仍可调。')); return }
     snapshot(); setTrimEdge(edge)
     const startX = event.clientX
     const originFrom = cue.from, originDuration = cue.durationInFrames, originTrim = Number(cue.trimStart) || 0
@@ -3895,7 +3921,7 @@ const AudioBlock = React.memo(function AudioBlock({ cue, ppf, total, fps, select
     <div className={'wb-clip audio ' + (cue.role || 'sfx') + (selected ? ' selected' : '') + (bound ? ' bound' : '')}
       style={{ left: cue.from * ppf, width: Math.max(8, cue.durationInFrames * ppf) }}
       onPointerDown={onBodyDown} title={cue.file}>
-      <div className="label">{cue.role === 'voice' ? '旁白' : cue.role === 'bgm' ? '配乐' : '音效'} · {cue.file?.split('/').pop()}</div>
+      <div className="label">{cue.role === 'voice' ? tr('旁白') : cue.role === 'bgm' ? tr('配乐') : tr('音效')} · {cue.file?.split('/').pop()}</div>
       <div className="meta">{(cue.durationInFrames / fps).toFixed(2)}s · {Number(cue.gainDb || 0).toFixed(0)}dB {bound ? '🔒' : ''}</div>
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />
@@ -3904,6 +3930,7 @@ const AudioBlock = React.memo(function AudioBlock({ cue, ppf, total, fps, select
 })
 
 const CaptionBlock = React.memo(function CaptionBlock({ caption, ppf, total, fps, selected, onSelectCaption, snapshot, apply, message }) {
+  React.useContext(WorkbenchLanguage)
   const playheadStore = usePlayheadStore()
   const duration = Math.max(1, caption.endFrame - caption.startFrame)
   const onBodyDown = (event) => {
@@ -3949,8 +3976,8 @@ const CaptionBlock = React.memo(function CaptionBlock({ caption, ppf, total, fps
     <div className={'wb-clip caption' + (selected ? ' selected' : '')}
       style={{ left: caption.startFrame * ppf, width: Math.max(10, duration * ppf) }}
       onPointerDown={onBodyDown}
-      title={(caption.text || '空字幕') + (caption.audioCueId ? '\n旁白：' + caption.audioCueId : '')}>
-      <div className="label">{caption.text || '空字幕'}</div>
+      title={(caption.text || tr('空字幕')) + (caption.audioCueId ? tr('\n旁白：') + caption.audioCueId : '')}>
+      <div className="label">{caption.text || tr('空字幕')}</div>
       <div className="meta">{(duration / fps).toFixed(2)}s · #{caption.startFrame}–{caption.endFrame}{caption.audioCueId ? ' · 🔗' : ''}</div>
       <div className="trim l" onPointerDown={onTrimDown('left')} />
       <div className="trim r" onPointerDown={onTrimDown('right')} />

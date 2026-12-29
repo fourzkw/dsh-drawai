@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { compareTimelines } from './timeline-reconcile.js'
 
@@ -25,30 +26,30 @@ const css = `
 `
 const titles = { durationInFrames: '总帧数', fps: '帧率', width: '宽度', height: '高度', style: '风格', creative: '创作设置' }
 function rowName(row, shots) {
-  if (row.kind === 'settings') return titles[row.id] || row.id
+  if (row.kind === 'settings') return tr(titles[row.id]) || row.id
   const value = row.mine || row.latest || row.before
   const data = value?.item || value
   return data?.name || data?.text || data?.file || shots.get(data?.shotId) || row.id
 }
 function description(value, shots) {
-  if (value == null) return '无此项'
+  if (value == null) return tr('无此项')
   if (typeof value !== 'object') return String(value)
-  if (Array.isArray(value)) return value.length + ' 项'
+  if (Array.isArray(value)) return value.length + tr(' 项')
   const v = value.item ?? value
   const start = v.startFrame ?? v.from, duration = v.durationFrames ?? v.durationInFrames
-  return [v.name || v.text || v.title || v.file || shots.get(v.shotId) || v.shotId || v.mode, Number.isFinite(start) && '第 ' + start + ' 帧',
-    duration && '时长 ' + duration + ' 帧', v.opacity !== undefined && '透明度 ' + Math.round(v.opacity * 100) + '%',
-    v.keyframes?.length && v.keyframes.length + ' 个关键帧', v.gainDb !== undefined && v.gainDb + ' dB']
-    .filter(Boolean).join(' · ') || '查看详细数据'
+  return [v.name || v.text || v.title || v.file || shots.get(v.shotId) || v.shotId || v.mode, Number.isFinite(start) && tr('第 {frame} 帧', { frame: start }),
+    duration && tr('时长 ') + duration + tr(' 帧'), v.opacity !== undefined && tr('透明度 ') + Math.round(v.opacity * 100) + '%',
+    v.keyframes?.length && v.keyframes.length + tr(' 个关键帧'), v.gainDb !== undefined && v.gainDb + ' dB']
+    .filter(Boolean).join(' · ') || tr('查看详细数据')
 }
 function details(item) {
-  const raw = JSON.stringify(item, null, 2) ?? '无此项'
-  return raw.length <= 4200 ? raw : raw.slice(0, 4200) + '…（已截断）'
+  const raw = JSON.stringify(item, null, 2) ?? tr('无此项')
+  return raw.length <= 4200 ? raw : raw.slice(0, 4200) + tr('…（已截断）')
 }
 function Detail({ row }) {
   const [expanded, setExpanded] = React.useState(false)
-  return <details onToggle={(e) => setExpanded(e.currentTarget.open)}><summary>查看三方数据</summary>
-    {expanded && [['共同版本', row.before], ['本地草稿', row.mine], ['最新保存', row.latest]].map(([name, value]) =>
+  return <details onToggle={(e) => setExpanded(e.currentTarget.open)}><summary>{tr('查看三方数据')}</summary>
+    {expanded && [[tr('共同版本'), row.before], [tr('本地草稿'), row.mine], [tr('最新保存'), row.latest]].map(([name, value]) =>
       <React.Fragment key={name}><b>{name}</b><pre>{details(value)}</pre></React.Fragment>)}
   </details>
 }
@@ -76,34 +77,34 @@ export function TimelineReview({ review, readOnly, onCancel, onConfirm }) {
     try { await onConfirm(review, drop ? null : result.timeline) }
     catch (err) { setError(err.message || String(err)); setBusy(false) }
   }
-  return <dialog className="wb-review" ref={dialog} aria-label="比较时间线修改"
+  return <dialog className="wb-review" ref={dialog} aria-label={tr('比较时间线修改')}
     onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); if (!busy) onCancel() }}>
     <style>{css}</style>
-    <div><header><h2>比较时间线修改</h2>
-      <small>{rows.length} 项变化 · {result.unresolved.length} 项待选择</small>
-      <small>保留双方独立修改。保存前会再次检查工程版本。</small></header>
+    <div><header><h2>{tr('比较时间线修改')}</h2>
+      <small>{rows.length} {tr('项变化 ·')} {result.unresolved.length} {tr('项待选择')}</small>
+      <small>{tr('保留双方独立修改。保存前会再次检查工程版本。')}</small></header>
     <main>
       {review.notice && <span role="alert">{review.notice}</span>}
       {rows.slice(0, size).map((row) => <section key={row.key} className={row.conflict && !row.resolution ? 'needs' : ''}>
         <b title={row.id}>{row.label} · {rowName(row, shots)}</b>
         {row.conflict ? <>
-          <small>共同版本 · {description(row.before, shots)}</small>
-          <div className="wb-choices">{[['mine', '本地草稿'], ['latest', '最新保存']].map(([id, name]) =>
+          <small>{tr('共同版本 ·')} {description(row.before, shots)}</small>
+          <div className="wb-choices">{[['mine', tr('本地草稿')], ['latest', tr('最新保存')]].map(([id, name]) =>
             <button className="wb-btn" type="button" disabled={busy} key={id} aria-pressed={row.resolution === id}
               onClick={() => { setDiscard(false); setError(''); setChoices({ ...choices, [row.key]: id }) }}>
               <span>{name}</span><small>{description(row[id], shots)}</small></button>)}</div>
-        </> : <span>{row.changedHere && row.changedThere ? '两边一致' : row.changedHere ? '保留本地' : '保留最新'} · {description(row.changedHere ? row.mine : row.latest, shots)}</span>}
+        </> : <span>{row.changedHere && row.changedThere ? tr('两边一致') : row.changedHere ? tr('保留本地') : tr('保留最新')} · {description(row.changedHere ? row.mine : row.latest, shots)}</span>}
         <Detail row={row} />
       </section>)}
-      {rows.length > size && <button type="button" className="wb-btn" onClick={() => setSize(size + 30)}>继续查看</button>}
-      {!rows.length && !result.errors.length && <span>两个版本内容一致</span>}
+      {rows.length > size && <button type="button" className="wb-btn" onClick={() => setSize(size + 30)}>{tr('继续查看')}</button>}
+      {!rows.length && !result.errors.length && <span>{tr('两个版本内容一致')}</span>}
     </main>
     <footer>
       {(error || result.errors.length > 0) && <div role="alert">{error || result.errors.join('，')}</div>}
-      {discard && <small>放弃后会清空本地撤销记录。</small>}
-      <button type="button" className="wb-btn" disabled={busy} onClick={() => submit(true)}>{discard ? '确认放弃草稿' : '只载入最新'}</button>
-      <button type="button" className="wb-btn" disabled={busy} onClick={onCancel}>返回草稿</button>
-      <button type="button" className="wb-btn primary" disabled={busy || readOnly || !result.timeline} onClick={() => submit(false)}>合并并保存</button>
+      {discard && <small>{tr('放弃后会清空本地撤销记录。')}</small>}
+      <button type="button" className="wb-btn" disabled={busy} onClick={() => submit(true)}>{discard ? tr('确认放弃草稿') : tr('只载入最新')}</button>
+      <button type="button" className="wb-btn" disabled={busy} onClick={onCancel}>{tr('返回草稿')}</button>
+      <button type="button" className="wb-btn primary" disabled={busy || readOnly || !result.timeline} onClick={() => submit(false)}>{tr('合并并保存')}</button>
     </footer></div>
   </dialog>
 }

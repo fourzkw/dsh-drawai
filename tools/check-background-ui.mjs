@@ -1,3 +1,4 @@
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { applyTaskPatches } from '../src/task-patches.js'
@@ -8,7 +9,7 @@ const states = []; let cursor = 0
 const React = { useState(initial) { const index = cursor++; if (!(index in states)) states[index] = initial
   return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value }] },
 createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity).filter((item) => item !== null && item !== undefined && item !== false) } } }
-const Component = new Function('React', 'writeClipboardText', readFileSync(new URL('../src/background-task-panel.js', import.meta.url), 'utf8') + '\nreturn BackgroundTaskPanel')(React, async () => {})
+const Component = new Function('drawaiT', 'React', 'writeClipboardText', readFileSync(new URL('../src/background-task-panel.js', import.meta.url), 'utf8') + '\nreturn BackgroundTaskPanel')(drawaiT, React, async () => {})
 const calls = []
 const props = { path: 'demo.drawio', page: 0, exports: [], jobs: [], onCommand: async (...args) => calls.push(args), onOpen: (path) => calls.push(path) }
 const job = (id, status, more = {}) => ({ id, status, kind: 'video', label: id, scope: { path: 'demo.drawio', page: 0 }, options: { colors: 24 }, ...more })
@@ -75,8 +76,8 @@ assert.equal(calls.at(-1)[0].id, 'interrupted-motion'); assert.equal(calls.at(-1
 const client = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
 const taskButtonCode = client.slice(client.indexOf('    const activeTaskCount ='), client.indexOf('    const rail = React.createElement(', client.indexOf('    const activeTaskCount =')))
 let preference
-const taskButtons = (shown) => new Function('React', 'backgroundDrawingJobs', 'videoExportJobs', 'motionJobs', 'showTaskList', 'patchPrefs', 'railIcon', 'chips', taskButtonCode + '\nreturn chips')(
-  React, props.jobs, [], [], shown, (patch) => { preference = patch }, () => null, [])
+const taskButtons = (shown) => new Function('drawaiT', 'React', 'backgroundDrawingJobs', 'videoExportJobs', 'motionJobs', 'showTaskList', 'patchPrefs', 'railIcon', 'chips', taskButtonCode + '\nreturn chips')(
+  drawaiT, React, props.jobs, [], [], shown, (patch) => { preference = patch }, () => null, [])
 let toggle = taskButtons(false).find((node) => node.type === 'button')
 assert.equal(toggle.props['aria-expanded'], false)
 toggle.props.onClick(); assert.equal(preference.showTaskList, true)
@@ -115,7 +116,7 @@ while (history.canUndo) latest = history.undo(latest)
 assert.equal(latest.nodes[0].x, 1, 'retain at most 60 undo steps')
 const submitCode = client.slice(client.indexOf('  async function submitBackgroundDrawing('), client.indexOf('  async function enqueueImageTrace('))
 const sent = [], revisionRef = { current: 'old' }
-const environment = { async saveNow() { sent.push('save'); revisionRef.current = 'saved' }, dirtyRef: { current: false }, saveInFlightRef: { current: null },
+const environment = { drawaiT, async saveNow() { sent.push('save'); revisionRef.current = 'saved' }, dirtyRef: { current: false }, saveInFlightRef: { current: null },
   pageIndex: 2, revisionRef, autoReplayTasks: { current: new Set() }, setBackgroundDrawingJobs() {}, setSaveNote() {},
   async mediaAction(action, body) { sent.push({ action, body }); return { job: { id: 'task' } } } }
 const submit = new Function(...Object.keys(environment), submitCode + '\nreturn submitBackgroundDrawing')(...Object.values(environment))

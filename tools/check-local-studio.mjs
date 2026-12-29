@@ -66,6 +66,9 @@ const init = async (url) => {
   })
 }
 try {
+  // This fixture locates controls by their Chinese accessible names.
+  mkdirSync(process.env.DRAWAI_HOME, { recursive: true })
+  writeFileSync(join(process.env.DRAWAI_HOME, 'studio-language'), 'zh')
   server = await startStudio(local)
   const { url, origin } = server
   assert.equal((await fetch(origin + '/drawai/api/diagnostics')).status, 403)

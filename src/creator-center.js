@@ -60,7 +60,6 @@ function CreatorArt({ id }) {
 }
 
 const creatorMedia = (item, ext) => '/drawai/creator-previews/' + item.id + '.' + ext
-const creatorNav = ['探索发现', '学习中心', '作品案例', '我的创作']
 let creatorNotice = ''
 
 function CreatorHero({ show, start, busy, obscured }) {
@@ -75,7 +74,7 @@ function CreatorHero({ show, start, busy, obscured }) {
     return client.timeout(() => advance(1), 8000)
   }, [index, paused, hover, obscured])
   const control = (name, icon, action) => h('button', { type: 'button', title: name, 'aria-label': name, onClick: action }, creatorIcon(icon, 15))
-  return h('section', { className: 'dc-hero dc-hero-' + index, 'aria-label': '精选作品',
+  return h('section', { className: 'dc-hero dc-hero-' + index, 'aria-label': drawaiT('精选作品'),
     onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
     onFocus: (event) => { if (event.target.matches(':focus-visible')) setPaused(true) } },
     h('img', { key: sample.id, className: 'dc-hero-cover', alt: '', src: creatorMedia(sample, 'jpg') }),
@@ -83,15 +82,15 @@ function CreatorHero({ show, start, busy, obscured }) {
       muted: true, loop: true, playsInline: true, autoPlay: true, 'aria-hidden': true,
       src: creatorMedia(sample, 'mp4'), poster: creatorMedia(sample, 'jpg') }),
     h('div', { className: 'dc-hero-text' },
-      h('div', { className: 'dc-eyebrow' }, '精选作品', h('i'), sample.style, ' · ', sample.seconds + ' 秒'),
-      h('h1', null, sample.title), h('p', null, sample.summary),
+      h('div', { className: 'dc-eyebrow' }, drawaiT('精选作品'), h('i'), drawaiT(sample.style), ' · ', sample.seconds + drawaiT(' 秒')),
+      h('h1', null, drawaiT(sample.title)), h('p', null, drawaiT(sample.summary)),
       h('div', { className: 'dc-actions' },
-        h('button', { className: 'dc-play', onClick: () => show(sample) }, creatorIcon('play', 15, true), '观看作品'),
-        h('button', { className: 'dc-try', disabled: busy, onClick: () => start(sample) }, '复刻样片', creatorIcon('arrow')))),
+        h('button', { className: 'dc-play', onClick: () => show(sample) }, creatorIcon('play', 15, true), drawaiT('观看作品')),
+        h('button', { className: 'dc-try', disabled: busy, onClick: () => start(sample) }, drawaiT('复刻样片'), creatorIcon('arrow')))),
     h('div', { className: 'dc-hero-controls' },
-      control(paused ? '开启轮播' : '暂停轮播', paused ? 'play' : 'pause', () => setPaused(!paused)),
-      control('上一部', 'prev', () => advance(-1)),
-      h('span', null, '0' + (index + 1), ' / 03'), control('下一部', 'next', () => advance(1))))
+      control(paused ? drawaiT('开启轮播') : drawaiT('暂停轮播'), paused ? 'play' : 'pause', () => setPaused(!paused)),
+      control(drawaiT('上一部'), 'prev', () => advance(-1)),
+      h('span', null, '0' + (index + 1), ' / 03'), control(drawaiT('下一部'), 'next', () => advance(1))))
 }
 
 function CreatorSample({ item, show, favorite, toggle }) {
@@ -106,9 +105,9 @@ function CreatorSample({ item, show, favorite, toggle }) {
       h('span', { className: 'dc-thumb' },
         h('img', { loading: 'lazy', src: creatorMedia(item, 'jpg'), alt: '' }),
         playing && h('video', { src: creatorMedia(item, 'mp4'), muted: true, autoPlay: true, playsInline: true, loop: true, onError: () => setPlaying(false) }),
-        h('small', null, creatorIcon('play', 11, true), item.seconds + ' 秒')),
-      h('span', { className: 'dc-caption' }, h('strong', null, item.title), h('span', null, item.style))),
-    h('button', { className: 'dc-favorite', 'aria-label': (favorite ? '取消收藏' : '收藏') + item.title,
+        h('small', null, creatorIcon('play', 11, true), item.seconds + drawaiT(' 秒'))),
+      h('span', { className: 'dc-caption' }, h('strong', null, drawaiT(item.title)), h('span', null, drawaiT(item.style)))),
+    h('button', { className: 'dc-favorite', 'aria-label': favorite ? drawaiT('取消收藏{title}', { title: drawaiT(item.title) }) : drawaiT('收藏{title}', { title: drawaiT(item.title) }),
       'aria-pressed': favorite, onClick: () => toggle(item.id) }, creatorIcon('star', 17, favorite)))
 }
 
@@ -122,7 +121,7 @@ function CreatorCenter(props) {
 async function openCreatorRecord(sessionId, item, record, sampleId) {
   if (record && !record.projectId) {
     const result = await postCanvasAction('read', { sessionId, path: record.path, statOnly: true })
-    if (!result.exists) throw new Error('没有找到这份工作区画布，请检查文件是否已改名或移走。')
+    if (!result.exists) throw new Error(drawaiT('没有找到这份工作区画布，请检查文件是否已改名或移走。'))
     return record
   }
   const library = await projectRequest(sessionId, 'list')
@@ -131,20 +130,22 @@ async function openCreatorRecord(sessionId, item, record, sampleId) {
       const project = await projectRequest(sessionId, 'example', { ticket: library.ticket, id: sampleId })
       return { path: project.path, projectId: project.id, project, step: 0 }
     }
-    const base = item ? '练习-' + item.title : '未命名工程'
+    const base = item ? drawaiT('练习-') + drawaiT(item.title) : drawaiT('未命名工程')
     let title = base
     for (let i = 2; library.projects.some((v) => v.title === title); i++) title = base + ' ' + i
     const project = record ? await projectRequest(sessionId, 'open', { ticket: library.ticket, id: record.projectId }) :
       await projectRequest(sessionId, 'create', { ticket: library.ticket, title })
     return { ...(record || { lessonId: item?.id, step: 0 }), path: project.path, projectId: project.id, project }
   }
-  if (sampleId || record || !library.workspaceOnly) throw new Error(library.reason || '工程库不可用')
-  const name = (item ? '练习-' + item.title : '未命名画布') + '-' + Date.now().toString(36) + '.drawai'
+  if (sampleId || record || !library.workspaceOnly) throw new Error(library.reason ? drawaiT(library.reason) : drawaiT('工程库不可用'))
+  const name = (item ? drawaiT('练习-') + drawaiT(item.title) : drawaiT('未命名画布')) + '-' + Date.now().toString(36) + '.drawai'
   const result = await postCanvasAction('create', { sessionId, name })
   return { path: result.path, lessonId: item?.id, step: 0 }
 }
 
 function CreatorPage({ sessionId }) {
+  const locale = drawaiUseLocale(React)
+  const creatorNav = [drawaiT('探索发现'), drawaiT('学习中心'), drawaiT('作品案例'), drawaiT('我的创作')]
   const h = React.createElement
   const [tab, setTab] = React.useState(0)
   const [detail, setDetail] = React.useState(null)
@@ -170,7 +171,8 @@ function CreatorPage({ sessionId }) {
   const previous = recent.filter((v) => !v.projectId)
   const matchesProject = (v) => v.title.toLowerCase().includes(filter.toLowerCase().trim())
   const projects = (library?.projects || []).filter(matchesProject)
-  const samples = (library?.samples || []).filter(matchesProject)
+  const samples = (library?.samples || []).filter((sample) => matchesProject(sample) ||
+    drawaiT(sample.name || '').toLowerCase().includes(filter.toLowerCase().trim()))
   const page = React.useRef(null)
   const welcome = useCreatorWelcome(page, !detail && !busy)
   const alive = React.useRef(true)
@@ -199,7 +201,7 @@ function CreatorPage({ sessionId }) {
   async function launch(item, record, options) {
     if (busy) return
     if (!sessionId) {
-      report('请先从左侧工作区打开一个会话，再回到 DrawAI 开始练习。')
+      report(drawaiT('请先从左侧工作区打开一个会话，再回到 DrawAI 开始练习。'))
       return
     }
     setBusy(true); setWarning('')
@@ -213,83 +215,85 @@ function CreatorPage({ sessionId }) {
       setRecent(creatorHistory(sessionId))
       revealCreatorCanvas(client, sessionId, record, report)
     } catch (error) {
-      report((record ? '未能打开画布。' : '创建失败。') + error.message)
+      report((record ? drawaiT('未能打开画布。') : drawaiT('创建失败。')) + drawaiT(error.message))
     }
   }
   const resume = (record, options) => launch(null, record, options)
   const section = (title, target) => h('div', { className: 'dc-heading' }, h('h2', null, title),
-    target !== undefined && h('button', { onClick: () => navigate(target) }, '查看全部', creatorIcon('arrow')))
+    target !== undefined && h('button', { onClick: () => navigate(target) }, drawaiT('查看全部'), creatorIcon('arrow')))
   const gallery = (items) => h('div', { className: 'dc-grid' }, items.map((item) =>
     h(CreatorSample, { key: item.id, item, favorite: favorites.includes(item.id), toggle, show })))
   const courses = h('div', { className: 'dc-grid dc-lessons' }, creatorLessons.map((lesson) => {
     const record = recent.find((item) => item.lessonId === lesson.id)
     return h('button', { key: lesson.id, className: 'dc-course dc-' + lesson.id, onClick: () => show(lesson) },
-      h('div', null, h('small', null, lesson.category),
-        h('strong', null, lesson.title),
-        h('span', null, creatorIcon('time', 13), lesson.duration, ' · ', record
-          ? record.step >= lesson.steps.length ? '已完成' : '第 ' + (record.step + 1) + ' 步'
-          : lesson.steps.length + ' 步')),
+      h('div', null, h('small', null, drawaiT(lesson.category)),
+        h('strong', null, drawaiT(lesson.title)),
+        h('span', null, creatorIcon('time', 13), drawaiT(lesson.duration), ' · ', record
+          ? record.step >= lesson.steps.length ? drawaiT('已完成') : drawaiT('第 {count} 步', { count: record.step + 1 })
+          : drawaiT('{count} 步', { count: lesson.steps.length }))),
       h(CreatorArt, { id: lesson.id }))
   }))
-  const matches = creatorExamples.filter((item) => (item.title + creatorArchive[item.id].title + item.style + item.summary).toLowerCase().includes(query.trim().toLowerCase()))
+  const matches = creatorExamples.filter((item) => [item.title, creatorArchive[item.id].title, item.style, item.summary]
+    .flatMap((field) => [field, drawaiT(field)]).join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const saved = creatorExamples.filter((item) => favorites.includes(item.id))
-  return h('div', { className: 'drawai-center', ref: page },
+  return h('div', { className: 'drawai-center', ref: page, lang: locale },
     h('div', { className: 'dc-page' },
       h('header', null,
         h('div', { className: 'dc-logo' }, h('span', null, h(CreatorMark, { size: 21 })), 'DrawAI'),
-        h('nav', { 'aria-label': '创作中心' }, creatorNav.map((label, index) => h('button', { key: label,
+        h('nav', { 'aria-label': drawaiT('创作中心') }, creatorNav.map((label, index) => h('button', { key: index,
           'aria-current': tab === index ? 'page' : undefined, onClick: () => navigate(index) }, label))),
         h('div', { className: 'dc-tools' },
-          h('button', { type: 'button', className: 'dc-announcements', title: '欢迎与公告', 'aria-label': '欢迎与公告',
-            disabled: busy, onClick: welcome.show }, creatorIcon('announce', 17), h('span', null, '公告')),
+          h(DrawaiLanguagePicker, { compact: true }),
+          h('button', { type: 'button', className: 'dc-announcements', title: drawaiT('欢迎与公告'), 'aria-label': drawaiT('欢迎与公告'),
+            disabled: busy, onClick: welcome.show }, creatorIcon('announce', 17), h('span', null, drawaiT('公告'))),
           h('button', { className: 'dc-primary dc-new', disabled: busy || !!library?.readOnly || !!library?.choices, onClick: () => launch(null) },
-            creatorIcon('plus'), library?.workspaceOnly ? '新建工作区画布' : '新建画布'))),
+            creatorIcon('plus'), library?.workspaceOnly ? drawaiT('新建工作区画布') : drawaiT('新建画布')))),
       library?.choices && !detail && h(LibraryPicker, { sessionId, catalog: library,
         onChange(data) { setLibrary(data); setWarning('') } }),
       warning && !detail && h('div', { className: 'dc-warning', role: 'alert' }, warning),
       tab === 0 && h(React.Fragment, null,
-        h(CreatorHero, { show, start: launch, busy, obscured: !!detail || welcome.visible }), section('快速入门', 1), courses,
-        section('灵感广场', 2), gallery(creatorExamples.slice(3, 9))),
+        h(CreatorHero, { show, start: launch, busy, obscured: !!detail || welcome.visible }), section(drawaiT('快速入门'), 1), courses,
+        section(drawaiT('灵感广场'), 2), gallery(creatorExamples.slice(3, 9))),
       tab === 1 && h(React.Fragment, null,
-        section('学习中心'), h('p', { className: 'dc-intro' }, '从一张海报到一支探店短片，练习给 AI 讲需求、看初稿和提修改。任选一课开始。'),
-        courses, h(CreatorFeedback), section('跟着样片学分镜', 2), gallery(creatorExamples.slice(0, 3))),
+        section(drawaiT('学习中心')), h('p', { className: 'dc-intro' }, drawaiT('从一张海报到一支探店短片，练习给 AI 讲需求、看初稿和提修改。任选一课开始。')),
+        courses, h(CreatorFeedback), section(drawaiT('跟着样片学分镜'), 2), gallery(creatorExamples.slice(0, 3))),
       tab === 2 && h(React.Fragment, null,
-        h('div', { className: 'dc-heading' }, h('h2', null, '作品案例'),
+        h('div', { className: 'dc-heading' }, h('h2', null, drawaiT('作品案例')),
           h('label', null, creatorIcon('search'), h('input', { type: 'search', value: query,
-            placeholder: '搜索作品或风格', 'aria-label': '搜索作品或风格', onChange: (e) => setQuery(e.target.value) }))),
-        matches.length ? gallery(matches) : h('p', { className: 'dc-empty' }, '没有找到匹配的作品，试试「水墨」或「像素」。')),
+            placeholder: drawaiT('搜索作品或风格'), 'aria-label': drawaiT('搜索作品或风格'), onChange: (e) => setQuery(e.target.value) }))),
+        matches.length ? gallery(matches) : h('p', { className: 'dc-empty' }, drawaiT('没有找到匹配的作品，试试「水墨」或「像素」。'))),
       tab === 3 && h(React.Fragment, null,
-        !library?.choices && library?.reason && h('p', { className: 'dc-warning' }, library.reason),
+        !library?.choices && library?.reason && h('p', { className: 'dc-warning' }, drawaiT(library.reason)),
         library?.enabled && h(React.Fragment, null,
-          h('div', { className: 'dc-heading' }, h('h2', null, '全局工程 · ' + projects.length),
+          h('div', { className: 'dc-heading' }, h('h2', null, drawaiT('全局工程 · {count}', { count: projects.length })),
             h('label', { className: 'dc-search' }, creatorIcon('search', 16),
-              h('input', { value: filter, type: 'search', placeholder: '搜索工程名称', 'aria-label': '搜索全局工程',
+              h('input', { value: filter, type: 'search', placeholder: drawaiT('搜索工程名称'), 'aria-label': drawaiT('搜索全局工程'),
                 onChange: (e) => setFilter(e.target.value) }))),
           projects.map((project) => {
             const record = recent.find((v) => v.projectId === project.id)
             return h('button', { key: project.id, className: 'dc-row', disabled: busy || project.offline,
-              'aria-label': '打开全局工程 ' + project.title, onClick: () => resume(record || { projectId: project.id }) },
+              'aria-label': drawaiT('打开全局工程 ') + project.title, onClick: () => resume(record || { projectId: project.id }) },
               creatorIcon('file', 21), h('div', null, h('strong', null, project.title),
-                h('span', null, project.offline ? '工程离线' : (project.lastOpened || '').slice(0, 10) +
-                  (record?.lessonId ? ' · 继续练习' : ''))), creatorIcon('next'))
+                h('span', null, project.offline ? drawaiT('工程离线') : (project.lastOpened || '').slice(0, 10) +
+                  (record?.lessonId ? drawaiT(' · 继续练习') : ''))), creatorIcon('next'))
           }),
-          !projects.length && !samples.length && h('p', { className: 'dc-empty' }, filter ? '没有匹配的工程。' : '在这里新建画布后，所有本机工作区都可以直接打开。'),
-          samples.length > 0 && section('可编辑的示例'),
+          !projects.length && !samples.length && h('p', { className: 'dc-empty' }, filter ? drawaiT('没有匹配的工程。') : drawaiT('在这里新建画布后，所有本机工作区都可以直接打开。')),
+          samples.length > 0 && section(drawaiT('可编辑的示例')),
           samples.map((s) =>
             h('button', { key: s.id, className: 'dc-row', disabled: busy,
-              'aria-label': '打开示例《' + s.name + '》', onClick: () => launch(null, null, { sampleId: s.id }) },
-              creatorIcon('play', 21), h('div', null, h('strong', null, '示例工程 · ' + s.name),
-                h('span', null, s.seconds + ' 秒 · ' + s.detail + ' 首次打开加入工程库。')), creatorIcon('next')))),
-        (!library?.enabled || previous.length > 0) && section('工作区文件'),
+              'aria-label': drawaiT('打开示例《{title}》', { title: drawaiT(s.name) }), onClick: () => launch(null, null, { sampleId: s.id }) },
+              creatorIcon('play', 21), h('div', null, h('strong', null, drawaiT('示例工程 · ') + drawaiT(s.name)),
+                h('span', null, s.seconds + drawaiT(' 秒 · ') + drawaiT(s.detail) + drawaiT(' 首次打开加入工程库。'))), creatorIcon('next')))),
+        (!library?.enabled || previous.length > 0) && section(drawaiT('工作区文件')),
         previous.length ? previous.map((record) => {
           const lesson = creatorExercise(record.lessonId)
           return h('button', { key: record.path, className: 'dc-row', title: record.path, disabled: busy, onClick: () => resume(record) },
             creatorIcon('file', 21), h('div', null, h('strong', null, tabLabelOf(record.path)),
-              h('span', null, lesson ? record.step >= lesson.steps.length ? '已完成练习' :
-                '继续练习 · ' + (record.step + 1) + ' / ' + lesson.steps.length + '　' + lesson.steps[record.step]?.title : '当前会话')),
+              h('span', null, lesson ? record.step >= lesson.steps.length ? drawaiT('已完成练习') :
+                drawaiT('继续练习 · ') + (record.step + 1) + ' / ' + lesson.steps.length + '　' + drawaiT(lesson.steps[record.step]?.title) : drawaiT('当前会话'))),
             creatorIcon('next'))
-        }) : !library?.enabled && h('p', { className: 'dc-empty' }, sessionId ? '当前会话还没有打开过画布。' : '从左侧工作区打开会话后，在这里继续练习。'),
-        section('收藏的作品', 2), saved.length ? gallery(saved) : h('p', { className: 'dc-empty' }, '在作品封面点亮星标，就能在这里找到它。')),
+        }) : !library?.enabled && h('p', { className: 'dc-empty' }, sessionId ? drawaiT('当前会话还没有打开过画布。') : drawaiT('从左侧工作区打开会话后，在这里继续练习。')),
+        section(drawaiT('收藏的作品'), 2), saved.length ? gallery(saved) : h('p', { className: 'dc-empty' }, drawaiT('在作品封面点亮星标，就能在这里找到它。'))),
       welcome.visible && h(CreatorWelcome, { dismiss: welcome.dismiss, onLearn: learn }),
       detail && h(CreatorDetail, { key: detail.id, item: detail, sessionId, busy, warning, start: launch, resume,
         record: recent.find((item) => item.lessonId === detail.id), close: () => show(null) })))

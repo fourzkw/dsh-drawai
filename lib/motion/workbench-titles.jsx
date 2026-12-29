@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 
 const corner = { 'top-left': '左上', 'bottom-left': '左下', 'top-right': '右上', 'bottom-right': '右下' }
@@ -73,12 +74,12 @@ export function TitleLayout({ context, fps, total, request, onClose, onApply, bl
     const control = new AbortController()
     abort.current = control
     warn('')
-    wait(applying ? '正在核对工程版本' : '正在合成抽检帧')
+    wait(applying ? tr('正在核对工程版本') : tr('正在合成抽检帧'))
     try {
       const reply = await request('title-layout', { baseRevision: revision, ...(applying
         ? { checkOnly: true } : { startFrame, totalFrames, lines, autoPlace: place }) }, control.signal)
       if (control.signal.aborted) return
-      if (reply.revision !== revision) throw Error('工程已变化，请刷新后重新试排')
+      if (reply.revision !== revision) throw Error(tr('工程已变化，请刷新后重新试排'))
       if (applying) onApply(review)
       else {
         show(reply)
@@ -91,39 +92,39 @@ export function TitleLayout({ context, fps, total, request, onClose, onApply, bl
       abort.current = null
     }
   }
-  return <dialog className="wb-titles" ref={dialog} aria-label="标题试排"
+  return <dialog className="wb-titles" ref={dialog} aria-label={tr('标题试排')}
     onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); cancel() }}>
     <style>{css}</style>
     <form onSubmit={(e) => run(e, false)}>
-      <header><h2>标题试排</h2><small>本机合成 · {fps} fps</small></header>
+      <header><h2>{tr('标题试排')}</h2><small>{tr('本机合成 ·')} {fps} fps</small></header>
       <main>
         <fieldset disabled={disabled}>
-          <label>每行一段标题
-            <textarea rows={4} maxLength={3620} placeholder={'月台｜夜行列车\n听见铁轨的回声\n下一站，江南'}
+          <label>{tr('每行一段标题')}
+            <textarea rows={4} maxLength={3620} placeholder={tr('月台｜夜行列车\n听见铁轨的回声\n下一站，江南')}
               value={text} onChange={(e) => { update(e.target.value); reset() }}/>
           </label>
-          <small>用竖线分隔主副标题，最多 9 行。已有画面上会添加信息条，空白处会创建标题画面。</small>
+          <small>{tr('用竖线分隔主副标题，最多 9 行。已有画面上会添加信息条，空白处会创建标题画面。')}</small>
           <div className="wt-range">
             {target && <button type="button" className="wb-btn" onClick={() => fill(target)}>{target.label}</button>}
-            <button type="button" className="wb-btn" onClick={() => fill({ start: at, frames: Math.max(1, total - at) })}>从播放头</button>
-            <button type="button" className="wb-btn" onClick={() => fill({ start: 0, frames: total })}>整片</button>
+            <button type="button" className="wb-btn" onClick={() => fill({ start: at, frames: Math.max(1, total - at) })}>{tr('从播放头')}</button>
+            <button type="button" className="wb-btn" onClick={() => fill({ start: 0, frames: total })}>{tr('整片')}</button>
           </div>
           <div className="wt-pair">
-            <label className="wb-field">起点帧<input type="number" min="0" required step="1"
+            <label className="wb-field">{tr('起点帧')}<input type="number" min="0" required step="1"
               value={range.start} onChange={(e) => fill({ ...range, start: e.target.value })}/></label>
-            <label className="wb-field">总帧数<input type="number" min="1" required step="1"
+            <label className="wb-field">{tr('总帧数')}<input type="number" min="1" required step="1"
               value={range.frames} onChange={(e) => fill({ ...range, frames: e.target.value })}/></label>
           </div>
-          <small>{lines.length} 段 · 共 {seconds(totalFrames)} 秒 · 按文字量分配时长</small>
-          {startFrame + totalFrames > total && <div className="wt-note">超出当前片长，采用后将延长时间线。</div>}
-          <label className="wt-check"><input type="checkbox" checked={place} onChange={(e) => { auto(e.target.checked); reset() }}/>参考字幕和底图选择位置</label>
-          <small>抽查背景明暗和细节。请自行核对人物、标志和文字遮挡。</small>
+          <small>{lines.length} {tr('段 · 共')} {seconds(totalFrames)} {tr('秒 · 按文字量分配时长')}</small>
+          {startFrame + totalFrames > total && <div className="wt-note">{tr('超出当前片长，采用后将延长时间线。')}</div>}
+          <label className="wt-check"><input type="checkbox" checked={place} onChange={(e) => { auto(e.target.checked); reset() }}/>{tr('参考字幕和底图选择位置')}</label>
+          <small>{tr('抽查背景明暗和细节。请自行核对人物、标志和文字遮挡。')}</small>
         </fieldset>
-        <section className="wt-paper" ref={paper} aria-label="试排画面" aria-live="polite">
+        <section className="wt-paper" ref={paper} aria-label={tr('试排画面')} aria-live="polite">
           {review ? <>
-            <small>第 {review.frames[focus]} 帧 · {review.measured ? '底图已抽检 ' + review.measured + ' 帧' : '未测量底图'} · 尚未写入</small>
-            <img alt={review.ranges[focus].title + ' 的中间帧'} src={'data:image/png;base64,' + review.images[focus]}/>
-            <ol aria-label="逐段查看">{review.ranges.map((v, i) => <li key={i}>
+            <small>{tr('第 {frame} 帧', { frame: review.frames[focus] })} · {review.measured ? tr('底图已抽检 ') + review.measured + tr(' 帧') : tr('未测量底图')} {tr('· 尚未写入')}</small>
+            <img alt={review.ranges[focus].title + tr(' 的中间帧')} src={'data:image/png;base64,' + review.images[focus]}/>
+            <ol aria-label={tr('逐段查看')}>{review.ranges.map((v, i) => <li key={i}>
               <button type="button" className="wb-btn" aria-pressed={i === focus} onClick={() => choose(i)}
                 onKeyDown={(e) => {
                   const step = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 0
@@ -133,8 +134,8 @@ export function TitleLayout({ context, fps, total, request, onClose, onApply, bl
                   choose(next)
                   paper.current.querySelectorAll('li button')[next].focus()
                 }}>
-              <small>{v.startFrame}–{v.endFrame - 1} 帧</small><span title={v.title}>{v.title}</span>
-              <small>{seconds(v.endFrame - v.startFrame)} 秒 · {corner[v.placement] || '标题'}</small>
+              <small>{v.startFrame}–{v.endFrame - 1} {tr('帧')}</small><span title={v.title}>{v.title}</span>
+              <small>{seconds(v.endFrame - v.startFrame)} {tr('秒 ·')} {tr(corner[v.placement]) || tr('标题')}</small>
               </button>
             </li>)}</ol>
             {[...new Set(review.notes.map((v) => v.message))].map((v) => <div className="wt-note" key={v}>{v}</div>)}
@@ -146,17 +147,17 @@ export function TitleLayout({ context, fps, total, request, onClose, onApply, bl
               <rect x="10" y="40" width="46" height="16" rx="3" fill="var(--wb-accent-bg)"/>
               <path d="M15 46H42M15 51H30" stroke="white" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            <strong>{busy || '输入文案，预览每段中间帧'}</strong>
-            <small>采用后可以逐段调整，也可以整体撤销。</small>
+            <strong>{busy || tr('输入文案，预览每段中间帧')}</strong>
+            <small>{tr('采用后可以逐段调整，也可以整体撤销。')}</small>
           </div>}
         </section>
       </main>
       <footer>
-        {(error || blocked) && <div role="alert">{blocked ? '请先保存当前剪辑或处理版本冲突，再试排标题。' : error}</div>}
-        <button type="button" className="wb-btn" onClick={cancel}>取消</button>
-        <button type="submit" className={'wb-btn' + (review ? '' : ' primary')} disabled={disabled || !lines.length}>预览试排</button>
+        {(error || blocked) && <div role="alert">{blocked ? tr('请先保存当前剪辑或处理版本冲突，再试排标题。') : error}</div>}
+        <button type="button" className="wb-btn" onClick={cancel}>{tr('取消')}</button>
+        <button type="submit" className={'wb-btn' + (review ? '' : ' primary')} disabled={disabled || !lines.length}>{tr('预览试排')}</button>
         {review && <button type="button" className="wb-btn primary" disabled={disabled}
-          onClick={(e) => run(e, true)}>加入时间线</button>}
+          onClick={(e) => run(e, true)}>{tr('加入时间线')}</button>}
       </footer>
     </form>
   </dialog>

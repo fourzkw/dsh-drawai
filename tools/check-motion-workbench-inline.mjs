@@ -1,5 +1,6 @@
 // 画布内剪辑视图的回归：会话身份、双挂载、返回/暂停、主题同步、窄栏属性面板与快捷键边界。
 import assert from 'node:assert/strict'
+import { drawaiRegisterMessages, drawaiSetLanguage, drawaiT } from '../src/i18n.js'
 import { mediaFile } from '../src/motion/source-adapters.js'
 import { canvasMotionItem, motionSelectionRoots } from '../src/motion-core.js'
 import { readFileSync } from 'node:fs'
@@ -24,6 +25,27 @@ function functionSource(source, name) {
     }
   }
   throw new Error('函数没有闭合：' + name)
+}
+
+// A project label may be identical to a UI message. Only the fallback is UI copy.
+{
+  const messages = JSON.parse(readFileSync('src/i18n/workbench.json', 'utf8'))
+  const variables = text => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()
+  for (const [source, english] of Object.entries(messages)) {
+    assert.ok(english.trim(), source)
+    assert.deepEqual(variables(english), variables(source), source)
+  }
+  drawaiRegisterMessages(messages)
+  const sourceLabel = new Function('tr', functionSource(runtime, 'sourceLabel') + '\nreturn sourceLabel')(drawaiT)
+  drawaiSetLanguage('en')
+  assert.equal(sourceLabel({}), 'Untitled asset')
+  assert.equal(sourceLabel({ name: '已保存' }), '已保存')
+  assert.equal(sourceLabel({ label: '视频' }), '视频')
+  assert.equal(drawaiT('第 {page} 页', { page: 2 }), 'Page 2')
+  drawaiSetLanguage('zh')
+  assert.equal(sourceLabel({}), '未命名素材')
+  assert.equal(drawaiT('第 {page} 页', { page: 2 }), '第 2 页')
+  drawaiSetLanguage('auto')
 }
 
 const mergePlanOf = new Function(
@@ -208,12 +230,12 @@ assert.match(openSource, /mediaAction\('workbench-session', \{ page: pageIndex \
   const boot = { bundleUrl: '/bundle.js', previewMediaBase: '/preview/token/', previewMedia: { pending: true } }
   const mounted = { current: false }, lock = { current: false }
   let refresh = { status: 'idle' }
-  const simulate = new Function('React', 'BOOT', 'activatePreview', 'workbenchMounted', 'previewRefreshLock',
+  const simulate = new Function('tr', 'React', 'BOOT', 'activatePreview', 'workbenchMounted', 'previewRefreshLock',
     'setPreviewRefresh', 'previewRefresh', 'previewReady', 'planState',
     functionSource(runtime, 'openingProxyReady') + '\n' + opening)
   async function render(shots, ready = false) {
     let index = 0
-    simulate({
+    simulate(drawaiT, {
       useCallback: (fn) => fn,
       useEffect: (fn) => { if (index++ || !mounted.current) fn() },
     }, boot, async (bundle) => {
@@ -306,7 +328,7 @@ assert.match(panel, /drawai-workbench-import-canvas/, 'iframe 外壳要转发工
 assert.match(runtime, /＋ 从画布添加/, '素材区必须有画布元素入口')
 assert.match(runtime, /className="wb-library-grid"/, '素材区要使用可滚动的素材网格')
 assert.match(runtime, /className="wb-library-filters"/, '素材区要有剪映式分类导航')
-assert.match(runtime, /aria-label="素材分类"/, '素材分类要可被辅助技术识别')
+assert.match(runtime, /aria-label=\{tr\('素材分类'\)\}/, '素材分类要可被辅助技术识别')
 assert.match(runtime, /aria-pressed=\{category === item\.id\}/, '分类按钮要反映当前选中状态')
 assert.match(runtime, /className="wb-source-duration"/, '素材缩略图要显示时长角标')
 assert.match(runtime, /className="wb-source-new">NEW/, '最新素材版本要有清晰标记')
@@ -331,11 +353,11 @@ assert.match(runtime, /op: 'group_clips'/, '工作台编组必须走统一命令
 assert.match(runtime, /op: 'ungroup_clips'/, '工作台解组必须走统一命令层')
 assert.match(runtime, /op: 'move_group'/, '纯叠加轨分组整体拖动必须走统一命令层')
 assert.match(runtime, /op: 'delete_group'/, '删除分组必须走统一命令层')
-assert.match(runtime, />编组<\/button>/, '时间轴工具栏要有编组入口')
-assert.match(runtime, />解组<\/button>/, '时间轴工具栏要有解组入口')
+assert.match(runtime, />\{tr\('编组'\)\}<\/button>/, '时间轴工具栏要有编组入口')
+assert.match(runtime, />\{tr\('解组'\)\}<\/button>/, '时间轴工具栏要有解组入口')
 assert.match(runtime, /删除分组/, '分组片段属性要明确删除的是整组')
 assert.match(runtime, /group\.hasMain/, '主轨分组不能伪装成可自由平移的叠加分组')
-assert.match(runtime, /planState\.error \? '时间轴数据无效：'/, '无效时间轴不能把整个工作台 React 树打崩')
+assert.match(runtime, /planState\.error \? tr\('时间轴数据无效：'\)/, '无效时间轴不能把整个工作台 React 树打崩')
 assert.match(runtime, /maxClipDurationFor\(source, clip\.inOffset, clip\.speed\)/, '属性面板要按源偏移和倍速使用统一时长上限')
 assert.match(runtime, /上移一层[\s\S]{0,200}下移一层/, '叠加片段属性要有整轨层级操作')
 assert.match(runtime, /op: overwrite \? 'overwrite_clip'/, '素材卡覆盖必须走统一命令层')
@@ -344,7 +366,7 @@ assert.match(runtime, /op: 'update_audio'/, '音轨编辑必须走统一命令�
 assert.match(runtime, /op: 'delete_audio'/, '音轨删除必须走统一命令层')
 assert.match(runtime, /snapClipStart/, '片段和音频拖动要复用同一套首尾吸附')
 assert.match(runtime, /className="wb-field wb-keyframe-editor"/, '属性面板要有关键帧编辑区')
-assert.match(runtime, /aria-label="关键帧值"/, '关键帧值必须可以直接修改')
+assert.match(runtime, /aria-label=\{tr\('关键帧值'\)\}/, '关键帧值必须可以直接修改')
 assert.match(runtime, /清除全部关键帧/, '关键帧编辑区要能一键清除')
 assert.match(runtime, /◆/, '时间轴片段要显示关键帧标记')
 assert.match(host, /item\.settings = audioNodeSettings\(node\.data\)/, '音频导入参数必须由宿主重新读取，不信任客户端')
@@ -415,14 +437,14 @@ assert.match(client, /sidebarRight\.closeIn\(sessionId, hostTabId\)/, '外层标
 assert.match(client, /ctx\.sidebarRight\.registerCloseHandler\(KIND, \(sessionId, tab\) => \{[\s\S]{0,260}guard\(\) === false[\s\S]{0,160}throw new Error/)
 
 // 工作台自己的单条主工具栏、属性抽屉、主题和快捷键边界。
-assert.match(runtime, /aria-label="返回画布"/)
-assert.match(runtime, /第 \{BOOT\.project\.page\} 页/)
+assert.match(runtime, /aria-label=\{tr\('返回画布'\)\}/)
+assert.match(runtime, /tr\('第 \{page\} 页', \{ page: activePage \}\)/)
 assert.match(runtime, /drawai-workbench-dirty/)
 assert.match(runtime, /drawai-workbench-exported/)
 assert.doesNotMatch(runtime, /drawai-workbench-applied/)
 assert.match(client, /motionWorkbenchOpeningRef\.current === key/, '连续点击同一入口只能有一个建会话请求')
 assert.match(client, /function motionWorkbenchSessionKey\(sessionId, path, projectId\)/, '画布工程身份必须绑定持久文档 ID')
-assert.match(client, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, '剪辑工作台'\)/, '画布顶栏必须保留统一工作台入口')
+assert.match(client, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, drawaiT\('剪辑工作台'\)\)/, '画布顶栏必须保留统一工作台入口')
 assert.doesNotMatch(host, /loaded\.doc\.nodes\.find\(isMotionNode\)/, 'motion_spec 不能隐式拿第一个视频节点当规格锚点')
 assert.match(runtime, /data-drawai-theme=light/)
 assert.match(runtime, /\.wb-inspector\{position:absolute/)

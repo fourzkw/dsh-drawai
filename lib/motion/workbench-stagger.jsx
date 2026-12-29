@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { scheduleElements } from './native-production.js'
 import { EasingSelect, CurveEditor } from './workbench-curve.jsx'
@@ -24,18 +25,18 @@ export function ElementStagger({ clip, targets, frame, fps, disabled, submit }) 
   const options = { durationFrames: duration, staggerFrames: delay, delayFrames: frame }
   const schedule = enabled && chosen.length ? scheduleElements(chosen.length, clip.durationFrames, options) : []
   const last = schedule.at(-1)
-  const message = !enabled ? '请将播放头移到片段内并至少留出三帧。' :
-    !last ? '按勾选顺序依次入场。' : '第 ' + frame + '–' + (last.delayFrames + last.durationFrames) + ' 帧，每个元素 ' + last.durationFrames + ' 帧。'
+  const message = !enabled ? tr('请将播放头移到片段内并至少留出三帧。') :
+    !last ? tr('按勾选顺序依次入场。') : tr('第 {start}–{end} 帧，每个元素 {length} 帧。', { start: frame, end: last.delayFrames + last.durationFrames, length: last.durationFrames })
   function apply() {
     if (!last) return
     submit({ op: 'apply_animation_preset', clipId: clip.id, elementIds: chosen, preset, easing, ...options })
     select([])
   }
-  return <details className="wb-stagger" aria-label="元素错峰" style={{ marginBlock: 9 }}
+  return <details className="wb-stagger" aria-label={tr('元素错峰')} style={{ marginBlock: 9 }}
     onToggle={(e) => show(e.currentTarget.open)}>
-    <summary style={{ cursor: 'pointer' }}>元素错峰{chosen.length ? ' · 已选 ' + chosen.length : ''}</summary>
+    <summary style={{ cursor: 'pointer' }}>{tr('元素错峰')}{chosen.length ? tr(' · 已选 ') + chosen.length : ''}</summary>
     {open && <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-      <input type="search" aria-label="搜索错峰元素" placeholder="搜索图层或部件" value={query}
+      <input type="search" aria-label={tr('搜索错峰元素')} placeholder={tr('搜索图层或部件')} value={query}
         onChange={(event) => { filter(event.target.value); more(32) }} />
       <div style={{ maxHeight: 160, overflow: 'auto', overscrollBehavior: 'contain' }}>
         {available.slice(0, count).map((v) => {
@@ -46,30 +47,30 @@ export function ElementStagger({ clip, targets, frame, fps, disabled, submit }) 
             <span style={{ overflowWrap: 'anywhere' }}>{order >= 0 ? order + 1 + '. ' : ''}{label(v)}</span>
           </label>
         })}
-        {!available.length && <small>没有匹配的元素</small>}
-        {available.length > count && <button type="button" className="wb-btn" onClick={() => more(count + 60)}>显示更多</button>}
+        {!available.length && <small>{tr('没有匹配的元素')}</small>}
+        {available.length > count && <button type="button" className="wb-btn" onClick={() => more(count + 60)}>{tr('显示更多')}</button>}
       </div>
       <div className="row">
-        <button type="button" className="wb-btn" disabled={!chosen.length} onClick={() => select(chosen.slice().reverse())}>倒序</button>
-        <button type="button" className="wb-btn" disabled={!chosen.length} onClick={() => select([])}>取消选择</button>
+        <button type="button" className="wb-btn" disabled={!chosen.length} onClick={() => select(chosen.slice().reverse())}>{tr('倒序')}</button>
+        <button type="button" className="wb-btn" disabled={!chosen.length} onClick={() => select([])}>{tr('取消选择')}</button>
       </div>
-      <select aria-label="错峰动作" value={preset} onChange={(e) => choose(e.target.value)}>
-        {presets.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      <select aria-label={tr('错峰动作')} value={preset} onChange={(e) => choose(e.target.value)}>
+        {presets.map(([value, name]) => <option key={value} value={value}>{tr(name)}</option>)}
       </select>
-      <label>开始间隔 · {delay} 帧
-        <input type="range" aria-label="元素开始间隔" min={1} max={60} value={delay} onChange={(e) => interval(+e.target.value)} />
+      <label>{tr('开始间隔 ·')} {delay} {tr('帧')}
+        <input type="range" aria-label={tr('元素开始间隔')} min={1} max={60} value={delay} onChange={(e) => interval(+e.target.value)} />
       </label>
-      <label>动作时长 · {duration} 帧
-        <input type="range" aria-label="元素动作时长" min={2} max={Math.max(120, duration)} value={duration} onChange={(e) => length(+e.target.value)} />
+      <label>{tr('动作时长 ·')} {duration} {tr('帧')}
+        <input type="range" aria-label={tr('元素动作时长')} min={2} max={Math.max(120, duration)} value={duration} onChange={(e) => length(+e.target.value)} />
       </label>
-      <EasingSelect label="错峰缓动" value={easing} disabled={disabled} change={ease} />
+      <EasingSelect label={tr('错峰缓动')} value={easing} disabled={disabled} change={ease} />
       <CurveEditor value={easing} disabled={disabled} change={ease} />
       <div className="wb-mini">{message}</div>
       {last && (last.durationFrames !== duration || last.delayFrames !== frame + delay * (chosen.length - 1)) &&
-        <div className="wb-mini">为适应剩余时长，已缩短动作或间隔。</div>}
-      {replacing > 0 && <div className="wb-mini">会替换其中 {replacing} 个元素已有的动画。</div>}
+        <div className="wb-mini">{tr('为适应剩余时长，已缩短动作或间隔。')}</div>}
+      {replacing > 0 && <div className="wb-mini">{tr('会替换其中')} {replacing} {tr('个元素已有的动画。')}</div>}
       <button type="button" className="wb-btn" disabled={!last} onClick={apply}>
-        {replacing ? '替换并应用' : '应用到'} {chosen.length} 个元素
+        {replacing ? tr('替换并应用') : tr('应用到')} {chosen.length} {tr('个元素')}
       </button>
     </div>}
   </details>

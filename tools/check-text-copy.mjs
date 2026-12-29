@@ -1,3 +1,4 @@
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { composeClientBody } from './build.mjs'
@@ -49,7 +50,7 @@ assert.equal(status.children[0].children[0], error)
 const doc = { nodes: [{ id: 'a', label: '第一段\n第二段', style: '' }], edges: [], layers: [] }
 assert.equal(api.clipboardLabelText({ nodes: [...doc.nodes, { label: '视频隐藏标题', data: { drawaiMedia: '1', mediaKind: 'raster', mediaClip: 'clip' } }], edges: [{ label: '连接说明' }] }), '第一段\n第二段\n连接说明')
 const copyRegion = code.slice(code.indexOf('    function ownsCopyCut(event) {'), code.indexOf("    document.addEventListener('copy', onCopy"))
-const context = { active: true, canvasOwnsKeyboard: api.canvasOwnsKeyboard, rootRef: { current: root }, document,
+const context = { drawaiT, active: true, canvasOwnsKeyboard: api.canvasOwnsKeyboard, rootRef: { current: root }, document,
   selectedIds: ['a'], docRef: { current: doc }, collectClipboard: api.collectClipboard, clipboardLabelText: api.clipboardLabelText,
   setMenu() {}, setSaveNote() {}, deleteSelected() {} }
 const handlers = new Function(...Object.keys(context), 'let clipboard = null;\n' + copyRegion + '\nreturn { onCopy, onCut, clipboard: () => clipboard }')(...Object.values(context))
