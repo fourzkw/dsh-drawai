@@ -1,3 +1,5 @@
+import { uiSource } from './build.mjs'
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createVideoController } from '../src/video-player.js'
@@ -278,7 +280,7 @@ console.log('Video playback controller')
   check(h.controller.get('retry').status === 'idle', 'changing a node media kind invalidates its cached playback')
 }
 {
-  const source = readFileSync(new URL('../src/video-player.js', import.meta.url), 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
+  const source = uiSource(new URL('../src/video-player.js', import.meta.url)).replace(/^export \{[^\n]+\}\s*$/m, '')
   let hovered = false
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -291,8 +293,8 @@ console.log('Video playback controller')
     useEffect: () => {},
     useRef: () => ({ current: null }),
   }
-  const renderSurface = (props) => new Function('React', source + '\nreturn VideoSurface')(React)(props)
-  const { VideoControls } = new Function('React', source + '\nreturn { VideoControls }')(React)
+  const renderSurface = (props) => new Function('drawaiT', 'React', source + '\nreturn VideoSurface')(drawaiT, React)(props)
+  const { VideoControls } = new Function('drawaiT', 'React', source + '\nreturn { VideoControls }')(drawaiT, React)
   const h = harness()
   const props = { controller: h.controller, node: node('ui'), meta: meta('ui'), poster: 'data:image/svg+xml,' }
   const flatten = (value) => !value ? [] : Array.isArray(value) ? value.flatMap(flatten) : typeof value !== 'object' ? [] : [value, ...flatten(value.children)]
@@ -367,7 +369,7 @@ console.log('Video playback controller')
 // A tiny renderer for VideoSurface: the fake React above keeps the hover flag in a closure,
 // which is what lets the chrome be inspected outside that block.
 function surfaceHarness(controller) {
-  const source = readFileSync(new URL('../src/video-player.js', import.meta.url), 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
+  const source = uiSource(new URL('../src/video-player.js', import.meta.url)).replace(/^export \{[^\n]+\}\s*$/m, '')
   let hovered = false
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -378,7 +380,7 @@ function surfaceHarness(controller) {
     useEffect: () => {},
     useRef: () => ({ current: null }),
   }
-  const VideoSurface = new Function('React', source + '\nreturn VideoSurface')(React)
+  const VideoSurface = new Function('drawaiT', 'React', source + '\nreturn VideoSurface')(drawaiT, React)
   const flat = (value) => !value ? [] : Array.isArray(value) ? value.flatMap(flat) : typeof value !== 'object' ? [] : [value, ...flat(value.children)]
   return {
     enter() { hovered = true },

@@ -55,6 +55,7 @@ HOST_ONLY_MODULES.push('src/svg-export.js', 'src/text-layout.js', 'src/layout-re
 HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/host-skills.js', 'src/drawai-paths.js', 'src/library-location.js', 'src/project-library.js', 'src/project-transfer.js', 'src/project-backup.js', 'src/project-versions.js')
 
 HOST_ONLY_MODULES.push(
+  'src/host-locale.js', 'src/i18n.js',
   'src/diagram-layout.js', 'src/diagram-operations.js',
   'src/host-http.js', 'src/host-canvas.js', 'src/host-media.js',
   'src/host-workbench.js', 'src/host-motion-tools.js',
@@ -157,11 +158,21 @@ const CANVAS_MODULES = [
   'canvas-clipboard',
 ]
 
+export function uiSource(path) {
+  // Standalone ESM modules share the same translation functions in the client factory.
+  return readFileSync(path, 'utf8').replace(/^import \{ drawaiT \} from '\.\/i18n\.js'\r?\n/m, '')
+}
+
 function composeClientBodyRaw() {
+  const language = readFileSync('src/i18n.js', 'utf8').replace(/^export /gm, '') + '\n' +
+    ['creator', 'canvas', 'styles'].map((area) => {
+      const messages = JSON.parse(readFileSync('src/i18n/' + area + '.json', 'utf8'))
+      return 'drawaiRegisterMessages(' + JSON.stringify(messages).replaceAll(String.fromCharCode(96), '\\u0060') + ')\n'
+    }).join('')
   const source = readFileSync('src/client.js', 'utf8').replace(/\s+$/, '')
   const cut = source.indexOf(CLIENT_SOURCE_START)
   const body = cut < 0 ? source : source.slice(cut)
-  const canvas = CANVAS_MODULES.map(name => readFileSync('src/' + name + '.js', 'utf8').replace(/^export /gm, '')).join('\n')
+  const canvas = CANVAS_MODULES.map(name => uiSource('src/' + name + '.js').replace(/^export /gm, '')).join('\n')
   const creatorCss = ['creator-center', 'creator-learning', 'creator-welcome', 'project-center', 'mgstyle-panel'].map((name) => readFileSync('src/' + name + '.css', 'utf8')).join('\n')
   const center = 'const creatorCss = ' + JSON.stringify(normalizeNewlines(creatorCss)) + '\n' +
     'const creatorPluginVersion = ' + JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) + '\n' +
@@ -169,7 +180,7 @@ function composeClientBodyRaw() {
     ['creator-course-data', 'creator-film-data', 'creator-examples', 'creator-learning', 'creator-lessons', 'creator-bridge', 'creator-detail', 'creator-welcome', 'creator-center', 'project-center']
       .map((file) => readFileSync('src/' + file + '.js', 'utf8')).join('\n') +
     '\n' + readFileSync('src/project-reconcile.js', 'utf8').replace(/^export /gm, '')
-  const player = readFileSync('src/video-player.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
+  const player = uiSource('src/video-player.js').replace(/^export \{[^\n]+\}\s*$/m, '')
   const sessions = readFileSync('src/canvas-sessions.js', 'utf8').replace(/^export \{[^\n]+\}\s*$/m, '')
   const timing = readFileSync('src/performance-metrics.js', 'utf8').replace(/^export /gm, '')
   const queue = readFileSync('src/drawing-queue.js', 'utf8').replace(/^export /gm, '')
@@ -184,7 +195,7 @@ function composeClientBodyRaw() {
   const mgCatalogJson = JSON.stringify(readStyleCatalog(), null, 2)
   const motion = 'const catalog = ' + JSON.stringify(catalog).replaceAll('`', '\\u0060') + ';\n' + 'const shotCatalog = ' + JSON.stringify(shotCatalog).replaceAll(String.fromCharCode(96), '\\u0060') + ';\n' + shotCore + '\n'
     + 'const mgCatalog = ' + mgCatalogJson.replaceAll('`', '\\u0060') + ';\n' + mgCore + '\n' + readFileSync('src/motion-core.js', 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  return kernelInline() + routingInline() + '\n' + textLayout + '\nconst motionCore = (() => {\n' + motion + '\nreturn { catalog, shotCatalog, mgCatalog, resolveShotStyle, searchShotCards, isShotCardNode, shotCardData, shotCardSelections, resolveMgStyle, searchMgStyles, isMgStyleNode, mgStyleData, mgStyleSelection, MOTION_ROLES, isAudioNode, audioNodeData, audioNodeSettings, validateAudioTimeline, motionSettings, isMotionNode, motionNodeData, canvasMotionItem, motionSelectionRoots, expandSelectionIds, bindMotionReference, motionReferenceEdges, motionReferenceRole, motionInput, motionInputKey, assertMotionEditable, validateMotionPlan, applyMotionResult }\n})()\n' + '\nconst documentCore = (() => {\nconst normalizeDrawioDoc = styleKernel.normalizeDrawioDoc\n' + documentCore + '\nreturn { cloneDocument, emptyDocument, normalizeDocument, documentTransaction }\n})()\n' + commands.replaceAll('documentTransaction(current,', 'documentCore.documentTransaction(current,') + '\nconst documentCommands = createDocumentCommands({ mutate: (draft, command) => command.mutate(draft) })\n' + '\n\nfunction applyTaskPatches' + patches + '\n\n' + timing + '\n\n' + queue + '\nconst drawingQueue = createDrawingQueue()\n\nconst canvasSessions = (() => {\n' + sessions +
+  return kernelInline() + routingInline() + '\n' + textLayout + '\nconst motionCore = (() => {\n' + motion + '\nreturn { catalog, shotCatalog, mgCatalog, resolveShotStyle, searchShotCards, isShotCardNode, shotCardData, shotCardSelections, resolveMgStyle, searchMgStyles, isMgStyleNode, mgStyleData, mgStyleSelection, MOTION_ROLES, isAudioNode, audioNodeData, audioNodeSettings, validateAudioTimeline, motionSettings, isMotionNode, motionNodeData, canvasMotionItem, motionSelectionRoots, expandSelectionIds, bindMotionReference, motionReferenceEdges, motionReferenceRole, motionInput, motionInputKey, assertMotionEditable, validateMotionPlan, applyMotionResult }\n})()\n' + '\nconst documentCore = (() => {\nconst normalizeDrawioDoc = styleKernel.normalizeDrawioDoc\n' + documentCore + '\nreturn { cloneDocument, emptyDocument, normalizeDocument, documentTransaction }\n})()\n' + commands.replaceAll('documentTransaction(current,', 'documentCore.documentTransaction(current,') + '\nconst documentCommands = createDocumentCommands({ mutate: (draft, command) => command.mutate(draft) })\n' + '\n\nfunction applyTaskPatches' + patches + '\n\n' + language + timing + '\n\n' + queue + '\nconst drawingQueue = createDrawingQueue()\n\nconst canvasSessions = (() => {\n' + sessions +
     '\nreturn createCanvasSessionStore({ onClose: (sessionId, path) => drawingQueue.closeScope(sessionId, path), onDispose: () => drawingQueue.dispose(), onApplied: (id) => drawingQueue.applied(id), onSaved: (id) => drawingQueue.saved(id), onRestore: (id) => drawingQueue.restore(id) })\n})()\n\nconst videoPlayer = (() => {\n' + player +
     '\nreturn { createVideoController, VideoSurface, VideoControls, VideoPreview, desktopRasterUrl }\n})()\n\n' + readFileSync('src/background-task-panel.js', 'utf8') + '\n' + readFileSync('src/audio-panel.js', 'utf8') + '\n' + readFileSync('src/motion-panel.js', 'utf8') + '\n' + readFileSync('src/shotcard-panel.js', 'utf8') + '\n' + readFileSync('src/mgstyle-panel.js', 'utf8') + '\n' + readFileSync('src/table-node.js', 'utf8') + '\n\n' + center + '\n' + canvas + '\n' + body
 }

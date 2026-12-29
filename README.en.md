@@ -8,7 +8,13 @@
 
 DrawAI gives you and the assistant the same editable project. Change the discount on a poster by hand, then ask AI to emphasize only the new text. In the video editor, you can move a cut, adjust a caption or change one scene and keep editing together.
 
-The plugin UI and the full guide are currently in Simplified Chinese. The [English home page](https://fourzkw.github.io/dsh-drawai/en/) includes a subtitled tour and starter prompts.
+## Language
+
+The DSH plugin and standalone Studio support English and Simplified Chinese in this source build. Choose **English**, **简体中文** or **Auto** in the top bar. Auto follows the DSH display language when available, then the browser language. Unsupported browser languages fall back to Chinese.
+
+The choice applies immediately to the canvas, project library, learning center and video editor. Switching languages leaves project names, text, captions and media untouched. DSH remembers the choice in the browser profile. Studio saves it in its local data directory across restarts. In a read-only Studio session the choice lasts for that session.
+
+Agent tools are registered when the host starts. To use English tool and parameter descriptions, set `DRAWAI_LOCALE=en` before launching DSH or Studio and restart any running host. Tool names and arguments stay the same. The full guide and some diagnostics are in Chinese. The [English home page](https://fourzkw.github.io/dsh-drawai/en/) includes a subtitled tour and starter prompts.
 
 ## Install the DSH plugin
 

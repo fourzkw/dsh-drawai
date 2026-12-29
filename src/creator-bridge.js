@@ -54,6 +54,7 @@ function creatorExercise(id) {
 }
 
 function CreatorCoach({ sessionId, path, coach, onClose, onWorkbench }) {
+  drawaiUseLocale(React)
   const [saved] = React.useState(() => creatorHistory(sessionId).find((item) => item.path === path) || coach)
   const [step, setStep] = React.useState(saved.step)
   const [options, setOptions] = React.useState(() => creatorOptions(saved))
@@ -81,7 +82,7 @@ function receiveCreatorOpen(workspace, open) {
 function revealCreatorCanvas(ctx, sessionId, record, onFailure) {
   const layout = ctx.get('layout')
   const sidebar = ctx.sidebarRight
-  if (!layout?.selectPanel || !sidebar?.openTab) throw new Error('当前宿主未提供画布导航，请在右侧栏打开 DrawAI 画布。')
+  if (!layout?.selectPanel || !sidebar?.openTab) throw new Error(drawaiT('当前宿主未提供画布导航，请在右侧栏打开 DrawAI 画布。'))
   // DSH 的全局面板和会话互斥，不能在 selectPanel(null) 前向 sidebarRight 写入。
   layout.selectPanel(null)
   let attempts = 0
@@ -89,7 +90,7 @@ function revealCreatorCanvas(ctx, sessionId, record, onFailure) {
     const mounted = sidebarSessionId(sidebar)
     if (!mounted && ++attempts < 80) { ctx.timeout(reveal, 50); return }
     if (mounted && mounted !== sessionId) return
-    if (!mounted) { onFailure('会话仍未就绪，请在「我的创作」中重新打开练习。'); return }
+    if (!mounted) { onFailure(drawaiT('会话仍未就绪，请在「我的创作」中重新打开练习。')); return }
     try {
       sidebar.openTab(KIND, { revealIfOpened: true })
       const workspace = canvasSessions.workspace(sessionId)

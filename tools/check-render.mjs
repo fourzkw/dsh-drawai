@@ -2327,7 +2327,7 @@ console.log('\n一次性几何迁移：节点对齐整格、折点与自由端�
 
   // 源码接线：菜单里真的有这个入口
   const src = composeClientBody()
-  ok(/item\('对齐到网格', normalizeGeometry/.test(src), '编辑菜单里有「对齐到网格」')
+  ok(/item\(drawaiT\('对齐到网格'\), normalizeGeometry/.test(src), '编辑菜单里有「对齐到网格」')
   ok(/snapDocGeometry\(current, \{ grid: GRID, edgeGrid: EDGE_GRID/.test(src), '用的是画布自己的单位（GRID / EDGE_GRID）')
 }
 
@@ -2459,15 +2459,15 @@ console.log('\n字号/字色菜单里不再有「默认」那一项')
   ok(fsRow.length > 0, '源码里有 fontSizeRow')
   // 只看**代码里的字符串字面量**（注释里当然会提到"默认"，那是在解释为什么去掉它）
   ok(/['"]默认['"]/.test(fsRow) === false, '字号那一排里没有「默认」这个选项（它等价于选中等价档位，选了等于没选）')
-  ok(/placeholder: '字号'/.test(fsRow), '输入框的占位文字也不再写「默认」（那是状态，不是选项）')
+  ok(/placeholder: drawaiT\('字号'\)/.test(fsRow), '输入框的占位文字也不再写「默认」（那是状态，不是选项）')
   ok(/FONT_SIZE_PRESETS\.map\(/.test(fsRow), '档位直接来自 FONT_SIZE_PRESETS（不再往前面塞一个 null 档）')
   ok(/\[\[null, '默认'\]\]/.test(fsRow) === false, '没有 null 档位了')
   ok(/it\[0\] === null/.test(fsRow) === false, '也没有"空档位"那种分支了')
 
   const swRow = bodyOf('swatchRow')
   ok(swRow.length > 0, '源码里有 swatchRow')
-  ok(/forFont && isPlain \? '黑' : entry\.name/.test(swRow), '字色那一行的 plain 叫「黑」（它写出去就是把字变黑）')
-  ok(/title: \(forFont \? '字色：' : ''\) \+ label/.test(swRow), '提示文字跟着这个叫法走')
+  ok(/forFont && isPlain \? drawaiT\('黑'\) : entry\.name/.test(swRow), '字色那一行的 plain 叫「黑」（它写出去就是把字变黑）')
+  ok(/title: \(forFont \? drawaiT\('字色：'\) : ''\) \+ label/.test(swRow), '提示文字跟着这个叫法走')
 }
 
 console.log('\n编辑排版与显示排版一致')

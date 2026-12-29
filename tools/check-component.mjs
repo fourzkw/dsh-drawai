@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { drawaiT } from '../src/i18n.js'
 import { composeClientBody } from './build.mjs'
 import * as motionCore from '../src/motion-core.js'
 import { isShotCardNode } from '../src/shotcard-core.js'
@@ -302,7 +303,7 @@ console.log('\n「新建画布」预填下一个可用名称')
   let request = null
   let typed = false
   let deferred = null
-  const context = {
+  const context = { drawaiT,
     setDocMenu: (value) => { menu = value },
     setFileList: () => {},
     setNewName: (value) => names.push(value),
@@ -429,6 +430,7 @@ console.log('\n工具条：按类型合并为下拉菜单')
   /** 在沙箱里跑一遍这段真实代码，返回 { menus, items }（失败返回 { error }）。 */
   const evalMenus = (over) => {
     const sandbox = {
+      drawaiT,
       // toolbarMenus / layerMenuItems 引用到的自由变量必须**全部**列在这里，
       // 否则 new Function 求值或调用时直接 ReferenceError —— 这本身就是一种接线检查。
       // layerList / activeLayerId 就是组件体里那两个派生常量（这里喂数据当值）。
@@ -570,10 +572,10 @@ console.log('\n工具条：按类型合并为下拉菜单')
       ok(labels.indexOf(gone) >= 0, '旧按钮「' + gone + '」已收进菜单')
     }
     ok(/React\.createElement\(ExportPanel/.test(src), '导出入口使用参数面板')
-    ok(/\['transparent', '透明'\]/.test(src), '导出面板提供透明背景选项')
+    ok(/\['transparent', drawaiT\('透明'\)\]/.test(src), '导出面板提供透明背景选项')
     ok(labels.indexOf('全选') >= 0, '「全选」在编辑菜单里（Ctrl+A 之外的入口）')
     ok(labels.indexOf('查找…') >= 0, '「查找…」在编辑菜单里（Ctrl+F）')
-    ok(/\['selection', '当前选区/.test(src), '导出面板提供选区范围')
+    ok(/\['selection', drawaiT\('当前选区/.test(src), '导出面板提供选区范围')
     // 工具条本身只应渲染菜单入口
     const headStart = src.indexOf('const head = React.createElement(')
     const headEnd = src.indexOf('  let body', headStart)
@@ -808,10 +810,10 @@ console.log('\n线型与字号的手工入口')
   // 不是普通 updateEdge；字号是三个地方共用同一个控件。
   ok(/function applyLineKind\(/.test(src), '有 applyLineKind（线型连带几何一起改）')
   ok(
-    /\['straight', '直线'/.test(src) && /\['sharp', '直角折线'/.test(src) && /\['rounded', '圆角折线'/.test(src) && /\['curved', '曲线'/.test(src),
+    /\['straight', drawaiT\('直线'\)/.test(src) && /\['sharp', drawaiT\('直角折线'\)/.test(src) && /\['rounded', drawaiT\('圆角折线'\)/.test(src) && /\['curved', drawaiT\('曲线'\)/.test(src),
     '连线菜单里有 直线 / 直角折线 / 圆角折线 / 曲线 四个入口',
   )
-  ok(/rounded', '圆角折线', '正交折线，只在折点处倒圆角/.test(src), '圆角折线的说明写清了"只在折点处"（rounded=1）')
+  ok(/rounded', drawaiT\('圆角折线'\), drawaiT\('正交折线，只在折点处倒圆角/.test(src), '圆角折线的说明写清了"只在折点处"（rounded=1）')
   ok(/applyLineKind\(edgeTargets, it\[0\]\)/.test(src), '点线型对整组连线生效（与改色/箭头一致）')
   ok(/kind === 'straight'\) \{\s*\n\s*delete e\.points/.test(src) || /if \(kind === 'straight'\) \{\n\s+delete e\.points/.test(src), '选直线会清掉折点')
   ok(/e\.points = \[\{ x: snap\(/.test(src), '选曲线会给"本来就笔直"的边补一个弓形中点（否则弧看不见）')
@@ -822,8 +824,8 @@ console.log('\n线型与字号的手工入口')
   // 字号：节点/文字与连线共用同一个控件
   ok(/function fontSizeRow\(/.test(src), '有 fontSizeRow（三个地方共用）')
   ok(/const FONT_SIZE_PRESETS = \[/.test(src), '字号有档位表（不写死在 UI 里）')
-  ok(/key: 'fontSize',\s*\n\s*label: '字号',\s*\n\s*value: styleSummary\(nodeStyle, 'fontSize'\)/.test(src), '节点菜单（含独立文字）有字号行')
-  ok(/key: 'fontSize',\s*\n\s*label: '字号',\s*\n\s*value: styleSummary\(edgeBaseStyle, 'fontSize'\)/.test(src), '连线菜单有字号行（改的是线上的字）')
+  ok(/key: 'fontSize',\s*\n\s*label: drawaiT\('字号'\),\s*\n\s*value: styleSummary\(nodeStyle, 'fontSize'\)/.test(src), '节点菜单（含独立文字）有字号行')
+  ok(/key: 'fontSize',\s*\n\s*label: drawaiT\('字号'\),\s*\n\s*value: styleSummary\(edgeBaseStyle, 'fontSize'\)/.test(src), '连线菜单有字号行（改的是线上的字）')
   ok(/fontSize: v === null \? null : String\(v\)/.test(src), '「默认」= 删掉 fontSize 键（不留 fontSize=0 之类噪音）')
 }
 
@@ -944,10 +946,10 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
   // （没有边框、没有底色），于是拖动/缩放/改字/进图层/复制粘贴全都免费复用节点那一套。
   // 入口是右侧元素条的「文字」—— 点它武装放置，再点画布走 createNodeAt。
   ok(/node: textDraftAt\(x, y, width\)/.test(src) && /freshNode\(undefined, shape, menuStyle, point\.x, point\.y\)/.test(src), '文字和图形先用放置工具、配色和落点生成草稿')
-  ok(/\{ shape: 'text', label: '文字' \}/.test(src), '形状面板里有「文字」（点它就是放一段独立文字）')
+  ok(/\{ shape: 'text', get label\(\) \{ return drawaiT\('文字'\) \} \}/.test(src), '形状面板里有「文字」（点它就是放一段独立文字）')
   // 直接验证新建结果，避免增加视频分支后旧的源码正则误报。
   const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 0L10 10z"/></svg>'
-  const freshContext = Object.assign({ styleKernel }, styleKernel, {
+  const freshContext = Object.assign({ drawaiT, styleKernel }, styleKernel, {
     DEFAULT_SVG_MARKUP: placeholder, DEFAULT_VIDEO_POSTER: placeholder,
     NEW_VIDEO_W: 160, NEW_VIDEO_H: 90, NEW_SVG_SIZE: 100, NEW_SECTION_W: 300, NEW_SECTION_H: 200,
     NEW_NODE_W: 130, NEW_NODE_H: 60, GRID: 10, snap: (v) => v, nodeTextFitHeight: () => 0,
@@ -963,7 +965,7 @@ console.log('\n独立文字：右侧元素条能放一段字（不接节点、�
     textNode.style === styleKernel.styleWithNodeShape('', 'text'),
     '新建节点对文字不套配色（保持 drawio 的 defaultTextStyle）',
   )
-  ok(/\{ shape: 'section', label: '分区' \}/.test(src), '形状面板里有「分区」（可插入的区块元素）')
+  ok(/\{ shape: 'section', get label\(\) \{ return drawaiT\('分区'\) \} \}/.test(src), '形状面板里有「分区」（可插入的区块元素）')
   ok(!/成为一组/.test(src) && !/取消组合/.test(src), '不再用编辑菜单「成为一组/取消组合」')
   ok(/解散分区/.test(src), '分区右键可解散（删框留内容）')
   ok(styleKernel.svgMarkupFromStyle(svgNode.style) === placeholder, '放 svg 节点时带上一张占位图（否则拿到的是看不见的空框）')
@@ -979,7 +981,7 @@ console.log('\nSVG 内容节点：元素条里有入口、右键里能改内容'
   // 需求："添加一种节点，该节点内容可以直接使用 SVG 绘制"。
   // 这条链路上有三个必须接上的点：① 元素条里有这一格；② 右键能把内容贴进去；
   // ③ 贴进去之后要真的写进 style（不是只在界面上画个框）。
-  ok(/\{ shape: 'svg', label: 'SVG 图形' \}/.test(src), '元素条里有「SVG 图形」（点它武装放置）')
+  ok(/\{ shape: 'svg', get label\(\) \{ return drawaiT\('SVG 图形'\) \} \}/.test(src), '元素条里有「SVG 图形」（点它武装放置）')
   ok(/const DEFAULT_SVG_MARKUP =/.test(src), '有默认占位图（否则点下去得到的是看不见的空框）')
   ok(/function styleForShapePick\(style, shape\)/.test(src), '换形状走 styleForShapePick（唯一"形状决定不了内容"的那一个）')
   ok(/shape === 'svg' && svgMarkupFromStyle\(next\) === null/.test(src), '只给空节点补占位图（已有内容的不覆盖）')
@@ -1032,7 +1034,7 @@ console.log('\n自环与复制粘贴的接线（手势与快捷键必须真的�
   ok(/addEventListener\('copy', onCopy, true\)/.test(source) && /addEventListener\('cut', onCut, true\)/.test(source), 'copy/cut 捕获监听（主通道，防 DSH 截走 Ctrl+C）')
   ok(/addEventListener\('keydown', onKey, true\)/.test(source), 'keydown 挂在捕获阶段')
   ok(
-    /item\('复制', copySelection/.test(source) && /item\('剪切', cutSelection/.test(source) && /item\('粘贴', pasteClipboard/.test(source),
+    /item\(drawaiT\('复制'\), copySelection/.test(source) && /item\(drawaiT\('剪切'\), cutSelection/.test(source) && /item\(drawaiT\('粘贴'\), pasteClipboard/.test(source),
     '编辑菜单里有复制 / 剪切 / 粘贴',
   )
   ok(/let clipboard = null/.test(source), '剪贴板是模块级的（跨标签页也能贴）')
@@ -1258,11 +1260,11 @@ console.log('\n字色：节点与连线的标签颜色都能改（fontColor）')
   // 以前只有「独立文字」的配色会落到 fontColor —— 普通节点/连线的**字色**在画布上根本没有入口
   //（节点菜单里的"配色"改的是填充+描边，连线菜单里连颜色都只有 strokeColor）。
   // 这一节盯的是"接线"：两类各有一行字色、写的是同一个键、色板预览的是文字色。
-  const labelHits = src.match(/label: '字色'/g) || []
+  const labelHits = src.match(/label: drawaiT\('字色'\)/g) || []
   ok(labelHits.length === 2, '节点菜单与连线菜单各有一类「字色」（实际 ' + labelHits.length + ' 处）')
   const keyHits = src.match(/key: 'fontColor'/g) || []
   ok(keyHits.length === 2, '两类的 key 都是 fontColor（实际 ' + keyHits.length + ' 处）')
-  ok(/label: labelOnlyColor \? '字色' : '配色'/.test(src), '文字、图片及视频等无边框节点只提供字色，不提供无效配色')
+  ok(/label: labelOnlyColor \? drawaiT\('字色'\) : drawaiT\('配色'\)/.test(src), '文字、图片及视频等无边框节点只提供字色，不提供无效配色')
   ok(/\.\.\.\(labelOnlyColor\s*\n\s*\? \[\]/.test(src), '无边框节点不再多出重复的「字色」入口')
   // 写入路径：节点走内核的 styleWithTextColorName（'plain' = 删键回缺省字色），连线走 updateEdge 的 fontColor
   ok(
@@ -1275,7 +1277,7 @@ console.log('\n字色：节点与连线的标签颜色都能改（fontColor）')
     'updateEdge 真的把 fontColor 落成 style 键（不是记在别处）',
   )
   // 色板预览：字色那一行必须显示**文字色**（调色板的 stroke 那一支），否则点"黄"得到的字色看着像点错了
-  ok(/forFont \? '字色：' : ''/.test(src), '字色色板的 title 标明是字色')
+  ok(/forFont \? drawaiT\('字色：'\) : ''/.test(src), '字色色板的 title 标明是字色')
   ok(/background: isPlain \? '#000000' : entry\.stroke/.test(src), '字色色板用 stroke 那一支预览（与 styleWithTextColorName 同源）')
   const fontKind = src.match(/,\s*\n\s*'font',\s*\n/g) || []
   ok(fontKind.length === 2, '两类字色都用了 kind="font" 的色板（实际 ' + fontKind.length + ' 处）')
@@ -1330,7 +1332,7 @@ console.log('\n浮动工具栏：批量改样式保留各对象其余属性')
   // 与真实客户端保持相同的解构边界，不能把内核全部导出注入桩中，掩盖漏引入错误。
   const importedNames = /const\s*\{([^}]+)\}\s*=\s*styleKernel/.exec(src)[1].split(',').map((name) => name.trim()).filter(Boolean)
   const importedKernel = Object.fromEntries(importedNames.map((name) => [name, styleKernel[name]]))
-  const context = Object.assign({}, importedKernel, {
+  const context = Object.assign({ drawaiT }, importedKernel, {
     doc, view: { x: 0, y: 0, w: 500, h: 500 }, size: { w: 260, h: 400 },
     editing: null, cellEdit: null, menu: null, placeEdgeKind: null, placeTool: null,
     selectedIds: ['a', 'b', 'e'], routeMemoryRef: { current: new Map() }, sceneRef: { current: null },
@@ -1476,8 +1478,8 @@ console.log('\n标准色与自定义色板')
   let timerId = 0
   const props = { label: '填充', value: '#ffffff', customColors: ['#123456'], opacity: 100, onOpacityChange: (value) => { opacity = value }, onPick: (color) => { chosen = color }, onSaveColor: (color) => { saved = color } }
   const positionStylePanel = new Function('details', 'panel', 'anchor', 'vw', 'vh', 'width', 'height', bodyOf('positionStylePanel'))
-  const Palette = new Function('positionStylePanel', 'React', 'normalizeCustomColor', 'customColorList', 'STANDARD_COLORS', 'document', 'setTimeout', 'clearTimeout', 'props', bodyOf('ColorPalette')).bind(null,
-    positionStylePanel, React, normalize, colors, standard, { documentElement: { clientWidth: 360, clientHeight: 800 } },
+  const Palette = new Function('drawaiT', 'positionStylePanel', 'React', 'normalizeCustomColor', 'customColorList', 'STANDARD_COLORS', 'document', 'setTimeout', 'clearTimeout', 'props', bodyOf('ColorPalette')).bind(null,
+    drawaiT, positionStylePanel, React, normalize, colors, standard, { documentElement: { clientWidth: 360, clientHeight: 800 } },
     (fn) => { const id = ++timerId; timers.set(id, fn); return id }, (id) => timers.delete(id))
   const render = () => { React.__reset(); return Palette(props) }
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node].concat(flatten(node.children || [])) : []
@@ -1547,8 +1549,8 @@ console.log('\n图层列表：名称编辑和独立操作')
     onRemove: (id) => calls.push(['remove', id]), onMove: (id) => calls.push(['move', id]), onCreate: () => { doc.layers.push({ id: '3', name: '图层 3' }); return '3' },
   }
   const events = new Map()
-  const label = new Function('layer', 'index', bodyOf('layerLabelOf'))
-  const Panel = new Function('React', 'layerLabelOf', 'filterEditableIds', 'LayerThumbnail', 'layerActionIcon', 'document', 'props', bodyOf('LayersPanel')).bind(null, React, label, (doc, ids) => ids, 'thumbnail', (kind) => kind,
+  const label = new Function('drawaiT', 'layer', 'index', bodyOf('layerLabelOf')).bind(null, drawaiT)
+  const Panel = new Function('drawaiT', 'React', 'layerLabelOf', 'filterEditableIds', 'LayerThumbnail', 'layerActionIcon', 'document', 'props', bodyOf('LayersPanel')).bind(null, drawaiT, React, label, (doc, ids) => ids, 'thumbnail', (kind) => kind,
     { addEventListener: (name, callback) => events.set(name, callback), removeEventListener: (name) => events.delete(name) })
   const render = () => { React.__reset(); return Panel(props) }
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object' ? [node].concat(flatten(node.children || [])) : []
@@ -1643,7 +1645,7 @@ console.log('\n导出参数面板')
   const exportDocument = new Function('docFilteredToIds', 'nodeBoxOf', 'hiddenLayerIds', 'isHiddenCell', 'doc', 'options', bodyOf('exportDocument')).bind(null, (doc) => doc, (node) => node, hiddenLayerIds, isHiddenCell)
   const exportGeometry = new Function('numberOr', 'paintedBounds', 'contentBounds', 'doc', 'options', bodyOf('exportGeometry')).bind(null, numberOr, bounds, bounds)
   const exportOutputSize = new Function('numberOr', 'width', 'height', 'options', bodyOf('exportOutputSize')).bind(null, numberOr)
-  const context = { React, numberOr, normalizeCustomColor, exportDocument, exportGeometry, exportOutputSize, hiddenLayerIds, isHiddenCell,
+  const context = { drawaiT, React, numberOr, normalizeCustomColor, exportDocument, exportGeometry, exportOutputSize, hiddenLayerIds, isHiddenCell,
     layerLabelOf: (layer) => layer.name, ColorPalette: 'color-palette', customColorList: (list) => list }
   const Panel = new Function(...Object.keys(context), 'props', bodyOf('ExportPanel')).bind(null, ...Object.values(context))
   const render = () => { React.__reset(); return Panel(props) }

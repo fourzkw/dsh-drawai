@@ -4,6 +4,7 @@ import { mkdtempSync, existsSync, readFileSync, rmSync, mkdirSync } from 'node:f
 import { join, resolve, relative, isAbsolute } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { drawaiT } from '../src/i18n.js'
 import { composeClientBody } from './build.mjs'
 import { svgMarkupFromStyle } from '../src/style-kernel.js'
 import * as plugin from '../lib/index.js'
@@ -50,7 +51,7 @@ assert.equal((await readVideoFile({ ...mp4, size: 54 * 1024 * 1024 }, new AbortC
 const clientSource = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
 const pendingVideoRef = { current: null }, videoImportsRef = { current: new Set() }, placement = [], imported = []
 let note
-const env = { hasPath: true, activeLayerLocked: () => false, videoImportsRef, pendingVideoRef, document,
+const env = { drawaiT, hasPath: true, activeLayerLocked: () => false, videoImportsRef, pendingVideoRef, document,
   videoFileExtension,
   insertVideoFiles(files, x, y, targetId) { imported.push({ files, x, y, targetId }) },
   setSaveNote(value) { note = value }, setPlaceEdgeKind() {}, setSelectedIds() {}, setPlaceTool(value) { placement.push(value) }, setMenu() {} }
@@ -110,7 +111,7 @@ assert.throws(() => applyImportedVideoToDoc(selectedDoc, replacement, {}, '1', '
 assert.throws(() => applyImportedVideoToDoc(selectedDoc, replacement, {}, '1', 'deleted-node'), /删除/)
 
 const received = []
-const transferEnv = { mediaFilesFromDataTransfer, hasMediaFileDrag, toUserSpace: () => ({ x: 75, y: 95 }), viewportCenterUser: () => ({ x: 0, y: 0 }),
+const transferEnv = { drawaiT, mediaFilesFromDataTransfer, hasMediaFileDrag, toUserSpace: () => ({ x: 75, y: 95 }), viewportCenterUser: () => ({ x: 0, y: 0 }),
   insertMediaFiles(files, x, y) { received.push({ files, x, y }) } }
 const dropStart = clientSource.indexOf('        onDrop: (event) => {')
 const dropCode = clientSource.slice(dropStart + '        onDrop: '.length, clientSource.indexOf('\n        },', dropStart) + 10)
@@ -202,7 +203,7 @@ try {
     const current = { nodes: [], edges: [], layers: [{ id: 'L1' }], meta: {} }, docRef = { current }
     const undo = [], requests = []
     let selected, message, createdClip
-    const environment = { hasPath: true, docRef, activeLayerId: 'L1', activeLayerLocked: () => false,
+    const environment = { drawaiT, hasPath: true, docRef, activeLayerId: 'L1', activeLayerLocked: () => false,
       videoImportsRef: { current: new Set() }, readVideoFile, uploadVideoFile, applyImportedVideoToDoc, GRID: 10,
       setSaveNote(value) { message = value }, setSelectedIds(value) { selected = value }, setMenu() {},
       applyLocal(mutate) { undo.push(structuredClone(docRef.current)); const next = structuredClone(docRef.current); mutate(next); docRef.current = next },

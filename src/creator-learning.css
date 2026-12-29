@@ -26,6 +26,7 @@
 .drawai-center .dc-reading small { color:var(--violet); font-size:12px; display:block; margin-bottom:8px }
 .drawai-center .dc-cover { position:relative; isolation:isolate; border-radius:12px; padding:20px 12px 20px 16px; overflow:hidden }
 .drawai-center .dc-cover h2 { font-size:17px; margin-top:7px }
+.drawai-center:lang(en) .dc-cover { padding-right:31% }
 .drawai-center .dc-cover .dc-art { width:30%; right:0; top:4% }
 .drawai-center .dc-outline { display:grid; gap:6px }
 .drawai-center .dc-outline button { border-radius:10px; padding:11px; justify-content:flex-start; font-size:13px; font-weight:540 }
@@ -67,6 +68,7 @@
 .drawai-lesson.is-mini { container-type:normal }
 :is(.drawai-center,.drawai-lesson) .dc-levels { display:flex; align-items:center; padding:3px; gap:3px; background:var(--wash); border-radius:10px }
 :is(.drawai-center,.drawai-lesson) .dc-levels button { border-radius:8px; font-size:13px; flex:1; min-width:0; text-align:center; color:var(--soft); padding:7px 11px; line-height:1.45; white-space:nowrap }
+:is(.drawai-center,.drawai-lesson):lang(en) .dc-levels button { white-space:normal; overflow-wrap:anywhere }
 :is(.drawai-center,.drawai-lesson) .dc-levels button[aria-pressed=true] { color:white; background:#6156d9; font-weight:600; box-shadow:0 2px 5px #2a226c1a }
 :is(.drawai-center,.drawai-lesson) .dc-levels button:hover:not([aria-pressed=true]) { color:var(--ink); background:var(--wash) }
 :is(.drawai-center,.drawai-lesson) .dc-script { border-radius:12px; margin:12px 0; padding:14px 16px; border:1px solid var(--edge); background:var(--wash) }

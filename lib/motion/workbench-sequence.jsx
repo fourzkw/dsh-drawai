@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { withScenePack } from './scene-pack.js'
 import * as OPS from './timeline-ops.js'
@@ -7,7 +8,7 @@ import { StageOverlay } from './workbench-stage.jsx'
 import { useWorkbenchPreview } from './workbench-preview-frame.js'
 import { clipMarkerFrames } from './workbench-graphics.jsx'
 
-const label = (source) => source?.name || source?.label || source?.id || '未命名素材'
+const label = (source) => source?.name || source?.label || source?.id || tr('未命名素材')
 const cutPoints = { cuts: new Set() }
 
 const css = `
@@ -77,7 +78,7 @@ export function SequenceEditor(props) {
   const [message, setMessage] = React.useState('')
   const save = async () => {
     const result = await history.save()
-    setMessage(result ? '已保存整个工程' : '未能保存，请返回主合成查看原因')
+    setMessage(result ? tr('已保存整个工程') : tr('未能保存，请返回主合成查看原因'))
   }
   const key = (event) => {
     event.stopPropagation()
@@ -94,23 +95,23 @@ export function SequenceEditor(props) {
       }
     }
   }
-  return <dialog ref={dialog} className="wb-seq" aria-label="子序列编辑器" onKeyDown={key}
+  return <dialog ref={dialog} className="wb-seq" aria-label={tr('子序列编辑器')} onKeyDown={key}
     onCancel={(event) => { event.preventDefault(); close() }}>
     <style>{css}</style>
     {valid && <>
       <header>
-        <nav className="wb-seq-path" aria-label="合成路径">
-          <button className="wb-btn" onClick={close}>主合成</button>
+        <nav className="wb-seq-path" aria-label={tr('合成路径')}>
+          <button className="wb-btn" onClick={close}>{tr('主合成')}</button>
           {trail.map((item, index) => <React.Fragment key={item.id}>
             <span aria-hidden="true">›</span>
             {index === trail.length - 1 ? <strong>{label(item)}</strong>
               : <button className="wb-btn" onClick={() => navigate(nav.ids ? { ids: nav.ids.slice(0, index + 1), projectFrame: nav.projectFrame } : { sources: path.slice(0, index + 1) })}>{label(item)}</button>}
           </React.Fragment>)}
         </nav>
-        <button className="wb-btn" disabled={!history.canUndo} onClick={history.undo}>撤销</button>
-        <button className="wb-btn" disabled={!history.canRedo} onClick={history.redo}>重做</button>
-        <button className="wb-btn primary" disabled={!history.canSave} onClick={save}>{history.saving ? '保存中…' : '保存工程'}</button>
-        <button className="wb-btn" onClick={close}>返回主合成</button>
+        <button className="wb-btn" disabled={!history.canUndo} onClick={history.undo}>{tr('撤销')}</button>
+        <button className="wb-btn" disabled={!history.canRedo} onClick={history.redo}>{tr('重做')}</button>
+        <button className="wb-btn primary" disabled={!history.canSave} onClick={save}>{history.saving ? tr('保存中…') : tr('保存工程')}</button>
+        <button className="wb-btn" onClick={close}>{tr('返回主合成')}</button>
       </header>
       <SequencePanel {...props} key={positionKey} positionKey={positionKey} source={source} sources={sources}
         path={path} focusClip={nav.focusClip} positions={positions.current} references={references} chooseUse={chooseUse}
@@ -201,54 +202,54 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
   const add = (role) => dispatch({ op: 'insert_clip', role, shotId: assetId, startFrame: store.getFrame() })
   return <PlayheadContext.Provider value={store}>
     <div className="wb-seq-body">
-      <section className="wb-seq-left" aria-label="子序列画面和轨道">
+      <section className="wb-seq-left" aria-label={tr('子序列画面和轨道')}>
         <div className="wb-seq-scope">
-          <button type="button" className="wb-btn" aria-pressed={!single} onClick={() => onlyHere(false)}>母版 · {references.length} 处引用</button>
-          {entry && <button type="button" className="wb-btn" aria-pressed={single} onClick={() => onlyHere(true)}>仅改此处</button>}
-          {references.length > 0 && <select className="wb-btn" aria-label="定位子序列实例" value={occurrence}
+          <button type="button" className="wb-btn" aria-pressed={!single} onClick={() => onlyHere(false)}>{tr('母版 ·')} {references.length} {tr('处引用')}</button>
+          {entry && <button type="button" className="wb-btn" aria-pressed={single} onClick={() => onlyHere(true)}>{tr('仅改此处')}</button>}
+          {references.length > 0 && <select className="wb-btn" aria-label={tr('定位子序列实例')} value={occurrence}
             onChange={(event) => chooseUse(references[Number(event.target.value)])}>
-            {!entry && <option value={-1} disabled>选择一处引用</option>}
+            {!entry && <option value={-1} disabled>{tr('选择一处引用')}</option>}
             {alternatives.map((row, index) => <option key={JSON.stringify(row.instancePath)} value={index < 160 ? index : occurrence}>
-              {row.visible ? '主合成 ' + row.startFrame + '–' + (row.endFrame-1) + ' 帧' : '裁切范围外'} · {row.instancePath.join(' / ')}{row.locked ? ' · 已锁定' : ''}
+              {row.visible ? tr('主合成 ') + row.startFrame + '–' + (row.endFrame-1) + tr(' 帧') : tr('裁切范围外')} · {row.instancePath.join(' / ')}{row.locked ? tr(' · 已锁定') : ''}
             </option>)}
           </select>}
-          {entry && <button type="button" className="wb-btn" aria-label="定位到主合成对应帧" disabled={globalFrame == null}
+          {entry && <button type="button" className="wb-btn" aria-label={tr('定位到主合成对应帧')} disabled={globalFrame == null}
             onClick={() => { pause(); locate(globalFrame, entry.instancePath[0]) }}>
-            {globalFrame == null ? '当前帧已裁掉' : '主合成 ' + globalFrame + ' 帧 ↗'}</button>}
+            {globalFrame == null ? tr('当前帧已裁掉') : tr('主合成 ') + globalFrame + tr(' 帧 ↗')}</button>}
         </div>
         <div className="wb-seq-note" role="status">{protectedUse
-          ? '该范围有锁定轨道。请切换到未锁定的引用或先解锁。'
-          : single ? '只修改当前引用的片段与关键帧，素材仍在同一工程中。'
-            : '母版修改同步到全部引用。独立音轨和字幕保留在主合成。'}</div>
+          ? tr('该范围有锁定轨道。请切换到未锁定的引用或先解锁。')
+          : single ? tr('只修改当前引用的片段与关键帧，素材仍在同一工程中。')
+            : tr('母版修改同步到全部引用。独立音轨和字幕保留在主合成。')}</div>
         <div className="wb-stage">
           <div className="wb-stage-frames" ref={stageRef} />
           {editing && !locked && !playing && ready && <StageOverlay
             plan={plan} store={store} selected={active?.clip.id} select={select} pause={pause}
             locked={new Set(local.tracks.filter((track) => track.locked).map((track) => track.id))}
             enter={deeper ? (next, id) => deeper(next, id, store.getFrame()) : null} preview={setPose} commit={dispatch} />}
-          {!ready && <div className="wb-stage-empty">{error || '正在加载子序列…'}</div>}
+          {!ready && <div className="wb-stage-empty">{error || tr('正在加载子序列…')}</div>}
         </div>
         <div className="wb-seq-controls">
           <button className="wb-btn" disabled={!ready} onClick={(event) => playing ? pause() : playerRef.current?.play(event)}>
-            {playing ? '暂停' : '播放'}</button>
-          <button className="wb-btn" onClick={() => seek(frame - 1)} disabled={frame <= 0} aria-label="上一帧">−1</button>
-          <button className="wb-btn" onClick={() => seek(frame + 1)} disabled={frame >= total - 1} aria-label="下一帧">+1</button>
-          <span>{frame} / {total - 1} 帧</span>
-          <input type="range" min={0} max={total - 1} step={1} value={frame} aria-label="子序列播放头" onChange={(e) => seek(Number(e.target.value))} />
+            {playing ? tr('暂停') : tr('播放')}</button>
+          <button className="wb-btn" onClick={() => seek(frame - 1)} disabled={frame <= 0} aria-label={tr('上一帧')}>−1</button>
+          <button className="wb-btn" onClick={() => seek(frame + 1)} disabled={frame >= total - 1} aria-label={tr('下一帧')}>+1</button>
+          <span>{frame} / {total - 1} {tr('帧')}</span>
+          <input type="range" min={0} max={total - 1} step={1} value={frame} aria-label={tr('子序列播放头')} onChange={(e) => seek(Number(e.target.value))} />
           <span className="wb-mini">{backend}</span>
           <button className="wb-btn" disabled={!ready || playing || locked} aria-pressed={editing}
-            onClick={() => setEditing(!editing)}>画面编辑</button>
+            onClick={() => setEditing(!editing)}>{tr('画面编辑')}</button>
         </div>
         <div className="wb-seq-add">
-          <select className="wb-btn" aria-label="子序列素材" disabled={locked || !assetId} value={assetId || ''} onChange={(e) => choose(e.target.value)}>
+          <select className="wb-btn" aria-label={tr('子序列素材')} disabled={locked || !assetId} value={assetId || ''} onChange={(e) => choose(e.target.value)}>
             {assets.map((item) => <option key={item.id} value={item.id}>{label(item)}</option>)}
           </select>
-          <button className="wb-btn" disabled={locked || !assetId} onClick={() => add('main')}>插入主轨</button>
-          <button className="wb-btn" disabled={locked || !assetId} onClick={() => add('overlay')}>添加叠加</button>
+          <button className="wb-btn" disabled={locked || !assetId} onClick={() => add('main')}>{tr('插入主轨')}</button>
+          <button className="wb-btn" disabled={locked || !assetId} onClick={() => add('overlay')}>{tr('添加叠加')}</button>
         </div>
         <div className="wb-seq-tracks">
           {local.tracks.map((track, i) => <div className="wb-seq-row" key={track.id}>
-            <span title={track.name}>{i ? '叠加 ' + i : '主轨'}</span>
+            <span title={track.name}>{i ? tr('叠加 ') + i : tr('主轨')}</span>
             <div className="wb-seq-lane" onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect()
               seek(Math.floor((event.clientX - rect.left) * total / rect.width))
@@ -257,10 +258,10 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
                 const item = sources.get(clip.shotId)
                 return <button key={clip.id} aria-pressed={active?.clip.id === clip.id}
                   style={{ left: 100 * clip.startFrame / total + '%', width: 100 * clip.durationFrames / total + '%' }}
-                  title={label(item) + ' · ' + clip.startFrame + '–' + (clip.startFrame + clip.durationFrames - 1) + ' 帧'}
+                  title={label(item) + ' · ' + clip.startFrame + '–' + (clip.startFrame + clip.durationFrames - 1) + tr(' 帧')}
                   onClick={(event) => { event.stopPropagation(); chooseClip(clip) }}
                   onDoubleClick={() => { if (item.recipeId === 'sequence') open(item, clip, store.getFrame()) }}>
-                  {label(item)} · {clip.durationFrames} 帧
+                  {label(item)} · {clip.durationFrames} {tr('帧')}
                   {clipMarkerFrames(clip).map((at) => <span key={at} className="wb-keyframe-marker"
                     style={{ left: 100 * at / clip.durationFrames + '%' }} />)}
                 </button>
@@ -271,11 +272,11 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
         </div>
         {(message || error) && <div role="status" className={error ? 'wb-seq-error' : 'wb-seq-note'}>{error || message}</div>}
       </section>
-      <aside className="wb-seq-right" aria-label="子序列片段属性">
-        <h3>片段属性</h3>
+      <aside className="wb-seq-right" aria-label={tr('子序列片段属性')}>
+        <h3>{tr('片段属性')}</h3>
         {active ? <>
           {sources.get(active.clip.shotId)?.recipeId === 'sequence' &&
-            <button className="wb-btn" onClick={() => open(sources.get(active.clip.shotId), active.clip, store.getFrame())}>进入下一级</button>}
+            <button className="wb-btn" onClick={() => open(sources.get(active.clip.shotId), active.clip, store.getFrame())}>{tr('进入下一级')}</button>}
           <fieldset disabled={locked}>
             <Inspector key={active.clip.id} timeline={local} track={active.track} clip={active.clip}
               source={sources.get(active.clip.shotId)} sources={assets} readOnly={locked}
@@ -285,7 +286,7 @@ function SequencePanel({ timeline, source, sources, path, open, positions, makeS
               onRemove={() => dispatch({ op: 'delete_clip', clipId: active.clip.id })}
               onReplace={(clipId, shotId) => dispatch({ op: 'replace_clip_asset', clipId, shotId })} />
           </fieldset>
-        </> : <p className="wb-seq-note">可从素材列表添加片段。</p>}
+        </> : <p className="wb-seq-note">{tr('可从素材列表添加片段。')}</p>}
       </aside>
     </div>
   </PlayheadContext.Provider>

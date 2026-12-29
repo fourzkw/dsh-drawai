@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 import { bezierPoints, easeProgress, springSettings } from './keyframes.js'
 
@@ -17,8 +18,8 @@ const py = (t) => 114 - t * 100
 export function EasingSelect({ label, value, disabled, change }) {
   return <select aria-label={label} disabled={disabled} value={bezierPoints(value) ? 'custom' : springSettings(value) ? 'spring' : value}
     onChange={(e) => change(e.target.value === 'custom' ? encode(styles[1][1]) : e.target.value)}>
-    {presets.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-    <option value="custom">贝塞尔</option>
+    {presets.map(([key, name]) => <option key={key} value={key}>{tr(name)}</option>)}
+    <option value="custom">{tr('贝塞尔')}</option>
   </select>
 }
 
@@ -55,8 +56,8 @@ function SpringEditor({ value, disabled, change }) {
       <polyline points={samples.map((v, i) => [6 + i * 212 / 96, y(v)].join(',')).join(' ')}
         stroke="var(--wb-accent-soft)" strokeWidth="2" fill="none" />
     </svg>
-    {range('振荡次数', 0, .5, 5, .1)}
-    {range('衰减强度', 1, 3, 16, .5)}
+    {range(tr('振荡次数'), 0, .5, 5, .1)}
+    {range(tr('衰减强度'), 1, 3, 16, .5)}
   </div>
 }
 
@@ -102,12 +103,12 @@ export function CurveEditor({ value, range, disabled, change }) {
       <circle cx={cx} cy={cy} r="5.3" fill="var(--wb-bg-panel)" stroke="var(--wb-accent-soft)" strokeWidth="2" />
     </g>
   }
-  return <div className="wb-bezier" role="group" aria-label="贝塞尔曲线">
+  return <div className="wb-bezier" role="group" aria-label={tr('贝塞尔曲线')}>
     <div className="wb-curve-styles">
       {styles.map(([name, preset]) => <button className="wb-btn" key={name} type="button" disabled={disabled}
-        aria-pressed={encode(points) === encode(preset)} onClick={() => commit(preset)}>{name}</button>)}
+        aria-pressed={encode(points) === encode(preset)} onClick={() => commit(preset)}>{tr(name)}</button>)}
     </div>
-    <svg viewBox="0 0 228 128" tabIndex={disabled ? -1 : 0} aria-label="横轴为时间，纵轴为动画进度"
+    <svg viewBox="0 0 228 128" tabIndex={disabled ? -1 : 0} aria-label={tr('横轴为时间，纵轴为动画进度')}
       onKeyDown={(ev) => { if (ev.key === 'Escape' && drag.current) { ev.stopPropagation(); cancel() } }}
       onPointerMove={(ev) => { if (ev.pointerId === drag.current?.id) setPreview(locate(ev)) }}
       onPointerUp={(ev) => {
@@ -128,18 +129,18 @@ export function CurveEditor({ value, range, disabled, change }) {
         stroke="var(--wb-accent-soft)" strokeWidth="2.6" fill="none" strokeLinecap="round" />
       {[0, .25, .5, .75, 1].map((t) => <circle key={t} cx={px(t)} cy={py(easeProgress(t, encode(points)))}
         r={t === 0 || t === 1 ? 3.5 : 2} fill="var(--wb-text)" />)}
-      {handle(0, '起点控制柄')}
-      {handle(2, '终点控制柄')}
+      {handle(0, tr('起点控制柄'))}
+      {handle(2, tr('终点控制柄'))}
     </svg>
     <div className="wb-curve-values">
       {['X1', 'Y1', 'X2', 'Y2'].map((name, index) => <label key={name}>{name}
-        <input aria-label={'贝塞尔 ' + name} type="number" min="0" max="1" step="any" disabled={disabled}
+        <input aria-label={tr('贝塞尔 ') + name} type="number" min="0" max="1" step="any" disabled={disabled}
           value={points[index]} onChange={(e) => {
             const n = e.target.valueAsNumber
             if (Number.isFinite(n)) commit(points.map((v, i) => i === index ? rounded(n) : v))
           }} />
       </label>)}
     </div>
-    {range && <span className="wb-mini">高亮为裁剪后区间，修改将使用完整曲线。</span>}
+    {range && <span className="wb-mini">{tr('高亮为裁剪后区间，修改将使用完整曲线。')}</span>}
   </div>
 }

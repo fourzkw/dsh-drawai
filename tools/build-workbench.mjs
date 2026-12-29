@@ -10,7 +10,7 @@ export async function workbenchAssets() {
   const folder = resolve('src/motion')
   const license = readFileSync('node_modules/react/LICENSE', 'utf8').replace(/\r\n/g, '\n').trim()
   const entries = {
-    editor: "import {registerWorkbenchRoot} from './workbench-runtime.jsx';registerWorkbenchRoot()",
+    editor: "import '../i18n/workbench.js';import {registerWorkbenchRoot} from './workbench-runtime.jsx';registerWorkbenchRoot()",
     media: "import './workbench-native.js'",
     codecs: "import './adapters/proxy-reader.js'",
   }

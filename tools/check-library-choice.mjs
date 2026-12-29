@@ -31,6 +31,9 @@ async function pickInStudio() {
   const { headlessBrowserOptions } = await import('../src/motion/headless-browser.js')
   const { browserExecutable } = await import('../src/motion/capture.js')
   const { openBrowser } = await import('@remotion/renderer')
+  // This fixture locates controls by their Chinese accessible names.
+  mkdirSync(process.env.DRAWAI_HOME, { recursive: true })
+  writeFileSync(join(process.env.DRAWAI_HOME, 'studio-language'), 'zh')
   const server = await startStudio({ native: true })
   let browser, page
   try {

@@ -171,6 +171,9 @@ async function run() {
   process.env.DRAWAI_HOME = join(root, 'DrawAI')
   delete process.env.DRAWAI_PROJECT_LIBRARY
   delete process.env.DSH_HOME
+  // This fixture locates controls by their Chinese accessible names.
+  mkdirSync(process.env.DRAWAI_HOME, { recursive: true })
+  writeFileSync(join(process.env.DRAWAI_HOME, 'studio-language'), 'zh')
   const studio = await startStudio({ studyRoot, native: true })
   const host = createLocalEditor()
   try {

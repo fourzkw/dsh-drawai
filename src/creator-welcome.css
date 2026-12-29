@@ -70,6 +70,7 @@ dialog.drawai-welcome {
 .drawai-welcome .dw-edit { --dw-dye:#d9efe6; --dw-type:#205144 }
 .drawai-welcome .dw-card small { font-size:12px; font-weight:540 }
 .drawai-welcome .dw-card strong { display:block; margin:4px 0 19px; font-size:15px; letter-spacing:-.02em }
+.drawai-welcome:lang(en) .dw-card strong { text-wrap:balance }
 .drawai-welcome .dw-card .dc-art { position:absolute; width:37%; max-height:70%; top:auto; right:1%; bottom:-8%; z-index:-1 }
 .drawai-welcome .dw-card:hover { transform:translateY(-2px) }
 .drawai-welcome .dw-card:hover .dc-art { transform:rotate(4deg) }

@@ -96,6 +96,9 @@ try {
   assert.equal(bundledStudies().length, studies.length)
   await assert.rejects(openStudy({ key: '../radio' }), /未附带/)
   await assert.rejects(openStudy({ key: 'bloom', readOnly: true }), /只读/)
+  // This fixture locates controls by their Chinese accessible names.
+  mkdirSync(process.env.DRAWAI_HOME, { recursive: true })
+  writeFileSync(join(process.env.DRAWAI_HOME, 'studio-language'), 'zh')
   const studio = await startStudio({ native: true })
   const a = createLocalEditor({ workspace: join(temp, '甲') })
   const b = createLocalEditor({ workspace: join(temp, '乙') })

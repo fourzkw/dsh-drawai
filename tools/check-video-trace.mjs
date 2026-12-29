@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, existsSync, rmSync, readFileSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, relative, isAbsolute } from 'node:path'
+import { drawaiT } from '../src/i18n.js'
 import { composeClientBody } from './build.mjs'
 import { svgMarkupFromStyle } from '../src/style-kernel.js'
 import { packSvgVideoZip, parseZip, readManifest, unpackSvgVideoZip } from '../src/media.js'
@@ -106,8 +107,8 @@ assert.ok(cancelled)
   const doc = { documentElement: { clientWidth: 800, clientHeight: 600 }, activeElement: null,
     addEventListener(type, fn) { listeners.set(type, fn) }, removeEventListener(type) { listeners.delete(type) } }
   const win = { addEventListener() {}, removeEventListener() {} }
-  const Popover = new Function('React', 'document', 'window', 'setTimeout', 'clearTimeout', popoverSource + '\nreturn ToolbarPopover')(
-    hoverReact, doc, win, (fn) => { const id = {}; timers.set(id, fn); return id }, (id) => timers.delete(id))
+  const Popover = new Function('drawaiT', 'React', 'document', 'window', 'setTimeout', 'clearTimeout', popoverSource + '\nreturn ToolbarPopover')(
+    drawaiT, hoverReact, doc, win, (fn) => { const id = {}; timers.set(id, fn); return id }, (id) => timers.delete(id))
   const tree = Popover({ label: '导出', renderPanel: (close) => React.createElement('button', { onClick: close }, '导出 SVG 视频') })
   const anchor = { open: false, closest: () => null, contains(target) { return target === input }, getBoundingClientRect() { return { left: 100, top: 500, bottom: 550 } } }
   let visible = false
@@ -316,7 +317,7 @@ try {
       removeAttribute() { this.src = '' }
     }
     const video = new FakeVideo()
-    const environment = {
+    const environment = { drawaiT,
       createMediaPerformance,
       drawingQueue, pageIndex: 0,
       canvasSessions, videoTraceRun, videoTraceSource: { id: 'n1', clip: 'source' }, docRef,
