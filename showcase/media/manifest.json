@@ -145,6 +145,19 @@
       "sha256": "f32d36642dbd9aaeab6c8c69740d69c5ec8d9735d5d2c2c6d0baab8856774bd6"
     },
     {
+      "slug": "25-egyptian-mural",
+      "title": "称心审判",
+      "video": "media/25-egyptian-mural.mp4",
+      "poster": "media/25-egyptian-mural.jpg",
+      "w": 1280,
+      "h": 720,
+      "duration": 10,
+      "fps": 24,
+      "film": true,
+      "source": "drawai:style24-egyptian/demos/25-egyptian-mural/out/weighing_of_the_heart.mp4",
+      "sha256": "ab5f1cf304c491bfa5f9b06926cc95650d9fc8e20d7b74f8f20b053b1368c63b"
+    },
+    {
       "slug": "01-flat-vector",
       "title": "GROW DAY · 一颗种子的奇妙生长",
       "video": "media/01-flat-vector.mp4",

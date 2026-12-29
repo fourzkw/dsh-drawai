@@ -6,11 +6,11 @@
 
 ## 风格放映室
 
-独立静态站，展示 DrawAI 的 15 种视频风格、样片、参考提示词与移植说明。它不嵌入插件，风格目录从 `src/motion/mgstyles/` 读取，构建后发布到 GitHub Pages。
+独立静态站，展示 DrawAI 的 16 种视频风格、样片、参考提示词与移植说明。它不嵌入插件，风格目录从 `src/motion/mgstyles/` 读取，构建后发布到 GitHub Pages。
 
 首屏精选三支短片，可手动切换。下方作品墙（`#index`）支持分类、搜索和本机收藏。按 `/` 搜索片名、风格、标签或画幅，按回车进入首个结果。收藏保存在当前浏览器的 `drawai.gallery.bookmarks`，存储受限时只在当前页有效。鼠标悬停时按需加载静音预览，启用减少动态效果或节省流量时跳过预览。
 
-卡片按目录顺序编号 01–15。样片详情仍使用原始 slug（如 `#05-cel-boil`），`:prompt` 定位并展开原提示词，`:brief` 定位制作说明。详情前后切换遵循筛选范围，返回片库保留筛选条件。点色块可复制色值。
+卡片按目录顺序编号 01–16。样片详情仍使用原始 slug（如 `#05-cel-boil`），`:prompt` 定位并展开原提示词，`:brief` 定位制作说明。详情前后切换遵循筛选范围，返回片库保留筛选条件。点色块可复制色值。
 
 「准备视频环境」（`#start`）提供环境提示词，可检查视频运行时和 FFmpeg，下载大小和位置见指南 3.3。动效字体、素材包和风格参考帧由相关功能按需获取。
 
@@ -63,7 +63,7 @@ npm run showcase:dev     # 构建后预览 http://127.0.0.1:4173/
 | 内容 | 来源 |
 | --- | --- |
 | 风格清单、色板、字体、节奏 | `src/motion/mgstyles/catalog.json`；`22-hud`、`20-pixel`、`01-flat-vector`、`02-line-art`、`03-isometric`、`06-collage` 的本地参数用 `showcase/native/styles.json` 覆盖 |
-| 提示词 | `showcase/native/prompts/<slug>.md`（`01-flat-vector`、`02-line-art`、`03-isometric`、`05-cel-boil`、`06-collage`、`07-liquid`、`08-morph`、`09-bauhaus`、`10-synthwave`、`12-aurora-glass`、`18-hanazi`、`19-paperclip`、`20-pixel`、`22-hud`、`23-ink-wash`） |
+| 提示词 | `showcase/native/prompts/<slug>.md`（`01-flat-vector`、`02-line-art`、`03-isometric`、`05-cel-boil`、`06-collage`、`07-liquid`、`08-morph`、`09-bauhaus`、`10-synthwave`、`12-aurora-glass`、`18-hanazi`、`19-paperclip`、`20-pixel`、`22-hud`、`23-ink-wash`）；`25-egyptian-mural` 的提示词在 `src/motion/mgstyles/upstream/prompts/`，尚未配官网样片 |
 | 通用制作模板 | `showcase/native/prompt-template.md`；`## 提示词全文` 之后才是复制给 DrawAI 的正文，前面的说明只在仓库里看 |
 | 开始使用的环境提示词 | `showcase/native/start-prompt.txt`；原样渲染成页面上的复制条，一个字不改 |
 | 移植说明 | `src/motion/mgstyles/briefs/<slug>.md` |

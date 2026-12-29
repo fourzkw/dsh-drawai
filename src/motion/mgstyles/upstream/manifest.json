@@ -3,7 +3,7 @@
   "commit": "49052d80bfaf9fa8412cc9710530e5e95a3b8d8c",
   "license": "MIT",
   "vendoredAt": "2026-10-05",
-  "note": "只收文本：提示词 + demo 源码。视频/纹理/字体不在仓库里，也没有 vendor 进来。23-ink-wash 来自 huashu-art-motion（MIT），见 origins。",
+  "note": "只收文本：提示词 + demo 源码。视频/纹理/字体不在仓库里，也没有 vendor 进来。23-ink-wash 来自 huashu-art-motion（MIT），见 origins。 25-egyptian-mural 为 dsh-drawai 新风格（MIT，原创），见 origins。",
   "styles": [
     {
       "slug": "01-flat-vector",
@@ -186,6 +186,19 @@
         "demos/23-ink-wash/film.js",
         "demos/23-ink-wash/brush.js"
       ]
+    },
+    {
+      "slug": "25-egyptian-mural",
+      "heading": "古埃及墓室壁画 / 称心审判 Egyptian Tomb Mural / Weighing of the Heart",
+      "shot": "称心审判 · 1920×1080 · 24 fps · 10 秒",
+      "prompt": "prompts/25-egyptian-mural.md",
+      "demos": [
+        "demos/25-egyptian-mural/art.js",
+        "demos/25-egyptian-mural/audio.py",
+        "demos/25-egyptian-mural/cues.json",
+        "demos/25-egyptian-mural/film.js",
+        "demos/25-egyptian-mural/index.html"
+      ]
     }
   ],
   "files": {
@@ -270,7 +283,13 @@
     "demos/22-hud/js/v5.js": "af2cf92f176962361826fc84593241805628afdf13ca9e88e023712dc6626fcb",
     "prompts/23-ink-wash.md": "2f51e3251caca5e66f89c14be8fda0a66b9b3b1b6150e94e87235f963c754246",
     "demos/23-ink-wash/film.js": "93b1e80a3731b479beac56e0a9dae13d52aa20b7bbc71678527e49dbd22eac4f",
-    "demos/23-ink-wash/brush.js": "e83db04e5fc9fef83237d984d2ceba3c1ec71c0c2a8f8a798ecc939fc8c3b2d4"
+    "demos/23-ink-wash/brush.js": "e83db04e5fc9fef83237d984d2ceba3c1ec71c0c2a8f8a798ecc939fc8c3b2d4",
+    "prompts/25-egyptian-mural.md": "c2005d545ee4e2416fce8e2e3d079fae06413268a1b78fcb9cef5297fdb9d0e8",
+    "demos/25-egyptian-mural/art.js": "6c868e86109f2bfa9e7530a832422a0ed46573142b6fd771e4ed10751c358810",
+    "demos/25-egyptian-mural/audio.py": "de80a4e2923f654e95b11fa41d6db2f74a78ac77e5a0bbf6f87c60a166244ff8",
+    "demos/25-egyptian-mural/cues.json": "263951c154715627065ef9ff22e4c1d63d51b55ffb45c0e82b0567709701b349",
+    "demos/25-egyptian-mural/film.js": "228f1421b314ac50af39f1beadb7a88e54af4259e25a60fd0f989ab6929ebb29",
+    "demos/25-egyptian-mural/index.html": "180a7a3461e4bf91fc022baf3e16471fd864b38e9f5bdb4ce47ff2e0929c1e0f"
   },
   "removedStyles": [
     {
@@ -289,6 +308,19 @@
         "demos/23-ink-wash/brush.js": "scripts/engine/lib/brush.js"
       },
       "note": "场景为节选（少女段落未收），brush.js 逐字收录；依赖上游全局 U/KIT/PAINT，只作阅读参考。"
+    },
+    "25-egyptian-mural": {
+      "source": "https://github.com/fourzkw/dsh-drawai",
+      "license": "MIT",
+      "files": {
+        "prompts/25-egyptian-mural.md": "原创风格提示词（古埃及称心审判，10 秒 · 24 fps · 1920×1080）",
+        "demos/25-egyptian-mural/art.js": "原创单幅矢量壁画（1600×900，无外链素材）",
+        "demos/25-egyptian-mural/film.js": "原创 renderAt(t) 纯函数动画层：一镜到底摄影机运动、牵手步态、关节表演、金环平衡与题记带",
+        "demos/25-egyptian-mural/index.html": "原创演示壳（SVG DOM + DOM 亚麻颗粒罩，CSS filter: blur）",
+        "demos/25-egyptian-mural/cues.json": "原创共同时钟、分镜与标题配置",
+        "demos/25-egyptian-mural/audio.py": "原创程序化配乐/音效合成（48 kHz 立体声，120 BPM）"
+      },
+      "note": "全新原创风格，不在 mg-styles-15 内；插画、动画、音乐均为程序化原创。字体仅使用 DrawAI 内置的 Noto Serif SC 与 Cormorant Garamond（OFL 1.1）；参考的文物影像均为公有领域，只用于研究，不随包分发。"
     }
   }
 }
