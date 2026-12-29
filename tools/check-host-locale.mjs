@@ -78,6 +78,18 @@ for (const entry of [apply, createDrawAiHost]) {
   assert.match(fields.description.description, /history/)
   assert.match(fields.query.properties.file.description, /source/)
   assert.match(fields.operations.description, /set_render_settings/)
+  assert.match(fields.frameRef.description, /objects? or JSON string/)
+  assert.deepEqual(fields.frameRef.oneOf.map(option => option.type), ['object', 'string'])
+  assert.equal(fields.frameRef.oneOf[0].additionalProperties, false)
+  assert.deepEqual(Object.keys(fields.keyframe.properties), ['property', 'value', 'easing'])
+  assert.match(fields.keyframe.description, /elementId/)
+  for (const host of [zh, en]) {
+    const help = await host.tools.get('motion_edit').execute({ action: 'help', select: 'frameRef' }, {})
+    const topic = JSON.parse(help.details).frameRef
+    assert.match(topic, /dryRun:true/)
+    assert.match(topic, /baseRevision/)
+    assert.equal(han.test(topic), host === zh)
+  }
   for (const name of ['motion_project', 'motion_render']) {
     const { parameters } = en.tools.get(name)
     const { render } = entry === apply ? parameters.properties : parameters

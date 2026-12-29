@@ -9,7 +9,7 @@ const topics = {
     "assist 提供可选的自动断行、画幅适配和音轨对齐命令。",
     "get 返回轻量工程视图；query 按对象类型、稳定 ID 和时间范围分页读取 tracks/clips/assets/audio/subtitles/groups/scenes/transitions/elements/keyframes，也可读取 render（渲染任务）、qa（最近帧检）、quality（质量审计与修复轮次）和 history（事务历史）；keyframes 会同时返回片段级和元素级关键帧的 localFrame/globalFrame，range 按 globalFrame 过滤。",
     "apply 按顺序执行一批 L1 命令并作为一次持久事务写盘；undo/redo 只回退或重做仍与当前 revision 对齐的最近事务；validate 返回结构化错误和提醒。",
-    "apply/undo/redo 必须带 get 返回的 baseRevision，需要预演时传 dryRun:true；任一操作失败时整批不写入。",
+    "常规 apply/undo/redo 带 get 返回的 baseRevision。用 frameRef 定点修改时可沿用锚点版本，详见 frameRef 主题。预演传 dryRun:true，任一操作失败时整批不写入。",
     "基础命令支持 insert_clip、split_clip、trim_clip、move_clip、move_group、reorder_main_clip、update_clip、replace_clip_asset、group_clips、ungroup_clips、delete_clip、delete_group、delete_asset、move_track_layer、update_track、overwrite_clip、set_keyframes、add_audio、update_audio、delete_audio。",
     "原生制作命令支持 create_scene、update_scene、set_scene_style、set_clip_style、delete_scene、add_transition、update_transition、delete_transition、add_caption、update_caption、delete_caption、sync_captions、set_element_keyframes、shift_keyframes、set_motion_path、apply_animation_preset（多元素可指定 staggerFrames）。",
     "scenes 和 clips 返回 resolvedStyle，transitions 返回合成窗口与暂停原因。",
@@ -158,11 +158,29 @@ const topics = {
   ].join('\n'),
 }
 
-export function motionEditHelp(select) {
+const frameHelp = {
+  zh: [
+    '从剪辑工作台复制帧锚点，将完整对象或其 JSON 字符串放在顶层 frameRef。下方 REF 代表这份锚点。',
+    '用 {action:"query",frameRef:REF} 查看该帧的片段。select 还支持 keyframes、elements、subtitles、audio、assets、tracks。',
+    '用 {action:"apply",frameRef:REF,keyframe:{property:"opacity",value:0.8},dryRun:true} 预演。移除 dryRun 后提交。',
+    '锚点有 elementId 时只改这个元素，否则只改片段。可选 easing。不要同时传 operations、ids 或 range。',
+    'baseRevision 可省略，提供时须与锚点版本一致。提交后可用返回的 frameRef 继续编辑。过期或跨工程时请在目标工程重新复制。',
+  ].join('\n'),
+  en: [
+    'Copy a frame reference from the editor. In these examples, replace REF with the complete object or its JSON string.',
+    'Use {action:"query",frameRef:REF} to inspect the clip at that frame. You can also select keyframes, elements, subtitles, audio, assets or tracks.',
+    'Preview with {action:"apply",frameRef:REF,keyframe:{property:"opacity",value:0.8},dryRun:true}. Remove dryRun to save.',
+    'The keyframe targets the element when elementId is present, otherwise the clip. Easing is optional. Omit operations, ids and range.',
+    'If supplied, baseRevision must match the copied revision. After saving, use the returned frameRef for further edits. Copy again if the reference is stale or belongs to another project.',
+  ].join('\n'),
+}
+
+export function motionEditHelp(select, locale = 'zh') {
   const topic = String(select || 'all')
-  if (topic !== 'all' && !Object.hasOwn(topics, topic)) throw new Error('可用的帮助主题有 ' + Object.keys(topics).join('、'))
+  const sections = { ...topics, frameRef: locale === 'en' ? frameHelp.en : frameHelp.zh }
+  if (topic !== 'all' && !Object.hasOwn(sections, topic)) throw new Error('可用的帮助主题有 ' + Object.keys(sections).join('、'))
   return {
-    summary: 'motion_edit 帮助。用 select 指定主题或省略查看全部。',
-    details: JSON.stringify(topic === 'all' ? topics : { [topic]: topics[topic] }),
+    summary: locale === 'en' ? 'Use select for a motion_edit help topic or omit it for all topics.' : 'motion_edit 帮助。用 select 指定主题或省略查看全部。',
+    details: JSON.stringify(topic === 'all' ? sections : { [topic]: sections[topic] }),
   }
 }

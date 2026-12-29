@@ -90,6 +90,14 @@ Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an
 
 In the DSH plugin or Studio, open **More → Export settings** in the video editor. Choose 1080p, 4K or 8K, 30, 60 or 120 fps, and 8-bit or 10-bit H.264, H.265 or AV1. The exporter drops or repeats frames to preserve timing. Cuts and audio stay in place. A 10-bit output preserves the source's available detail within BT.709. It cannot recover missing color information. Encoder support depends on the local FFmpeg build.
 
+### Ask AI to edit a specific frame
+
+Save your changes in the DSH or Studio video editor. Pause at the desired frame and open **More → Copy frame reference**. Choose the clip and, optionally, an element or subtitle. Paste the copied `frameRef` into a chat connected to the same project, then ask for the change.
+
+> Set the selected element’s opacity to 0.8 at this frame. Run a dry run first and wait for my approval before saving.
+
+Without an element, the keyframe applies to the clip. A subtitle identifies context only. The reference grants no extra permissions. Copy a new reference after the project changes.
+
 ## What to keep
 
 - For a library project, save your edits and use **工程备份** to create and verify a backup before moving to another machine. See the [project library guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/global-projects.md).

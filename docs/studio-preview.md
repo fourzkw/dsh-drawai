@@ -98,6 +98,14 @@ dsh plugin --profile web add --offline --ignore-scripts --config.auto-install-pe
 
 手动锁、交付要求与创意方向分开处理。结构检查能发现部分画外、透明、音频与引用问题，不能完全判断遮挡和实际观感。强弱模型的审美比较仍需相同简报、预算和盲评。
 
+### 用帧锚点指定位置
+
+在工作台打开「更多 → 复制帧锚点」，把 [`frameRef`](motion-editing-engine.md#帧锚点) 粘贴到已授权的对话中。MCP 和 CLI 接受同一份对象或 JSON 字符串。锚点仅在当前授权工程和镜头范围内有效。
+
+- 用 `drawai_inspect` 查看目标片段，或用 `drawai_frame` 查看该帧合成图。仅当连接有字幕与声音权限，检查结果才会带出关联字幕的文本。
+- 修改时传 `frameRef` 和 `keyframe`，例如 `{"property":"opacity","value":0.8}`。省略 `operations`、`clipId`、`frame`、`frames` 和 `baseRevision`。整片编辑连接可以先用 `drawai_preview` 对照原稿。
+- 有提案权限时用 `drawai_propose` 交给用户审核。有编辑权限时可用 `drawai_edit` 搭配 `dryRun: true` 试运行。两种工具都需要 `requestId`。每次新请求使用新 ID，重试原请求时沿用同一 ID。正式保存后可使用返回的新锚点。
+
 ### 单独授权字幕与声音
 
 在“连接 Agent”中选“整条时间线”和“可直接修改”，另行勾选“允许增删改字幕、调整已有声音”。默认关闭。切换到提案、只读、局部镜头或签发后重置勾选。已有连接的权限不会随升级扩大。命令行签发时可用 `drawai.cmd connect --project ID --allow-edit --allow-timing --hours 1`。MP4 导出仍需单独启用。
