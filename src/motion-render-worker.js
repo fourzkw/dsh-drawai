@@ -1,5 +1,5 @@
 import { ensureVideoRuntime, videoRuntimeRequire } from './motion/video-runtime.js'
-import { existsSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, renameSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { prepareMotionProject } from './motion-project.js'
@@ -7,6 +7,9 @@ import { runFfmpeg } from './motion/ffmpeg.js'
 import { BUNDLE_KEY_FILE, bundleCacheIsReusable, resetBundleDirectory } from './motion/bundle-cache.js'
 import { headlessBrowserOptions } from './motion/headless-browser.js'
 import { canReplayStill, serveStillSnapshot } from './motion/export/still-bundle.js'
+import { resolveCodecOptions } from './motion/render-settings.js'
+import { assertExportEncoder } from './motion/export/encoder-check.js'
+import { outputFrameCount, videoOutput } from './motion/export/video-output.js'
 
 let cancelled = false, running = false
 const runtimeAbort = new AbortController()
@@ -22,10 +25,20 @@ process.on('message', async (request) => {
   if (request.type === 'cancel') { cancelled = true; runtimeAbort.abort(new Error('已取消动效生成')); cancel(); return }
   if (running) return
   running = true
-  let browser, snapshot
+  let browser, snapshot, staging
   const outDir = request.bundleDir || join(dirname(request.output), 'bundle')
   const cacheFile = join(outDir, BUNDLE_KEY_FILE)
   try {
+    const settings = request.render || {}
+    const plan = request.composition
+    // Remotion 自带的 FFmpeg 与宿主的编码能力可能不同。非默认交付走同一个终编码器。
+    const finish = request.operation === 'full' && (settings.scale > 1 ||
+      settings.width !== plan.width || settings.height !== plan.height || settings.fps !== plan.fps ||
+      settings.codec === 'h265' || settings.codec === 'av1' || settings.pixelFormat.endsWith('10le'))
+    if (finish) {
+      staging = mkdtempSync(join(dirname(request.output), '.drawai-encode-'))
+      await assertExportEncoder(settings, { cwd: staging, signal: runtimeAbort.signal })
+    }
     const runtimeDirectory = await ensureVideoRuntime({signal:runtimeAbort.signal, onProgress:message => send({type:'progress', ...message, progress:0})})
     if (cancelled) throw new Error('已取消动效生成')
     const require = videoRuntimeRequire(runtimeDirectory)
@@ -176,31 +189,25 @@ process.on('message', async (request) => {
       }
       if (hashes[0] === hashes[1]) qa.warnings.push(shot.id + ': 两张采样帧相同，请检查主运动或停留段')
     }
-    // 渲染规格随请求进来（由 render.js 的 resolveRenderSettings 解析过）：
-    // 编码参数、色彩标签、超采样倍数、并发都在这里唯一地落到 renderMedia 上。
-    const settings = request.render || {}
     qa.render = settings
     if (!layer) writeFileSync(join(qaDirectory, 'report.json'), JSON.stringify(qa, null, 2))
-    const scale = Number(settings.scale) > 1 ? Math.round(Number(settings.scale)) : 1
-    const finalOutput = request.output
-    // 超采样：Remotion 的 scale 是「渲成更大」，不会替你缩回来。
-    // 所以大图先落到临时文件，再用一次 lanczos + bt709 的母版编码缩回目标尺寸。
-    const rawOutput = scale > 1 ? join(dirname(finalOutput), '.supersample.mp4') : finalOutput
+    const scale = settings.rasterScale || settings.scale || 1
+    const rawOutput = finish ? join(staging, 'source.mov') : request.output
     const startedAt = Date.now()
     let seenFrames = 0
     const totalFrames = request.frameRange
       ? request.frameRange[1] - request.frameRange[0] + 1
       : composition.durationInFrames
+    const { codec, crf, preset } = resolveCodecOptions(settings)
     const encoding = cache ? { codec: 'h264', colorSpace: settings.colorSpace, pixelFormat: 'yuv420p', crf: 22, x264Preset: 'veryfast' } : layer
       ? request.transparent
         ? { codec: 'prores', proResProfile: '4444', imageFormat: 'png', pixelFormat: 'yuva444p10le', muted: !request.layerAudio }
         : { codec: 'h264', pixelFormat: 'yuv420p', crf: 16, muted: !request.layerAudio }
-      : { codec: settings.codec || 'h264',
-          ...(settings.crf ? { crf: settings.crf } : {}),
-          ...(settings.preset ? { x264Preset: settings.preset } : {}),
-          ...(settings.pixelFormat ? { pixelFormat: settings.pixelFormat } : {}),
-          ...(settings.colorSpace ? { colorSpace: settings.colorSpace } : {}),
-          ...(settings.audioBitrate ? { audioBitrate: settings.audioBitrate } : {}) }
+      : finish
+        ? { codec: 'h264', crf: 1, x264Preset: 'veryfast', pixelFormat: 'yuv420p',
+          colorSpace: 'bt709', audioCodec: 'pcm-16' }
+        : { codec, crf, ...(preset && { x264Preset: preset }), pixelFormat: settings.pixelFormat,
+          colorSpace: settings.colorSpace, audioBitrate: settings.audioBitrate }
     await renderMedia({ serveUrl, composition, inputProps, outputLocation: rawOutput,
       ...encoding,
       // Chromium sends full-range JPEG (BT.601). Declaring the input as BT.709
@@ -226,23 +233,21 @@ process.on('message', async (request) => {
             etaSeconds: perFrame ? Math.round(perFrame * Math.max(totalFrames - seenFrames, 0)) : null } })
       } })
     if (layer) { send({ type: 'done', frames: totalFrames, browser: browserInfo }); return }
-    if (scale > 1) {
+    if (finish) {
       send({ type: 'progress', phase: 'encoding', progress: .96 })
-      // 这一趟本来就是重编码，顺手把 bt709 三标签补全。
-      // 注意：这个 ffmpeg 构建里 -color_primaries / -color_trc 当**输出选项**不生效
-      // （连续实测：只剩 colorspace 标签，primaries/trc 仍是 unknown），必须走 setparams 滤镜改帧元数据。
-      const colorFilter = settings.colorSpace === 'bt709'
-        ? ',setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709' : ''
-      await runFfmpeg(['-i', rawOutput,
-        '-vf', 'scale=' + composition.width + ':' + composition.height + ':flags=lanczos+accurate_rnd+full_chroma_int' + colorFilter,
-        '-c:v', 'libx264', '-crf', String(settings.crf || 14), '-preset', String(settings.preset || 'slow'),
-        '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-        '-c:a', 'copy', '-movflags', '+faststart', finalOutput],
-        { cwd: dirname(finalOutput), log: join(dirname(finalOutput), 'encode.log'), timeoutMs: 900000 })
-      rmSync(rawOutput, { force: true })
-      qa.supersample = { from: composition.width * scale + 'x' + composition.height * scale, to: composition.width + 'x' + composition.height }
-      qa.colorTags = settings.colorSpace === 'bt709' ? 'bt709（三标签齐全）' : '未标注'
+      const video = videoOutput(composition, settings, totalFrames)
+      const movie = join(staging, 'film.mp4')
+      await runFfmpeg(['-i', rawOutput, '-map', '0:v:0', '-map', '0:a?',
+        // Keep uncompressed audio until the final encode and drop trailing padding on the project clock.
+        '-af', 'aresample=' + settings.sampleRate + ',atrim=end_sample=' + Math.round(totalFrames * settings.sampleRate / composition.fps),
+        '-c:a', 'aac', '-b:a', settings.audioBitrate,
+        '-vf', video.filter, ...video.args, '-movflags', '+faststart', movie],
+        { cwd: staging, log: 'encode.log', signal: runtimeAbort.signal, timeoutMs: settings.timeoutMs })
+      runtimeAbort.signal.throwIfAborted()
+      renameSync(movie, request.output)
+      if (settings.scale > 1) qa.supersample = { from: composition.width * scale + 'x' + composition.height * scale,
+        to: settings.width + 'x' + settings.height }
+      qa.colorTags = 'bt709（三标签齐全）'
     } else if (settings.colorSpace === 'bt709') {
       // Remotion 只写 colorspace，primaries/trc 留 unknown；要齐全只能再重编一次，
       // 而重编会让画质掉一代——所以 1× 下宁可把这件事说清楚，不偷偷多编一遍。
@@ -253,9 +258,13 @@ process.on('message', async (request) => {
     await renderStill({ serveUrl, composition, inputProps, output: request.poster,
       frame: posterShot.startFrame + Math.floor(posterShot.durationFrames / 2), puppeteerInstance: browser, browserExecutable, cancelSignal, logLevel: 'error' })
     writeFileSync(join(qaDirectory, 'report.json'), JSON.stringify(qa, null, 2))
-    send({ type: 'done', qa, browser: browserInfo })
+    send({ type: 'done', qa, frames: outputFrameCount(composition, settings, totalFrames), browser: browserInfo })
   } catch (error) { send({ type: 'error', error: error.message || String(error) }); process.exitCode = 1 }
   finally {
+    if (staging) {
+      try { rmSync(staging, { recursive: true, force: true, maxRetries: 3 }) }
+      catch (error) { console.warn('清理临时编码文件失败', error.message) }
+    }
     snapshot?.close()
     await browser?.close({ silent: true }).catch(() => {})
     const cleanup = relative(resolve(dirname(request.output)), resolve(outDir))

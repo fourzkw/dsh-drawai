@@ -6,6 +6,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path'
 import { decodePcm } from './beats.js'
 import { runFfmpeg } from './ffmpeg.js'
 import { parseProjectJson } from './json.js'
+import { LIMITS } from './spec.js'
 import { normalizeTimeline, sourceDurationOf } from './timeline.js'
 
 const number = (value, name) => {
@@ -151,7 +152,7 @@ function samples(decoded) {
   return Float64Array.from({ length: decoded.pcm.length / 2 }, (_, i) => decoded.pcm.readInt16LE(i * 2) / 32768)
 }
 
-export function visualPeak(bytes, width, height, firstFrame, visual = {}) {
+export function visualPeak(bytes, width, height, firstFrame, visual = {}, fpsRatio = 1) {
   if (visual.metric !== undefined && !['change', 'brightness'].includes(visual.metric)) throw new Error('visual.metric 必须为 change/brightness')
   if (visual.minSignal !== undefined && (number(visual.minSignal, 'minSignal') <= 0 || visual.minSignal > 255)) throw new Error('minSignal 必须在0–255内')
   const size = width * height, count = Math.floor(bytes.length / size), scores = []
@@ -167,7 +168,8 @@ export function visualPeak(bytes, width, height, firstFrame, visual = {}) {
     scores.push({ frame: firstFrame + f, score: sum / n })
   }
   scores.sort((a, b) => b.score - a.score)
-  const best = scores[0], other = scores.find((item) => Math.abs(item.frame - best?.frame) > 1)
+  // 升帧后同一次闪光可能连续出现多帧，不能把它的重复帧判作另一个峰值。
+  const best = scores[0], other = scores.find((item) => Math.abs(item.frame - best.frame) > Math.max(1, fpsRatio))
   return best && best.score >= (visual.minSignal ?? 8) && (!other || best.score > other.score * 1.15) ? best : null
 }
 
@@ -183,6 +185,11 @@ async function inspectSync(dir, film, input, work, signal) {
   const receipt = existsSync(receiptPath) ? parseProjectJson(readFileSync(receiptPath, 'utf8')) : null
   if (receipt && receipt.revision !== revision) throw new Error('成片与当前绑定或场景版本不一致，请重新渲染后验收')
   if (receipt && receipt.filmHash !== filmHash(film)) throw new Error('成片文件与渲染回执不一致，请重新渲染')
+  const { outputFps = timeline.fps } = receipt || {}
+  if (receipt?.outputFps !== undefined && (!Number.isInteger(outputFps) || outputFps < LIMITS.fps[0] || outputFps > LIMITS.fps[1]))
+    throw new Error('渲染回执中的成片帧率无效，请重新渲染')
+  // 取帧使用成片时钟，锚点、误差与容差仍以工程帧为单位。旧回执沿用工程帧率。
+  const fpsRatio = outputFps / timeline.fps
   const decoded = await decodePcm(film, { signal }), output = samples(decoded), rate = decoded.sampleRate
   const cache = new Map()
   const load = async (cue) => {
@@ -200,12 +207,14 @@ async function inspectSync(dir, film, input, work, signal) {
     // A cut is an observable frame difference. Continuous actions need an
     // explicitly selected metric/ROI; do not infer their semantic peak.
     if (anchor.type === 'cut' || anchor.visual) {
-      const first = Math.max(0, anchor.frame - 6), last = Math.min(timeline.durationInFrames - 1, anchor.frame + 6)
+      const first = Math.max(0, Math.floor((anchor.frame - 6) * fpsRatio))
+      const last = Math.min(Math.round(timeline.durationInFrames * fpsRatio) - 1, Math.ceil((anchor.frame + 6) * fpsRatio))
       const path = join(work, 'anchor-' + index + '.gray')
       const filter = 'select=between(n\\,' + first + '\\,' + last + '),scale=96:54,format=gray'
       await runFfmpeg(['-loglevel', 'error', '-i', film, '-vf', filter, '-fps_mode', 'passthrough', '-f', 'rawvideo', path],
         { cwd: dir, log: join(work, 'visual.log'), signal })
-      visual = visualPeak(readFileSync(path), 96, 54, first, anchor.visual)
+      visual = visualPeak(readFileSync(path), 96, 54, first, anchor.visual, fpsRatio)
+      if (visual) visual.frame = visual.frame * timeline.fps / outputFps
     }
     const sfxRows = []
     for (const binding of anchor.sfx || []) {
@@ -223,7 +232,7 @@ async function inspectSync(dir, film, input, work, signal) {
       audiovisualErrorFrames: error, sfx: sfxRows, status })
   }
   offsets.sort((a, b) => a - b)
-  const report = { version: 1, film, timelineKey: revision, renderReceipt: !!receipt, fps: timeline.fps, generatedAt: new Date().toISOString(),
+  const report = { version: 1, film, timelineKey: revision, renderReceipt: !!receipt, fps: timeline.fps, outputFps, generatedAt: new Date().toISOString(),
     status: rows.some((row) => row.status === 'fail') ? 'fail' : rows.some((row) => row.status === 'unverified') ? 'unverified' : 'pass',
     measuredOutputOffsetSeconds: offsets.length >= 3 && offsets.at(-1) - offsets[0] < 0.015 ? offsets[Math.floor(offsets.length / 2)] : null,
     rows }

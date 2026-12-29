@@ -9,6 +9,8 @@ import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
 import { StageOverlay, usePaneLayout, useResponsivePane, SourceMonitor, SourceMonitorContext } from './workbench-stage.jsx'
 import * as OPS from './timeline-ops.js'
+import { FPS_PRESETS, RESOLUTION_PRESETS } from './spec.js'
+import { BIT_DEPTH_PIXEL_FORMAT, RENDER_DEFAULTS } from './render-settings.js'
 import * as COMMANDS from './commands.js'
 import { builtinMotionStyles, resolveTimelineStyles } from './style-resolver.js'
 import { sharedElementBounds, TRANSITION_TYPES, transitionRowsOf, WIPE_DIRECTIONS } from './transitions.js'
@@ -476,6 +478,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-heading{display:flex;align-items:center;gap:7px;min-width:0;max-width:min(46vw,460px);overflow:hidden}
 .wb-title{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wb-page{flex:0 0 auto;border:1px solid var(--wb-border);border-radius:999px;padding:1px 7px;color:var(--wb-muted);font-size:10.5px;white-space:nowrap}
+.wb-header .wb-export-spec{font-size:11.5px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .wb-meta{font-size:11.5px;color:var(--wb-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:28vw}
 .wb-spacer{flex:1}
 .wb-btn{appearance:none;border:1px solid var(--wb-border-strong);background:var(--wb-bg-control);color:var(--wb-text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
@@ -579,7 +582,7 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
   .wb-preview-col .wb-res-open{max-width:118px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wb-preview-col .wb-transport .wb-preview-engine{max-width:95px}
 }
-@media(max-width:1190px){.wb-header .wb-meta{display:none}.wb-heading{max-width:22vw}.wb-header{gap:6px}.wb-header>.wb-btn{padding-inline:8px}}
+@media(max-width:1190px){.wb-header .wb-meta,.wb-header .wb-export-spec{display:none}.wb-heading{max-width:22vw}.wb-header{gap:6px}.wb-header>.wb-btn{padding-inline:8px}}
 @media(max-width:915px){.wb-header .wb-page{display:none}.wb-heading{max-width:18vw}}
 @media(max-width:890px){.wb-header>.wb-btn,.wb-more>summary.wb-btn{padding-inline:6px}}
 @media(max-width:980px),(max-height:650px){
@@ -2288,6 +2291,13 @@ function App() {
   const overlays = React.useMemo(() => overlayTracksOf(timeline), [timeline])
   const main = React.useMemo(() => mainTrackOf(timeline), [timeline])
   const overlayClipCount = React.useMemo(() => overlays.reduce((count, track) => count + track.clips.length, 0), [overlays])
+  const showSettings = (panel) => {
+    setSelected({ kind: 'project', panel })
+    setSelectedClipIds([])
+    setInspectorOpen(true)
+    if (libraryDrawer) setLibraryOpen(false)
+  }
+  const exportSpec = exportSpecOf(timeline)
   const someActive = renderJob && ['queued', 'running'].includes(renderJob.status)
 
   return (
@@ -2327,15 +2337,17 @@ function App() {
         }} aria-expanded={inspectorOpen} aria-controls="wb-inspector" title={tr('展开或收起片段属性')}>{tr('属性')}</button>
         <button type="button" className={'wb-btn wb-save' + (dirty ? ' dirty' : '')} onClick={() => conflict ? showReview() : save()} disabled={readOnly || saving || !dirty}
           title={dirty ? tr('保存时间轴修改') : tr('时间轴已保存')} aria-label={dirty ? tr('保存时间轴，当前有未保存修改') : tr('时间轴已保存')}>{saving ? tr('保存中…') : dirty ? tr('未保存') : tr('已保存')}</button>
+        <button type="button" className="wb-btn wb-export-spec" onClick={() => showSettings('export')}
+          title={tr('导出规格 · {summary}', { summary: exportSpec.summary })} aria-controls="wb-inspector">
+          {tr('导出规格 · {summary}', { summary: exportSpec.summary })}
+        </button>
         <button className="wb-btn primary wb-export" aria-label={someActive ? tr('导出中') : tr('导出成片')} onClick={() => startRender()}
           disabled={readOnly || renderBusy || someActive}>{someActive ? tr('导出中…') : <>{tr('导出')}<span>{tr('成片')}</span></>}</button>
         <MoreMenu count={candidateCount}>
-          <button type="button" className="wb-btn" aria-pressed={selected?.kind === 'project'} onClick={() => {
-            setSelected({ kind: 'project' })
-            setSelectedClipIds([])
-            setInspectorOpen(true)
-            if (window.innerWidth <= 980) setLibraryOpen(false)
-          }}>{tr('工程规格')}</button>
+          <button type="button" className="wb-btn" aria-pressed={selected?.kind === 'project' && selected.panel !== 'export'}
+            onClick={() => showSettings('project')}>{tr('工程规格')}</button>
+          <button type="button" className="wb-btn" aria-pressed={selected?.panel === 'export'}
+            onClick={() => showSettings('export')}>{tr('导出规格')}</button>
           <button type="button" className="wb-btn wb-candidate-toggle" title={tr('派发镜头任务和比较 Agent 提交的候选')} aria-label={tr('镜头候选')}
             disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
             {tr('镜头候选')}{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
@@ -2461,7 +2473,9 @@ function App() {
         {inspectorOpen ? <button type="button" className="wb-inspector-backdrop" aria-label={tr('收起片段属性')} onClick={() => setInspectorOpen(false)} /> : null}
         <aside id="wb-inspector" className={'wb-inspector' + (inspectorOpen ? ' open' : '')} inert={!inspectorOpen} aria-label={tr('片段属性')}>
           <div className="wb-inspector-head"><h3>{tr('属性')}</h3><button type="button" className="wb-btn icon inspector-close" onClick={() => setInspectorOpen(false)} aria-label={tr('收起片段属性')}>{tr('收起')}</button></div>
-          {selected?.kind === 'project' ? (
+          {selected?.panel === 'export' ? (
+            <ExportSpecInspector timeline={timeline} spec={exportSpec} readOnly={readOnly} onCommand={editNative} />
+          ) : selected?.kind === 'project' ? (
             <ProjectSpecInspector key={[timeline.width, timeline.height, fps, total].join(':')}
               timeline={timeline} readOnly={readOnly} onCommand={editNative} />
           ) : selectedPlaceholder ? (
@@ -2636,6 +2650,76 @@ function StylePicker({ label, assignment, inherited, resolved, disabled, onChang
 
 const TRANSITION_LABELS = { crossfade: '叠化', wipe: '遮罩擦除', color_morph: '颜色插值', shared_element: '共享元素' }
 const DIRECTION_LABELS = { left: '从左侧', right: '从右侧', up: '从底部', down: '从顶部' }
+
+const EXPORT_CODECS = { h264: 'H.264', h265: 'H.265', av1: 'AV1' }
+const EXPORT_DEPTHS = Object.entries(BIT_DEPTH_PIXEL_FORMAT)
+
+function exportSpecOf(timeline) {
+  const { width, height, fps, codec = RENDER_DEFAULTS.codec, pixelFormat = RENDER_DEFAULTS.pixelFormat,
+    colorSpace = RENDER_DEFAULTS.colorSpace } = timeline.render || {}
+  const w = width ?? timeline.width
+  const h = height ?? timeline.height
+  const resolution = RESOLUTION_PRESETS.find((item) => item.width === w && item.height === h)
+  const depth = EXPORT_DEPTHS.find(([, format]) => format === pixelFormat)?.[0]
+  const summary = [resolution?.label || w + '×' + h, (fps ?? timeline.fps) + ' fps',
+    depth ? depth + '-bit' : pixelFormat, EXPORT_CODECS[codec] || codec].join(' · ')
+  return { width, height, fps, codec, pixelFormat, colorSpace, resolution, depth, summary }
+}
+
+function ExportSpecInspector({ timeline, spec, readOnly, onCommand }) {
+  const { width, height, fps, codec, pixelFormat, colorSpace, resolution, depth, summary } = spec
+  const apply = (render) => onCommand({ op: 'set_render_settings', render })
+  const setSize = (id) => {
+    const size = RESOLUTION_PRESETS.find((item) => item.id === id)
+    apply({ width: size?.width ?? null, height: size?.height ?? null })
+  }
+  return (
+    <div>
+      <h4>{tr('导出规格')}</h4>
+      <p className="wb-mini">{summary} · {colorSpace}</p>
+      <label className="wb-field">{tr('导出分辨率')}
+        <select aria-label={tr('导出分辨率')} value={width == null ? '' : resolution?.id || 'custom'} disabled={readOnly}
+          onChange={(event) => setSize(event.target.value)}>
+          <option value="">{tr('跟随工程（{value}）', { value: timeline.width + '×' + timeline.height })}</option>
+          {width != null && !resolution && <option value="custom" disabled>{width}×{height}</option>}
+          {RESOLUTION_PRESETS.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.width}×{item.height}</option>)}
+        </select>
+      </label>
+      {width != null && width * timeline.height !== height * timeline.width &&
+        <p className="wb-hint">{tr('画面比例不同，导出时保持原比例并留边。')}</p>}
+      <label className="wb-field">{tr('导出帧率')}
+        <select aria-label={tr('导出帧率')} value={fps ?? ''} disabled={readOnly}
+          onChange={(event) => apply({ fps: event.target.value ? Number(event.target.value) : null })}>
+          <option value="">{tr('跟随工程（{value}）', { value: timeline.fps + ' fps' })}</option>
+          {fps != null && !FPS_PRESETS.includes(fps) && <option value={fps} disabled>{fps} fps</option>}
+          {FPS_PRESETS.map((rate) => <option key={rate} value={rate}>{rate} fps</option>)}
+        </select>
+      </label>
+      {fps != null && fps !== timeline.fps &&
+        <p className="wb-hint">{tr('按时间抽帧或重复帧，不合成新运动。工程时长和音轨时间不变。')}</p>}
+      <label className="wb-field">{tr('导出色深')}
+        <select aria-label={tr('导出色深')} value={pixelFormat} disabled={readOnly}
+          onChange={(event) => apply({ pixelFormat: event.target.value })}>
+          {!depth && <option value={pixelFormat} disabled>{pixelFormat}</option>}
+          {EXPORT_DEPTHS.map(([bits, format]) => <option key={format} value={format}>{bits}-bit · {format}</option>)}
+        </select>
+      </label>
+      {pixelFormat === BIT_DEPTH_PIXEL_FORMAT[10] &&
+        <p className="wb-hint">{tr('10-bit 指输出编码位深，不会增加源素材的色彩信息。')}</p>}
+      <label className="wb-field">{tr('导出编码')}
+        <select aria-label={tr('导出编码')} value={codec} disabled={readOnly}
+          onChange={(event) => apply({ codec: event.target.value })}>
+          {!EXPORT_CODECS[codec] && <option value={codec} disabled>{codec}</option>}
+          {Object.entries(EXPORT_CODECS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+      {codec === 'h264' && pixelFormat === BIT_DEPTH_PIXEL_FORMAT[10] &&
+        <p className="wb-hint" role="note">{tr('部分播放器不支持 H.264 High 10，建议使用 H.265 或 AV1。')}</p>}
+      {codec === 'av1' && <p className="wb-hint" role="note">{tr('AV1 编码较慢，适合短片或过夜任务。')}</p>}
+      <div className="wb-mini">{tr('设置随工程保存，仅用于导出成片，不改动时间轴。')}</div>
+    </div>
+  )
+}
 
 function ProjectSpecInspector({ timeline, readOnly, onCommand }) {
   const values = { width: timeline.width, height: timeline.height, fps: timeline.fps,

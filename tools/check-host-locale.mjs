@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { apply } from '../src/index.js'
 import { createDrawAiHost } from '../src/drawai-host.js'
 import { hostLocale } from '../src/host-locale.js'
+import { BIT_DEPTH_PIXEL_FORMAT } from '../src/motion/render-settings.js'
 
 const require = createRequire(import.meta.url)
 const pkg = require('dsh-drawai/package.json')
@@ -76,6 +77,20 @@ for (const entry of [apply, createDrawAiHost]) {
   const fields = entry === apply ? editor.parameters.properties : editor.parameters
   assert.match(fields.description.description, /history/)
   assert.match(fields.query.properties.file.description, /source/)
+  assert.match(fields.operations.description, /set_render_settings/)
+  for (const name of ['motion_project', 'motion_render']) {
+    const { parameters } = en.tools.get(name)
+    const { render } = entry === apply ? parameters.properties : parameters
+    assert.equal(render.additionalProperties, false)
+    assert.match(render.description, /10-bit/)
+    assert.match(render.description, name === 'motion_project' ? /set_render_settings/ : /take priority/)
+    assert.deepEqual(render.properties.codec.enum, ['h264', 'h265', 'av1'])
+    assert.deepEqual(render.properties.pixelFormat.enum, Object.values(BIT_DEPTH_PIXEL_FORMAT))
+    assert.deepEqual(render.properties.colorSpace.enum, ['bt709'])
+    for (const key of ['width', 'height', 'fps']) {
+      assert.deepEqual(render.properties[key].oneOf.map(option => option.type), ['integer', 'null'])
+    }
+  }
   assert.match(en.tools.get('diagram_apply').description, /viewBox/)
   const note = '文件 / 原始素材'
   const blocks = en.tools.get('motion_task').output.render({ action: 'status' }, { summary: note, details: '{}' })
