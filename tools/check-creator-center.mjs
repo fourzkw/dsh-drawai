@@ -61,7 +61,7 @@ assert.deepEqual(creatorLessons.map((lesson) => lesson.id), ['coffee', 'motion',
 assert.deepEqual(creatorLessons.map((lesson) => lesson.steps.length), [4, 4, 5])
 const films = JSON.parse(readFileSync('showcase/media/manifest.json', 'utf8')).films
 const slugs = films.map((film) => film.slug).sort()
-assert.equal(slugs.length, 15)
+assert.equal(slugs.length, 16)
 assert.deepEqual(creatorExamples.map((item) => item.id).sort(), slugs)
 assert.deepEqual(Object.keys(creatorArchive).sort(), slugs)
 assert.deepEqual(Object.keys(creatorFilmNotes).sort(), slugs)
@@ -211,6 +211,7 @@ const signature = {
   '08-morph': '一个形，一整片', '09-bauhaus': 'PLAY THE DAY', '10-synthwave': 'NEON GROOVE',
   '12-aurora-glass': 'NIGHT NOTE', '18-hanazi': '把开心收进口袋', '19-paperclip': '水，一直在旅行',
   '20-pixel': '把光带回家', '22-hud': 'TARGET LOCKED', '23-ink-wash': '雨过荷香',
+  '26-egyptian-mural': '称心审判',
 }
 for (const { slug, title, w, h, fps, duration } of films) {
   assert.deepEqual(creatorArchive[slug], { title, w, h, fps }, slug + ' 只应打包原片规格')

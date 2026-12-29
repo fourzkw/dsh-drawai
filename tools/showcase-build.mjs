@@ -167,6 +167,7 @@ const program = {
   '20-pixel': ['屋顶追星记', '复古科技'],
   '22-hud': ['TARGET ACQUIRED', '复古科技'],
   '23-ink-wash': ['雨过荷香', '手绘插画'],
+  '26-egyptian-mural': ['称心审判', '手绘插画'],
 };
 const features = [
   ['20-pixel', '和小机器人一起，越过屋顶追星。'],

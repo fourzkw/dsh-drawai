@@ -60,4 +60,8 @@ const creatorExamples = [
     id: '22-hud', title: '信号捕获', style: '科幻 HUD', seconds: 10,
     summary: '橙色光环与细密刻度围绕中心排布，让读数层次分明。',
   },
+  {
+    id: '26-egyptian-mural', title: '称心审判', style: '古埃及墓室壁画', seconds: 10,
+    summary: '在赭黄灰泥墙上平涂矿物色，十六位神祇列席，心与玛阿特之羽在阿努比斯守护的天平上称量。',
+  },
 ]
