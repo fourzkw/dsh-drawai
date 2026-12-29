@@ -1,3 +1,4 @@
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { composeClientBody } from './build.mjs'
@@ -34,8 +35,8 @@ const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8'
 const action = source.slice(source.indexOf('  function downloadBlob('), source.indexOf('  function downloadPng('))
 let note, menu, clicked = false, removed = false, revoked = false, downloaded, pngNode
 const anchor = { click() { clicked = true; downloaded = this.download } }
-const run = new Function('nodeImageExportInfo', 'nodeImageExportBlob', 'nodeImageExportPng', 'document', 'URL', 'setTimeout', 'setMenu', 'setSaveNote',
-  action + '\nreturn exportNodeImage')(api.nodeImageExportInfo, api.nodeImageExportBlob,
+const run = new Function('drawaiT', 'nodeImageExportInfo', 'nodeImageExportBlob', 'nodeImageExportPng', 'document', 'URL', 'setTimeout', 'setMenu', 'setSaveNote',
+  action + '\nreturn exportNodeImage')(drawaiT, api.nodeImageExportInfo, api.nodeImageExportBlob,
   async (value, info) => { pngNode = value; assert.equal(info.mime, 'image/svg+xml'); return new Blob(['png'], { type: 'image/png' }) },
   { createElement: () => anchor, body: { appendChild() {}, removeChild() { removed = true } } },
   { createObjectURL(blob) { assert.ok(blob instanceof Blob); return 'blob:test' }, revokeObjectURL() { revoked = true } },
@@ -54,8 +55,8 @@ assert.match(note, /图片导出失败/)
 
 const pngHelper = source.slice(source.indexOf('function nodeImageExportPng('), source.indexOf('function videoDataForNew('))
 const elementReact = { createElement(type, props, ...children) { return { type, props, children } } }
-const makePng = new Function('React', 'svgTreeToDom', 'document', 'encodeExportPng', 'exportOutputSize', 'styleGet', pngHelper + '\nreturn nodeImageExportPng')(
-  elementReact, (tree) => tree, {}, async (tree, output) => ({ tree, output }),
+const makePng = new Function('drawaiT', 'React', 'svgTreeToDom', 'document', 'encodeExportPng', 'exportOutputSize', 'styleGet', pngHelper + '\nreturn nodeImageExportPng')(
+  drawaiT, elementReact, (tree) => tree, {}, async (tree, output) => ({ tree, output }),
   new Function('module', 'exports', 'require', composeClientBody() + '\nreturn exportOutputSize')(mod, mod.exports, () => React),
   (style, key, fallback) => style.includes(key + '=1') ? '1' : fallback)
 const result = await makePng({ ...node, w: 80, h: 40 }, api.nodeImageExportInfo(node))

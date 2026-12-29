@@ -19,6 +19,9 @@ body{margin:0}#studio{height:100dvh;display:flex;flex-direction:column;overflow:
 .ds-tab span{max-width:27vw;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ds-tab[aria-pressed="true"]{color:#5942ce;background:#f0eefa}
 .ds-end{flex:1}
+.ds-bar .drawai-language{flex-shrink:0}
+:lang(en).ds-tab{padding-inline:9px}
+@media(max-width:600px){.ds-bar{flex-wrap:wrap;padding-block:4px}.ds-tab{max-width:38vw}.ds-bar .ds-name{font-size:0}.ds-heading{flex-wrap:wrap}.ds-count{flex-wrap:wrap;gap:8px}.ds-count .ds-actions{width:auto}.ds-count .ds-actions button{padding:4px}}
 .ds-library{overflow-y:auto;flex:1;background:#f7f7fa}
 .ds-shelf{max-width:1170px;margin:auto;padding:clamp(32px,8vh,88px) 5% 64px}
 .ds-actions,.ds-heading,.ds-count,.ds-dialog header,.ds-dialog footer,.ds-warning{display:flex;align-items:center;gap:12px;justify-content:space-between}

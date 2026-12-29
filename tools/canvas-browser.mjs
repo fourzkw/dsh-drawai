@@ -14,6 +14,8 @@ export async function withCanvas(document, run, options = {}) {
   const entry = `import ReactRuntime from 'react';import {createRoot} from 'react-dom/client';
 const module={exports:{}};const require=()=>ReactRuntime;
 ${options.body || composeClientBody()}
+// Existing tests use Chinese menu labels, independent of the browser locale.
+drawaiSetHostLanguage(${JSON.stringify(options.hostLanguage ?? 'zh-CN')});
 client={get:()=>undefined,interval:()=>()=>{},timeout:(fn,ms)=>{const id=setTimeout(fn,ms);return ()=>clearTimeout(id)}};
 window.saved=${JSON.stringify(initial)};
 window.writes=0;

@@ -10,7 +10,7 @@ mkdirSync('artifacts',{recursive:true})
 const root=mkdtempSync(resolve('artifacts/film-ui-')),videoFile=join(root,'film.mp4')
 execFileSync(ffmpegBinary(),['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','testsrc2=size=320x256:rate=12:duration=2','-f','lavfi','-i','sine=frequency=600:duration=2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',videoFile],{windowsHide:true})
 const film=readFileSync(videoFile)
-const entry=`import React from 'react';import {createRoot} from 'react-dom/client';
+const entry=`import {drawaiT} from './src/i18n.js';import React from 'react';import {createRoot} from 'react-dom/client';
 ${readFileSync('src/motion-panel.js','utf8')}
 const job={id:'test',clip:'clip',qa:{film:{sha256:'hash',duration:2,decode:'passed',motion:{status:'passed',sequences:[]},audio:{hasAudio:true,integratedLufs:-21,truePeakDb:-18},warnings:[],manual:{status:'pending'}}}};
 window.records=[];createRoot(document.getElementById('app')).render(React.createElement(MotionFilmReview,{job,onLoad:async()=>({mime:'video/mp4',url:'/film.mp4'}),onSave:async(id,review)=>{window.records.push({id,review})}}));`

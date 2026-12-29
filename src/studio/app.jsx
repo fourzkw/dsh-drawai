@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { drawaiRegisterMessages, drawaiT as t, drawaiLocale, drawaiSetLanguage, drawaiUseLocale } from '../i18n.js'
+import messages from '../i18n/studio.json'
+
+drawaiRegisterMessages(messages)
 
 const mount = document.getElementById('studio')
 const shapes = {
@@ -41,7 +45,7 @@ function Dialog({ title, dismiss, children }) {
     return () => el.close()
   }, [])
   return <dialog ref={ref} className="ds-dialog" aria-label={title} onCancel={dismiss}>
-    <header><strong>{title}</strong><button aria-label="关闭" onClick={dismiss}><Icon name="close"/></button></header>
+    <header><strong>{title}</strong><button aria-label={t("关闭")} onClick={dismiss}><Icon name="close"/></button></header>
     {children}
   </dialog>
 }
@@ -60,23 +64,23 @@ function Controls({ info, dismiss }) {
     return () => pending.abort()
   }, [])
   const data = [
-    ...(state?.build ? [['DrawAI 版本', state.build.version + ' · ' + state.build.id]] : []),
-    ['工程库', state?.library.reason || state?.library.directory || info.libraryError || info.library], ['本地文件目录', info.workspace], ['用户数据', info.home],
-    ['FFmpeg 缓存', info.ffmpeg], ['React 场景兼容环境', info.compatibleRuntime ? '已就绪' : '需要时联网准备'],
-    ...(state ? [['合成浏览器', state.browser.path || state.browser.reason],
+    ...(state?.build ? [[t('DrawAI 版本'), state.build.version + ' · ' + state.build.id]] : []),
+    [t('工程库'), state?.library.reason || state?.library.directory || info.libraryError || info.library], [t('本地文件目录'), info.workspace], [t('用户数据'), info.home],
+    [t('FFmpeg 缓存'), info.ffmpeg], [t('React 场景兼容环境'), info.compatibleRuntime ? t('已就绪') : t('需要时联网准备')],
+    ...(state ? [[t('合成浏览器'), state.browser.path || state.browser.reason],
       ...(state.browser.failed?.length && state.browser.verified
-        ? [['自动切换', state.browser.failed.map(({ name, reason }) => name + ' ' + reason).join('。')]] : []),
-      ['合成取帧', state.browser.verified ? state.browser.version + ' · 两帧通过，' + state.browser.elapsedMs + ' ms'
-        : state.browser.reason || '只读模式跳过取帧检查'],
-      ['字体和内置素材', state.assets.ready ? (state.assets.source === 'bundled' ? '程序自带' : '本机缓存') : '需要时联网准备'],
-      ['编码器', state.ffmpeg.ready ? (state.ffmpeg.source === 'bundled' ? '程序自带 FFmpeg' : state.ffmpeg.path)
-        : state.ffmpeg.reason || (info.readOnly ? '只读模式跳过检查' : '待准备')]] : [])]
-  return <Dialog title="本机设置" dismiss={dismiss}>
+        ? [[t('自动切换'), state.browser.failed.map(({ name, reason }) => name + ' ' + reason).join('。')]] : []),
+      [t('合成取帧'), state.browser.verified ? state.browser.version + t(' · 两帧通过，') + state.browser.elapsedMs + ' ms'
+        : state.browser.reason || t('只读模式跳过取帧检查')],
+      [t('字体和内置素材'), state.assets.ready ? (state.assets.source === 'bundled' ? t('程序自带') : t('本机缓存')) : t('需要时联网准备')],
+      [t('编码器'), state.ffmpeg.ready ? (state.ffmpeg.source === 'bundled' ? t('程序自带 FFmpeg') : state.ffmpeg.path)
+        : state.ffmpeg.reason || (info.readOnly ? t('只读模式跳过检查') : t('待准备'))]] : [])]
+  return <Dialog title={t("本机设置")} dismiss={dismiss}>
     <dl>{data.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     {error && <p role="alert">{error}</p>}
-    {!state && !error && <p role="status">正在检查本机可用资源…</p>}
-    <p>工程库与 DSH 插件共享。画布、时间线和历史记录保存在同一目录。工作区文件菜单只访问本地文件目录。</p>
-    <footer><button className="ds-main" onClick={dismiss}>完成</button></footer>
+    {!state && !error && <p role="status">{t("正在检查本机可用资源…")}</p>}
+    <p>{t("工程库与 DSH 插件共享。画布、时间线和历史记录保存在同一目录。工作区文件菜单只访问本地文件目录。")}</p>
+    <footer><button className="ds-main" onClick={dismiss}>{t("完成")}</button></footer>
   </Dialog>
 }
 function Library({ info, request, open, active, LibraryPicker, ProjectBackups }) {
@@ -132,8 +136,8 @@ function Library({ info, request, open, active, LibraryPicker, ProjectBackups })
   }
   function create() {
     setError('')
-    let label = '未命名工程'
-    for (let i = 2; data.projects.some((row) => row.title === label); i++) label = '未命名工程 ' + i
+    let label = t('未命名工程')
+    for (let i = 2; data.projects.some((row) => row.title === label); i++) label = t('未命名工程 ') + i
     setName(label)
     setForm({ action: 'create' })
   }
@@ -142,27 +146,28 @@ function Library({ info, request, open, active, LibraryPicker, ProjectBackups })
   const term = query.trim().toLowerCase()
   const studyFor = new Map((info.studies || []).map((s) => [s.id, s]))
   const matching = (info.studies || []).filter((s) => !info.readOnly &&
-    !all.some((item) => item.id === s.id) && s.title.toLowerCase().includes(term))
+    !all.some((item) => item.id === s.id) && (s.title + ' ' + t(s.title)).toLowerCase().includes(term))
+    .map((s) => ({ ...s, name: t(s.name), title: t(s.title), detail: t(s.detail) }))
   const offerStudy = matching.some((s) => s.key === 'radio')
   const extraStudies = matching.filter((s) => s.key !== 'radio')
   const list = all.filter((v) => v.title.toLowerCase().includes(term))
-  const when = (v) => v && !isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('zh-CN',
-    { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : '尚未打开'
+  const when = (v) => v && !isNaN(Date.parse(v)) ? new Intl.DateTimeFormat(drawaiLocale() === 'en' ? 'en' : 'zh-CN',
+    { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(v)) : t('尚未打开')
   return <section className="ds-library">
     <div className="ds-shelf">
       <div className="ds-heading">
-        <h1>我的工程</h1>
+        <h1>{t("我的工程")}</h1>
         <div className="ds-actions">
           <label className="ds-search"><Icon name="search" size={16}/><input type="search" value={query}
-            aria-label="搜索工程" placeholder="搜索工程" onChange={(e) => setQuery(e.target.value)}/></label>
-          <button className="ds-main" disabled={disabled} onClick={create}><Icon name="plus"/>新建工程</button>
+            aria-label={t("搜索工程")} placeholder={t("搜索工程")} onChange={(e) => setQuery(e.target.value)}/></label>
+          <button className="ds-main" disabled={disabled} onClick={create}><Icon name="plus"/>{t("新建工程")}</button>
         </div>
       </div>
-      <div className="ds-count"><span>最近打开 <b>{list.length}</b></span>
+      <div className="ds-count"><span>{t("最近打开 ")}<b>{list.length}</b></span>
         <div className="ds-actions">
-          {data?.enabled && !data.readOnly && <button disabled={disabled} onClick={() => setBackups(true)}>工程备份</button>}
-          {offerStudy && !!all.length && <button disabled={disabled} onClick={() => act('example')}>添加示例《拾音》</button>}
-          <button disabled={busy} onClick={refresh} aria-label="刷新工程列表" title="刷新工程列表"><Icon name="refresh" size={16}/></button>
+          {data?.enabled && !data.readOnly && <button disabled={disabled} onClick={() => setBackups(true)}>{t("工程备份")}</button>}
+          {offerStudy && !!all.length && <button disabled={disabled} onClick={() => act('example')}>{t("添加示例《拾音》")}</button>}
+          <button disabled={busy} onClick={refresh} aria-label={t("刷新工程列表")} title={t("刷新工程列表")}><Icon name="refresh" size={16}/></button>
         </div></div>
       {data?.choices && <LibraryPicker sessionId={info.sessionId} catalog={data} onChange={(next) => {
         ++order.current
@@ -170,46 +175,46 @@ function Library({ info, request, open, active, LibraryPicker, ProjectBackups })
         setError(next.enabled || next.choices ? '' : next.reason)
       }}/>}
       {error && !form && <p role="alert">{error}</p>}
-      {!data && !error && <p>正在读取工程库…</p>}
+      {!data && !error && <p>{t("正在读取工程库…")}</p>}
       {data?.enabled && !all.length && offerStudy && <div className="ds-first ds-study">
-        <div><span className="ds-eyebrow">示例工程　 /　12 秒　·　24 fps</span>
-          <h2>拾音 · 便携收音机</h2>
-          <p>在剪辑工作台试着调整主光方位，或让旋钮与调频声同时停下。</p>
-          <button disabled={disabled} onClick={() => act('example')}>添加并打开《拾音》 <Icon name="arrow"/></button>
+        <div><span className="ds-eyebrow">{t("示例工程　 /　12 秒　·　24 fps")}</span>
+          <h2>{t("拾音 · 便携收音机")}</h2>
+          <p>{t("在剪辑工作台试着调整主光方位，或让旋钮与调频声同时停下。")}</p>
+          <button disabled={disabled} onClick={() => act('example')}>{t("添加并打开《拾音》 ")}<Icon name="arrow"/></button>
         </div>
-        <img className="ds-poster" src="/studio/radio.png" alt="拾音原片画面"/>
+        <img className="ds-poster" src="/studio/radio.png" alt={t("拾音原片画面")}/>
       </div>}
       {data?.enabled && !all.length && !offerStudy && !term && <div className="ds-first">
-        <div><h2>开始第一份作品</h2>
-          <p>在画布上组织想法和素材，进入剪辑工作台，把它们做成一段视频。</p>
-          <button disabled={disabled} onClick={create}>创建空白画布 <Icon name="arrow" /></button>
+        <div><h2>{t("开始第一份作品")}</h2>
+          <p>{t("在画布上组织想法和素材，进入剪辑工作台，把它们做成一段视频。")}</p>
+          <button disabled={disabled} onClick={create}>{t("创建空白画布 ")}<Icon name="arrow" /></button>
         </div><Poster/>
       </div>}
-      {!!term && !list.length && !matching.length && <p>没有找到匹配的工程。</p>}
+      {!!term && !list.length && !matching.length && <p>{t("没有找到匹配的工程。")}</p>}
       <div className="ds-grid">{list.map((item) => <article key={item.id} className={active?.id === item.id ? 'ds-current' : ''}>
-        <button className="ds-card" aria-label={'打开 ' + item.title} disabled={busy || item.offline}
+        <button className="ds-card" aria-label={t('打开 ') + item.title} disabled={busy || item.offline}
           onClick={() => act('open', item.id)}>
-          {studyFor.has(item.id) ? <img className="ds-poster" src={'/studio/' + studyFor.get(item.id).key + '.png'} alt="示例原片"/> :
+          {studyFor.has(item.id) ? <img className="ds-poster" src={'/studio/' + studyFor.get(item.id).key + '.png'} alt={t("示例原片")}/> :
             <Poster seed={Array.from(item.id).reduce((acc, v) => acc + v.charCodeAt(0), 0)} />}
-          <span><strong>{item.title}</strong><small>{item.offline ? '工程离线' :
-            (active?.id === item.id ? '正在编辑  ·  ' : '') + when(item.lastOpened)}</small></span>
+          <span><strong>{item.title}</strong><small>{item.offline ? t('工程离线') :
+            (active?.id === item.id ? t('正在编辑  ·  ') : '') + when(item.lastOpened)}</small></span>
         </button>
-        <button className="ds-rename" aria-label={'重命名 ' + item.title} title="重命名" disabled={disabled || item.offline}
+        <button className="ds-rename" aria-label={t('重命名 ') + item.title} title={t("重命名")} disabled={disabled || item.offline}
           onClick={() => { setError(''); setName(item.title); setForm({ action: 'rename', id: item.id }) }}><Icon name="pen" size={16}/></button>
       </article>)}</div>
-      {data?.enabled && !!extraStudies.length && <section className="ds-collection" aria-label="可编辑的示例">
+      {data?.enabled && !!extraStudies.length && <section className="ds-collection" aria-label={t("可编辑的示例")}>
         <div className="ds-collection-head">
-          <h2>试试这些镜头</h2>
-          <span>首次打开加入工程库，所有工作区共用</span>
+          <h2>{t("试试这些镜头")}</h2>
+          <span>{t("首次打开加入工程库，所有工作区共用")}</span>
         </div>
         <div className="ds-studies">{extraStudies.map((s) => <button key={s.id}
-          className="ds-example" aria-label={'添加并打开《' + s.name + '》'} disabled={disabled} onClick={() => act('example', s.id)}>
-          <img alt={s.name + '原片画面'} src={'/studio/' + s.key + '.png'}/>
-          <span className="ds-cap">{s.seconds} 秒</span>
+          className="ds-example" aria-label={t('添加并打开《') + s.name + t('》')} disabled={disabled} onClick={() => act('example', s.id)}>
+          <img alt={s.name + t('原片画面')} src={'/studio/' + s.key + '.png'}/>
+          <span className="ds-cap">{s.seconds}{t(" 秒")}</span>
           <span className="ds-caption"><strong>{s.title}<Icon name="arrow" size={17}/></strong><small>{s.detail}</small></span>
         </button>)}</div>
       </section>}
-      {backups && <Dialog title="工程备份" dismiss={(e) => {
+      {backups && <Dialog title={t("工程备份")} dismiss={(e) => {
         if (backupBusy) { e.preventDefault(); return }
         setBackups(false)
         refresh()
@@ -217,13 +222,13 @@ function Library({ info, request, open, active, LibraryPicker, ProjectBackups })
         <ProjectBackups sessionId={info.sessionId} current={active} onBusy={setBackupBusy}
           onRestored={(result) => { setBackups(false); open(result) }}/>
       </Dialog>}
-      {form && <Dialog title={form.action === 'create' ? '新建工程' : '重命名工程'} dismiss={() => { if (!busy) setForm(null) }}>
+      {form && <Dialog title={form.action === 'create' ? t('新建工程') : t('重命名工程')} dismiss={() => { if (!busy) setForm(null) }}>
         <form onSubmit={(e) => { e.preventDefault(); act(form.action, form.id) }}>
-          <label>工程名称<input aria-label="工程名称" value={name} maxLength={100} autoFocus
+          <label>{t("工程名称")}<input aria-label={t("工程名称")} value={name} maxLength={100} autoFocus
             onChange={(e) => setName(e.target.value)} /></label>
           {error && <p role="alert">{error}</p>}
-          <footer><button type="button" disabled={busy} onClick={() => setForm(null)}>取消</button>
-            <button className="ds-main" disabled={disabled || !name.trim()}>{form.action === 'create' ? '创建并打开' : '保存名称'}</button></footer>
+          <footer><button type="button" disabled={busy} onClick={() => setForm(null)}>{t("取消")}</button>
+            <button className="ds-main" disabled={disabled || !name.trim()}>{form.action === 'create' ? t('创建并打开') : t('保存名称')}</button></footer>
         </form>
       </Dialog>}
     </div>
@@ -233,10 +238,11 @@ function Library({ info, request, open, active, LibraryPicker, ProjectBackups })
 function start(plugin, info) {
   const disposers = []
   const bridge = {
+    language: info.language,
     connect(open) { bridge.open = open; return () => { bridge.open = null } },
     active(project) { bridge.onActive?.(project) },
   }
-  const { CanvasBody, projectRequest, AgentConnections, LibraryPicker, ProjectBackups } = plugin.createCanvasEditor({
+  const { CanvasBody, projectRequest, AgentConnections, LibraryPicker, ProjectBackups, DrawaiLanguagePicker } = plugin.createCanvasEditor({
     remote: {}, get() {},
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
     interval(fn, ms) { const id = setInterval(fn, ms); return () => clearInterval(id) },
@@ -244,6 +250,7 @@ function start(plugin, info) {
   }, bridge)
   const request = (action, fields) => projectRequest(info.sessionId, action, fields)
   function App() {
+    const locale = drawaiUseLocale(React)
     const [active, setActive] = useState(null)
     const [home, setHome] = useState(true)
     const [connections, connect] = useState(false)
@@ -251,8 +258,25 @@ function start(plugin, info) {
     const [error, setError] = useState('')
     const lastProject = useRef(null)
     const key = 'drawai:open:' + info.sessionId
+    useEffect(() => { document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN' }, [locale])
+    useEffect(() => {
+      if (info.readOnly) return
+      // Studio binds a new loopback port at startup. Save outside the project
+      // and serialize rapid changes so an earlier request cannot win.
+      let writes = Promise.resolve()
+      const persist = ({ detail }) => {
+        if (!['auto', 'en', 'zh'].includes(detail)) return
+        writes = writes.then(async () => {
+          const response = await fetch('/studio/language', { method: 'POST',
+            headers: { 'x-drawai-language': detail }, keepalive: true })
+          if (!response.ok) throw Error()
+        }).catch(() => setError(t('无法保存语言偏好')))
+      }
+      window.addEventListener('drawai:language', persist)
+      return () => window.removeEventListener('drawai:language', persist)
+    }, [])
     function open(project, keep = false) {
-      if (!bridge.open?.(project)) throw new Error('编辑器尚未就绪')
+      if (!bridge.open?.(project)) throw new Error(t('编辑器尚未就绪'))
       setError('')
       if (!keep) setHome(false)
     }
@@ -274,27 +298,28 @@ function start(plugin, info) {
     }, [home, active?.title])
     return <>
       <header className="ds-bar">
-        <button className="ds-name" aria-label="DrawAI 主页" onClick={() => setHome(true)}>
+        <button className="ds-name" aria-label={t("DrawAI 主页")} onClick={() => setHome(true)}>
           <img alt="" width="27" height="27" src="/studio/icon.svg"/>DrawAI
         </button>
-        <button className="ds-tab" aria-pressed={home} onClick={() => setHome(true)}><Icon name="folder" size={16}/>工程库</button>
+        <button className="ds-tab" aria-pressed={home} onClick={() => setHome(true)}><Icon name="folder" size={16}/>{t("工程库")}</button>
         {active && <button className="ds-tab" aria-pressed={!home} onClick={() => setHome(false)}>
-          <Icon name="pen" size={15}/><span>{active.title || '编辑器'}</span></button>}
+          <Icon name="pen" size={15}/><span>{active.title || t('编辑器')}</span></button>}
         <div className="ds-end"/>
-        {!info.readOnly && !home && active?.id && <button className="ds-tab" onClick={() => connect(true)}>连接 Agent</button>}
-        {info.readOnly && <small>只读</small>}
-        <button title="本机设置" aria-label="本机设置" onClick={() => setSettings(true)}><Icon name="controls"/></button>
-        <button title="全屏" aria-label="全屏" onClick={() => {
+        {!info.readOnly && !home && active?.id && <button className="ds-tab" onClick={() => connect(true)}>{t("连接 Agent")}</button>}
+        {info.readOnly && <small>{t("只读")}</small>}
+        <DrawaiLanguagePicker compact/>
+        <button title={t("本机设置")} aria-label={t("本机设置")} onClick={() => setSettings(true)}><Icon name="controls"/></button>
+        <button title={t("全屏")} aria-label={t("全屏")} onClick={() => {
           const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
           change.catch((e) => setError(e.message))
         }}><Icon name="full" size={16}/></button>
       </header>
-      {error && <div className="ds-warning" role="alert">{error}<button onClick={() => setError('')}>关闭</button></div>}
+      {error && <div className="ds-warning" role="alert">{error}<button onClick={() => setError('')}>{t("关闭")}</button></div>}
       <div className="ds-editor" hidden={home} inert={home || undefined}>
         <CanvasBody sessionId={info.sessionId}/>
       </div>
       {home && <Library LibraryPicker={LibraryPicker} ProjectBackups={ProjectBackups} info={info} request={request} open={open} active={active}/>}
-      {connections && active?.id && <Dialog title="连接 Agent" dismiss={() => connect(false)}>
+      {connections && active?.id && <Dialog title={t("连接 Agent")} dismiss={() => connect(false)}>
         <AgentConnections key={active.id} sessionId={info.sessionId} project={active}/>
       </Dialog>}
       {settings && <Controls info={info} dismiss={() => setSettings(false)}/>}
@@ -311,11 +336,13 @@ function start(plugin, info) {
 }
 
 async function launch() {
+  mount.firstElementChild.textContent = t('正在打开 DrawAI…')
   const fragment = location.hash.slice(1)
   history.replaceState(null, '', location.pathname)
   const response = await fetch('/studio/session', { method: 'POST', headers: { 'x-drawai-launch': fragment } })
   const info = await response.json()
-  if (!response.ok) throw Error(info.error)
+  if (!response.ok) throw Error(t(info.error))
+  drawaiSetLanguage(info.language)
   const heartbeat = () => fetch('/studio/heartbeat', { method: 'POST' }).catch(() => {})
   setInterval(heartbeat, 20000)
   window.addEventListener('focus', heartbeat)
@@ -324,7 +351,7 @@ async function launch() {
       try {
         const plugin = factory((name) => {
           if (name === 'react') return React
-          throw Error('缺少界面模块 ' + name)
+          throw Error(t('缺少界面模块 ') + name)
         })
         start(plugin, info)
         resolve()
@@ -333,7 +360,7 @@ async function launch() {
     } }
     const script = document.createElement('script')
     script.src = '/studio/editor.js'
-    script.onerror = () => reject(Error('未能加载画布编辑器，请重新启动 DrawAI'))
+    script.onerror = () => reject(Error(t('未能加载画布编辑器，请重新启动 DrawAI')))
     document.head.appendChild(script)
   })
 }

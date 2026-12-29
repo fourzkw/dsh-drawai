@@ -12,7 +12,8 @@ import { createHostCanvas } from './host-canvas.js'
 import { registerWorkbench, serveWorkbenchFile } from './host-workbench.js'
 import { createMotionRuntime, ensureMotionStyleFrames, jsonArray, registerMotionTools } from './host-motion-tools.js'
 import { DEFAULT_W, DEFAULT_H, numberOr, autoLayout, placeMissing } from './diagram-layout.js'
-import { SKILL_DEFINITIONS } from './host-skills.js'
+import { hostSkills } from './host-skills.js'
+import { hostLocale, localizeTool } from './host-locale.js'
 import { buildInfo } from './drawai-paths.js'
 import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises'
 import { createReadStream, existsSync, realpathSync } from 'node:fs'
@@ -261,7 +262,9 @@ async function listCanvases(root, cwd, dir) {
 }
 
 
-export function createDrawAiHost(ctx, config = {}, { defineTool = (definition) => definition, sourceKind = 'drawai', agentAccess } = {}) {
+export function createDrawAiHost(ctx, config = {}, { defineTool: compileTool = (definition) => definition, sourceKind = 'drawai', agentAccess } = {}) {
+  const locale = hostLocale(config)
+  const defineTool = definition => compileTool(localizeTool(definition, locale))
   const documents = createDocumentCoordinator(), mediaSlots = createMediaWorkSlots(2), taskPatches = createTaskPatchJournal()
   const {
     library, sessionOf, policyFor, workspaceRootOf, sessionIdOf, absoluteHint, canvasAllowed,
@@ -3814,7 +3817,7 @@ function sanitizeNewName(raw) {
   const skills = typeof ctx.get === 'function' ? ctx.get('skills') : undefined
   if (skills !== undefined && skills !== null && typeof skills.register === 'function') {
     ctx.effect(() => {
-      const disposers = SKILL_DEFINITIONS.map((definition) =>
+      const disposers = hostSkills(locale).map((definition) =>
         skills.register({
           name: definition.name,
           description: definition.description,

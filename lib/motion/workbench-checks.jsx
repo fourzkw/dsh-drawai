@@ -1,3 +1,4 @@
+import { drawaiT as tr } from '../i18n.js'
 import React from 'react'
 
 const css = `
@@ -48,53 +49,53 @@ export function CheckDialog({ request, revision, timeline, dirty, readOnly, onCl
     return () => { task.current?.abort(); el.close() }
   }, [])
   async function copyPrompt() {
-    try { await navigator.clipboard.writeText(reviewPrompt); setCopy('done') }
+    try { await navigator.clipboard.writeText(tr(reviewPrompt)); setCopy('done') }
     catch { setCopy('manual') }
   }
   const issues = (rows) => {
     if (!rows.length) return null
     return <ul>{rows.map(({ issueId, severity, message, frame }) => <li className="wb-check-row" key={issueId}>
-      <span><b data-error={severity === 'error'}>{severity === 'error' ? '问题' : '提示'}</b>{message}</span>
-      {Number.isInteger(frame) && <button className="wb-jump" title={'定位到第 ' + frame + ' 帧'}
-        onClick={() => { onClose(); seek(frame) }}>{(frame / timeline.fps).toFixed(2)} 秒 ↗</button>}
+      <span><b data-error={severity === 'error'}>{severity === 'error' ? tr('问题') : tr('提示')}</b>{message}</span>
+      {Number.isInteger(frame) && <button className="wb-jump" title={tr('定位到第 {frame} 帧', { frame })}
+        onClick={() => { onClose(); seek(frame) }}>{(frame / timeline.fps).toFixed(2)} {tr('秒 ↗')}</button>}
     </li>)}</ul>
   }
   const projectIssues = report?.issues.filter((v) => !v.fromFilm) || []
   const filmIssues = report?.issues.filter((v) => v.fromFilm) || []
   const errors = projectIssues.filter((v) => v.severity === 'error').length
   const audio = report?.measured?.audio
-  const audioText = !audio?.hasAudio ? '没有音轨' : [audio.integratedLufs != null && '响度 ' + audio.integratedLufs + ' LUFS',
-    audio.truePeakDb != null && '真峰值 ' + audio.truePeakDb + ' dBFS'].filter(Boolean).join(' · ') || '未测得音量'
-  return <dialog ref={dialog} className="wb-checks" aria-label="检查" onCancel={onClose}>
+  const audioText = !audio?.hasAudio ? tr('没有音轨') : [audio.integratedLufs != null && tr('响度 ') + audio.integratedLufs + ' LUFS',
+    audio.truePeakDb != null && tr('真峰值 ') + audio.truePeakDb + ' dBFS'].filter(Boolean).join(' · ') || tr('未测得音量')
+  return <dialog ref={dialog} className="wb-checks" aria-label={tr('检查')} onCancel={onClose}>
     <style>{css}</style>
-    <header><h2>检查</h2><button className="wb-btn" onClick={onClose}>{pending && report ? '取消检查' : '关闭'}</button></header>
+    <header><h2>{tr('检查')}</h2><button className="wb-btn" onClick={onClose}>{pending && report ? tr('取消检查') : tr('关闭')}</button></header>
     {report && <>
       <section>
-        <div className="wb-check-row"><strong>{dirty ? '草稿结构' : '工程'}</strong>
-          <small>{errors} 个问题 · {projectIssues.length - errors} 条提示</small></div>
-        {dirty && <p>当前修改尚未保存，保存后可核对素材和交付要求。</p>}
-        {issues(projectIssues) || <p>{dirty ? '时间线结构未发现问题。' : '时间线和素材引用未发现问题。'}</p>}
+        <div className="wb-check-row"><strong>{dirty ? tr('草稿结构') : tr('工程')}</strong>
+          <small>{errors} {tr('个问题 ·')} {projectIssues.length - errors} {tr('条提示')}</small></div>
+        {dirty && <p>{tr('当前修改尚未保存，保存后可核对素材和交付要求。')}</p>}
+        {issues(projectIssues) || <p>{dirty ? tr('时间线结构未发现问题。') : tr('时间线和素材引用未发现问题。')}</p>}
       </section>
       <section>
         <div className="wb-check-row">
-          <div><strong>成片画面和声音</strong>
-            <p>{readOnly ? '当前为只读模式。' : dirty ? '保存并导出后可检查当前版本。' :
-              report.measured ? report.measured.frames + ' 帧 · ' + audioText :
-              report.filmId ? '检测黑场、停顿、音量和峰值。' : report.stale ?
-                '已有成片对应旧版本，请导出当前版本后再检查。' : '导出整片后可以检查。'}</p>
+          <div><strong>{tr('成片画面和声音')}</strong>
+            <p>{readOnly ? tr('当前为只读模式。') : dirty ? tr('保存并导出后可检查当前版本。') :
+              report.measured ? report.measured.frames + tr(' 帧 · ') + audioText :
+              report.filmId ? tr('检测黑场、停顿、音量和峰值。') : report.stale ?
+                tr('已有成片对应旧版本，请导出当前版本后再检查。') : tr('导出整片后可以检查。')}</p>
           </div>
           {report.filmId && <button className="wb-btn wb-check-film" disabled={pending} onClick={() => inspect(report.filmId)}>
-            {pending ? '检测中…' : report.measured ? '重新检查' : '检查成片'}</button>}
+            {pending ? tr('检测中…') : report.measured ? tr('重新检查') : tr('检查成片')}</button>}
         </div>
         {issues(filmIssues)}
       </section>
     </>}
-    {pending && <section role="status">{report ? '正在分析成片，关闭即可取消。' : '正在检查时间线…'}</section>}
+    {pending && <section role="status">{report ? tr('正在分析成片，关闭即可取消。') : tr('正在检查时间线…')}</section>}
     {error && <section role="alert">{error}</section>}
     <footer>
-      <span>{copy === 'done' ? '已复制，粘贴到对话里即可。' : '想让 AI 看看剧情和节奏？'}</span>
-      <button className="wb-btn" onClick={copyPrompt}>复制审片要求</button>
-      {copy === 'manual' && <textarea readOnly rows={4} aria-label="审片要求" onFocus={(e) => e.target.select()} value={reviewPrompt} />}
+      <span>{copy === 'done' ? tr('已复制，粘贴到对话里即可。') : tr('想让 AI 看看剧情和节奏？')}</span>
+      <button className="wb-btn" onClick={copyPrompt}>{tr('复制审片要求')}</button>
+      {copy === 'manual' && <textarea readOnly rows={4} aria-label={tr('审片要求')} onFocus={(e) => e.target.select()} value={tr(reviewPrompt)} />}
     </footer>
   </dialog>
 }

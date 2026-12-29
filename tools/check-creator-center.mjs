@@ -13,12 +13,14 @@ const React = {
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
   useRef: (current) => ({ current }),
   useEffect() {},
+  useMemo: (create) => create(),
 }
 const document = { createElement: () => ({ setAttribute() {}, parentNode: null }), head: { appendChild() {} } }
 const loadClient = new Function('exports', 'require', 'document', 'localStorage', composeClientBody() + `
   return { apply, creatorLessons, creatorExamples, creatorExercise, creatorHistory, creatorRemember,
     revealCreatorCanvas, receiveCreatorOpen, canvasSessions, CreatorCoach, creatorMedia,
     creatorArchive, creatorFilmNotes, creatorLevels, creatorOptions, creatorText, creatorDefaultFolder, creatorEditSource, creatorFeedback,
+    CreatorPage, DrawaiLanguagePicker, CanvasReview, projectErrorMessage,
     CreatorDetail, CreatorLessonCoach, CreatorTimeline, CreatorPrompt, CreatorCopy, CreatorFilmViewer, CreatorWelcome, useCreatorWelcome,
     creatorAnnouncementSeen, creatorPluginVersion, getLearningEntry: () => creatorOpenLearning }
 `)
@@ -266,6 +268,55 @@ for (const { slug, title, w, h, fps, duration } of films) {
     buttons[i].props.onClick()
     assert.equal(player.current.currentTime, start, slug + ' 分镜跳转位置错误')
   }
+}
+
+// 通过创作中心实际的语言控件切换，课程数据、用户文件名与样片原文都应保持原样。
+{
+  const home = () => client.CreatorPage({ sessionId: 'i18n' })
+  const select = () => elements(client.DrawaiLanguagePicker(elements(home(), client.DrawaiLanguagePicker)[0].props), 'select')[0]
+  const pick = (value) => select().props.onChange({ target: { value } })
+  const nav = () => elements(elements(home(), 'nav')[0], 'button').map((button) => button.children[0])
+  const initial = select().props.value
+  const folder = '用户/$&/{folder}/实拍/'
+  try {
+    pick('en')
+    assert.equal(home().props.lang, 'en')
+    assert.equal(select().props.value, 'en')
+    assert.deepEqual(nav(), ['Explore', 'Learn', 'Gallery', 'My projects'])
+    assert.equal(client.CreatorWelcome({}).props['aria-label'], 'Welcome to DrawAI')
+    for (const { id, steps } of creatorLessons) {
+      for (const step of steps) for (const level of levels) {
+        const options = creatorOptions({ level, folder })
+        const prompt = creatorText(step, options)
+        assert.notEqual(prompt, step[level])
+        assert.doesNotMatch(prompt.replace(folder, ''), /[\u4e00-\u9fff]/)
+        if (id === 'edit' && step[level].includes(client.creatorEditSource)) assert.ok(prompt.includes(folder))
+        const view = client.CreatorPrompt({ step, options })
+        assert.equal(elements(view, client.CreatorCopy)[0].props.text, prompt)
+      }
+    }
+    for (const item of creatorExamples) {
+      const exercise = creatorExercise(item.id)
+      const prompt = exercise.steps[0].prompt
+      assert.ok(prompt.includes(signature[item.id]), item.id + ' 保留样片里的原文')
+      assert.ok(prompt.includes(item.id) && prompt.includes(exercise.title))
+      assert.doesNotMatch(prompt.replace(/“[^”]*”/g, ''), /[\u4e00-\u9fff]|\{\w+\}/)
+      const detail = client.CreatorDetail({ item, sessionId: 'i18n' })
+      const tabs = elements(detail, 'div').find((node) => node.props?.className === 'dc-switch')
+      assert.deepEqual(elements(tabs, 'button').map((button) => button.children[0]), ['Recreation prompt', 'Shot breakdown'])
+    }
+    const base = { nodes: [], edges: [] }
+    const draft = { ...base, nodes: [{ id: 'a', label: '拾音' }] }
+    const latest = { ...base, nodes: [{ id: 'a', label: '水墨写意' }] }
+    const review = client.CanvasReview({ review: { base, draft, latest } })
+    assert.equal(elements(review, 'section')[0].props['aria-label'], 'Compare canvas changes')
+    const labels = elements(review, 'button').map((button) => button.children[0])
+    assert.ok(labels.some((s) => s.includes('拾音')) && labels.some((s) => s.includes('水墨写意')))
+    assert.equal(client.projectErrorMessage('请先找回缺失的素材，画布.drawai'), 'Locate the missing assets first. 画布.drawai')
+    pick('zh')
+    assert.deepEqual(nav(), ['探索发现', '学习中心', '作品案例', '我的创作'])
+    assert.equal(creatorText(creatorLessons[0].steps[0], creatorOptions()), creatorLessons[0].steps[0].prompt)
+  } finally { pick(initial) }
 }
 
 // 原来停在样片改稿的进度可回到复刻稿，旧版和新版已完成记录都不重开。

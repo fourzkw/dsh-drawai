@@ -1,3 +1,5 @@
+import { drawaiT } from './i18n.js'
+
 const VIDEO_READY_EVENTS = {
   loadedmetadata: 'onLoadedMetadata', durationchange: 'onDurationChange', loadeddata: 'onLoadedData',
   progress: 'onProgress', canplay: 'onCanPlay',
@@ -45,7 +47,7 @@ function createVideoController(request, environment = {}) {
   const clearSeekTimer = environment.clearTimer || clearTimeout
   const desktop = (environment.protocol ?? globalThis.location?.protocol) === 'dsh-app:'
   const makeUrl = environment.makeUrl || ((source) => {
-    if (!source || typeof source.url !== 'string') throw new Error('无法读取源视频地址')
+    if (!source || typeof source.url !== 'string') throw new Error(drawaiT('无法读取源视频地址'))
     return source.url
   })
   const revoke = environment.revoke || ((url) => { if (url.startsWith('blob:')) URL.revokeObjectURL(url) })
@@ -183,7 +185,7 @@ function createVideoController(request, environment = {}) {
         const i = indices[cursor++]
         const frame = await request('media-frame', { clip: state.clip, index: i })
         if (!valid()) return
-        if (!frame || typeof frame.svg !== 'string') throw new Error('读取第 ' + (i + 1) + ' 帧失败')
+        if (!frame || typeof frame.svg !== 'string') throw new Error(drawaiT('读取第 {frame} 帧失败', { frame: i + 1 }))
         const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(frame.svg)
         state.frames[i] = uri; cache.entries.set(i, uri)
         while (cache.entries.size > 48) {
@@ -266,7 +268,7 @@ function createVideoController(request, environment = {}) {
     if (promise && typeof promise.catch === 'function') promise.catch((error) => {
       if ((element === video || get(id).audio === video) && activeId === id && get(id).status === 'playing' && error.name !== 'AbortError') {
         pause(id)
-        patch(id, { status: 'paused', error: '播放失败，请点击重试：' + error.message })
+        patch(id, { status: 'paused', error: drawaiT('播放失败，请点击重试：') + error.message })
       }
     })
   }
@@ -323,7 +325,7 @@ function createVideoController(request, environment = {}) {
       patch(id, { duration, time, status, seeking: true, seekError: '' })
     }
     const failed = () => finishElementPosition(id, video, get(id).duration, 'paused',
-      '无法跳转到 ' + videoTime(time) + '，请重试')
+      drawaiT('无法跳转到 ') + videoTime(time) + drawaiT('，请重试'))
     if (seek.timer === undefined) {
       seek.timer = setSeekTimer(() => {
         if (activeId !== id || element !== video || elementSeek !== seek) return
@@ -369,7 +371,7 @@ function createVideoController(request, environment = {}) {
   async function play(node, meta) {
     const id = node.id
     if (!meta) {
-      sessions.set(id, Object.assign({}, idle, { id, status: 'error', error: '视频缺少媒体信息，请重新导入' }))
+      sessions.set(id, Object.assign({}, idle, { id, status: 'error', error: drawaiT('视频缺少媒体信息，请重新导入') }))
       emit()
       return
     }
@@ -399,15 +401,15 @@ function createVideoController(request, environment = {}) {
     try {
       const info = await request('media-manifest', { clip: meta.clip })
       if (!current()) return
-      if (!info) throw new Error('无法读取媒体，请检查画布是否已保存或重试')
-      if (info.missing) throw new Error('媒体包缺失：' + meta.clip)
+      if (!info) throw new Error(drawaiT('无法读取媒体，请检查画布是否已保存或重试'))
+      if (info.missing) throw new Error(drawaiT('媒体包缺失：') + meta.clip)
       const manifest = info.manifest || {}
       const frames = Array.isArray(manifest.frames) ? manifest.frames : []
       const fps = Number(manifest.fps) > 0 ? Number(manifest.fps) : meta.fps
       if (meta.kind === 'raster' || (info.hasSource && frames.length === 0)) {
         const source = await request('media-source-url', { clip: meta.clip })
         if (!current()) return
-        if (!source) throw new Error('无法读取源视频')
+        if (!source) throw new Error(drawaiT('无法读取源视频'))
         let url = makeUrl(source)
         if (desktop && !url.startsWith('blob:')) {
           const load = new AbortController()
@@ -417,7 +419,7 @@ function createVideoController(request, environment = {}) {
         }
         patch(id, { kind: 'raster', url, fps, status: 'ready' })
       } else {
-        if (!frames.length) throw new Error('还没有 SVG 帧，请导入媒体或添加帧')
+        if (!frames.length) throw new Error(drawaiT('还没有 SVG 帧，请导入媒体或添加帧'))
         const svgs = new Array(frames.length)
         if (frames.length > 48) {
           patch(id, { kind: 'svg', frames: svgs, fps, duration: frames.length / fps,
@@ -433,7 +435,7 @@ function createVideoController(request, environment = {}) {
             const index = cursor++
             const frame = await request('media-frame', { clip: meta.clip, index })
             if (!current()) return
-            if (!frame || typeof frame.svg !== 'string') throw new Error('读取第 ' + (index + 1) + ' 帧失败')
+            if (!frame || typeof frame.svg !== 'string') throw new Error(drawaiT('读取第 {frame} 帧失败', { frame: index + 1 }))
             svgs[index] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(frame.svg)
           }
         }))
@@ -443,7 +445,7 @@ function createVideoController(request, environment = {}) {
         if (info.hasSource) {
           const source = await request('media-source-url', { clip: meta.clip })
           if (!current()) return
-          if (!source) throw new Error('无法读取复刻视频的音频来源')
+          if (!source) throw new Error(drawaiT('无法读取复刻视频的音频来源'))
           const audio = environment.createAudio ? environment.createAudio() : document.createElement('audio')
           const audioUrl = makeUrl(source)
           audio.preload = 'auto'; audio.src = audioUrl; audio.muted = get(id).muted
@@ -454,7 +456,7 @@ function createVideoController(request, environment = {}) {
             seekAudio(state, state.status === 'playing' ? wrapSvgTime(state, svgTime(state)) : state.time)
           }
           audio.onloadedmetadata = audio.onprogress = audio.oncanplay = retryAudio
-          audio.onerror = () => { if (get(id).audio === audio) { pause(id); patch(id, { error: '音频解码失败，请检查原视频格式' }) } }
+          audio.onerror = () => { if (get(id).audio === audio) { pause(id); patch(id, { error: drawaiT('音频解码失败，请检查原视频格式') }) } }
         }
         const wanted = takeSeek(id, get(id).duration)
         if (wanted !== null) seek(id, wanted)
@@ -550,27 +552,27 @@ function createVideoController(request, environment = {}) {
       const state = get(id)
       if (state.kind === 'svg') {
         const uri = state.frames && state.frames[state.index]
-        if (typeof uri !== 'string' || uri.length === 0) throw new Error('当前帧正在加载，请稍后再抽帧')
+        if (typeof uri !== 'string' || uri.length === 0) throw new Error(drawaiT('当前帧正在加载，请稍后再抽帧'))
         return { kind: 'svg', markup: decodeURIComponent(uri.split(',').slice(1).join(',')) }
       }
       if (state.kind !== 'raster' || id !== activeId || !element || element.readyState < 2 || !element.videoWidth) {
-        throw new Error('请稍候，当前画面尚未解码')
+        throw new Error(drawaiT('请稍候，当前画面尚未解码'))
       }
       const canvas = document.createElement('canvas')
       canvas.width = element.videoWidth
       canvas.height = element.videoHeight
       const context = canvas.getContext('2d')
-      if (!context) throw new Error('无法导出当前帧')
+      if (!context) throw new Error(drawaiT('无法导出当前帧'))
       context.drawImage(element, 0, 0)
       return { kind: 'raster', png: canvas.toDataURL('image/png') }
     },
     poster(id) {
       const state = get(id)
       if (state.kind === 'svg') {
-        if (!state.frames[state.index]) throw new Error('当前帧正在加载，请稍后再设为封面')
+        if (!state.frames[state.index]) throw new Error(drawaiT('当前帧正在加载，请稍后再设为封面'))
         return decodeURIComponent(state.frames[state.index].split(',').slice(1).join(','))
       }
-      if (id !== activeId || !element || element.readyState < 2) throw new Error('请先播放视频，再设置封面')
+      if (id !== activeId || !element || element.readyState < 2) throw new Error(drawaiT('请先播放视频，再设置封面'))
       const canvas = document.createElement('canvas')
       canvas.width = element.videoWidth
       canvas.height = element.videoHeight
@@ -608,7 +610,7 @@ function createVideoController(request, environment = {}) {
         positionElement(id, video)
       } else if (type === 'error') {
         resetElementPosition()
-        patch(id, { status: 'error', error: '视频解码失败，请检查文件格式后重试' })
+        patch(id, { status: 'error', error: drawaiT('视频解码失败，请检查文件格式后重试') })
       } else if (type === 'seeked' || (type === 'timeupdate' && elementSeek?.awaiting)) {
         positionElement(id, video, type === 'seeked')
       } else if (!elementPositioned) {
@@ -685,7 +687,7 @@ function useProgressInput({ controller, node, meta }, state, duration) {
   const input = {
     type: 'range', min: 0, max: span, step,
     value: draft ?? (duration > 0 ? Math.min(state.time, duration) : 0),
-    disabled: !meta || !meta.clip || state.status === 'error', 'aria-label': '播放进度',
+    disabled: !meta || !meta.clip || state.status === 'error', 'aria-label': drawaiT('播放进度'),
     onPointerDown: (event) => {
       if (event.button !== 0 || gesture.current) return
       const doc = event.currentTarget.ownerDocument
@@ -746,8 +748,8 @@ function VideoSurface(props) {
   const showCenter = preview ? !playing : (hovered || loading || !!state.error)
   const showChrome = !preview && (hovered || scrubbing) && !state.error
   const stopBubble = (event) => event.stopPropagation()
-  const centerLabel = loading ? '正在加载视频' : state.error ? '重试播放' : playing ? '暂停视频' : '播放视频'
-  const centerTitle = loading ? '正在加载' : state.error ? '重试播放' : playing ? '暂停视频' : '播放视频'
+  const centerLabel = loading ? drawaiT('正在加载视频') : state.error ? drawaiT('重试播放') : playing ? drawaiT('暂停视频') : drawaiT('播放视频')
+  const centerTitle = loading ? drawaiT('正在加载') : state.error ? drawaiT('重试播放') : playing ? drawaiT('暂停视频') : drawaiT('播放视频')
   return React.createElement('div', {
     xmlns: 'http://www.w3.org/1999/xhtml', className: 'drawai-video-surface' + (hovered ? ' is-hovered' : ''),
     onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false),
@@ -762,14 +764,14 @@ function VideoSurface(props) {
         if (props.onPlay) props.onPlay()
         controller.play(node, meta)
       },
-    }, loading ? '…' : state.error ? '重试' : playing ? '❚❚' : '▶') : null,
+    }, loading ? '…' : state.error ? drawaiT('重试') : playing ? '❚❚' : '▶') : null,
     showChrome ? React.createElement('div', {
-      className: 'drawai-video-chrome', role: 'group', 'aria-label': '节点播放控制',
+      className: 'drawai-video-chrome', role: 'group', 'aria-label': drawaiT('节点播放控制'),
       onPointerDown: stopBubble, onDoubleClick: stopBubble,
     },
       React.createElement('button', {
         type: 'button', className: 'drawai-video-chrome-toggle',
-        title: playing ? '暂停' : '播放', 'aria-label': playing ? '暂停' : '播放',
+        title: playing ? drawaiT('暂停') : drawaiT('播放'), 'aria-label': playing ? drawaiT('暂停') : drawaiT('播放'),
         onClick: (event) => {
           event.stopPropagation()
           if (!playing && props.onPlay) props.onPlay()
@@ -782,8 +784,8 @@ function VideoSurface(props) {
     state.error ? React.createElement('div', { className: 'drawai-video-message', role: 'status' }, state.error)
       : (state.seeking || state.seekError) && (preview || !state.expanded) ? React.createElement('div', {
         className: 'drawai-video-message', role: 'status', style: { top: 0, bottom: 'auto', textAlign: 'center' },
-      }, state.seeking ? '正在定位视频…' : state.seekError) : null,
-    !preview && state.expanded ? React.createElement('div', { className: 'drawai-video-message' }, '正在放大预览') : null,
+      }, state.seeking ? drawaiT('正在定位视频…') : state.seekError) : null,
+    !preview && state.expanded ? React.createElement('div', { className: 'drawai-video-message' }, drawaiT('正在放大预览')) : null,
   )
 }
 
@@ -803,42 +805,42 @@ function VideoControls(props) {
     const exports = (actions || []).filter((action) => action.export && (!action.mediaKind || action.mediaKind === meta?.kind))
     const face = (kind, label) => [React.createElement('span', { key: 'icon', className: 'drawai-tool-icon', style: { paddingRight: 0 } }, icon(kind)),
       React.createElement('span', { key: 'label', className: 'drawai-color-label' }, label)]
-    return React.createElement('div', { className: 'drawai-video-actions', role: 'toolbar', 'aria-label': '视频操作',
+    return React.createElement('div', { className: 'drawai-video-actions', role: 'toolbar', 'aria-label': drawaiT('视频操作'),
       onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(),
       onKeyDown: (event) => { event.stopPropagation(); if (event.key === 'Escape') for (const menu of event.currentTarget.querySelectorAll('details[open]')) menu.open = false },
     },
-    primary ? props.renderDraw ? props.renderDraw(primary, state, icon('draw')) : React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': '绘制复刻', title: '设置画质、帧率和范围，绘制 SVG 视频', disabled: primary.disabled(state), onClick: () => run(primary) }, face('draw', '绘制复刻')) : null,
-    React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': '预览', title: '打开视频预览', disabled: state.status === 'loading', onClick: () => run({ run: async () => {
+    primary ? props.renderDraw ? props.renderDraw(primary, state, icon('draw')) : React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': drawaiT('绘制复刻'), title: drawaiT('设置画质、帧率和范围，绘制 SVG 视频'), disabled: primary.disabled(state), onClick: () => run(primary) }, face('draw', drawaiT('绘制复刻'))) : null,
+    React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': drawaiT('预览'), title: drawaiT('打开视频预览'), disabled: state.status === 'loading', onClick: () => run({ run: async () => {
       if (!ready) await controller.play(node, meta)
       if (controller.get(node.id).kind) controller.configure(node.id, { expanded: true })
-    } }) }, face('preview', '预览')),
-    grab ? React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': '抽帧', title: '把当前画面抽成图像节点', disabled: grab.disabled(state), onClick: () => run(grab) }, face('frame', '抽帧')) : null,
+    } }) }, face('preview', drawaiT('预览'))),
+    grab ? React.createElement('button', { type: 'button', className: 'drawai-toolbar-button', 'aria-label': drawaiT('抽帧'), title: drawaiT('把当前画面抽成图像节点'), disabled: grab.disabled(state), onClick: () => run(grab) }, face('frame', drawaiT('抽帧'))) : null,
     exports.length ? props.renderExport ? props.renderExport(exports, state, run, icon('export')) : React.createElement('details', { className: 'drawai-color-palette', onPointerEnter: (event) => { event.currentTarget.open = true } },
-      React.createElement('summary', { title: '导出视频', 'aria-label': '导出' }, face('export', '导出')),
-      React.createElement('div', { className: 'drawai-video-export-menu', role: 'group', 'aria-label': '视频导出' }, exports.map((action) => React.createElement('button', {
+      React.createElement('summary', { title: drawaiT('导出视频'), 'aria-label': drawaiT('导出') }, face('export', drawaiT('导出'))),
+      React.createElement('div', { className: 'drawai-video-export-menu', role: 'group', 'aria-label': drawaiT('视频导出') }, exports.map((action) => React.createElement('button', {
         key: action.label, type: 'button', disabled: action.disabled(state), onClick: (event) => { event.currentTarget.closest('details').open = false; run(action) },
       }, action.label)))) : null)
   }
-  return React.createElement('div', { className: 'drawai-video-controls', role: 'toolbar', 'aria-label': '视频控制',
+  return React.createElement('div', { className: 'drawai-video-controls', role: 'toolbar', 'aria-label': drawaiT('视频控制'),
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown: (event) => event.stopPropagation(),
   },
-  button(state.status === 'playing' ? '暂停' : state.status === 'loading' ? '加载中…' : '播放', '播放 / 暂停', () => controller.toggle(node, meta), state.status === 'loading'),
-  button('停止', '停止并回到开头', () => controller.stop(node.id), !ready),
-  button(state.muted ? '开启声音' : '静音', '切换视频声音', () => controller.configure(node.id, { muted: !state.muted }), !ready),
-  button('‹', '上一帧', () => controller.step(node.id, -1), !ready || state.kind !== 'svg'),
-  button('›', '下一帧', () => controller.step(node.id, 1), !ready || state.kind !== 'svg'),
+  button(state.status === 'playing' ? drawaiT('暂停') : state.status === 'loading' ? drawaiT('加载中…') : drawaiT('播放'), drawaiT('播放 / 暂停'), () => controller.toggle(node, meta), state.status === 'loading'),
+  button(drawaiT('停止'), drawaiT('停止并回到开头'), () => controller.stop(node.id), !ready),
+  button(state.muted ? drawaiT('开启声音') : drawaiT('静音'), drawaiT('切换视频声音'), () => controller.configure(node.id, { muted: !state.muted }), !ready),
+  button('‹', drawaiT('上一帧'), () => controller.step(node.id, -1), !ready || state.kind !== 'svg'),
+  button('›', drawaiT('下一帧'), () => controller.step(node.id, 1), !ready || state.kind !== 'svg'),
   React.createElement('input', progress),
   React.createElement('span', { className: 'drawai-video-time' }, videoTime(state.time) + ' / ' + videoTime(duration)),
-  React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: state.loop, disabled: !ready, onChange: (event) => controller.configure(node.id, { loop: event.target.checked }) }), '循环'),
-  React.createElement('select', { value: state.fit, disabled: !ready, 'aria-label': '画面适配', onChange: (event) => controller.configure(node.id, { fit: event.target.value }) },
-    ['contain', 'cover', 'fill'].map((fit, i) => React.createElement('option', { key: fit, value: fit }, ['等比适配', '裁切填满', '拉伸'][i]))),
-  button(state.expanded ? '收起' : '放大', '放大预览', async () => { if (!ready) await controller.play(node, meta); if (controller.get(node.id).kind) controller.configure(node.id, { expanded: !controller.get(node.id).expanded }) }),
-  actions ? React.createElement('details', { className: 'drawai-video-more' }, React.createElement('summary', null, '更多'),
+  React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: state.loop, disabled: !ready, onChange: (event) => controller.configure(node.id, { loop: event.target.checked }) }), drawaiT('循环')),
+  React.createElement('select', { value: state.fit, disabled: !ready, 'aria-label': drawaiT('画面适配'), onChange: (event) => controller.configure(node.id, { fit: event.target.value }) },
+    ['contain', 'cover', 'fill'].map((fit, i) => React.createElement('option', { key: fit, value: fit }, [drawaiT('等比适配'), drawaiT('裁切填满'), drawaiT('拉伸')][i]))),
+  button(state.expanded ? drawaiT('收起') : drawaiT('放大'), drawaiT('放大预览'), async () => { if (!ready) await controller.play(node, meta); if (controller.get(node.id).kind) controller.configure(node.id, { expanded: !controller.get(node.id).expanded }) }),
+  actions ? React.createElement('details', { className: 'drawai-video-more' }, React.createElement('summary', null, drawaiT('更多')),
     React.createElement('div', null, actions.map((action) => React.createElement('button', { key: action.label, type: 'button', disabled: action.disabled(state), onClick: (event) => {
       event.currentTarget.closest('details').open = false
       Promise.resolve().then(action.run).catch(props.onError)
     } }, action.label)))) : null,
-  state.kind === 'svg' ? React.createElement('span', null, (state.index + 1) + ' / ' + state.frames.length + ' 帧') : null,
+  state.kind === 'svg' ? React.createElement('span', null, (state.index + 1) + ' / ' + state.frames.length + drawaiT(' 帧')) : null,
   state.error ? React.createElement('span', { role: 'status' }, state.error) : null,
   )
 }
@@ -860,7 +862,7 @@ function VideoPreview(props) {
   const node = props.nodes.find((n) => n.id === expanded.id)
   if (!node) return null
   const close = () => props.controller.configure(node.id, { expanded: false })
-  return React.createElement('div', { className: 'drawai-video-preview', role: 'dialog', 'aria-modal': true, 'aria-label': '视频预览',
+  return React.createElement('div', { className: 'drawai-video-preview', role: 'dialog', 'aria-modal': true, 'aria-label': drawaiT('视频预览'),
     onPointerDown: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(),
     onKeyDown: (event) => {
       event.stopPropagation()
@@ -872,7 +874,7 @@ function VideoPreview(props) {
         else if (!event.shiftKey && index === items.length - 1) { event.preventDefault(); items[0].focus() }
       }
     },
-  }, React.createElement('button', { ref: closeRef, type: 'button', className: 'drawai-video-close', onClick: close }, '关闭预览 ×'),
+  }, React.createElement('button', { ref: closeRef, type: 'button', className: 'drawai-video-close', onClick: close }, drawaiT('关闭预览 ×')),
   React.createElement('div', { className: 'drawai-video-preview-media' }, React.createElement(VideoSurface, { controller: props.controller, node, meta: props.metaOf(node), poster: props.posterOf(node), preview: true })),
   React.createElement(VideoControls, { controller: props.controller, node, meta: props.metaOf(node) }))
 }

@@ -23,7 +23,7 @@
 .drawai-center header, .drawai-center :is(.dc-logo,nav,.dc-actions,.dc-heading,.dc-hero-controls,.dc-eyebrow,.dc-row) {
   display:flex; align-items:center; gap:12px
 }
-.drawai-center header { justify-content:space-between; margin-bottom:26px }
+.drawai-center header { justify-content:space-between; flex-wrap:wrap; margin-bottom:26px }
 .drawai-center .dc-logo { font-size:22px; font-weight:740; letter-spacing:-.9px; gap:9px }
 .drawai-center .dc-logo span { display:grid; place-items:center; border-radius:10px; background:linear-gradient(135deg,#8e7eff,#5141cb); color:white; width:33px; height:33px }
 .drawai-center header nav[aria-label] { gap:clamp(14px,3cqw,36px); align-self:stretch }
@@ -74,6 +74,9 @@
 .drawai-center .dc-edit { background:#d9efe6; color:#205144 }
 .drawai-center .dc-course small { font-size:12px; font-weight:600 }
 .drawai-center .dc-course strong { display:block; margin:9px 0 7px; font-size:clamp(14px,1.6cqw,18px); letter-spacing:-.03em; white-space:nowrap }
+.drawai-center:lang(en) .dc-course > div { max-width:62% }
+.drawai-center:lang(en) .dc-course strong { white-space:normal; line-height:1.22; text-wrap:balance }
+.drawai-center:lang(en) :is(.dc-course span,.dc-hero .dc-actions,.dc-eyebrow) { flex-wrap:wrap }
 .drawai-center .dc-course span { font-size:12px; opacity:.82 }
 .drawai-center .dc-art { position:absolute; width:39%; max-height:94%; right:1%; z-index:-1; transition:transform .3s ease }
 .drawai-center .dc-course:hover .dc-art { transform:translateY(-3px) rotate(4deg) }
@@ -107,10 +110,10 @@
   .drawai-center .dc-hero-text { width:50%; padding-left:24px }
   .drawai-center .dc-hero-cover { width:57% }
   .drawai-center .dc-hero::before { background:linear-gradient(90deg,var(--hero-bg) 43%,transparent 60%) }
+  .drawai-center header { margin-bottom:16px }
+  .drawai-center header nav[aria-label] { order:3; width:100%; justify-content:space-between; gap:6px; flex-wrap:wrap }
 }
 @container (max-width:760px) {
-  .drawai-center header { flex-wrap:wrap; gap:12px; margin-bottom:16px }
-  .drawai-center header nav[aria-label] { order:3; width:100%; justify-content:space-between; gap:6px }
   .drawai-center nav button { font-size:13px }
   .drawai-center .dc-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .drawai-center .dc-lessons { grid-template-columns:1fr; row-gap:12px }

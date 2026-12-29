@@ -1,3 +1,4 @@
+import { drawaiT } from '../src/i18n.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as motionCore from '../src/motion-core.js'
@@ -8,7 +9,7 @@ const React = {
   useState(initial) { const index = cursor++; if (!(index in state)) state[index] = initial; return [state[index], (next) => { state[index] = typeof next === 'function' ? next(state[index]) : next }] },
   createElement(type, props, ...children) { return { type, props: props || {}, children } },
 }
-const MotionPanel = new Function('React', 'motionCore', readFileSync('src/motion-panel.js', 'utf8') + '\nreturn MotionPanel')(React, { ...motionCore,
+const MotionPanel = new Function('drawaiT', 'React', 'motionCore', readFileSync('src/motion-panel.js', 'utf8') + '\nreturn MotionPanel')(drawaiT, React, { ...motionCore,
   catalog: [{ id: 'basic-3d-scene', category: 'camera', summary: '空间运镜与卡片' }] })
 const node = { id: 'movie', data: motionCore.motionNodeData() }
 const doc = { nodes: [node, { id: 'copy', label: '产品标题', style: 'text;' }], edges: [] }
@@ -52,7 +53,7 @@ tree=render();await button(tree,'渲染修改后的场景').props.onClick();asse
 node.data.motion.composition.shots[0].sceneComponents=[{id:'Smoke',description:'烟雾',source:'export default ()=> <svg/>'}]
 tree=render();byLabel(tree,'组件源码 shot-1 Smoke').props.onChange({target:{value:'export default ()=> <svg><circle r="10"/></svg>'}})
 tree=render();await button(tree,'渲染修改后的场景').props.onClick();assert.match(events.at(-1)[1].shots[0].sceneComponents[0].source,/circle/)
-const VideoNodeToolbar = new Function('React','motionCore',readFileSync('src/motion-panel.js','utf8')+'\nreturn VideoNodeToolbar')(React,motionCore)
+const VideoNodeToolbar = new Function('drawaiT', 'React', 'motionCore', readFileSync('src/motion-panel.js','utf8')+'\nreturn VideoNodeToolbar')(drawaiT, React,motionCore)
 state.length=0;cursor=0
 const toolbarProps={node:{...node,w:320,h:180},onDelete:()=>events.push(['delete']),onUpload:()=>events.push(['upload'])}
 tree=VideoNodeToolbar(toolbarProps)
@@ -70,7 +71,7 @@ assert.ok(all(tree).some(item=>item.props.role==='status'))
 assert.ok(all(tree).some(item=>item.children.includes('空视频节点')))
 assert.equal(button(tree,'剪辑工作台'),undefined,'普通视频节点只作为画布素材，不显示工作台入口')
 const clientSource = readFileSync('src/client.js', 'utf8')
-assert.match(clientSource, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, '剪辑工作台'\)/, '工作台入口必须只在画布顶栏')
+assert.match(clientSource, /className: 'drawai-btn drawai-workbench-entry'[\s\S]{0,260}\}, drawaiT\('剪辑工作台'\)\)/, '工作台入口必须只在画布顶栏')
 const videoBranchStart=clientSource.indexOf("if (nodes.length === 1 && edges.length === 0 && isVideoNodeData(nodes[0].data))")
 const videoBranchEnd=clientSource.indexOf("const styleOf = (cell)",videoBranchStart)
 const videoBranch=clientSource.slice(videoBranchStart,videoBranchEnd)
@@ -105,7 +106,7 @@ assert.equal(effectiveDecls('.drawai-video-composer-footer').get('position'), 'r
 assert.equal(effectiveDecls('.drawai-video-settings-menu>label').get('flex-wrap'), 'wrap', '窄宽度下标签与控件要能换行')
 
 const panelSource = readFileSync('src/motion-panel.js', 'utf8')
-const requestWorkbenchClose = new Function('React', 'motionCore', panelSource + '\nreturn requestWorkbenchClose')(React, motionCore)
+const requestWorkbenchClose = new Function('drawaiT', 'React', 'motionCore', panelSource + '\nreturn requestWorkbenchClose')(drawaiT, React, motionCore)
 let closeRequest = null, directClose = false
 globalThis.window = { location: { origin: 'http://drawai.test' } }
 assert.equal(requestWorkbenchClose({ contentWindow: { postMessage: (message, origin) => { closeRequest = { message, origin } } } }, () => { directClose = true }), true)
