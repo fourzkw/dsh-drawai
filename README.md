@@ -175,6 +175,7 @@ npm run studio
 
 ## 常见问题
 
+- **Windows 上的 WSL 画布保存失败怎么办？** 在 DSH 桌面版打开 `\\wsl.localhost\发行版\…` 或 `\\wsl$\发行版\…` 工作区时，若覆盖已有画布遇到 `GetFileSecurityW EIO (Win32 1)`，插件会在同目录暂存并复核原稿后再替换。无需切换到完全访问模式。若仍失败，请保留编辑窗口，检查 WSL 和目录写权限。反馈时请附上 DSH 版本、`/drawai/api/diagnostics` 中的 `build` 信息及隐去个人路径的错误消息。
 - **支持文生图吗？** 目前暂停文生图。可以用 AI 绘制节点、连线与 SVG，已有文生图节点仍可查看和编辑。
 - **旧文件怎么办？** 首次打开 `.drawio` 时会在同目录生成 `.drawai`，保留原文件和媒体。[查看兼容性与当前限制](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/native-canvas.md)
 - **剪映里还能改什么？** 视频、叠加轨、音频与字幕按时间轴位置保留。程序化场景和转场会预渲染成片段，请保留原工程。

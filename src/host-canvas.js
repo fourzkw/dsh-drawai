@@ -1,4 +1,5 @@
 import { contentHash } from './mxfile.js'
+import { writeCanvasText } from './wsl-canvas.js'
 import {
   parseCanvas as parseMxfile, applyCanvas as applyDocToMxfile, buildCanvas as buildMxfile,
   isCanvasPath, isNativeCanvasPath, nativeCanvasPath, exportCanvasToMxfile, migrateMxfile,
@@ -12,7 +13,7 @@ import { createProjectLibrary } from './project-library.js'
 import { commitTimeline } from './motion/timeline-commit.js'
 
 // Session policy, path resolution and document writes share the same project grants.
-export function createHostCanvas({ fs, sandboxPolicy, getSession, remoteOf, directory, userData, documents }) {
+export function createHostCanvas({ fs, sandboxPolicy, getSession, remoteOf, directory, userData, documents, locale }) {
   const library = createProjectLibrary({
     sessionOf, policyFor, directory, userData, remoteOf,
     grantRoot: sandboxPolicy?.registerWritableRoot?.bind(sandboxPolicy),
@@ -90,8 +91,15 @@ export function createHostCanvas({ fs, sandboxPolicy, getSession, remoteOf, dire
     return library.writeCanvas(sessionId, path, original, text, () => {
       verify?.()
       const policy = policyFor(sessionId)
-      if (policy?.mode === 'read-only') throw new Error('当前会话为只读')
-      return policy === undefined ? fs.writeText(target, text) : fs.writeText(target, text, undefined, undefined, policy)
+      return writeCanvasText({
+        fs, target, policy, original, text, locale,
+        authorize() {
+          const session = sessionOf(sessionId)
+          const fresh = policyFor(sessionId)
+          return !!session && !remoteOf?.(session) && !library.owns(path) &&
+            fresh?.mode === policy.mode && fresh.workspaceRoot === policy.workspaceRoot
+        },
+      })
     })
   }
 

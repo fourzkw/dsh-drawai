@@ -98,6 +98,10 @@ Save your changes in the DSH or Studio video editor. Pause at the desired frame 
 
 Without an element, the keyframe applies to the clip. A subtitle identifies context only. The reference grants no extra permissions. Copy a new reference after the project changes.
 
+### Saving a WSL canvas on Windows
+
+When DSH Desktop reports `GetFileSecurityW EIO (Win32 1)` while updating a canvas in a `\\wsl.localhost\` or `\\wsl$\` workspace, DrawAI stages the changes in the same folder and checks the original again before replacing it. You can keep workspace write permissions. If saving still fails, keep the editor open and check that WSL is running and the folder is writable. Include the DSH version, the `build` field from `/drawai/api/diagnostics` and the error with personal paths removed when reporting the problem.
+
 ## What to keep
 
 - For a library project, save your edits and use **工程备份** to create and verify a backup before moving to another machine. See the [project library guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/global-projects.md).
