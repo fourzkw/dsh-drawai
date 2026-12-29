@@ -50,7 +50,7 @@ export function MoreMenu({ count, children }) {
     e.currentTarget.open = false
     e.currentTarget.querySelector('summary').focus()
   }}>
-    <summary className="wb-btn" title={tr('工程规格、镜头候选和导出设置')}>
+    <summary className="wb-btn" title={tr('工程规格、帧锚点、镜头候选和导出设置')}>
       {tr('更多')}{count > 0 && <span className="wb-compare-tag" aria-label={count + tr(' 个镜头候选')}>{count}</span>}
     </summary>
     <style>{css}</style>

@@ -3795,6 +3795,7 @@ function sanitizeNewName(raw) {
   }
 
   registerMotionTools({
+    locale,
     register: definition => ctx.effect(() => registerHostTool(defineTool(definition))),
     getAttachments: () => ctx.get?.('attachments'),
     motionScope, policyFor, library, workspaceRootOf, agentAccess, canvasProjectFor, queueMotionUiCommand, runtime,

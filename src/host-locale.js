@@ -120,7 +120,7 @@ const english = {
     },
   },
   motion_edit: {
-    description: 'Read IDs and revision with get or page through results with query. Use apply for an ordered batch, dryRun to preview, undo/redo to revert or restore edits, history for transactions and validate for checks. Use assist for layout, assignment to claim work and propose for one shot candidate. Use help for parameters and examples without a project.',
+    description: 'Read IDs and revision with get or page through results with query. Use a frameRef copied from the editor to inspect a frame or edit one keyframe. Use apply for an ordered batch, dryRun to preview, undo/redo to revert or restore edits, history for transactions and validate for checks. Use assist for layout, assignment to claim work and propose for one shot candidate. Use help for parameters and examples without a project.',
     parameters: {
       assignmentId: 'Job ID from assignments, used to claim and submit work.',
       taskAction: 'Claim, renew or return an assignment. Claims last 30 minutes.',
@@ -128,10 +128,12 @@ const english = {
       path: canvasPath,
       assist: 'Try editable commands for {title,subtitle,assetId,cueId} or {totalFrames,sections} without changing the original. See the assist help topic.',
       requestId: 'Unique ID for assignment or propose. Reuse on retries. Limit to 96 letters, digits, hyphens or underscores.',
-      baseRevision: 'Pass the latest revision for apply, undo, redo or propose. Read again on conflict.',
+      baseRevision: 'Pass the latest revision for apply, undo, redo or propose. Optional with frameRef. If supplied, it must match the copied revision.',
+      frameRef: 'Frame reference copied from the editor, as an object or JSON string. Query clips by default, or select keyframes, elements, subtitles, audio, assets or tracks. With apply, supply keyframe. Omit operations, ids and range. Copy again if stale.',
+      keyframe: 'Use with apply and frameRef to set one keyframe, e.g. {property:"opacity",value:0.8}. Targets the selected element if elementId is present, otherwise the clip.',
       'query.file': 'Read lines of source, module.name or pass.name.',
       query: 'Page by select, ids and timeline frame range [startFrame,endFrame). The limit defaults to 50, up to 200. Continue with nextCursor.',
-      select: 'Query type or help topic. Topics include overview, project, assist, timeline, code, graphics, animation, media, sequence and editing.',
+      select: 'Query type or help topic. Topics include overview, project, assist, timeline, frameRef, code, graphics, animation, media, sequence and editing.',
       range: 'Shorthand for query.range {startFrame,endFrame}.',
       ids: 'Shorthand for query.ids.',
       operations: 'Up to 200 edits such as [{"op":"update_clip","clipId":"c1","patch":{"opacity":0.8}}]. Keyframes are clip-relative. Code scenes are test-rendered before saving. Use {"op":"set_render_settings","patch":{"fps":60}} to change export defaults.',

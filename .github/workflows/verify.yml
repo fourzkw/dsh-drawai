@@ -31,6 +31,9 @@ jobs:
       - name: 客户端渲染用例
         run: node tools/check-render.mjs && node tools/check-component.mjs
 
+      - name: 帧锚点、宿主与 Studio 定点编辑回归
+        run: npm run test:motion-frame-ref
+
       - name: 布局审计回归
         run: npm run test:motion-overlap
 

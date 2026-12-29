@@ -4,6 +4,7 @@ import { drawaiT as tr, drawaiUseLocale } from '../i18n.js'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { SamplingDialog } from './workbench-sampling.jsx'
+import { FrameRefDialog } from './workbench-frame-ref.jsx'
 import { previewScenePack, withScenePack } from './scene-pack.js'
 import { cacheSignature } from './cache-window.js'
 import { createSeekScheduler } from './playback.js'
@@ -614,6 +615,12 @@ body{background:var(--wb-bg);color:var(--wb-text);font-family:Inter,"Noto Sans S
 .wb-stage-empty{color:var(--wb-dim);font-size:13px;text-align:center;padding:24px;line-height:1.8;max-width:560px}
 .wb-exposure{padding:0;color:inherit;margin:auto}
 .wb-exposure::backdrop{background:#000a}
+.wb-picker.wb-frame-ref{width:min(448px,94vw);padding:0;color:inherit;margin:auto}
+.wb-frame-ref::backdrop{background:#000a}
+.wb-frame-ref .wb-picker-body{padding:14px 16px;min-height:0;font-size:12px;line-height:1.55}
+.wb-frame-ref .wb-picker-body p{margin:0 0 12px}
+.wb-frame-ref .wb-field textarea{font:12px/1.5 monospace;overflow-wrap:anywhere}
+.wb-frame-ref .wb-picker-foot [role=status]{flex:1;min-width:112px;font-size:12px}
 .wb-exposure .wb-proof{display:grid;place-items:center;background:#0c1014;min-height:140px;max-height:44vh;overflow:hidden;border-radius:7px}
 .wb-exposure .wb-proof img{display:block;max-width:100%;max-height:44vh;object-fit:contain}
 .wb-sampling-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
@@ -918,6 +925,7 @@ function App() {
   const cacheRequest = React.useRef(null)
   const [sampling, setSampling] = React.useState(null)
   const [proofFrame, setProofFrame] = React.useState(null)
+  const [frameTarget, setFrameTarget] = React.useState(null)
   const [exportEngine, chooseExportEngine] = React.useState(BOOT.nativeOnly ? 'drawai' : 'remotion')
   const [backend, chooseBackend] = React.useState(() => {
     if (BOOT.nativeOnly) return 'media'
@@ -2168,7 +2176,7 @@ function App() {
   // 否则快捷键会落回 DSH 对话框或画布。
   const focusWorkbench = React.useCallback((event) => {
     const target = event.target
-    if (target?.closest?.('.wb-seq,.wb-creative,.wb-checks,.wb-more,.wb-review,.wb-candidates,.wb-path')) return
+    if (target?.closest?.('.wb-seq,.wb-creative,.wb-checks,.wb-more,.wb-review,.wb-candidates,.wb-path,.wb-frame-ref')) return
     const tag = target?.tagName?.toLowerCase()
     if (target?.closest?.('[role="separator"]') || tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
     try { window.focus() } catch { /* sandbox 可能拒绝 */ }
@@ -2186,6 +2194,13 @@ function App() {
   const selectedCue = React.useMemo(() => selected?.kind === 'audio' ? timeline.audio.find((cue) => cue.id === selected.id) : null, [selected, timeline])
   const selectedCaption = React.useMemo(() => selected?.kind === 'caption' ? (timeline.subtitles || []).find((row) => row.id === selected.id) : null, [selected, timeline])
   const selectedGroupId = selectedClip?.clip.groupId || ''
+  const openFrameRef = () => {
+    playerRef.current?.pause()
+    const requireChoice = selectedClipIdSet.size > 1 || Boolean(selected && !selectedClip && !selectedCaption)
+    setFrameTarget({ frame: getPlayhead(), revision, requireChoice,
+      clipId: requireChoice ? undefined : selectedClip?.clip.id, cueId: selectedCaption?.id,
+      elementId: !requireChoice && selectedClip ? selected.elementId : undefined })
+  }
   const selectedScene = selected?.kind === 'scene' ? timeline.scenes?.find((scene) => scene.id === selected.id) : null
   const placeholders = React.useMemo(() => OPS.placeholderRowsOf(timeline), [timeline])
   const selectedPlaceholder = selected?.kind === 'placeholder' ? placeholders.find((row) => row.id === selected.id) : null
@@ -2348,6 +2363,7 @@ function App() {
             onClick={() => showSettings('project')}>{tr('工程规格')}</button>
           <button type="button" className="wb-btn" aria-pressed={selected?.panel === 'export'}
             onClick={() => showSettings('export')}>{tr('导出规格')}</button>
+          <button type="button" className="wb-btn" aria-haspopup="dialog" onClick={openFrameRef}>{tr('复制帧锚点')}</button>
           <button type="button" className="wb-btn wb-candidate-toggle" title={tr('派发镜头任务和比较 Agent 提交的候选')} aria-label={tr('镜头候选')}
             disabled={saving} onClick={() => { playerRef.current?.pause(); showCandidates(true) }}>
             {tr('镜头候选')}{candidateCount > 0 && <span className="wb-compare-tag">{candidateCount}</span>}
@@ -2369,6 +2385,9 @@ function App() {
         </MoreMenu>
       </header>
 
+      {frameTarget && <FrameRefDialog target={frameTarget} timeline={timeline} revision={revision} projectId={BOOT.project?.projectId}
+        pending={dirty || saving || !!draftPose || !!codeDraft} conflict={!!conflict} readOnly={readOnly}
+        request={request} close={() => setFrameTarget(null)} />}
       {proofFrame != null && <SamplingDialog frame={proofFrame} revision={revision} request={request}
         sceneRevision={scenePack?.revision} initial={sampling || timeline.render} pending={dirty || !!conflict} save={save}
         close={() => setProofFrame(null)} apply={(settings) => {
@@ -2484,6 +2503,7 @@ function App() {
           ) : selectedClip ? (
             <ClipInspector
               timeline={timeline} track={selectedClip.track} clip={selectedClip.clip} source={sources.get(selectedClip.clip.shotId)}
+              elementSelection={[selected.elementId, elementId => setSelected({ ...selected, elementId })]} onFrameRef={openFrameRef}
               resolution={resolution} onSeek={seek} codePreview={codePreview}
               pathPreview={{ url: previewUrl, fontFaces, theme: projectTheme, backend, proxyMode, resourceProfile,
                 mediaBase: BOOT.mediaBase, previewMediaBase: BOOT.previewMediaBase, pause: () => playerRef.current?.pause() }}
@@ -2508,7 +2528,7 @@ function App() {
             />
           ) : selectedCaption ? (
             <CaptionInspector
-              timeline={timeline} caption={selectedCaption}
+              timeline={timeline} caption={selectedCaption} onFrameRef={openFrameRef}
               onBegin={snapshot} onApply={apply} onMessage={setMessage} onRemove={removeSelected}
             />
           ) : (
@@ -2883,7 +2903,7 @@ function TransitionInspector({ transition, from, to, fromSource, toSource, fps, 
 }
 
 function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onApply, onMessage, onSplit, onRemove, sources = [], onReplace,
-  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek, pathPreview, codePreview }) {
+  readOnly, styleResolver, onCommand, onCreateScene, onScopedEdit, onOpenSequence, onSeek, pathPreview, codePreview, elementSelection, onFrameRef }) {
   const playhead = useUiPlayhead()
   const maxDuration = OPS.maxClipDurationFor(source, clip.inOffset, clip.speed)
   const sourceLimited = Number.isFinite(maxDuration)
@@ -2905,7 +2925,8 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
   const [replaceId, setReplaceId] = React.useState('')
   const [pathOpen, setPathOpen] = React.useState(false)
   const [selectedProperty, setKeyframeProperty] = React.useState('opacity')
-  const [target, setTarget] = React.useState('')
+  const localSelection = React.useState('')
+  const [target, setTarget] = elementSelection || localSelection
   const targets = source?.recipeId === 'graphic' || /\.svg$/i.test(source?.file) ? animationElements(source) : []
   const elementId = targets.some((item) => item.id === target) ? target : ''
   const properties = keyframeProperties(!elementId && source?.recipeId === 'graphic' ? source.graphic : null)
@@ -3029,6 +3050,7 @@ function ClipInspector({ timeline, track, clip, source, resolution, onBegin, onA
       <div className="wb-pill">{track.role === 'main' ? tr('主镜头轨') : tr('画面叠加轨 · 第 {level} 层', { level: overlayIndex + 1 })}</div>
       <div className="wb-pill">{sourceLabel(source) || clip.shotId}</div>
       <div className="wb-pill">{sourceTypeLabel(source)}</div>
+      {onFrameRef && <button className="wb-btn" type="button" aria-haspopup="dialog" onClick={onFrameRef}>{tr('复制帧锚点')}</button>}
       {onOpenSequence && source?.recipeId === 'sequence' &&
         <button type="button" className="wb-btn primary" onClick={() => onOpenSequence(source, clip)}>{tr('编辑子序列')}</button>}
       {locked ? <div className="wb-pill lock">{tr('🔒 轨道已锁定，编辑命令会拒绝修改')}</div> : null}
@@ -3267,7 +3289,7 @@ function CueInspector({ timeline, cue, resolution, onBegin, onApply, onMessage }
   )
 }
 
-function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRemove }) {
+function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRemove, onFrameRef }) {
   const style = caption.style || {}
   const [draft, setDraft] = React.useState(caption.text || '')
   React.useEffect(() => { setDraft(caption.text || '') }, [caption.id, caption.text])
@@ -3283,6 +3305,7 @@ function CaptionInspector({ timeline, caption, onBegin, onApply, onMessage, onRe
   return (
     <div>
       <div className="wb-pill">{tr('字幕')}</div>
+      <button className="wb-btn" type="button" aria-haspopup="dialog" onClick={onFrameRef}>{tr('复制帧锚点')}</button>
       {caption.audioCueId ? <div className="wb-pill" title={caption.audioCueId}>🔗 {caption.audioCueId}</div> : null}
       {caption.wordTimingSource ? <div className="wb-pill">{caption.wordTimingSource === 'provider' ? tr('词级时间戳') : tr('按字估算')}</div> : null}
       <div className="wb-field"><label>{tr('文字')}</label><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={commitText} /></div>
