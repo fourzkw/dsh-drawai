@@ -20,6 +20,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
 import { runFfmpeg } from './ffmpeg.js'
+import { videoMetadata } from './export/video-output.js'
 import { pixelQuality } from './pixelqa.js'
 import { mirrorReport, readReport, runInspection } from './qa-files.js'
 import { editShotsOf } from './timeline.js'
@@ -103,7 +104,6 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   const shots = editShotsOf(timeline)
   const fps = Number(timeline.fps) || 30
   const reserved = reservedBlankRanges(timeline)
-  const isReserved = (frame) => reserved.some((range) => frame >= range.startFrame && frame < range.endFrame)
   const outsideReserved = (item) => {
     if (!reserved.length || !Number.isFinite(item.seconds)) return [item]
     const startFrame = Math.round(item.from * fps)
@@ -118,10 +118,21 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   const read = (name) => existsSync(join(work, name)) ? readFileSync(join(work, name), 'utf8') : ''
 
   // 缩成 480 宽再做统计：统计量对分辨率不敏感，解码却快一个量级。
-  await call(['-i', source, '-an', '-vf', 'scale=480:-2', '-c:v', 'libx264', '-crf', '30', '-preset', 'veryfast', 'scaled.mp4'])
+  const media = await call(['-i', source, '-an', '-vf', 'scale=480:-2', '-c:v', 'libx264', '-crf', '30', '-preset', 'veryfast', 'scaled.mp4'])
   await call(['-i', 'scaled.mp4', '-an', '-vf', 'signalstats,metadata=print:file=stats.txt', '-f', 'null', '-'])
   const stats = parseStats(read('stats.txt'))
   if (!stats.length) throw new Error('ffmpeg 没有输出逐帧统计，成片可能无法解码')
+
+  // 单次导出可覆盖工程保存的帧率。统计和帧数校验用实际视频流，剪辑点仍是工程帧。
+  const video = videoMetadata(media)
+  const outputFps = video.fps || fps
+  const outputFrame = frame => Math.round(frame * outputFps / fps)
+  const outputBlanks = reserved.map(range => ({ start: outputFrame(range.startFrame), end: outputFrame(range.endFrame) }))
+  const isReserved = frame => outputBlanks.some(range => frame >= range.start && frame < range.end)
+  const inShot = (shot, time) => {
+    const frame = Math.round(time * outputFps)
+    return frame >= outputFrame(shot.startFrame) && frame < outputFrame(shot.startFrame + shot.durationFrames)
+  }
 
   // 两份额外统计，都在同一条 480 宽缩略片上跑：
   //   动能量 = 把两条流错开一帧再 blend=difference，得到的逐帧均值就是 |f(t+1)-f(t)|；
@@ -165,7 +176,7 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
     .flatMap(outsideReserved)
   // FFmpeg may report the last frame timestamp rather than the end of
   // its display interval. Group redundant findings within one frame.
-  const covered = (list, from, to) => list.some((row) => row.from <= from + 1 / fps && row.to >= to - 1 / fps)
+  const covered = (list, from, to) => list.some((row) => row.from <= from + 1 / outputFps && row.to >= to - 1 / outputFps)
   // freezedetect 三行分开打：start → duration → end。按出现顺序串起来。
   const detectedFreezes = []
   let open = null
@@ -178,14 +189,13 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   const freezes = detectedFreezes.flatMap(outsideReserved)
 
   const shotAt = (time) => {
-    const frame = Math.round(time * fps)
-    const shot = shots.find((item) => frame >= item.startFrame && frame < item.startFrame + item.durationFrames)
+    const shot = shots.find((item) => inShot(item, time))
     return shot ? shot.id : '(镜头之间)'
   }
 
   // 逐镜动能量。差帧流比原片少一帧，所以按帧号切片时尾巴会短一个——不影响中位。
   const energies = shots.map((shot) => {
-    const values = diffs.slice(shot.startFrame, shot.startFrame + shot.durationFrames)
+    const values = diffs.slice(outputFrame(shot.startFrame), outputFrame(shot.startFrame + shot.durationFrames))
     const { median, p90 } = profile(values)
     if (median === null) return null
     const low = values.filter((value) => value < settings.lowDiff).length / values.length
@@ -231,7 +241,7 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
     }
   }
 
-  const hasAudio = /Stream #\S+.*: Audio:/.test(await call(['-i', source], { allowFail: true }).catch(() => ''))
+  const hasAudio = video.audio
   let audio = { hasAudio, checked: false }
   if (hasAudio) {
     const measured = await call(['-i', source, '-vn', '-af', 'ebur128=peak=true,silencedetect=noise=-50dB:d=0.5', '-f', 'null', '-'])
@@ -245,8 +255,8 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
     }
   }
 
-  const durationSeconds = stats.length / fps
-  const expectedFrames = Number(timeline.durationInFrames)
+  const durationSeconds = stats.length / outputFps
+  const expectedFrames = Math.max(1, outputFrame(timeline.durationInFrames))
   const checks = []
   const add = (level, id, message, detail) => checks.push({ level, id, message, ...(detail === undefined ? {} : { detail }) })
 
@@ -356,7 +366,7 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
 
   const byShot = shots.map((shot, index) => {
     const from = shot.startFrame / fps, to = (shot.startFrame + shot.durationFrames) / fps
-    const inside = (time) => time >= from - 0.02 && time < to - 0.02
+    const inside = (time) => inShot(shot, time)
     return {
       id: shot.id, from, to, seconds: second(shot.durationFrames / fps),
       freeze: second(Math.max(0, ...freezes.filter((item) => inside(item.from)).map((item) => item.seconds || 0))),
@@ -372,7 +382,7 @@ async function inspectFrames({ dir, file, timeline, options, signal, work }) {
   const fails = checks.filter((item) => item.level === 'fail').length
   const warns = checks.filter((item) => item.level === 'warn').length
   const report = {
-    generatedAt: new Date().toISOString(), file: source, fps, frames: stats.length, durationSeconds: second(durationSeconds),
+    generatedAt: new Date().toISOString(), file: source, fps: outputFps, frames: stats.length, durationSeconds: second(durationSeconds),
     timelineRevision: options.timelineRevision ? String(options.timelineRevision) : '',
     verdict: fails ? 'fail' : warns ? 'warn' : 'pass', summary: { fail: fails, warn: warns, pass: checks.length - fails - warns },
     shots: byShot, checks, audio, pixels,

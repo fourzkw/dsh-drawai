@@ -3,7 +3,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, 
 import { rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { outputFrame, outputRange } from '../core/transport-clock.js'
-import { timeoutFor } from '../render-settings.js'
+import { BIT_DEPTH_PIXEL_FORMAT, timeoutFor, VIDEO_ENCODERS } from '../render-settings.js'
+import { assertExportEncoder } from './encoder-check.js'
+import { outputFrameCount, videoOutput } from './video-output.js'
 import { normalizeMix } from '../audiomix.js'
 import { frameImage, structuredDrawing } from '../source-adapters.js'
 import { runFfmpeg } from '../ffmpeg.js'
@@ -26,12 +28,15 @@ function publishReview(source, target) {
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 4 }) }
 }
 
+const DRAWAI_PIXEL_FORMATS = Object.values(BIT_DEPTH_PIXEL_FORMAT)
+
 export function drawaiExportIssue(plan, render, operation, isolatedScenes = false) {
   if (!['still', 'full', 'cache'].includes(operation)) return '该操作需要兼容渲染'
   if (!plan.shots?.length) return '未找到可合成的画面'
-  if (operation !== 'still' && (![1, 2].includes(render.scale) || render.codec !== 'h264' ||
-      render.pixelFormat !== 'yuv420p' || render.colorSpace !== 'bt709' || ![44100, 48000].includes(render.sampleRate) ||
-      plan.width % 2 || plan.height % 2)) return '成片规格超出 H.264 / BT.709 的支持范围'
+  if (operation !== 'still' && (![1, 2].includes(render.scale) || !Object.hasOwn(VIDEO_ENCODERS, render.codec) ||
+      !DRAWAI_PIXEL_FORMATS.includes(render.pixelFormat) || render.colorSpace !== 'bt709' ||
+      ![44100, 48000].includes(render.sampleRate) || plan.width % 2 || plan.height % 2))
+    return '成片规格超出 H.264 / H.265 / AV1 的支持范围'
   for (const clip of plan.shots) {
     if (isolatedScenes && clip.recipeId === 'scene') continue
     if (clip.recipeId === 'graphic' && clip.graphic) continue
@@ -104,15 +109,12 @@ async function encode({ plan, stage, audio, render, range, signal, timeoutMs, cw
     }
   }
   const movie = join(cwd, 'film.mp4')
-  const reduce = render.scale === 2
-    ? 'w=' + plan.width + ':h=' + plan.height + ':flags=lanczos+accurate_rnd+full_chroma_int:' : ''
+  const video = videoOutput(plan, render, frames, { png: true })
   await runFfmpeg([
-    '-f', 'image2pipe', '-framerate', String(plan.fps), '-vcodec', 'png', '-i', 'pipe:0',
+    '-f', 'image2pipe', '-framerate', String(plan.fps), '-vcodec', 'png', '-threads', '2', '-i', 'pipe:0',
     ...(audio ? ['-f', 'f32le', '-ar', String(render.sampleRate), '-ac', '2', '-i', audio] : []),
     '-map', '0:v:0', ...(audio ? ['-map', '1:a:0', '-c:a', 'aac', '-b:a', String(render.audioBitrate)] : []),
-    '-vf', 'scale=' + reduce + 'in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709',
-    '-c:v', 'libx264', '-crf', String(render.crf), '-preset', render.preset,
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-movflags', '+faststart', movie,
+    '-vf', video.filter, ...video.args, '-movflags', '+faststart', movie,
   ], { input: pictures(), cwd, signal, timeoutMs, log: 'encode.log' })
   if (qa) qa.compositors = [...backends]
   return movie
@@ -135,6 +137,10 @@ export function renderDrawai(dir, plan, render, output, options) {
   const progress = (phase, progress, message) => options.onProgress?.({ type: 'progress', phase, progress, message })
 
   async function run(cwd) {
+    const scale = render.rasterScale || render.scale
+    if (render.samples > 1 && render.shutter > 0 && plan.width * plan.height * scale ** 2 > 16 * 1024 * 1024)
+      throw new Error('多采样画幅超过 16M 像素，请使用单次采样，或降低空间倍率或分辨率')
+    if (!still) await assertExportEncoder(render, { cwd, signal })
     const assets = exportAssets(dir, plan)
     const fonts = pictureFonts(dir, plan)
     const reuse = !still && !cache && options.frameSession
@@ -148,9 +154,9 @@ export function renderDrawai(dir, plan, render, output, options) {
     progress('browser', 0.08, '正在启动 DrawAI 独立合成器')
     const server = await serveStage(dir, plan, assets, fonts)
     let stage, movie
-    const result = { backend: 'drawai', render, frames: still ? [] : range[1] - range[0] + 1 }
+    const result = { backend: 'drawai', render, frames: still ? [] : outputFrameCount(plan, render, range[1] - range[0] + 1) }
     try {
-      stage = await openStage(server.url, plan, { cwd, signal, scale: render.scale, render })
+      stage = await openStage(server.url, plan, { cwd, signal, scale, render })
       result.exposure = stage.exposure
       result.browser = stage.browser
       if (reuse) {

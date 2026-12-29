@@ -104,13 +104,24 @@ function requestedPictures(plan, options) {
   return range ? pictureSlice(plan, [[range[0], range[1] + 1]]) : plan
 }
 
+// 内部代理、透明图层和抽帧保留工程尺寸与时钟，不继承交付编码参数。
+function operationSettings(timeline, options) {
+  timeline = timeline || options.composition
+  if (options.operation === 'full') return resolveRenderSettings(timeline, options.render)
+  const internal = render => {
+    const { samples, shutter, sampleCaptions, concurrency, timeoutMs } = render || {}
+    return { samples, shutter, sampleCaptions, concurrency, timeoutMs }
+  }
+  return resolveRenderSettings({ ...timeline, render: internal(timeline?.render) }, internal(options.render))
+}
+
 export function resolveExportBackend(timeline, options = {}) {
   const { operation = 'still' } = options
   const isolated = options.isolatedScenes === true && hasProjectScenes(timeline)
   const backend = isolated ? 'drawai' : options.backend
   if (!['auto', 'drawai', 'ffmpeg'].includes(backend)) return { backend: 'remotion' }
   const plan = requestedPictures(options.composition || compileTimeline(timeline), options)
-  const settings = resolveRenderSettings(timeline, options.render)
+  const settings = operationSettings(timeline, options)
   const direct = () => operation === 'full' && !options.frameRange && supportsDirectExport(plan, settings)
   if (backend === 'drawai' || backend === 'auto') {
     const issue = drawaiExportIssue(plan, settings, operation, isolated)
@@ -166,7 +177,7 @@ function startProjectRender(dir, timeline, options) {
   const operation = options.operation || 'still'
   const layer = operation === 'layer' || operation === 'cache'
   // 抽帧保留工程画幅和 DrawAI 时间采样，实时播放与代理可独立使用较低预算。
-  const settings = resolveRenderSettings(timeline, options.render)
+  const settings = operationSettings(timeline, options)
   const decision = resolveExportBackend(timeline, options)
   const samples = decision.backend === 'drawai' ? settings.samples : 1
   const render = operation === 'still' ? { ...settings, scale: 1, samples, estimatedCost: samples }
@@ -193,7 +204,7 @@ function startProjectRender(dir, timeline, options) {
       composition = { ...composition, render }
     }
     const syncReceipt = timeline.sync && operation === 'full' && !options.frameRange
-      ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
+      ? { revision: syncRevision(dir, timeline), fps: timeline.fps, outputFps: render.fps } : null
     const handle = decision.backend === 'drawai'
       ? renderDrawai(dir, composition, render, output, { ...options, operation, mix: { ...timeline.audioMix, ...options.mix } })
       : renderDirect(dir, composition, render, output, options)
@@ -204,7 +215,7 @@ function startProjectRender(dir, timeline, options) {
   }
   prepareMotionRuntimeSources(dir)
   const { composition, outDirectory, publicDir } = prepare(dir, options, timeline)
-  const syncReceipt = timeline.sync && options.operation === 'full' ? { revision: syncRevision(dir, timeline), fps: timeline.fps } : null
+  const syncReceipt = timeline.sync && operation === 'full' && !options.frameRange ? { revision: syncRevision(dir, timeline), fps: timeline.fps, outputFps: render.fps } : null
   // 场景拿到的 plan.render 必须是**夹取后的**值：只透传时间轴原值的话，
   // 没写 render 的工程在场景里看到的是 {}，默认采样数就丢了。
   composition.render = render

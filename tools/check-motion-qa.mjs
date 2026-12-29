@@ -39,6 +39,33 @@ const whole = (frames = 90, fps = 30) => ({ fps, durationInFrames: frames, shots
 const run = async (dir, timeline) => runFrameQa({ dir, file: join(dir, 'film.mp4'), timeline, options: { pixels: false } })
 const findings = (report, id) => report.checks.filter((item) => item.id === id && item.level !== 'pass')
 
+// The saved preset, project clock and one-off export can all have different rates.
+const rateDir = await make('rate', dir => ff(dir, [
+  '-f', 'lavfi', '-i', 'color=black:s=320x180:r=60:d=1',
+  '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=60:d=1',
+  '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0', ...h264, 'film.mp4',
+]))
+for (const fps of [24, 120]) {
+  const report = await run(rateDir, {
+    fps, render: { fps: 30 }, durationInFrames: 2 * fps,
+    shots: [{ id: 'intro', startFrame: 0, durationFrames: fps }, { id: 'action', startFrame: fps, durationFrames: fps }],
+  })
+  check(fps + ' fps 工程单次导出 60 fps，时长和逐镜定位正确', () => {
+    assert.equal(report.fps, 60)
+    assert.equal(report.frames, 120)
+    assert.equal(report.durationSeconds, 2)
+    assert.equal(findings(report, 'frames').length, 0)
+    assert.equal(report.shots[0].energy.median, 0)
+    assert.ok(report.shots[1].energy.median > 0)
+    assert.equal(report.shots[1].from, 1)
+  })
+}
+const wrongDuration = await run(rateDir, whole(120, 24))
+check('成片与工程总帧数相同但时长不同仍报错', () => {
+  assert.equal(findings(wrongDuration, 'frames')[0].level, 'fail')
+  assert.equal(wrongDuration.verdict, 'fail')
+})
+
 // 1. 整镜静止：必然命中，但只该是 warn，不该升级成 fail。
 const staticDir = await make('static', async (dir) => {
   await still(dir)

@@ -83,14 +83,33 @@ try {
   for (let i = 0; i < 2; i++) writeFileSync(join(dir, 'scene-' + i + '.tsx'), 'export default function Scene(){return null}')
   writeTimeline(dir, timeline)
   check('场景合成入口保留动作锚点', () => assert.equal(buildComposition(dir).shots[1].anchors.slam, 30))
-  const render = async (file, shift = 0) => {
-    await runFfmpeg(['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=160x90:r=30:d=4', '-i', join(dir, 'mix.wav'), '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable='gte(n," + (30 + shift) + ")',drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n," + (60 + shift) + ")'", '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', file], { cwd: dir })
-    writeFileSync(file + '.sync.json', JSON.stringify({ revision: syncRevision(dir, timeline), filmHash: filmHash(file) }))
+  const render = async (file, shift = 0, outputFps) => {
+    const fps = outputFps ?? timeline.fps
+    const cut = fps + shift, flash = 2 * fps + shift
+    const end = flash + Math.max(1, Math.round(fps / timeline.fps)) - 1
+    const filter = "drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable='gte(n," + cut +
+      ")',drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='between(n," + flash + "," + end + ")'"
+    await runFfmpeg(['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=160x90:r=' + fps + ':d=4', '-i', join(dir, 'mix.wav'), '-vf', filter, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', file], { cwd: dir })
+    writeFileSync(file + '.sync.json', JSON.stringify({ revision: syncRevision(dir, timeline), filmHash: filmHash(file), fps: timeline.fps, outputFps }))
   }
   const film = join(dir, 'correct.mkv'); await render(film)
   const good = await verifySync(dir, film, timeline)
   check('验收仅留最终报告，临时帧和成功日志已清理', () => assert.deepEqual(readdirSync(join(dir, '.out', 'qa', 'sync')), ['report.json']))
   check('真实成片：音乐/切镜/动作/音效峰值一致通过', () => assert.equal(good.status, 'pass'))
+  for (const [fps, shift, status] of [[24, 0, 'pass'], [60, 3, 'pass'], [60, 7, 'fail'], [120, 0, 'pass']]) {
+    const converted = join(dir, 'converted-' + fps + '-' + shift + '.mkv')
+    await render(converted, shift, fps)
+    const result = await verifySync(dir, converted, timeline, { persist: false })
+    check('30fps 工程导出 ' + fps + 'fps，画面晚 ' + shift + ' 个成片帧，仍按工程帧验收', () => {
+      assert.equal(result.fps, 30)
+      assert.equal(result.outputFps, fps)
+      assert.equal(result.status, status)
+      for (const row of result.rows) {
+        assert.equal(row.measuredVisualFrame, row.plannedFrame + shift * timeline.fps / fps)
+        assert.equal(row.status, status)
+      }
+    })
+  }
   if (process.argv.includes('--host')) await checkHost(film)
   const delayed = join(dir, 'delayed.mkv'); await render(delayed, 4)
   const output = join(dir, '.out', 'qa', 'sync')

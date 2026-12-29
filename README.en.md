@@ -88,6 +88,8 @@ Open **剪辑工作台** from the canvas toolbar to edit the timeline. Export an
 
 [![DrawAI learning center and coffee shop exercises](https://fourzkw.github.io/dsh-drawai/styles/guide/media/creator.jpg)](https://fourzkw.github.io/dsh-drawai/en/#learn)
 
+In the DSH plugin or Studio, open **More → Export settings** in the video editor. Choose 1080p, 4K or 8K, 30, 60 or 120 fps, and 8-bit or 10-bit H.264, H.265 or AV1. The exporter drops or repeats frames to preserve timing. Cuts and audio stay in place. A 10-bit output preserves the source's available detail within BT.709. It cannot recover missing color information. Encoder support depends on the local FFmpeg build.
+
 ## What to keep
 
 - For a library project, save your edits and use **工程备份** to create and verify a backup before moving to another machine. See the [project library guide](https://github.com/fourzkw/dsh-drawai/blob/develop/docs/global-projects.md).

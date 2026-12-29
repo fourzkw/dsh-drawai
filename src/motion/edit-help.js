@@ -135,6 +135,7 @@ const topics = {
     "transform_clip 接受 clipId、transform、可选 keyframes。",
     "set_project_spec 接受 spec:{width,height,fps,duration}，duration 单位是秒。",
     "明确裁短片尾时仅传 spec:{duration} 与 trimTail:true，跨越片尾的画面、音轨与字幕同裁，避免整项移除。",
+    "set_render_settings 只改导出默认值，如 {op:\"set_render_settings\",patch:{width:3840,height:2160,fps:60,codec:\"h265\"}}。width 和 height 成对设置，fps 可单设，传 null 恢复跟随工程。字段同 motion_project create 的 render，motion_render start 可单次覆盖。",
     "关键帧和音效一起推迟可在同批提交 shift_keyframes 与 update_audio.patch.from，后者填绝对帧号。",
     "add_placeholder 接受 placeholderId/name/startFrame/endFrame/script/notes/aspectRatio/framing/annotations；update_placeholder 用 placeholderId + patch，delete_placeholder 用 placeholderId，fill_placeholder 用 placeholderId/shotId 和可选 clipId/inOffset，填主轨未覆盖部分。",
   ].join('\n'),
