@@ -57,7 +57,7 @@ HOST_ONLY_MODULES.push('src/drawai-host.js', 'src/host-skills.js', 'src/drawai-p
 HOST_ONLY_MODULES.push(
   'src/host-locale.js', 'src/i18n.js',
   'src/diagram-layout.js', 'src/diagram-operations.js',
-  'src/host-http.js', 'src/host-canvas.js', 'src/host-media.js',
+  'src/host-http.js', 'src/host-canvas.js', 'src/wsl-canvas.js', 'src/host-media.js',
   'src/host-workbench.js', 'src/host-motion-tools.js',
 )
 

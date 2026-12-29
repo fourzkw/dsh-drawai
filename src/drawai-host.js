@@ -77,8 +77,7 @@ import {
  * （诊断原话："ctx.fs 没有 list 方法 / ctx.fs 没有 readRelated 方法"）——
  * 我先后猜过这两个 API，都错了。插件本来就跑在宿主进程里，stdlib 一定可用。
  *
- * 沙箱围栏不受影响：**写盘**仍然全部走 ctx.fs.writeText（带策略），
- * 这里只做"列目录"这一件读操作。
+ * 这里只列目录。画布写入及 WSL 兼容检查集中在 host-canvas 的 saveCanvas。
  */
 const nodeReaddir = readdir
 
@@ -270,7 +269,7 @@ export function createDrawAiHost(ctx, config = {}, { defineTool: compileTool = (
     library, sessionOf, policyFor, workspaceRootOf, sessionIdOf, absoluteHint, canvasAllowed,
     saveCanvas, resolveTarget, loadDoc, renderDocText, assertCanvasPath, projectAction,
   } = createHostCanvas({
-    fs: ctx.fs, sandboxPolicy: ctx.sandboxPolicy, documents,
+    fs: ctx.fs, sandboxPolicy: ctx.sandboxPolicy, documents, locale,
     getSession: id => ctx.sessions.get(id),
     remoteOf: session => ctx.get?.('workingDirectory')?.host?.(session),
     directory: config?.projectLibrary, userData: config?.dataDirectory,
@@ -3366,8 +3365,7 @@ function sanitizeNewName(raw) {
       const blankBuilt = buildMxfile(blankDoc, { name: nameCheck.name.replace(/\.(?:drawio|drawai)$/i, ''), format: isNativeCanvasPath(nameCheck.name) ? 'drawai' : 'drawio' })
       const createPolicy = policyFor(sessionId)
       try {
-        if (createPolicy === undefined) await ctx.fs.writeText(createTarget, blankBuilt.text)
-        else await ctx.fs.writeText(createTarget, blankBuilt.text, undefined, undefined, createPolicy)
+        await saveCanvas(sessionId, createTarget, undefined, blankBuilt.text)
       } catch (error) {
         const scope = createPolicy === undefined ? 'unresolved policy' : createPolicy.mode + ' @ ' + String(createPolicy.workspaceRoot)
         sendJson(res, 500, { ok: false, error: 'write failed: ' + messageOf(error) + ' [sandbox: ' + scope + ']' })
