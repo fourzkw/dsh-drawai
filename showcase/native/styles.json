@@ -1,7 +1,13 @@
 {
   "02-line-art": {
     "oneLiner": "细线连续生长，勾勒简洁画面；留白与柔和光泽营造轻盈的叙事感。",
-    "rhythm": { "bpm": 72, "fps": 30, "duration": 12, "aspect": "16:9", "cutFrames": 13 }
+    "rhythm": {
+      "bpm": 72,
+      "fps": 30,
+      "duration": 12,
+      "aspect": "16:9",
+      "cutFrames": 13
+    }
   },
   "22-hud": {
     "oneLiner": "深色背景搭配发光细线、扫描图形与动态数据，呈现科幻界面质感。",
@@ -14,13 +20,27 @@
       "accent": "#00E5FF",
       "border": "#FF2A1F"
     },
-    "colors": ["#020A0D", "#0E3A42", "#0B7C8C", "#00E5FF", "#E8FEFF", "#FF2A1F", "#6B8C93"],
+    "colors": [
+      "#020A0D",
+      "#0E3A42",
+      "#0B7C8C",
+      "#00E5FF",
+      "#E8FEFF",
+      "#FF2A1F",
+      "#6B8C93"
+    ],
     "fonts": {
       "display": "\"Bahnschrift\",\"Arial Narrow\",sans-serif",
       "text": "\"MiSans\",\"Microsoft YaHei\",sans-serif",
       "mono": "\"Cascadia Mono\",monospace"
     },
-    "rhythm": { "bpm": 120, "fps": 30, "duration": 10, "aspect": "16:9", "cutFrames": 5 }
+    "rhythm": {
+      "bpm": 120,
+      "fps": 30,
+      "duration": 10,
+      "aspect": "16:9",
+      "cutFrames": 5
+    }
   },
   "20-pixel": {
     "oneLiner": "低分辨率像素、有限色板与阶梯式动作，唤起复古游戏画面的感觉。",
@@ -33,25 +53,57 @@
       "accent": "#ffd166",
       "border": "#5b9bea"
     },
-    "colors": ["#0d0b1a", "#1b1a33", "#2a2f5a", "#5b9bea", "#ffd166", "#ffffff", "#8cc8f5"],
+    "colors": [
+      "#0d0b1a",
+      "#1b1a33",
+      "#2a2f5a",
+      "#5b9bea",
+      "#ffd166",
+      "#ffffff",
+      "#8cc8f5"
+    ],
     "fonts": {
       "display": "\"Press Start 2P\",\"Fusion Pixel 12\",monospace",
       "text": "\"Fusion Pixel 12\",monospace",
       "mono": "\"Press Start 2P\",\"Fusion Pixel 12\",monospace"
     },
-    "rhythm": { "bpm": 150, "fps": 30, "duration": 12.1, "aspect": "16:9", "cutFrames": 3 }
+    "rhythm": {
+      "bpm": 150,
+      "fps": 30,
+      "duration": 12.1,
+      "aspect": "16:9",
+      "cutFrames": 3
+    }
   },
   "01-flat-vector": {
     "oneLiner": "简洁色块与几何造型配合弹跳和变形，呈现明快的扁平动画。",
-    "rhythm": { "bpm": 120, "fps": 30, "duration": 11, "aspect": "16:9", "cutFrames": 15 }
+    "rhythm": {
+      "bpm": 120,
+      "fps": 30,
+      "duration": 11,
+      "aspect": "16:9",
+      "cutFrames": 15
+    }
   },
   "03-isometric": {
     "oneLiner": "等轴视角呈现立体场景，模块化造型与层次分明的空间构成画面。",
-    "rhythm": { "bpm": 120, "fps": 30, "duration": 12, "aspect": "16:9", "cutFrames": 15 }
+    "rhythm": {
+      "bpm": 120,
+      "fps": 30,
+      "duration": 12,
+      "aspect": "16:9",
+      "cutFrames": 15
+    }
   },
   "06-collage": {
     "oneLiner": "撕纸边缘、印刷纹理与错层贴纸拼合成画面，带有手工剪贴的节奏。",
-    "rhythm": { "bpm": 90, "fps": 30, "duration": 12, "aspect": "16:9", "cutFrames": 3 }
+    "rhythm": {
+      "bpm": 90,
+      "fps": 30,
+      "duration": 12,
+      "aspect": "16:9",
+      "cutFrames": 3
+    }
   },
   "05-cel-boil": {
     "oneLiner": "手绘线条逐帧轻微抖动，配合纸张质感与错位填色，呈现鲜活的手作感。"
@@ -79,5 +131,8 @@
   },
   "23-ink-wash": {
     "oneLiner": "宣纸纹理、浓淡墨色与留白相互映衬，呈现写意水墨的韵味。"
+  },
+  "26-egyptian-mural": {
+    "oneLiner": "赭黄灰泥铺满整面墙：矿物色平涂、红褐细线、圣书字分栏与共线侧身；用神祇列席、天平和题记的壁画语法，让整面墙自己演完一个故事。"
   }
 }
