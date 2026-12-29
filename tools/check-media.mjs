@@ -6,6 +6,8 @@
 import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { buildCanvas, parseCanvas } from '../src/canvas-format.js'
+import { emptyDocument } from '../src/document-core.js'
 import {
   DEFAULT_VIDEO_POSTER,
   allocateClipId,
@@ -103,6 +105,47 @@ const result = unpackCanvasBundle(bundle, dest, 'copied')
 ok(result.path === 'copied.drawio', 'unpackCanvasBundle renames stem')
 ok(existsSync(join(dest, 'copied.drawio')), 'unpacked drawio exists')
 ok(existsSync(join(dest, 'copied.media', 'clip-1', 'manifest.json')), 'unpacked media follows new stem')
+
+console.log('native .drawai bundle: preserve double dots in media names')
+{
+  const canvas = join(root, 'dots.drawai')
+  const doc = emptyDocument()
+  const clip = 'clip..1'
+  doc.nodes.push({
+    id: 'video', label: 'Video', style: 'shape=video;', x: 0, y: 0, w: 100, h: 60,
+    data: videoDataAttrs({ clip, kind: 'svg', fps: 8, w: 100, h: 60 }),
+  })
+  const native = buildCanvas(doc, { format: 'drawai' }).text
+  writeFileSync(canvas, native, 'utf8')
+  const video = ensureClipPack(canvas, clip, { fps: 8, w: 100, h: 60 })
+  writeFrameSvg(video.dir, video.manifest, 0, svg1)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  writeFileSync(join(mediaRootFor(canvas), 'sheet..png'), png)
+
+  const dest = join(root, 'native-import')
+  const restored = unpackCanvasBundle(packCanvasBundle(canvas), dest, 'renamed')
+  ok(restored.path === 'renamed.drawai', 'renamed bundle keeps the native extension')
+  const image = join(dest, 'renamed.drawai.media', 'sheet..png')
+  ok(existsSync(image) && readFileSync(image).equals(png), 'sheet..png keeps its original bytes')
+  const restoredPath = join(dest, restored.path)
+  const node = parseCanvas(readFileSync(restoredPath, 'utf8')).doc.nodes[0]
+  const restoredClip = videoMetaFromData(node.data).clip
+  ok(restoredClip === clip, 'native canvas keeps the clip..1 reference')
+  const dir = clipDirFor(restoredPath, restoredClip)
+  const manifest = readManifest(dir)
+  ok(manifest.frames.length === 1 && readFrameSvg(dir, manifest, 0) === svg1,
+    'clip..1 frame can be read through the restored canvas')
+
+  const mixed = buildZip([
+    { name: 'dots.drawai', data: native },
+    { name: 'dots.drawai.media/../escaped.txt', data: 'ESCAPED' },
+    { name: 'dots.drawai.media/sheet..png', data: png },
+  ])
+  const mixedDest = join(root, 'mixed-import')
+  const { mediaRoot } = unpackCanvasBundle(mixed, mixedDest)
+  ok(!existsSync(join(mixedDest, 'escaped.txt')), 'parent-directory entry is skipped')
+  ok(existsSync(join(mediaRoot, 'sheet..png')), 'valid media after a rejected entry is still imported')
+}
 
 console.log('copyMediaBeside (save-as pairing)')
 const other = join(root, 'other.drawio')
