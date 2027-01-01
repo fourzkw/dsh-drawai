@@ -11,6 +11,7 @@ import { creativePolicyOf, recommendCreative, scheduledVisuals } from '../lib/mo
 import { assertCreativeDelivery, inspectCreativeDelivery, reviseCreative, guardCreativeCommit } from '../lib/motion/creative-guard.js'
 import { assertTimelineStyleQuality } from '../lib/motion/style-engine.js'
 import { auditTimelineQuality } from '../lib/motion/quality.js'
+import { attachEvidence } from '../lib/motion/creative-preview.js'
 
 mkdirSync('.tmp', { recursive: true })
 const base = mkdtempSync(resolve('.tmp', 'creative-'))
@@ -23,6 +24,18 @@ async function ok(promise) {
 }
 const reply = async (id, name, args) => JSON.parse((await tool(id, name, args)).details)
 try {
+  const png = Buffer.alloc(24)
+  png.writeUInt32BE(1920, 16)
+  png.writeUInt32BE(1080, 20)
+  const stored = { attachmentId: 'sha256:webp', mediaType: 'image/webp', bytes: 4567, width: 1920, height: 1080 }
+  const saved = []
+  const attached = await attachEvidence({ async saveImage(input) { saved.push(input); return stored } }, png, 'preview.png')
+  assert.deepEqual(saved, [{ data: png, mediaType: 'image/png', name: 'preview.png' }])
+  assert.deepEqual(attached.attachment, stored)
+  assert.deepEqual(await attachEvidence({ async saveImage() { return { attachmentId: 'sha256:png' } } }, png, 'preview.png'),
+    { attachment: { attachmentId: 'sha256:png', mediaType: 'image/png', bytes: 24, width: 1920, height: 1080 } })
+  console.log('PASS 图像附件回执保留归一化后的真实 MIME 与尺寸')
+
   const sample = blankTimeline()
   assert.equal(creativePolicyOf(sample).reference, 'guide')
   for (const [capabilities, mode] of [
